@@ -1,6 +1,7 @@
 #include "app_files.h"
 
 #include <QDir>
+#include <QFileInfo>
 
 std::filesystem::path to_path(const QString& text) {
     return {text.toStdU16String()};
@@ -8,6 +9,14 @@ std::filesystem::path to_path(const QString& text) {
 
 QString to_qstring(const std::filesystem::path& path) {
     return QString::fromStdU16String(path.u16string());
+}
+
+QString program_directory(const QString& appimage, const QString& application_directory) {
+    if (appimage.isEmpty()) {
+        return application_directory;
+    }
+    // path, not absolutePath: the AppImage runtime gives an absolute path, and absolutePath would add a drive on Windows
+    return QFileInfo(appimage).path();
 }
 
 app_files app_files::in(const QString& directory) {

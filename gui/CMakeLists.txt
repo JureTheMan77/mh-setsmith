@@ -156,7 +156,13 @@ target_link_libraries(setsmith_window PUBLIC mhfu_app Qt6::Widgets Qt6::Concurre
 
 add_executable(setsmith main.cpp)
 target_compile_options(setsmith PRIVATE -Wall -Wextra)
+target_compile_definitions(setsmith PRIVATE SETSMITH_VERSION="${PROJECT_VERSION}")
 target_link_libraries(setsmith PRIVATE setsmith_window)
+if (WIN32)
+    # the icon in Explorer, and no console window beside the window
+    target_sources(setsmith PRIVATE setsmith.rc)
+    set_target_properties(setsmith PROPERTIES WIN32_EXECUTABLE ON)
+endif ()
 
 # the window tests without game data
 add_executable(setsmith_gui_tests tests/gui_tests.cpp tests/test_support.h)

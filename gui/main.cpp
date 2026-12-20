@@ -14,10 +14,12 @@ int main(int argc, char** argv) {
     QApplication application(argc, argv);
     QApplication::setStyle(new contrast_style);
     QCoreApplication::setApplicationName("setsmith");
+    // the name of setsmith.desktop, where Wayland desktops look for the icon of the window
+    QGuiApplication::setDesktopFileName("setsmith");
     QApplication::setWindowIcon(program_icon());
-    QCoreApplication::setApplicationVersion("0.1");
-    // portable: the game data, the saved searches and the settings stay beside the program
-    const app_files files = app_files::beside(QCoreApplication::applicationDirPath());
+    QCoreApplication::setApplicationVersion(SETSMITH_VERSION);
+    // portable: the game data, the saved searches and the settings stay beside the program, or beside the AppImage it runs from
+    const app_files files = app_files::beside(program_directory(qEnvironmentVariable("APPIMAGE"), QCoreApplication::applicationDirPath()));
     QSettings settings(to_qstring(files.get_settings()), QSettings::IniFormat);
     main_window window(files, settings);
     window.show();

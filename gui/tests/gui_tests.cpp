@@ -2501,6 +2501,13 @@ private Q_SLOTS:
         QVERIFY(QFileInfo(to_qstring(data)).isDir());
     }
 
+    void program_folder_is_beside_the_appimage() {
+        QCOMPARE(program_directory("/home/player/Apps/setsmith-0.1.0-x86_64.AppImage", "/tmp/.mount_setsmi1/usr/bin"), QString("/home/player/Apps"));
+        QCOMPARE(program_directory("/home/player/Igre in orodja/MH čšž/setsmith.AppImage", "/tmp/.mount_setsmi1/usr/bin"),
+                 QString("/home/player/Igre in orodja/MH čšž"));
+        QCOMPARE(program_directory("", "/opt/setsmith"), QString("/opt/setsmith"));
+    }
+
     void unwritable_folder_is_reported() {
         QTemporaryDir directory;
         const QString data = directory.filePath("data");

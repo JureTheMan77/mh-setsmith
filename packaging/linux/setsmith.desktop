@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=MH Setsmith
+Exec=setsmith
+Icon=setsmith
+Terminal=false
+Categories=Game;Utility;

@@ -3,6 +3,9 @@ cmake-build-*/
 build/
 *.o
 
+# release files from packaging/build-release.sh
+dist/
+
 # output of the programs
 solutions.txt
 *.sqlite3

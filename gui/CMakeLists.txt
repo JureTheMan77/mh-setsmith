@@ -153,6 +153,11 @@ target_compile_options(setsmith_window PRIVATE -Wall -Wextra)
 target_compile_features(setsmith_window PUBLIC cxx_std_26)
 # only import_runner.cpp runs the importer
 target_link_libraries(setsmith_window PUBLIC mhfu_app Qt6::Widgets Qt6::Concurrent PRIVATE mhfu_import)
+# Qt gives the code that uses it -fPIC; with LTO, GCC makes that code when it links, so the link gets -fPIC too,
+# or a program that is not PIE, or is built with -fPIE, copies Qt's data (copy relocations) and crashes as it starts
+if (NOT WIN32)
+    target_link_options(setsmith_window INTERFACE -fPIC)
+endif ()
 
 add_executable(setsmith main.cpp)
 target_compile_options(setsmith PRIVATE -Wall -Wextra)

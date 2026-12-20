@@ -1,0 +1,200 @@
+//
+// Everything this program reads out of the game itself.
+//
+// The offsets and record shapes below were found by comparing against known values and are
+// documented here. Two of them are easy to get wrong:
+//
+//   * the record of armor piece N really starts at base + N * 40 - 8, which is where the flags
+//     byte (bit 0 male, bit 1 female, bit 2 blademaster, bit 3 gunner) and the rarity at -7 live,
+//     while defence and the rest are read from base + N * 40. Reading the flags at +32 takes them
+//     from the next piece and was wrong for 263 of 2091 records until 2026-08-04.
+//   * skill threshold values are not stored at all, the column of the record carries them
+//
+
+#ifndef MHFU_ASS_DB_GAME_DATA_H
+#define MHFU_ASS_DB_GAME_DATA_H
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "../iso/iso_image.h"
+#include "icon_sheet.h"
+#include "save_keys.h"
+
+namespace game {
+    // the five armor piece types, with the same ids as mhfu.ARMOR_PIECE_TYPES
+    enum class piece_type { helmet = 1, plate = 2, gauntlets = 3, waist = 4, leggings = 5 };
+
+    struct skill_points {
+        int skill_number;
+        int points;
+    };
+
+    // what one upgrade step of a class costs: price times factor plus base, and one sphere item
+    struct upgrade_class {
+        float factor;
+        float base;
+        int item_index;
+        int amount;
+    };
+
+    struct upgrade_step {
+        int level; // the level the step reaches, from 1
+        std::uint32_t price;
+        int item_index;
+        int amount;
+        bool extended; // only with save game flag 0xE, whose meaning is not known
+    };
+
+    struct piece {
+        piece_type type;
+        int index; // position in the name list of the game
+        std::string name;
+        int defence;
+        int slots;
+        int rarity;
+        int fire;
+        int water;
+        int thunder;
+        int dragon;
+        int ice;
+        bool male;
+        bool female;
+        bool blademaster;
+        bool gunner;
+        std::vector<skill_points> skills;
+        std::uint32_t price = 0; // as stored, the smithy charges half of it
+        std::vector<upgrade_step> upgrades{};
+    };
+
+    struct threshold {
+        int skill_number;
+        int value; // -20, -15, -10, 10, 15 or 20
+        int name_index;
+        std::string name;
+    };
+
+    struct decoration {
+        int item_index; // decorations are items, and the record is indexed by the item
+        std::string name;
+        int slot_size;
+        int colour; // 0xRRGGBB of the decoration's icon
+        std::vector<skill_points> skills;
+        std::uint32_t price; // of the item record, the smithy charges half of it
+    };
+
+    struct weapon {
+        bool ranged; // false for blade weapons, true for bows and bowguns
+        int index;
+        std::string name;
+        int rarity;
+        std::uint32_t price;
+        int attack; // raw attack, the game multiplies it by a factor of the weapon class
+        int slots;
+        int weapon_class; // 0 to 10 as in the game
+    };
+
+    struct material {
+        int item_index;
+        int amount;
+    };
+
+    using recipe = std::vector<material>;
+
+    struct piece_recipe {
+        piece_type type;
+        int index;
+        recipe materials;
+    };
+
+    struct weapon_recipe {
+        bool ranged;
+        int index;
+        recipe materials;
+    };
+
+    struct weapon_upgrade {
+        bool ranged;
+        int index; // the weapon this upgrade leads to
+        recipe materials;
+        std::vector<int> children; // weapons this one upgrades into
+    };
+
+    struct decoration_recipe {
+        int item_index;
+        int variant; // zero for the first recipe, one for the second one the game also accepts
+        recipe materials;
+    };
+
+    // one entry of a shop list: game type 0 leggings, 1 to 4 helmet to waist, 5 blade weapon, 6 ranged weapon
+    struct shop_entry {
+        int game_type;
+        int game_index; // armor: piece index + 1, weapons: weapon index
+    };
+
+    // whether module starts with the header of the overlay name: MWo3, load_address at +8, name with its zero at +32
+    [[nodiscard]] bool is_overlay(const std::string& module, const std::string& name, std::uint32_t load_address);
+
+    // the four stage lists behind a table of four u32 pointers at pointer_table, each list ends at u16 0xFFFF
+    std::vector<std::vector<shop_entry>> felyne_lists(const std::string& module, size_t pointer_table, std::uint32_t load_address);
+
+    // a piece the Felyne beside the smithy sells, from the list for one sex
+    struct felyne_piece {
+        piece_type type;
+        int index; // as piece::index
+        int stage;
+        bool female;
+    };
+
+    struct felyne_weapon {
+        bool ranged;
+        int index;
+        int stage;
+    };
+
+    // a quest of the game, by the number the game shows it under
+    struct quest {
+        int id;
+        std::string name;
+    };
+
+    // the quests of one subfile of DATA.BIN, runtime_error on a broken record
+    std::vector<quest> quests_in(const std::string& subfile);
+
+    struct data {
+        std::vector<std::string> item_names; // index 0 is the empty slot of a recipe, not an item
+        std::vector<std::string> skill_names; // index 0 unused, 1 to 99 by skill number
+        std::vector<std::string> threshold_names; // index 0 is "No Skill"
+        std::vector<piece> pieces;
+        std::vector<threshold> thresholds;
+        std::vector<decoration> decorations;
+        std::vector<weapon> weapons;
+        std::vector<piece_recipe> piece_recipes;
+        std::vector<weapon_recipe> weapon_recipes;
+        std::vector<weapon_upgrade> weapon_upgrades;
+        std::vector<decoration_recipe> decoration_recipes;
+        std::vector<felyne_piece> felyne_pieces;
+        std::vector<felyne_weapon> felyne_weapons;
+        std::vector<quest> quests;
+        std::vector<icon> icons; // the 36 of read_icons, then item_<n> for every icon an item has
+        std::vector<item_look> item_looks; // index as item_names
+        save_cipher save;
+        // rusted weapons have to be dug up and point past the name list, so they stay out of the model
+        int buried_weapon_recipes = 0;
+
+        const std::string& item(int index) const;
+        const std::string& skill(int number) const;
+    };
+
+    // the steps of a piece from its seven upgrade thresholds, invalid_argument when they fall or a price is no zenny amount
+    std::vector<upgrade_step> upgrade_steps(std::uint32_t price, const std::array<int, 7>& thresholds, const std::array<upgrade_class, 7>& classes);
+
+    // a material called "... Ticket" marks the recipe as the ticket variant of the same piece
+    bool is_ticket(const std::string& item_name);
+
+    data read(const iso::iso_image& image);
+}
+
+#endif //MHFU_ASS_DB_GAME_DATA_H

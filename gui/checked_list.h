@@ -1,0 +1,63 @@
+#ifndef SETSMITH_CHECKED_LIST_H
+#define SETSMITH_CHECKED_LIST_H
+
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <QWidget>
+
+class QHBoxLayout;
+class QLineEdit;
+class QListWidget;
+class QListWidgetItem;
+
+// a filter line over a list of names with checks; the filter matches anywhere in the name without regard to case,
+// a click anywhere on a row or Space on the current row checks it
+class checked_list : public QWidget {
+    Q_OBJECT
+
+private:
+    QHBoxLayout* filter_line = nullptr;
+    QLineEdit* filter = nullptr;
+    QListWidget* names = nullptr;
+    std::optional<std::set<std::string>> narrowed;
+    bool filling = false;
+
+    void apply_filter();
+    void item_changed(QListWidgetItem* item);
+    void toggle(QListWidgetItem* item);
+
+public:
+    explicit checked_list(const QString& placeholder, QWidget* parent = nullptr);
+
+    // left of the filter, before it in the Tab order
+    void put_before_filter(QWidget* widget);
+
+    void set_names(const std::vector<std::string>& all);
+
+    // in the order of the list
+    [[nodiscard]] std::vector<std::string> checked() const;
+
+    // checks these and nothing else without telling, returns the ones the list does not have
+    std::vector<std::string> set_checked(const std::vector<std::string>& wanted);
+
+    // these cannot be checked, the others can, without telling
+    void set_blocked(const std::set<std::string>& blocked);
+
+    // only these are shown, nothing for all of them; the filter still applies
+    void narrow_to(std::optional<std::set<std::string>> shown);
+
+    // the cursor goes to the filter, its text selected
+    void focus_filter();
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+Q_SIGNALS:
+    // a click or Space on a row, the setters are quiet
+    void toggled(const std::string& name, bool checked);
+};
+
+#endif //SETSMITH_CHECKED_LIST_H

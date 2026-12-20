@@ -1,0 +1,4537 @@
+//
+// The window tests on the game data in SETSMITH_DB, which ctest builds from the ISO.
+//
+
+#include <iostream>
+#include <utility>
+
+#include "test_support.h"
+
+#include "search_logic/console_listener.h"
+#include "search_logic/result_text.h"
+
+using namespace gui_test;
+
+class gui_game_tests : public QObject {
+    Q_OBJECT
+
+    // Qt Test takes a function whose name ends in _data for the data of another one and never runs it
+private Q_SLOTS:
+    void diagram_edits_a_group() {
+        condition_diagram diagram;
+        diagram_edits edits(diagram);
+        diagram.show_tree(sample_tree(), {0}, {});
+        diagram.show();
+        child<QComboBox>(*diagram_node(diagram, "0"), "node_at_least")->setCurrentIndex(0);
+        QVERIFY(edits.tree == user_data::with_at_least(sample_tree(), {0}, std::nullopt));
+        child<QCheckBox>(*diagram_node(diagram, "1"), "node_enabled")->click();
+        QVERIFY(edits.tree == user_data::with_group_enabled(sample_tree(), {1}, true));
+        auto* name = child<QLineEdit>(*diagram_node(diagram, "0"), "node_name");
+        QCOMPARE(name->text(), QString("Sharp"));
+        name->setText("Edge");
+        QTest::keyClick(name, Qt::Key_Return);
+        QVERIFY(edits.tree == user_data::with_name(sample_tree(), {0}, "Edge"));
+        // the diagram keeps the name it told until its owner shows a tree
+        diagram.show_tree(sample_tree(), {0}, {});
+        child<QCheckBox>(*diagram_node(diagram, "0", 1), "node_enabled")->click();
+        QVERIFY(edits.tree == user_data::with_leaf_enabled(sample_tree(), {0}, 1, true));
+        QTest::mouseClick(child<QToolButton>(*diagram_node(diagram, "0"), "node_remove"), Qt::LeftButton);
+        QVERIFY(edits.tree == user_data::without_group(sample_tree(), {0}));
+        QVERIFY(edits.selected.empty());
+    }
+
+    // a decoration of size n takes n slots of its colour, in the order of the placement
+    void slot_colours_follow_decorations() {
+        const reference_search* found = reference();
+        const user_data::loaded_game& game = *found->game;
+        const auto colour_of = [&](const int id) {
+            return QColor::fromRgb(static_cast<QRgb>(game.decoration_colour_of(id).value()));
+        };
+        std::map<int, int> by_size;
+        for (const auto& [id, decoration] : game.get_decoration_lookup()) {
+            by_size.try_emplace(decoration.get_slot_size(), id);
+        }
+        QVERIFY(by_size.contains(1) && by_size.contains(2) && by_size.contains(3));
+        // a size 1 decoration in another colour than the size 2 one
+        int one = -1;
+        for (const auto& [id, decoration] : game.get_decoration_lookup()) {
+            if (decoration.get_slot_size() == 1 && colour_of(id) != colour_of(by_size.at(2))) {
+                one = id;
+                break;
+            }
+        }
+        QVERIFY(one > 0);
+        const QColor three = colour_of(by_size.at(3));
+        const QColor two = colour_of(by_size.at(2));
+        QCOMPARE(slot_colours({by_size.at(3), by_size.at(2), one}, game), (std::vector<QColor>{three, three, three, two, two, colour_of(one)}));
+    }
+
+    // every slot row of an open card, the weapon's last, shows the colours of its placed decorations
+    void card_slots_show_the_placement() {
+        const reference_search* found = reference();
+        bool weapon_checked = false;
+        for (const data_structures::armor_set& set : found->sets) {
+            const user_data::decoration_placement placement = user_data::place_decorations(set, found->game->get_decoration_lookup());
+            if (placement.get_containers().at(user_data::decoration_placement::WEAPON).empty()) {
+                continue;
+            }
+            exclusion_list exclusions;
+            const auto card = card_of(*found, set, &exclusions);
+            card->toggle();
+            std::vector<const slot_row*> rows;
+            for (const QWidget* widget : card->findChildren<QWidget*>()) {
+                if (const auto* row = dynamic_cast<const slot_row*>(widget)) {
+                    rows.push_back(row);
+                }
+            }
+            QCOMPARE(rows.size(), size_t{6});
+            for (size_t index = 0; index < rows.size(); index++) {
+                QCOMPARE(rows.at(index)->get_filled(), slot_colours(placement.get_containers().at(index), *found->game));
+            }
+            weapon_checked = true;
+            break;
+        }
+        QVERIFY(weapon_checked);
+    }
+
+    void card_without_a_found_weapon_shows_no_weapon() {
+        const reference_search* found = reference();
+        exclusion_list exclusions;
+        found_card card(found->sets.front(), found->game, found->icons, found->conditions.wanted_thresholds(), "No Such Weapon", true, true, &exclusions);
+        card.toggle();
+        const auto* label = card.findChild<QLabel*>("weapon_icon");
+        QVERIFY(label != nullptr);
+        const QImage shown = label->pixmap().toImage().convertToFormat(QImage::Format_ARGB32);
+        const QImage expected = found->icons->weapon(std::nullopt, rarity_color(1), 24, card.devicePixelRatioF()).toImage().convertToFormat(QImage::Format_ARGB32);
+        QCOMPARE(shown, expected);
+    }
+
+    void card_draws_the_icons_it_is_given() {
+        const reference_search* found = reference();
+        exclusion_list exclusions;
+        found_card card(found->sets.front(), found->game, game_icons::none(), found->conditions.wanted_thresholds(), "No Such Weapon", true, true, &exclusions);
+        card.toggle();
+        const QImage shown = child<QLabel>(card, "weapon_icon")->pixmap().toImage().convertToFormat(QImage::Format_ARGB32);
+        const QImage blank = game_icons::none()->weapon(std::nullopt, rarity_color(1), 24, card.devicePixelRatioF()).toImage().convertToFormat(QImage::Format_ARGB32);
+        const QImage drawn = found->icons->weapon(std::nullopt, rarity_color(1), 24, card.devicePixelRatioF()).toImage().convertToFormat(QImage::Format_ARGB32);
+        QCOMPARE(shown, blank);
+        QVERIFY(shown != drawn);
+    }
+
+    void card_given_no_icons_draws_blank_icons() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, nullptr, std::vector<std::string>{}, "Knockout Dragonsword", true, true, &exclusions, &owned);
+        open_weapon_section(card);
+        QVERIFY(card.findChild<weapon_tree_view*>() != nullptr);
+        QVERIFY(!card.grab().isNull());
+        QVERIFY(!has_drawn_pixels(child<QLabel>(card, "weapon_icon")->pixmap().toImage()));
+    }
+
+    void card_shows_cost() {
+        QTemporaryDir directory;
+        own_the_sketch_start(directory);
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        card->toggle();
+        const QString text = card->cost_text();
+        QVERIFY2(text.contains("pieces " + money(222220)), qPrintable(text));
+        QVERIFY2(text.contains("weapon " + money(281350)), qPrintable(text));
+        QVERIFY2(text.contains("decorations " + money(3 * 375)), qPrintable(text));
+        QVERIFY2(text.contains(money(222220 + 3 * 375 + 281350)), qPrintable(text));
+        QVERIFY2(text.contains(money(347715)), qPrintable(text));
+        QVERIFY2(text.contains("515 → 575"), qPrintable(text));
+        QVERIFY2(QRegularExpression("HvyFatalisCrmShl \\d+/\\d+").match(text).hasMatch(), qPrintable(text));
+    }
+
+    void weapon_row_opens_the_section() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        card->toggle();
+        QVERIFY(card->weapon_text().isEmpty());
+        open_weapon_section(*card);
+        const QString text = card->weapon_text();
+        QVERIFY2(text.contains("Start: Fire Dragonsword") && text.contains("4 steps") && text.contains(money(281350)), qPrintable(text));
+        card->findChild<QToolButton*>("weapon_toggle")->click();
+        settle();
+        QVERIFY(card->weapon_text().isEmpty());
+    }
+
+    // a click anywhere in the weapon row but its buttons
+    void weapon_row_cells_open_the_section() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        card->toggle();
+        for (const char* name : {"weapon_icon", "weapon_name", "weapon_jewels"}) {
+            auto* cell = card->findChild<QWidget*>(name);
+            QVERIFY2(cell != nullptr, name);
+            QTest::mouseClick(cell, Qt::LeftButton);
+            settle();
+            QVERIFY2(!card->weapon_text().isEmpty(), name);
+            card->findChild<QToolButton*>("weapon_toggle")->click();
+            settle();
+            QVERIFY2(card->weapon_text().isEmpty(), name);
+        }
+    }
+
+    // the armor holds the Fierce Jewels, the weapon the Attack Jewel
+    void weapon_jewel_opens_the_section_its_button_does_not() {
+        const user_data::loaded_game& game = *reference()->game;
+        const user_data::search_conditions conditions(std::vector<std::string>{}, true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        const user_data::saved_set saved({"Fatalis Head Z", "Fatalis Hide Z", "Fatalis Claw Z", "Fatalis Spine Z", "Fatalis Feet Z"}, 1,
+                                         {{"Fierce Jewel", 5}, {"Attack Jewel", 1}}, {}, 0, 0, 0, 0, {});
+        const user_data::resolved_search resolved =
+            user_data::resolve(user_data::saved_search(1, "2026-11-21T12:00:00Z", "Jewel", conditions, {saved}), game.get_data(), game.get_recipes(), game.get_weapons());
+        QCOMPARE(resolved.get_sets().size(), std::size_t{1});
+        QVERIFY(resolved.get_sets().front().has_value());
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::unique_ptr<set_card> card = sketch_card(*resolved.get_sets().front(), &exclusions, &owned);
+        card->toggle();
+        auto* row = card->findChild<QWidget*>("weapon_jewels");
+        QVERIFY(row != nullptr);
+        QLabel* jewel = nullptr;
+        for (QLabel* label : row->findChildren<QLabel*>()) {
+            jewel = label->text() == "Attack Jewel" ? label : jewel;
+        }
+        QVERIFY(jewel != nullptr);
+        auto* leave_out = row->findChild<QToolButton*>();
+        QVERIFY(leave_out != nullptr);
+        QTest::mouseClick(leave_out, Qt::LeftButton);
+        settle();
+        QVERIFY(card->weapon_text().isEmpty());
+        QVERIFY(exclusions.contains(exclusion_kind::decoration, "Attack Jewel"));
+        QTest::mouseClick(jewel, Qt::LeftButton);
+        settle();
+        QVERIFY(!card->weapon_text().isEmpty());
+    }
+
+    // a saved search names a weapon the data no longer has, the row and the list say the same
+    void unknown_weapon_stays_named_in_the_list() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, "No Such Weapon", true, true, &exclusions, &owned);
+        open_weapon_section(card);
+        auto* box = card.findChild<QComboBox*>("weapon_choice");
+        QCOMPARE(box->currentText(), QString("No Such Weapon"));
+        QCOMPARE(card.findChild<QLabel*>("weapon_name")->text(), box->currentText());
+        choose_weapon(card, "Knockout Dragonsword");
+        QCOMPARE(card.findChild<QLabel*>("weapon_name")->text(), QString("Knockout Dragonsword"));
+        box->setCurrentIndex(0);
+        settle();
+        QCOMPARE(card.findChild<QLabel*>("weapon_name")->text(), QString("No Such Weapon"));
+        QCOMPARE(box->currentText(), QString("No Such Weapon"));
+    }
+
+    // a closed section draws nothing, it draws the newest cost when it opens
+    void closed_weapon_section_waits() {
+        QTemporaryDir directory;
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        auto* tree = card->findChild<weapon_tree_view*>();
+        QVERIFY(tree != nullptr);
+        QVERIFY(tree->edge_paths().empty());
+        open_weapon_section(*card);
+        QVERIFY(!tree->edge_paths().empty());
+        QVERIFY2(card->weapon_text().contains("Start: Fire Dragonsword"), qPrintable(card->weapon_text()));
+        auto* toggle = card->findChild<QToolButton*>("weapon_toggle");
+        toggle->click();
+        have_box(*card, "Knockout Dragonsword")->click();
+        settle();
+        toggle->click();
+        settle();
+        QVERIFY2(card->weapon_text().contains("Start: Knockout Dragonsword\nhave*"), qPrintable(card->weapon_text()));
+    }
+
+    void weapon_section_follows_the_table() {
+        QTemporaryDir directory;
+        own_the_sketch_start(directory);
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        auto* way = card->findChild<QComboBox*>("way_weapon");
+        QVERIFY(way != nullptr);
+        way->setCurrentIndex(way->findText("from Bone Blade, forge, 8 steps"));
+        settle();
+        open_weapon_section(*card);
+        QVERIFY2(card->weapon_text().contains("Start: Bone Blade") && card->weapon_text().contains(money(289700)), qPrintable(card->weapon_text()));
+        auto* have = card->findChild<QRadioButton*>("start_have");
+        QVERIFY(have != nullptr);
+        have->click();
+        settle();
+        QVERIFY(std::ranges::contains(owned.get().get_weapons(), std::string("Bone Blade"), &user_data::owned_weapon::get_name));
+        QCOMPARE(card->findChild<QComboBox*>("way_weapon")->currentText(), QString("from Bone Blade, have, 8 steps"));
+    }
+
+    void swap_weapon_changes_the_card() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_weapon_section(*card);
+        auto* box = card->findChild<QComboBox*>("weapon_choice");
+        QVERIFY(box != nullptr);
+        const user_data::loaded_game& game = *reference()->game;
+        for (int index = 0; index < box->count(); index++) {
+            const data_structures::weapon& weapon = user_data::weapon_by_id(game.get_weapons(), box->itemData(index).toInt());
+            QVERIFY2(!weapon.is_ranged() && weapon.get_decoration_slots() >= set->get_weapon_decoration_slots(), qPrintable(box->itemText(index)));
+        }
+        choose_weapon(*card, "Red Dragonsword");
+        const std::optional<data_structures::weapon> red = game.get_weapons().find("Red Dragonsword");
+        QVERIFY(red.has_value());
+        const std::uint64_t price = user_data::cost_of_set(*set, red->get_id(), owned.get(), {}, game.get_armor_costs(false), game.get_weapons(),
+                                                           game.get_decoration_costs()).value()
+                                        .get_weapon_price();
+        QVERIFY2(card->cost_text().contains("weapon " + money(price)), qPrintable(card->cost_text()));
+        QCOMPARE(card->findChild<QLabel*>("weapon_icon")->toolTip(), QString("Red Dragonsword"));
+    }
+
+    void swap_back_forgets_the_way() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        auto* way = card->findChild<QComboBox*>("way_weapon");
+        way->setCurrentIndex(way->findText("from Bone Blade, forge, 8 steps"));
+        settle();
+        open_weapon_section(*card);
+        choose_weapon(*card, "Red Dragonsword");
+        choose_weapon(*card, "Knockout Dragonsword");
+        QCOMPARE(card->findChild<QComboBox*>("way_weapon")->currentText(), QString("from Fire Dragonsword, forge, 3 steps"));
+    }
+
+    void card_without_weapon_gets_one_and_back() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, "", true, true, &exclusions, &owned);
+        card.toggle();
+        const QString before = card.cost_text();
+        QVERIFY2(!before.contains("weapon "), qPrintable(before));
+        open_weapon_section(card);
+        QCOMPARE(card.findChild<QComboBox*>("weapon_choice")->itemText(0), QString("Blademaster"));
+        QVERIFY(card.findChild<QRadioButton*>("start_forge") == nullptr);
+        choose_weapon(card, "Knockout Dragonsword");
+        QVERIFY2(card.cost_text().contains("weapon " + money(281350)), qPrintable(card.cost_text()));
+        choose_weapon(card, "Blademaster");
+        QCOMPARE(card.cost_text(), before);
+        QCOMPARE(card.findChild<QLabel*>("weapon_icon")->toolTip(), QString("Blademaster"));
+    }
+
+    void owned_weapon_section_is_display() {
+        QTemporaryDir directory;
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        QVERIFY(owned.set_weapon(false, "Knockout Dragonsword", true, false));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_weapon_section(*card);
+        QVERIFY2(card->weapon_text().contains("0 steps"), qPrintable(card->weapon_text()));
+        auto* forge = card->findChild<QRadioButton*>("start_forge");
+        QVERIFY(forge == nullptr || !forge->isEnabled());
+    }
+
+    void more_slots_more_free_room() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_weapon_section(*card);
+        const int before = free_slot_total(*card);
+        QVERIFY(before >= 0);
+        const std::vector<data_structures::weapon> three = user_data::swap_weapons(reference()->game->get_weapons(), false, 3);
+        QVERIFY(!three.empty());
+        // the sketch set was searched with no weapon slots, Knockout Dragonsword has one more
+        const std::optional<data_structures::weapon> knockout = reference()->game->get_weapons().find("Knockout Dragonsword");
+        QVERIFY(knockout.has_value());
+        choose_weapon_id(*card, three.front().get_id());
+        QCOMPARE(free_slot_total(*card), before + 3 - knockout->get_decoration_slots());
+    }
+
+    void tree_shows_the_chains() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_weapon_section(*card);
+        for (const std::string name : {"Bone Blade", "Bone", "Fire Dragonsword", "Knockout Dragonsword", "Large Bone"}) {
+            QVERIFY2(tree_node(*card, name) != nullptr, name.c_str());
+        }
+        QVERIFY(tree_node(*card, "Bone")->y() < tree_node(*card, "Large Bone")->y());
+        QCOMPARE(tree_node(*card, "Bone Blade")->y(), tree_node(*card, "Bone")->y());
+        // the tree lies on the card, not on a field of its own
+        auto* scroll = card->findChild<QScrollArea*>("weapon_tree_scroll");
+        QVERIFY(!scroll->widget()->autoFillBackground() && !scroll->viewport()->autoFillBackground());
+    }
+
+    void clicking_a_node_changes_the_start() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        open_weapon_section(*card);
+        click_node(*card, "Bone Blade");
+        QVERIFY2(card->weapon_text().contains("Start: Bone Blade"), qPrintable(card->weapon_text()));
+        QVERIFY2(card->cost_text().contains("weapon " + money(289700)), qPrintable(card->cost_text()));
+        QCOMPARE(card->findChild<QComboBox*>("way_weapon")->currentText(), QString("from Bone Blade, forge, 8 steps"));
+    }
+
+    void clicking_an_upgrade_only_node_keeps_the_way() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_weapon_section(*card);
+        click_node(*card, "Red Dragonsword");
+        QVERIFY2(card->cost_text().contains("weapon " + money(281350)), qPrintable(card->cost_text()));
+        QVERIFY2(card->weapon_text().contains("Start: Red Dragonsword"), qPrintable(card->weapon_text()));
+        const QList<QRadioButton*> buttons = card->findChildren<QRadioButton*>();
+        QCOMPARE(buttons.size(), qsizetype{1});
+        QCOMPARE(buttons.front()->objectName(), QString("start_have"));
+        QVERIFY(!buttons.front()->isChecked());
+        // the way the card counts stays under its own name
+        const QString text = card->weapon_text();
+        QVERIFY2(text.contains("Way: from Fire Dragonsword, forge\nforge Fire Dragonsword"), qPrintable(text));
+        QVERIFY2(text.contains("4 steps  " + money(281350)), qPrintable(text));
+        QVERIFY2(text.contains("Materials "), qPrintable(text));
+    }
+
+    void have_on_a_node_writes_owned() {
+        QTemporaryDir directory;
+        own_the_sketch_start(directory);
+        owned_state owned;
+        owned_page page(&owned);
+        open_owned_page(page, directory);
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        open_weapon_section(*card);
+        click_node(*card, "Red Dragonsword");
+        card->findChild<QRadioButton*>("start_have")->click();
+        settle();
+        QVERIFY(std::ranges::contains(owned.get().get_weapons(), std::string("Red Dragonsword"), &user_data::owned_weapon::get_name));
+        QCOMPARE(card->findChild<QComboBox*>("way_weapon")->currentText(), QString("from Red Dragonsword, have, 2 steps"));
+        QVERIFY(owned_names(page, 3).contains("Red Dragonsword"));
+    }
+
+    void have_without_user_file_changes_nothing() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        open_weapon_section(*card);
+        click_node(*card, "Red Dragonsword");
+        card->findChild<QRadioButton*>("start_have")->click();
+        settle();
+        QCOMPARE(card->findChild<QComboBox*>("way_weapon")->currentText(), QString("from Fire Dragonsword, forge, 3 steps"));
+        QVERIFY(owned.get().get_weapons().empty());
+    }
+
+    // no way reaches Ancient Blade, having Rusted Great Sword gives it one
+    void have_on_a_pathless_node_gives_a_way() {
+        QTemporaryDir directory;
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        open_weapon_section(*card);
+        const std::optional<data_structures::weapon> ancient = reference()->game->get_weapons().find("Ancient Blade");
+        QVERIFY(ancient.has_value());
+        choose_weapon_id(*card, ancient->get_id());
+        QVERIFY2(card->weapon_text().contains("Cost unknown"), qPrintable(card->weapon_text()));
+        click_node(*card, "Rusted Great Sword");
+        QVERIFY2(card->weapon_text().contains("Start: Rusted Great Sword"), qPrintable(card->weapon_text()));
+        QVERIFY2(card->weapon_text().contains("Cost unknown"), qPrintable(card->weapon_text()));
+        const QList<QRadioButton*> buttons = card->findChildren<QRadioButton*>();
+        QCOMPARE(buttons.size(), qsizetype{1});
+        QCOMPARE(buttons.front()->objectName(), QString("start_have"));
+        QVERIFY(!buttons.front()->isChecked());
+        buttons.front()->click();
+        settle();
+        QVERIFY(std::ranges::contains(owned.get().get_weapons(), std::string("Rusted Great Sword"), &user_data::owned_weapon::get_name));
+        QVERIFY2(card->weapon_text().contains("Start: Rusted Great Sword\nhave*"), qPrintable(card->weapon_text()));
+        QVERIFY2(card->weapon_text().contains("2 steps  " + money(42500)), qPrintable(card->weapon_text()));
+        // the only way is a label, not a choice
+        QVERIFY(card->findChild<QComboBox*>("way_weapon") == nullptr);
+        QVERIFY2(card->cost_text().contains("| Ancient Blade | from Rusted Great Sword, have, 2 steps | " + money(42500)), qPrintable(card->cost_text()));
+    }
+
+    // the target of a tree takes the good colour, the start the highlight of the palette
+    void tree_marks_take_role_colours() {
+        const QPalette before = QApplication::palette();
+        const auto restore = qScopeGuard([&before] { QApplication::setPalette(before); });
+        const QPalette palette = low_contrast_dark_palette();
+        QApplication::setPalette(palette);
+        const data_structures::weapon_tree& weapons = reference()->game->get_weapons();
+        const data_structures::weapon ancient = weapons.find("Ancient Blade").value();
+        const data_structures::weapon rusted = weapons.find("Rusted Great Sword").value();
+        weapon_tree_view view(reference()->game, reference()->icons);
+        view.show_tree(user_data::layout_chains(weapons.chains_to(ancient.get_id())), rusted.get_id(), {}, {});
+        const auto* target = view.findChild<QFrame*>(QString("weapon_node_%1").arg(ancient.get_id()));
+        const auto* start = view.findChild<QFrame*>(QString("weapon_node_%1").arg(rusted.get_id()));
+        QVERIFY2(target->styleSheet().contains(good_colour(palette).name()), qPrintable(target->styleSheet()));
+        QVERIFY2(start->styleSheet().contains(highlight_colour(palette).name()), qPrintable(start->styleSheet()));
+    }
+
+    // the window refreshes itself; result_summary shows the search time, so the sets and the form are compared
+    void window_matches_after_a_palette_change() {
+        const QPalette before = QApplication::palette();
+        const auto restore = qScopeGuard([&before] { QApplication::setPalette(before); });
+        const auto searched = [](main_window& window) {
+            window.resize(1400, 900);
+            window.show();
+            window.start_search(user_data::search_conditions({"Guts"}, true, true, 3, "", data_structures::exclusions(), 1000, 100));
+            QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "stop_button")->isHidden(), 30000);
+            const QList<set_card*> cards = window.findChildren<set_card*>();
+            QVERIFY(!cards.isEmpty());
+            cards.front()->toggle();
+            QTest::mouseClick(diagram_node(window, ""), Qt::LeftButton);
+            // the open card settles its layout later, under load only after the first picture; at the end the list scrolls
+            const QScrollBar* bar = child<results_view>(window, "results")->findChild<QScrollArea*>()->verticalScrollBar();
+            QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible(), 10000);
+            QCoreApplication::processEvents();
+        };
+        QApplication::setPalette(picture_palette(true));
+        QTemporaryDir fresh_directory;
+        QSettings fresh_settings(fresh_directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window fresh(copied_game_data(fresh_directory), fresh_settings);
+        searched(fresh);
+        const QImage fresh_sets = child<results_view>(fresh, "results")->grab().toImage();
+        const QImage fresh_form = child<search_form>(fresh, "search_form")->grab().toImage();
+        fresh.hide();
+        QApplication::setPalette(picture_palette(false));
+        QTemporaryDir switched_directory;
+        QSettings switched_settings(switched_directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window switched(copied_game_data(switched_directory), switched_settings);
+        searched(switched);
+        QApplication::setPalette(picture_palette(true));
+        QCoreApplication::processEvents();
+        QCOMPARE(child<results_view>(switched, "results")->grab().toImage(), fresh_sets);
+        QCOMPARE(child<search_form>(switched, "search_form")->grab().toImage(), fresh_form);
+        QCOMPARE(child<QLabel>(switched, "result_summary")->palette().color(QPalette::WindowText), muted_colour(picture_palette(true)));
+    }
+
+    void weapon_tree_follows_a_palette_change() {
+        const data_structures::weapon_tree& weapons = reference()->game->get_weapons();
+        const data_structures::weapon ancient = weapons.find("Ancient Blade").value();
+        const data_structures::weapon rusted = weapons.find("Rusted Great Sword").value();
+        const auto [switched, fresh] = switched_and_fresh(
+            [&] {
+                auto view = std::make_unique<weapon_tree_view>(reference()->game, reference()->icons);
+                view->show_tree(user_data::layout_chains(weapons.chains_to(ancient.get_id())), rusted.get_id(), {}, {});
+                return view;
+            },
+            picture_palette(false), low_contrast_dark_palette());
+        QCOMPARE(switched, fresh);
+    }
+
+    void cards_follow_a_palette_change() {
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        QTemporaryDir directory;
+        goal_state goals;
+        const user_data::resolved_goal goal = sketch_goal(directory, goals);
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        const data_structures::armor_set& goal_set = *goal.get_set();
+        for (const auto& piece : {goal_set.get_helmet(), goal_set.get_plate(), goal_set.get_gauntlets(), goal_set.get_waist(), goal_set.get_leggings()}) {
+            QVERIFY(owned.set_armor(std::to_underlying(piece->get_type()) + 1, piece->get_name(), true));
+        }
+        QVERIFY(owned.write([](user_data::owned_records& store) { store.set_decoration("Fierce Jewel", 5, 0); }));
+        saved_search_state searches;
+        searches.set_file(searches_file(directory, {{"2026-11-21T10:00:00Z", "Only", 1}}));
+        exclusion_list exclusions;
+        const auto goal_column = [&] {
+            auto column = std::make_unique<card_column>();
+            auto* layout = new QVBoxLayout(column.get());
+            layout->setAlignment(Qt::AlignTop);
+            layout->addWidget(new goal_card(goal, reference()->game, reference()->icons, &owned, &goals, column.get()));
+            return column;
+        };
+        {
+            // Done comes to a card already shown
+            const std::unique_ptr<card_column> column = goal_column();
+            const auto* progress = child<QLabel>(*column, "goal_progress");
+            QVERIFY(progress->palette().color(QPalette::WindowText).name() != good_colour(QApplication::palette()).name());
+            QVERIFY(owned.set_weapon(false, "Knockout Dragonsword", true, false));
+            settle();
+            QCOMPARE(progress->text(), QString("Done"));
+            QCOMPARE(progress->palette().color(QPalette::WindowText).name(), good_colour(QApplication::palette()).name());
+        }
+        for (const QPalette& to : {picture_palette(true), low_contrast_dark_palette()}) {
+            const auto [sketch_switched, sketch_fresh] = switched_and_fresh(
+                [&] {
+                    auto column = std::make_unique<card_column>();
+                    auto* layout = new QVBoxLayout(column.get());
+                    layout->setAlignment(Qt::AlignTop);
+                    found_card* card = sketch_card(*set, &exclusions, &owned).release();
+                    card->setParent(column.get());
+                    layout->addWidget(card);
+                    card->toggle();
+                    return column;
+                },
+                picture_palette(false), to, QSize(980, 1400));
+            QCOMPARE(sketch_switched, sketch_fresh);
+            const auto [goal_switched, goal_fresh] = switched_and_fresh(goal_column, picture_palette(false), to);
+            QCOMPARE(goal_switched, goal_fresh);
+            const auto [search_switched, search_fresh] = switched_and_fresh(
+                [&searches] {
+                    auto page = std::make_unique<saved_searches_page>(&searches);
+                    page->cards().front()->toggle();
+                    return page;
+                },
+                picture_palette(false), to);
+            QCOMPARE(search_switched, search_fresh);
+        }
+    }
+
+    void empty_states_follow_a_palette_change() {
+        QTemporaryDir directory;
+        saved_search_state searches;
+        searches.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const auto [results_switched, results_fresh] = switched_and_fresh(
+            [&exclusions] {
+                auto view = std::make_unique<results_view>(&exclusions);
+                view->set_icons(reference()->icons);
+                return view;
+            },
+            picture_palette(false), picture_palette(true));
+        QCOMPARE(results_switched, results_fresh);
+        const auto [extra_switched, extra_fresh] = switched_and_fresh(
+            [] {
+                auto page = std::make_unique<extra_skills_page>();
+                page->set_icons(reference()->icons);
+                return page;
+            },
+            picture_palette(false), picture_palette(true));
+        QCOMPARE(extra_switched, extra_fresh);
+        const auto [searches_switched, searches_fresh] = switched_and_fresh(
+            [&searches] {
+                auto page = std::make_unique<saved_searches_page>(&searches);
+                page->set_game(reference()->game, reference()->icons);
+                return page;
+            },
+            picture_palette(false), picture_palette(true));
+        QCOMPARE(searches_switched, searches_fresh);
+    }
+
+    void penalty_chip_has_a_mark() {
+        const reference_search* search = penalty_search();
+        exclusion_list exclusions;
+        const auto with_penalty = std::ranges::find_if(search->sets, [search](const data_structures::armor_set& set) {
+            return !user_data::overview_of(set, search->conditions.wanted_thresholds()).get_penalties().empty();
+        });
+        QVERIFY(with_penalty != search->sets.end());
+        const auto card = card_of(*search, *with_penalty, &exclusions);
+        int marked = 0;
+        for (const QLabel* label : card->findChildren<QLabel*>()) {
+            if (label->property("chip").toString() == "penalty") {
+                QVERIFY2(label->text().startsWith(QString::fromUtf8("▼ ")), qPrintable(label->text()));
+                marked++;
+            }
+        }
+        QVERIFY(marked > 0);
+        QVERIFY2(!card->header_text().contains(QString::fromUtf8("▼")), qPrintable(card->header_text()));
+    }
+
+    void weapon_tree_marks_start_and_goal() {
+        const data_structures::weapon_tree& weapons = reference()->game->get_weapons();
+        const data_structures::weapon ancient = weapons.find("Ancient Blade").value();
+        const data_structures::weapon rusted = weapons.find("Rusted Great Sword").value();
+        weapon_tree_view view(reference()->game, reference()->icons);
+        view.show_tree(user_data::layout_chains(weapons.chains_to(ancient.get_id())), rusted.get_id(), {}, {});
+        const QList<QLabel*> marks = view.findChildren<QLabel*>("node_mark");
+        QCOMPARE(marks.size(), 2);
+        const auto* target = view.findChild<QFrame*>(QString("weapon_node_%1").arg(ancient.get_id()));
+        const auto* start = view.findChild<QFrame*>(QString("weapon_node_%1").arg(rusted.get_id()));
+        QCOMPARE(child<QLabel>(*start, "node_mark")->text(), QString("Start"));
+        QCOMPARE(child<QLabel>(*target, "node_mark")->text(), QString("Goal"));
+    }
+
+    // a line between two levels further apart goes around the nodes between them
+    void tree_lines_avoid_nodes_in_every_tree() {
+        const data_structures::weapon_tree& weapons = reference()->game->get_weapons();
+        weapon_tree_view view(reference()->game, reference()->icons);
+        int crossings = 0;
+        QStringList seen;
+        for (const data_structures::weapon& weapon : weapons.get_weapons()) {
+            const user_data::weapon_tree_layout layout = user_data::layout_chains(weapons.chains_to(weapon.get_id()));
+            view.show_tree(layout, -1, {}, {});
+            const std::vector<std::pair<std::pair<int, int>, QPainterPath>> lines = view.edge_paths();
+            QCOMPARE(lines.size(), layout.get_edges().size());
+            for (const auto& [edge, path] : lines) {
+                for (int index = 1; index < path.elementCount(); index++) {
+                    const QRectF segment = QRectF(QPointF(path.elementAt(index - 1)), QPointF(path.elementAt(index))).normalized().adjusted(-0.5, -0.5, 0.5, 0.5);
+                    for (const user_data::weapon_tree_node& node : layout.get_nodes()) {
+                        const auto* frame = view.findChild<QFrame*>(QString("weapon_node_%1").arg(node.get_weapon_id()));
+                        if (node.get_weapon_id() != edge.first && node.get_weapon_id() != edge.second && frame != nullptr
+                            && segment.intersects(QRectF(frame->geometry()))) {
+                            crossings++;
+                            if (seen.size() < 5) {
+                                seen.append(QString::fromStdString(weapon.get_name()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        QVERIFY2(crossings == 0, qPrintable(QString::number(crossings) + " " + seen.join(", ")));
+    }
+
+    void wide_tree_scrolls() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::optional<data_structures::weapon> pincer = reference()->game->get_weapons().find("Violet Pincer");
+        QVERIFY(pincer.has_value());
+        found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, "Violet Pincer", !pincer->is_ranged(), true, &exclusions, &owned);
+        // narrow enough that the three nodes do not fit
+        card.resize(360, 600);
+        card.show();
+        QElapsedTimer timer;
+        timer.start();
+        card.toggle();
+        card.findChild<QToolButton*>("weapon_toggle")->click();
+        settle();
+        QVERIFY2(timer.elapsed() <= 200, qPrintable(QString::number(timer.elapsed())));
+        auto* scroll = card.findChild<QScrollArea*>("weapon_tree_scroll");
+        QVERIFY(scroll != nullptr);
+        QCOMPARE(scroll->verticalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
+        QVERIFY2(scroll->widget()->width() > scroll->viewport()->width(),
+                 qPrintable(QString("%1 %2 %3").arg(scroll->widget()->width()).arg(scroll->viewport()->width()).arg(card.width())));
+        QVERIFY(scroll->horizontalScrollBar()->isVisible());
+        // the bar lies below the tree, not over it
+        QCOMPARE(scroll->viewport()->height(), scroll->widget()->height());
+    }
+
+    // with room on the card the whole tree shows, also after the weapon changes
+    void tree_fits_a_wide_card() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        card->resize(980, 1000);
+        card->show();
+        open_weapon_section(*card);
+        auto* scroll = card->findChild<QScrollArea*>("weapon_tree_scroll");
+        QVERIFY(scroll != nullptr);
+        QVERIFY2(scroll->viewport()->width() >= scroll->widget()->width(),
+                 qPrintable(QString("%1 %2").arg(scroll->viewport()->width()).arg(scroll->widget()->width())));
+        QVERIFY(!scroll->horizontalScrollBar()->isVisible());
+        choose_weapon(*card, "Violet Pincer");
+        QVERIFY2(scroll->viewport()->width() >= scroll->widget()->width(),
+                 qPrintable(QString("%1 %2").arg(scroll->viewport()->width()).arg(scroll->widget()->width())));
+        QVERIFY(!scroll->horizontalScrollBar()->isVisible());
+    }
+
+    void card_shows_bowgun_mod_in_table() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card plain(*set, reference()->game, reference()->icons, std::vector<std::string>{}, "", false, true, &exclusions, &owned);
+        plain.toggle();
+        const QRegularExpression upgrade("Upgrade ([^ ]+)  defence");
+        const QString without = upgrade.match(plain.cost_text()).captured(1);
+        found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, "Bone Shooter", false, true, &exclusions, &owned);
+        open_cost_table(card);
+        QVERIFY2(card.cost_text().contains("Mod 1 → 5 | " + money(3920) + " | –"), qPrintable(card.cost_text()));
+        QVERIFY(!without.isEmpty());
+        QVERIFY2(card.cost_text().contains("Upgrade " + money(347715 + 3920)) && without == money(347715), qPrintable(card.cost_text()));
+    }
+
+    void bowgun_mod_defaults_to_the_top() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, "Bone Shooter", false, true, &exclusions, &owned);
+        open_weapon_section(card);
+        auto* target = card.findChild<QComboBox*>("mod_target");
+        QVERIFY(target != nullptr);
+        QCOMPARE(target->currentText(), QString("Mod 5"));
+        QCOMPARE(target->itemText(0), QString("Mod 1"));
+        QCOMPARE(card.findChild<QLabel*>("mod_price")->text(), money(3920));
+    }
+
+    void bowgun_mod_choice_changes_upgrade() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, "Bone Shooter", false, true, &exclusions, &owned);
+        open_weapon_section(card);
+        const qulonglong before = upgrade_of(card);
+        QVERIFY(before > 0);
+        auto* target = card.findChild<QComboBox*>("mod_target");
+        target->setCurrentIndex(target->findText("Mod 2"));
+        settle();
+        QCOMPARE(card.findChild<QLabel*>("mod_price")->text(), money(280));
+        QCOMPARE(card.findChild<QComboBox*>("mod_target")->currentText(), QString("Mod 2"));
+        QCOMPARE(before - upgrade_of(card), qulonglong{3640});
+        QVERIFY(mod_box(card, data_structures::bowgun_attachment::shield) != nullptr);
+        mod_box(card, data_structures::bowgun_attachment::shield)->click();
+        settle();
+        QCOMPARE(card.findChild<QLabel*>("mod_price")->text(), money(280 + 420));
+        QVERIFY(mod_box(card, data_structures::bowgun_attachment::shield)->isChecked());
+        mod_box(card, data_structures::bowgun_attachment::power_barrel)->click();
+        settle();
+        QVERIFY(mod_box(card, data_structures::bowgun_attachment::power_barrel)->isChecked());
+        QVERIFY(!mod_box(card, data_structures::bowgun_attachment::shield)->isChecked());
+        QCOMPARE(card.findChild<QComboBox*>("mod_target")->currentText(), QString("Mod 2"));
+    }
+
+    void owned_bowgun_starts_at_its_state() {
+        QTemporaryDir directory;
+        {
+            user_data::owned_records store = user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3")));
+            store.set_weapon(true, "Shooter's Barrel", std::optional(std::optional(data_structures::bowgun_state(1, {data_structures::bowgun_attachment::long_barrel}))));
+        }
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, "Shooter's Barrel", false, true, &exclusions, &owned);
+        open_weapon_section(card);
+        auto* target = card.findChild<QComboBox*>("mod_target");
+        QVERIFY(target != nullptr);
+        QStringList items;
+        for (int index = 0; index < target->count(); index++) {
+            items.append(target->itemText(index));
+        }
+        QCOMPARE(items, (QStringList{"Mod 2", "Mod 3", "Mod 4", "Mod 5"}));
+        QCOMPARE(target->currentText(), QString("Mod 5"));
+        QVERIFY(mod_box(card, data_structures::bowgun_attachment::long_barrel)->isChecked());
+        QCOMPARE(card.findChild<QLabel*>("mod_price")->text(), money(2340));
+    }
+
+    void card_way_choice_changes_cost() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        auto* way = card->findChild<QComboBox*>("way_weapon");
+        QVERIFY(way != nullptr);
+        QCOMPARE(way->currentText(), QString("from Fire Dragonsword, forge, 3 steps"));
+        // the two chains of the weapon meet, a way above the meeting is listed once
+        QStringList ways;
+        for (int index = 0; index < way->count(); index++) {
+            ways.append(way->itemText(index));
+        }
+        QCOMPARE(ways.count("from Fire Dragonsword, forge, 3 steps"), 1);
+        QCOMPARE(ways.removeDuplicates(), 0);
+        const int bone = way->findText("from Bone Blade, forge, 8 steps");
+        QVERIFY(bone >= 0);
+        way->setCurrentIndex(bone);
+        settle();
+        QCOMPARE(card->findChildren<QComboBox*>("way_weapon").size(), qsizetype{1});
+        QVERIFY2(card->cost_text().contains("weapon " + money(289700)), qPrintable(card->cost_text()));
+        auto* again = card->findChild<QComboBox*>("way_weapon");
+        QVERIFY(again != nullptr);
+        QCOMPARE(again->currentText(), QString("from Bone Blade, forge, 8 steps"));
+    }
+
+    // the Have box of a card is the box of the Owned tab
+    void card_have_reaches_owned_page() {
+        QTemporaryDir directory;
+        own_the_sketch_start(directory);
+        owned_state owned;
+        owned_page page(&owned);
+        open_owned_page(page, directory);
+        QCOMPARE(owned_names(page, 2), QStringList{"Fatalis Head Z"});
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        const auto have_box = [&](const QString& name) -> QCheckBox* {
+            for (QCheckBox* box : card->findChildren<QCheckBox*>()) {
+                if (box->accessibleName() == "Have " + name) {
+                    return box;
+                }
+            }
+            return nullptr;
+        };
+        QVERIFY(have_box("Fatalis Head Z") != nullptr && have_box("Fatalis Head Z")->isChecked());
+        QCheckBox* hide = have_box("Fatalis Hide Z");
+        QVERIFY(hide != nullptr && !hide->isChecked());
+        hide->click();
+        settle();
+        QCOMPARE(card->findChildren<QCheckBox*>().size(), qsizetype{6});
+        QVERIFY2(card->cost_text().contains("pieces " + money(222220 - 55555)), qPrintable(card->cost_text()));
+        QStringList shown = owned_names(page, 2);
+        shown.sort();
+        QCOMPARE(shown, (QStringList{"Fatalis Head Z", "Fatalis Hide Z"}));
+        QVERIFY(have_box("Fatalis Hide Z") != nullptr && have_box("Fatalis Hide Z")->isChecked());
+    }
+
+    // without a user file the box cannot hold and goes back
+    void card_have_without_file_goes_back() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        have_box(*card, "Fatalis Hide Z")->click();
+        settle();
+        QVERIFY(have_box(*card, "Fatalis Hide Z") != nullptr && !have_box(*card, "Fatalis Hide Z")->isChecked());
+        QVERIFY(card->cost_text().contains("pieces " + money(277775)));
+    }
+
+    // a piece the costs do not know leaves the card open and says so
+    void card_cost_of_unknown_piece() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> sketch = sketch_set();
+        QVERIFY(sketch.has_value());
+        const auto unknown = std::make_shared<data_structures::armor_piece>(999999, 1, "No Such Helm", 10, 0, 0, 0, 0, 0, 0, std::map<int, int>{});
+        const data_structures::armor_set set(unknown, sketch->get_plate(), sketch->get_gauntlets(), sketch->get_waist(), sketch->get_leggings(), 0, 1);
+        const std::unique_ptr<set_card> card = sketch_card(set, &exclusions, &owned);
+        card->toggle();
+        QCOMPARE(card->cost_text(), QString("Cost unknown"));
+    }
+
+    // level, price and defence of an upgrade each in a column of their own
+    void cost_table_upgrade_columns() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        const auto* table = card->findChild<cost_table*>("cost_table");
+        QVERIFY(table != nullptr);
+        const auto* grid = qobject_cast<QGridLayout*>(table->layout());
+        const auto text_at = [grid](const int row, const int column) {
+            const QLayoutItem* item = grid->itemAtPosition(row, column);
+            const auto* label = item != nullptr ? qobject_cast<QLabel*>(item->widget()) : nullptr;
+            return label != nullptr ? label->text() : QString();
+        };
+        QCOMPARE(text_at(0, 5), QString("Level"));
+        QCOMPARE(text_at(0, 6), QString("Price"));
+        QCOMPARE(text_at(0, 7), QString("Defence"));
+        int found = -1;
+        for (int row = 1; row < grid->rowCount(); row++) {
+            found = text_at(row, 1) == "Fatalis Hide Z" ? row : found;
+        }
+        QVERIFY(found > 0);
+        const QString level = text_at(found, 5);
+        const QString price = text_at(found, 6);
+        const QString defence = text_at(found, 7);
+        QVERIFY2(QRegularExpression("^0 → \\d+$").match(level).hasMatch(), qPrintable(level));
+        QVERIFY2(price.endsWith("z") && price != "–", qPrintable(price));
+        QVERIFY2(QRegularExpression("^\\d+ → \\d+$").match(defence).hasMatch(), qPrintable(defence));
+        QVERIFY(qobject_cast<QLabel*>(grid->itemAtPosition(found, 6)->widget())->alignment() & Qt::AlignRight);
+        const auto line = std::ranges::find_if(table->text_lines(), [](const QString& text) { return text.contains("Fatalis Hide Z"); });
+        QVERIFY(line != table->text_lines().end());
+        QVERIFY2(line->endsWith(level + " | " + price + " | " + defence), qPrintable(*line));
+    }
+
+    // a tick in the table would count the need of one row only; the level shows in Level
+    void cost_table_marks_only_the_sum() {
+        QTemporaryDir directory;
+        own_the_sketch_start(directory);
+        user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3"))).set_material("HrdFatlisCrmHorn", 10);
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        const QStringList lines = card->cost_text().split('\n');
+        QVERIFY2(QRegularExpression("HrdFatlisCrmHorn 10/\\d+ ✓").match(lines.join('\n')).hasMatch(), qPrintable(card->cost_text()));
+        int rows = 0;
+        for (const QString& line : lines) {
+            if (line.contains(" | ")) {
+                rows++;
+                QVERIFY2(!line.contains("✓"), qPrintable(line));
+            }
+            if (line.contains("Fatalis Hide Z") || line.contains("Fatalis Head Z")) {
+                QVERIFY2(QRegularExpression("\\| 0 → \\d+ \\| ").match(line).hasMatch(), qPrintable(line));
+            }
+        }
+        QCOMPARE(rows, 7);
+    }
+
+    // each material of a row on its own line with its icon, no tick, a rule between the rows
+    void cost_table_lists_materials() {
+        QTemporaryDir directory;
+        own_the_sketch_start(directory);
+        // enough for the set, the summary ticks it and the rows do not
+        user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3"))).set_material("HrdFatlisCrmHorn", 10);
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        card->resize(1400, 900);
+        card->show();
+        QCoreApplication::processEvents();
+        const auto* table = card->findChild<QWidget*>("cost_table");
+        QVERIFY(table != nullptr);
+        const QList<QWidget*> cells = table->findChildren<QWidget*>("row_materials");
+        QCOMPARE(cells.size(), 7);
+        QCOMPARE(table->findChildren<QFrame*>("cost_table_rule").size(), 6);
+        const auto* section = card->findChild<cost_section*>("cost_section");
+        QVERIFY(section != nullptr && section->get_cost().has_value());
+        const std::vector<user_data::cost_row>& rows = section->get_cost()->get_rows();
+        QCOMPARE(rows.size(), std::size_t(7));
+        int listed = 0;
+        for (qsizetype line = 0; line < cells.size(); line++) {
+            const QWidget* cell = cells.at(line);
+            const std::vector<user_data::material_need>& needs = rows.at(static_cast<std::size_t>(line)).get_materials();
+            const auto looks = std::ranges::count_if(needs, [](const user_data::material_need& need) { return reference()->game->item_look(need.get_item_id()).has_value(); });
+            QList<QLabel*> texts;
+            int icons = 0;
+            for (QLabel* label : cell->findChildren<QLabel*>()) {
+                if (dynamic_cast<ratio_label*>(label) != nullptr) {
+                    icons++;
+                }
+                else {
+                    texts.append(label);
+                }
+            }
+            if (texts.size() == 1 && texts.front()->text() == "–") {
+                QCOMPARE(texts.front()->property("muted").toBool(), true);
+                continue;
+            }
+            QCOMPARE(texts.size(), static_cast<qsizetype>(needs.size()));
+            QCOMPARE(icons, static_cast<int>(looks));
+            for (qsizetype index = 0; index < texts.size(); index++) {
+                QVERIFY2(QRegularExpression("^.+ \\d+/\\d+$").match(texts.at(index)->text()).hasMatch(), qPrintable(texts.at(index)->text()));
+                QVERIFY(!texts.at(index)->property("covered").toBool());
+                if (index > 0) {
+                    QVERIFY(texts.at(index)->mapTo(cell, QPoint()).y() > texts.at(index - 1)->mapTo(cell, QPoint()).y());
+                }
+            }
+            listed += static_cast<int>(texts.size());
+        }
+        QVERIFY(listed >= 10);
+    }
+
+    // in a row the first line of every cell shares one middle, the combo box of Way included, and a row without materials is one line high
+    void cost_table_rows_line_up() {
+        QTemporaryDir directory;
+        own_the_sketch_start(directory);
+        owned_state some;
+        some.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state nothing;
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        int combos = 0;
+        int empty = 0;
+        for (owned_state* owned : {&nothing, &some}) {
+            const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, owned);
+            open_cost_table(*card);
+            card->resize(1400, 900);
+            card->show();
+            QCoreApplication::processEvents();
+            auto* table = card->findChild<QWidget*>("cost_table");
+            QVERIFY(table != nullptr);
+            auto* grid = qobject_cast<QGridLayout*>(table->layout());
+            QVERIFY(grid != nullptr);
+            for (int line = 1; line < grid->rowCount(); line++) {
+                QLayoutItem* materials_item = grid->itemAtPosition(line, 4);
+                if (materials_item == nullptr || materials_item->widget() == nullptr || materials_item->widget()->objectName() != "row_materials") {
+                    continue;
+                }
+                const QWidget* materials = materials_item->widget();
+                const QWidget* name = grid->itemAtPosition(line, 1)->widget();
+                const QWidget* first = materials->layout()->itemAt(0)->widget();
+                const int middle = name->geometry().center().y();
+                QCOMPARE(name->y(), materials->y());
+                for (const QWidget* other : {grid->itemAtPosition(line, 0)->widget(), grid->itemAtPosition(line, 2)->widget(), grid->itemAtPosition(line, 3)->widget(),
+                                             grid->itemAtPosition(line, 5)->widget()}) {
+                    QVERIFY2(std::abs(other->geometry().center().y() - middle) <= 1, qPrintable(QString("%1 in line %2").arg(other->metaObject()->className()).arg(line)));
+                    if (const auto* label = qobject_cast<const QLabel*>(other)) {
+                        QVERIFY2(label->alignment() & Qt::AlignVCenter, qPrintable(label->text()));
+                    }
+                }
+                QVERIFY2(std::abs(first->mapTo(table, first->rect().center()).y() - middle) <= 1, qPrintable(QString("materials in line %1").arg(line)));
+                if (qobject_cast<const QComboBox*>(grid->itemAtPosition(line, 2)->widget()) != nullptr) {
+                    combos++;
+                }
+                if (materials->findChildren<QLabel*>().size() == 1 && materials->findChild<QLabel*>()->text() == "–") {
+                    QCOMPARE(materials->height(), name->height());
+                    empty++;
+                }
+            }
+        }
+        QVERIFY(combos > 0);
+        QVERIFY(empty > 0);
+    }
+
+    void folded_card_has_no_cost() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        QVERIFY(card->cost_text().isEmpty());
+        card->toggle();
+        QVERIFY(!card->cost_text().isEmpty());
+        card->toggle();
+        QVERIFY(card->cost_text().isEmpty());
+    }
+
+    // an owned change on a hidden body is drawn when it opens again
+    void set_body_catches_up_when_opened() {
+        QTemporaryDir directory;
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const card_set content(*set, {}, "Knockout Dragonsword", true, true, reference()->game->get_weapons().find("Knockout Dragonsword")->get_id(), {});
+        set_body body(content, reference()->game, reference()->icons, nullptr, &owned, nullptr, nullptr);
+        body.hide();
+        QVERIFY2(body.cost_text().contains("pieces " + money(277775)), qPrintable(body.cost_text()));
+        QVERIFY(owned.set_armor(std::to_underlying(set->get_plate()->get_type()) + 1, "Fatalis Hide Z", true));
+        settle();
+        QVERIFY2(body.cost_text().contains("pieces " + money(277775)), qPrintable(body.cost_text()));
+        body.show();
+        body.catch_up();
+        settle();
+        QVERIFY2(body.cost_text().contains("pieces " + money(222220)), qPrintable(body.cost_text()));
+    }
+
+    // a check or a removal moves no list and changes no height
+    void leave_out_lists_keep_their_place() {
+        const reference_search* found = reference();
+        exclusion_list exclusions;
+        leave_out_page page(&exclusions);
+        page.set_choices(user_data::choices_of(*found->game));
+        page.resize(900, 600);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        const auto* picker = child<exclusion_picker>(page, "excluded_pieces");
+        auto* names = child<QListWidget>(*picker, "names");
+        auto* left_out = child<QListWidget>(*picker, "left_out");
+        const auto* tabs = child<QTabWidget>(page, "leave_out_kinds");
+        // the left out list and its empty state share one place
+        const QWidget* left_out_place = left_out->parentWidget();
+        const QRect names_at = names->geometry();
+        const QRect left_out_at = left_out_place->geometry();
+        const QRect tabs_at = tabs->geometry();
+        const auto in_place = [&] {
+            QApplication::processEvents();
+            return names->geometry() == names_at && left_out_place->geometry() == left_out_at && left_out->geometry() == left_out_place->rect() &&
+                   tabs->geometry() == tabs_at;
+        };
+        for (int row = 0; row < 5; row++) {
+            names->item(row)->setCheckState(Qt::Checked);
+            QVERIFY(in_place());
+        }
+        QCOMPARE(exclusions.names(exclusion_kind::piece).size(), std::size_t(5));
+        for (int removed = 0; removed < 2; removed++) {
+            QTest::mouseClick(left_out->viewport(), Qt::LeftButton, {}, left_out->visualItemRect(left_out->item(0)).center());
+            QVERIFY(in_place());
+        }
+        QCOMPARE(exclusions.names(exclusion_kind::piece).size(), std::size_t(3));
+    }
+
+    void reset_returns_the_default_leave_out() {
+        exclusion_list exclusions;
+        leave_out_page page(&exclusions);
+        page.set_choices(made_up_choices());
+        auto* reset = child<QPushButton>(page, "reset_leave_out");
+        QCOMPARE(reset->text(), QString("Reset"));
+        // Reset shares the corner with the history
+        QVERIFY(child<QTabWidget>(page, "leave_out_kinds")->cornerWidget(Qt::TopRightCorner)->isAncestorOf(reset));
+        exclusions.toggle(exclusion_kind::piece, "Helm A");
+        exclusions.toggle(exclusion_kind::decoration, "Guts Jewel");
+        exclusions.toggle(exclusion_kind::material, "Bone");
+        QVERIFY(reset->isEnabled());
+        reset->click();
+        QVERIFY(exclusions.names(exclusion_kind::piece) == std::vector<std::string>({"Mail A"}));
+        QVERIFY(exclusions.names(exclusion_kind::decoration).empty());
+        QVERIFY(exclusions.names(exclusion_kind::material).empty());
+        QVERIFY(!reset->isEnabled());
+        exclusions.toggle(exclusion_kind::piece, "Mail A");
+        QVERIFY(reset->isEnabled());
+        exclusions.toggle(exclusion_kind::piece, "Mail A");
+        QVERIFY(!reset->isEnabled());
+        exclusions.toggle(exclusion_kind::piece, "Helm A");
+        exclusions.set_locked(true);
+        QVERIFY(!reset->isEnabled());
+    }
+
+    void reset_is_written_as_the_current_search() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        {
+            main_window window(files, settings);
+            auto* exclusions = child<exclusion_list>(window, "exclusions");
+            exclusions->toggle(exclusion_kind::piece, "Blast Piercing");
+            exclusions->toggle(exclusion_kind::material, "Iron Ore");
+            child<QPushButton>(window, "reset_leave_out")->click();
+        }
+        const main_window again(files, settings);
+        const auto* exclusions = child<exclusion_list>(again, "exclusions");
+        std::vector<std::string> pieces = exclusions->names(exclusion_kind::piece);
+        std::ranges::sort(pieces);
+        QVERIFY(pieces == TRAINING_PIERCINGS);
+        QVERIFY(exclusions->names(exclusion_kind::material).empty());
+    }
+
+    void leave_out_summary_opens_the_tab() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        auto* tabs = child<QTabWidget>(window, "right_tabs");
+        QCOMPARE(tabs->currentIndex(), 0);
+        child<QPushButton>(window, "leave_out_summary")->click();
+        QCOMPARE(tabs->currentWidget(), child<leave_out_page>(window, "leave_out_page"));
+    }
+
+    void leave_out_is_locked_while_searching() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        auto* exclusions = child<exclusion_list>(window, "exclusions");
+        auto* page = child<leave_out_page>(window, "leave_out_page");
+        QVERIFY(page->isEnabled());
+        // a weak cut, this search would run for a long time
+        window.start_search(user_data::search_conditions({"Attack Up (Large)"}, true, true, 3, "", data_structures::exclusions(), 1000, 1000000));
+        QVERIFY(!page->isEnabled());
+        // the search took its own exclusions into the form
+        const std::vector<std::string> before = exclusions->names(exclusion_kind::piece);
+        exclusions->toggle(exclusion_kind::piece, "Kirin Piercing");
+        QVERIFY(exclusions->names(exclusion_kind::piece) == before);
+        child<QPushButton>(window, "stop_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(page->isEnabled(), 30000);
+    }
+
+    void progress_text_shows_while_searching() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        // a weak cut, this search would run for a long time
+        window.start_search(user_data::search_conditions({"Attack Up (Large)"}, true, true, 3, "", data_structures::exclusions(), 1000, 1000000));
+        auto* text = child<QLabel>(window, "progress_text");
+        QTRY_VERIFY_WITH_TIMEOUT(!text->isHidden() && text->text().contains(" s"), 10000);
+        child<QPushButton>(window, "stop_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(text->isHidden(), 30000);
+    }
+
+    void search_shows_the_sets_tab() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        auto* tabs = child<QTabWidget>(window, "right_tabs");
+        auto* results = child<results_view>(window, "results");
+        tabs->setCurrentWidget(child<owned_page>(window, "owned_page"));
+        window.start_search(user_data::search_conditions({"Guts"}, true, true, 3, "", data_structures::exclusions(), 1000, 100));
+        QCOMPARE(tabs->currentWidget(), results);
+        QCOMPARE(tabs->tabText(tabs->indexOf(results)), QString("Sets"));
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "stop_button")->isHidden(), 30000);
+        const QString count = child<QLabel>(window, "result_summary")->text().section(' ', 0, 0);
+        QCOMPARE(tabs->tabText(tabs->indexOf(results)), QString("Sets (%1)").arg(count));
+    }
+
+    void restart_offers_search_again() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        user_data::current_search::open(files.get_user_data()).save_current(user_data::search_conditions({"Guts"}, true, true, 3, "", data_structures::exclusions(), 1000, 100));
+        main_window window(files, settings);
+        auto* results = child<results_view>(window, "results");
+        QCOMPARE(empty_title(*results, "results_empty"), QString("No sets shown"));
+        QCOMPARE(empty_line(*results, "results_empty"), QString("Search again to see the sets of the current search."));
+        auto* action = results->findChild<QPushButton*>("empty_action");
+        QVERIFY(action != nullptr && action->isVisibleTo(results));
+        QCOMPARE(action->text(), QString("Search"));
+        action->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!child<QLabel>(window, "result_summary")->text().isEmpty(), 30000);
+    }
+
+    void save_hidden_before_first_search() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        QVERIFY(child<QLineEdit>(window, "save_name")->isHidden());
+        QVERIFY(child<QPushButton>(window, "save_button")->isHidden());
+        QVERIFY(child<reason_line>(window, "save_reason")->isHidden());
+    }
+
+    void stopped_search_tells_why_it_cannot_be_saved() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        // a weak cut, this search would run for a long time
+        window.show();
+        window.start_search(user_data::search_conditions({"Attack Up (Large)"}, true, true, 3, "", data_structures::exclusions(), 1000, 1000000));
+        QVERIFY(!child<QPushButton>(window, "save_button")->isHidden());
+        auto* tabs = child<QTabWidget>(window, "right_tabs");
+        QApplication::processEvents();
+        const QPoint tabs_at = tabs->mapTo(&window, QPoint());
+        child<QPushButton>(window, "stop_button")->click();
+        auto* reason = child<reason_line>(window, "save_reason");
+        QTRY_VERIFY_WITH_TIMEOUT(!reason->isHidden(), 30000);
+        QCOMPARE(reason->findChild<QLabel*>("reason_sentence")->text(), QString("Only a finished search can be saved."));
+        QVERIFY(!child<QPushButton>(window, "save_button")->isEnabled());
+        QCOMPARE(tabs->currentWidget(), child<results_view>(window, "results"));
+        // the reason stands in place of the name, which nothing saves, and does not move the tabs
+        QVERIFY(child<QLineEdit>(window, "save_name")->isHidden());
+        QApplication::processEvents();
+        QCOMPARE(tabs->mapTo(&window, QPoint()), tabs_at);
+    }
+
+    void finished_search_hides_the_reason() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.start_search(user_data::search_conditions({"Attack Up (Large)"}, true, true, 3, "", data_structures::exclusions(), 1000, 1000000));
+        child<QPushButton>(window, "stop_button")->click();
+        auto* reason = child<reason_line>(window, "save_reason");
+        QTRY_VERIFY_WITH_TIMEOUT(!reason->isHidden(), 30000);
+        window.start_search(user_data::search_conditions({"Guts"}, true, true, 3, "", data_structures::exclusions(), 1000, 100));
+        QVERIFY(reason->isHidden());
+        QVERIFY(!child<QLineEdit>(window, "save_name")->isHidden());
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 30000);
+        QVERIFY(reason->isHidden());
+        QCOMPARE(child<QPushButton>(window, "save_button")->text(), QString("Save Search"));
+        QCOMPARE(child<QLineEdit>(window, "save_name")->placeholderText(), QString("Search name"));
+    }
+
+    void window_remembers_its_layout() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        QSize size;
+        QList<int> sides;
+        QList<int> skills;
+        {
+            main_window window(files, settings);
+            window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&window));
+            // the offscreen screen is 800 wide, a restored window is fitted into it
+            window.resize(760, 560);
+            auto* main_splitter = child<QSplitter>(window, "main_splitter");
+            main_splitter->setSizes({320, 440});
+            auto* skills_splitter = child<QSplitter>(window, "skills_splitter");
+            skills_splitter->setSizes({90, 300});
+            // only a size the player chose is remembered
+            Q_EMIT skills_splitter->splitterMoved(skills_splitter->sizes().at(0), 1);
+            size = window.size();
+            sides = main_splitter->sizes();
+            skills = skills_splitter->sizes();
+            window.close();
+        }
+        main_window again(files, settings);
+        again.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&again));
+        QCOMPARE(again.size(), size);
+        QCOMPARE(child<QSplitter>(again, "main_splitter")->sizes(), sides);
+        QCOMPARE(child<QSplitter>(again, "skills_splitter")->sizes(), skills);
+    }
+
+    void bad_window_state_is_ignored() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        for (const char* key : {"window/geometry", "window/splitter", "window/skills_splitter"}) {
+            settings.setValue(key, QByteArray("\x01\x02 not a state"));
+        }
+        main_window window(copied_game_data(directory), settings);
+        QCOMPARE(window.size(), QSize(1280, 820));
+        // the splitters keep the sizes of a first start and the diagram still fits the tree
+        QTemporaryDir plain_directory;
+        QSettings plain_settings(plain_directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window plain(copied_game_data(plain_directory), plain_settings);
+        window.show();
+        plain.show();
+        QApplication::processEvents();
+        QCOMPARE(child<QSplitter>(window, "main_splitter")->sizes().at(0), 600);
+        QCOMPARE(child<QSplitter>(window, "skills_splitter")->sizes(), child<QSplitter>(plain, "skills_splitter")->sizes());
+        QVERIFY(window.findChild<search_form*>()->skills_layout().isEmpty());
+    }
+
+    void search_needs_a_skill() {
+        exclusion_list exclusions;
+        search_form form(&exclusions);
+        form.set_choices(made_up_choices());
+        QPushButton* search = form.findChild<QPushButton*>("search_button");
+        QVERIFY(search != nullptr && !search->isEnabled());
+        form.set_conditions(user_data::search_conditions({"Guts"}, true, true, 0, "", data_structures::exclusions(), 1000, 100));
+        QVERIFY(search->isEnabled());
+        QSignalSpy requested(&form, &search_form::search_requested);
+        search->click();
+        QCOMPARE(requested.count(), 1);
+    }
+
+    void form_keeps_the_highest_threshold_of_a_saved_search() {
+        exclusion_list exclusions;
+        search_form form(&exclusions);
+        form.set_choices(made_up_choices());
+        const user_data::search_conditions wanted({"Attack Up (Medium)", "Guts", "Attack Up (Small)"}, true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        QVERIFY(form.set_conditions(wanted).empty());
+        QCOMPARE(form.conditions().wanted_thresholds(), std::vector<std::string>({"Attack Up (Medium)", "Guts"}));
+        const QListWidget* names = child<name_picker>(form, "skill_picker")->findChild<QListWidget*>("names");
+        QVERIFY(!(row_named(names, "Attack Up (Small)")->flags() & Qt::ItemIsEnabled));
+
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        const user_data::search_conditions saved({"Attack Up (Medium)", "Attack Up (Large)"}, true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        int id = 0;
+        {
+            user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
+            id = store.save("2026-11-11T10:00:00Z", "Attack", saved, {});
+        }
+        main_window window(files, settings);
+        window.open_saved(id);
+        QCOMPARE(child<search_form>(window, "search_form")->conditions().wanted_thresholds(), std::vector<std::string>({"Attack Up (Large)"}));
+        const std::optional<user_data::search_conditions> current = user_data::current_search::open(files.get_user_data()).load_current();
+        QVERIFY(current.has_value());
+        QCOMPARE(current->wanted_thresholds(), std::vector<std::string>({"Attack Up (Large)"}));
+    }
+
+    void cards_follow_the_result_order() {
+        const reference_search* found = reference();
+        QCOMPARE(found->sets.size(), std::size_t(100));
+        exclusion_list exclusions;
+        results_view view(&exclusions);
+        view.show_sets(optional_sets(found->sets), {}, {}, found->game, found->icons, found->conditions);
+        QCOMPARE(view.set_count(), std::size_t(100));
+        const std::vector<QString> headers = view.shown_headers();
+        QCOMPARE(headers.size(), std::size_t(100));
+        for (size_t index = 0; index < headers.size(); index++) {
+            QVERIFY2(headers.at(index).startsWith(QString::number(found->sets.at(index).get_final_defence()) + " "), qPrintable(headers.at(index)));
+        }
+    }
+
+    // coloured text on an open card takes the role colours of the application, though the card style changes the card's own palette
+    void open_card_colours_come_from_the_application() {
+        const QPalette before = QApplication::palette();
+        const auto restore = qScopeGuard([&before] { QApplication::setPalette(before); });
+        const QPalette palette = low_contrast_dark_palette();
+        QApplication::setPalette(palette);
+        const reference_search* found = reference();
+        exclusion_list exclusions;
+        results_view view(&exclusions);
+        view.show_sets(optional_sets(found->sets), {}, {}, found->game, found->icons, found->conditions);
+        view.resize(980, 800);
+        view.show();
+        QCoreApplication::processEvents();
+        set_card* card = view.findChildren<set_card*>().front();
+        card->toggle();
+        QCoreApplication::processEvents();
+        int coloured = 0;
+        for (QLabel* label : card->findChildren<QLabel*>()) {
+            if (!label->property("tone").toString().isEmpty()) {
+                coloured++;
+                label->ensurePolished();
+                const QString colour = label->palette().color(QPalette::WindowText).name();
+                QVERIFY2(colour == good_colour(palette).name() || colour == bad_colour(palette).name(), qPrintable(label->text() + " " + colour));
+            }
+        }
+        QVERIFY(coloured > 0);
+    }
+
+    void card_header_names_the_status() {
+        const reference_search* found = reference();
+        int with_penalties = 0;
+        int with_torso_inc = 0;
+        exclusion_list exclusions;
+        for (const reference_search* search : {found, penalty_search()}) {
+            for (const data_structures::armor_set& set : search->sets) {
+                const user_data::set_overview overview = user_data::overview_of(set, search->conditions.wanted_thresholds());
+                const QString header = card_of(*search, set, &exclusions)->header_text();
+                if (overview.get_penalties().empty()) {
+                    QVERIFY2(header.contains("No penalties"), qPrintable(header));
+                } else {
+                    QVERIFY2(!header.contains("No penalties"), qPrintable(header));
+                    with_penalties++;
+                }
+                for (const std::string& name : overview.get_penalties()) {
+                    QVERIFY2(header.contains(QString::fromStdString(name)), qPrintable(header));
+                }
+                for (const std::string& name : overview.get_extras()) {
+                    QVERIFY2(header.contains(QString::fromStdString(name)), qPrintable(header));
+                }
+                QCOMPARE(header.contains("Torso Inc"), overview.has_torso_inc());
+                with_torso_inc += overview.has_torso_inc() ? 1 : 0;
+                QVERIFY2(header.endsWith(decos_text(overview.get_decoration_count())), qPrintable(header));
+            }
+        }
+        // both kinds of header were seen
+        QCOMPARE(with_penalties, 36);
+        QVERIFY(with_torso_inc > 0 && with_torso_inc < 200);
+    }
+
+    void card_opens_on_click() {
+        const reference_search* found = reference();
+        exclusion_list exclusions;
+        const std::unique_ptr<set_card> card = card_of(*found, found->sets.front(), &exclusions);
+        card->show();
+        QVERIFY(!card->is_open());
+        QWidget* header = card->findChild<QWidget*>("card_header");
+        QVERIFY(header != nullptr);
+        QTest::mouseClick(header, Qt::LeftButton);
+        QVERIFY(card->is_open());
+        QTest::mouseClick(header, Qt::LeftButton);
+        QVERIFY(!card->is_open());
+    }
+
+    void show_more_adds_cards() {
+        const reference_search* found = reference();
+        const std::vector<data_structures::armor_set> copies(450, found->sets.front());
+        exclusion_list exclusions;
+        results_view view(&exclusions);
+        view.show();
+        view.show_sets(optional_sets(copies), {}, {}, found->game, found->icons, found->conditions);
+        QCOMPARE(view.set_count(), std::size_t(450));
+        QCOMPARE(view.shown_headers().size(), std::size_t(200));
+        QPushButton* more = view.findChild<QPushButton*>("show_more");
+        QVERIFY(more != nullptr && more->isVisible());
+        QTest::mouseClick(more, Qt::LeftButton);
+        QCOMPARE(view.shown_headers().size(), std::size_t(400));
+        QTest::mouseClick(more, Qt::LeftButton);
+        QCOMPARE(view.shown_headers().size(), std::size_t(450));
+        QVERIFY(!more->isVisible());
+        // a new result starts again from the first cards
+        view.show_sets(optional_sets(copies), {}, {}, found->game, found->icons, found->conditions);
+        QCOMPARE(view.shown_headers().size(), std::size_t(200));
+        QVERIFY(more->isVisible());
+    }
+
+    // the window hands an empty set when new game data fails to load, the shown sets keep the icons of their game
+    void show_more_keeps_the_icons_of_the_shown_game() {
+        const reference_search* found = reference();
+        const std::vector<data_structures::armor_set> copies(250, found->sets.front());
+        exclusion_list exclusions;
+        results_view view(&exclusions);
+        view.show();
+        view.set_icons(found->icons);
+        view.show_sets(optional_sets(copies), {}, {}, found->game, found->icons, found->conditions);
+        view.set_icons(game_icons::none());
+        QTest::mouseClick(view.findChild<QPushButton*>("show_more"), Qt::LeftButton);
+        const QList<set_card*> cards = view.findChildren<set_card*>();
+        QCOMPARE(cards.size(), 250);
+        set_card* last = cards.back();
+        last->toggle();
+        QVERIFY(has_drawn_pixels(child<QLabel>(*last, "weapon_icon")->pixmap().toImage()));
+    }
+
+    // a search of a million sets would otherwise be held twice more
+    void finished_result_is_shared_not_copied() {
+        const reference_search* found = reference();
+        user_data::live_results live(100);
+        const auto result = std::make_shared<const search_logic::search_result>(user_data::run_search(found->conditions, *found->game, live));
+        exclusion_list exclusions;
+        results_view view(&exclusions);
+        view.show_result(result, found->game, found->icons, found->conditions);
+        QCOMPARE(view.set_count(), std::size_t(100));
+        QCOMPARE(view.shown_headers().size(), std::size_t(100));
+        QVERIFY(view.set_at(0) == &result->get_sets().front());
+        QVERIFY(view.set_at(99) == &result->get_sets().back());
+    }
+
+    void torso_inc_card_shows_the_factor() {
+        const reference_search* found = reference();
+        const auto torso_inc = std::ranges::find_if(found->sets, [](const data_structures::armor_set& set) { return set.has_torso_inc(); });
+        QVERIFY(torso_inc != found->sets.end());
+        exclusion_list exclusions;
+        const std::unique_ptr<set_card> card = card_of(*found, *torso_inc, &exclusions);
+        QVERIFY(card->header_text().contains("Torso Inc"));
+        const QString factor = QString("×%1").arg(torso_inc->get_torso_inc_factor());
+        QVERIFY(!has_label(*card, factor));
+        card->toggle();
+        QVERIFY(has_label(*card, factor));
+        // a set without Torso Inc shows no factor
+        const std::unique_ptr<set_card> plain =
+            card_of(*found, *std::ranges::find_if(found->sets, [](const data_structures::armor_set& set) { return !set.has_torso_inc(); }), &exclusions);
+        plain->toggle();
+        QVERIFY(!has_label(*plain, "×1"));
+    }
+
+    void card_leaves_out_a_piece() {
+        const reference_search* found = reference();
+        exclusion_list exclusions;
+        const std::unique_ptr<set_card> card = card_of(*found, found->sets.front(), &exclusions);
+        card->show();
+        QVERIFY(!badge_shown(*card));
+        card->toggle();
+        const QList<QToolButton*> buttons = card->findChildren<QToolButton*>("leave_out_piece");
+        QCOMPARE(buttons.size(), 5);
+        const std::string helmet = found->sets.front().get_helmet()->get_name();
+        const QList<QLabel*> names = labels_reading(*card, QString::fromStdString(helmet));
+        QCOMPARE(names.size(), 1);
+        QVERIFY(!names.front()->font().strikeOut());
+        QTest::mouseClick(buttons.front(), Qt::LeftButton);
+        QVERIFY(exclusions.names(exclusion_kind::piece) == std::vector<std::string>({helmet}));
+        QVERIFY(names.front()->font().strikeOut());
+        QVERIFY(buttons.front()->isChecked());
+        QVERIFY(!buttons.at(1)->isChecked());
+        QVERIFY(badge_shown(*card));
+        QTest::mouseClick(buttons.front(), Qt::LeftButton);
+        QVERIFY(exclusions.names(exclusion_kind::piece).empty());
+        QVERIFY(!names.front()->font().strikeOut());
+        QVERIFY(!buttons.front()->isChecked());
+        QVERIFY(!badge_shown(*card));
+        // a card opened after the name was left out shows it at once
+        exclusions.toggle(exclusion_kind::piece, helmet);
+        const std::unique_ptr<set_card> later = card_of(*found, found->sets.front(), &exclusions);
+        later->toggle();
+        QVERIFY(labels_reading(*later, QString::fromStdString(helmet)).front()->font().strikeOut());
+        QVERIFY(later->findChildren<QToolButton*>("leave_out_piece").front()->isChecked());
+    }
+
+    void card_leaves_out_every_copy_of_a_jewel() {
+        const reference_search* found = reference();
+        const std::map<int, data_structures::decoration>& lookup = found->game->get_decoration_lookup();
+        // a set with the same jewel in two pieces
+        const data_structures::armor_set* twice = nullptr;
+        std::string jewel;
+        for (const data_structures::armor_set& set : found->sets) {
+            const user_data::decoration_placement placement = user_data::place_decorations(set, lookup);
+            std::map<int, int> rows;
+            for (const std::vector<int>& jewels : placement.get_containers()) {
+                for (const int id : std::set<int>(jewels.begin(), jewels.end())) {
+                    rows[id]++;
+                }
+            }
+            const auto shared = std::ranges::find_if(rows, [](const std::pair<const int, int>& entry) { return entry.second > 1; });
+            if (shared != rows.end()) {
+                twice = &set;
+                jewel = lookup.at(shared->first).get_name();
+                break;
+            }
+        }
+        QVERIFY(twice != nullptr);
+        exclusion_list exclusions;
+        const std::unique_ptr<set_card> card = card_of(*found, *twice, &exclusions);
+        card->show();
+        card->toggle();
+        const QList<QLabel*> names = labels_reading(*card, QString::fromStdString(jewel));
+        QVERIFY(names.size() > 1);
+        QList<QToolButton*> buttons;
+        for (QToolButton* button : card->findChildren<QToolButton*>("leave_out_decoration")) {
+            if (button->accessibleName() == QString("Leave out %1").arg(QString::fromStdString(jewel))) {
+                buttons.append(button);
+            }
+        }
+        QCOMPARE(buttons.size(), names.size());
+        QTest::mouseClick(buttons.back(), Qt::LeftButton);
+        QVERIFY(exclusions.names(exclusion_kind::decoration) == std::vector<std::string>({jewel}));
+        QVERIFY(exclusions.names(exclusion_kind::piece).empty());
+        for (const QLabel* name : names) {
+            QVERIFY(name->font().strikeOut());
+        }
+        for (const QToolButton* button : buttons) {
+            QVERIFY(button->isChecked());
+        }
+        QVERIFY(badge_shown(*card));
+    }
+
+    void exclusion_shows_on_every_card() {
+        const reference_search* found = reference();
+        exclusion_list exclusions;
+        results_view view(&exclusions);
+        view.show_sets(optional_sets(found->sets), {}, {}, found->game, found->icons, found->conditions);
+        const QList<set_card*> cards = view.findChildren<set_card*>();
+        QCOMPARE(cards.size(), 100);
+        const std::string helmet = found->sets.front().get_helmet()->get_name();
+        exclusions.toggle(exclusion_kind::piece, helmet);
+        int with = 0;
+        for (int index = 0; index < cards.size(); index++) {
+            const bool has = found->sets.at(static_cast<std::size_t>(index)).get_helmet()->get_name() == helmet;
+            QCOMPARE(badge_shown(*cards.at(index)), has);
+            with += has ? 1 : 0;
+        }
+        QVERIFY(with > 0 && with < 100);
+        exclusions.toggle(exclusion_kind::piece, helmet);
+        QVERIFY(std::ranges::none_of(cards, [](const set_card* card) { return badge_shown(*card); }));
+        // a jewel of the plate counts too, also the one of Torso Inc
+        const auto torso_inc = std::ranges::find_if(found->sets, [](const data_structures::armor_set& set) {
+            return set.has_torso_inc() && !set.get_plate_decorations().empty();
+        });
+        QVERIFY(torso_inc != found->sets.end());
+        const int plate_jewel = torso_inc->get_plate_decorations().begin()->first;
+        exclusions.toggle(exclusion_kind::decoration, found->game->get_decoration_lookup().at(plate_jewel).get_name());
+        QVERIFY(badge_shown(*cards.at(static_cast<int>(torso_inc - found->sets.begin()))));
+    }
+
+    void card_buttons_wait_for_the_search() {
+        const reference_search* found = reference();
+        exclusion_list exclusions;
+        exclusions.set_locked(true);
+        const std::unique_ptr<set_card> card = card_of(*found, found->sets.front(), &exclusions);
+        card->show();
+        card->toggle();
+        const QList<QToolButton*> buttons = leave_out_buttons(*card);
+        QVERIFY(buttons.size() > 5);
+        QVERIFY(std::ranges::none_of(buttons, [](const QToolButton* button) { return button->isEnabled(); }));
+        QTest::mouseClick(buttons.front(), Qt::LeftButton);
+        QVERIFY(exclusions.names(exclusion_kind::piece).empty());
+        exclusions.set_locked(false);
+        QVERIFY(std::ranges::all_of(buttons, [](const QToolButton* button) { return button->isEnabled(); }));
+        exclusions.set_locked(true);
+        QVERIFY(std::ranges::none_of(buttons, [](const QToolButton* button) { return button->isEnabled(); }));
+    }
+
+    void cards_share_one_style_sheet() {
+        const reference_search* found = reference();
+        exclusion_list exclusions;
+        results_view view(&exclusions);
+        view.show_sets(optional_sets(found->sets), {}, {}, found->game, found->icons, found->conditions);
+        const QList<set_card*> cards = view.findChildren<set_card*>();
+        QCOMPARE(cards.size(), 100);
+        cards.front()->toggle();
+        QVERIFY(std::ranges::all_of(cards, [](const set_card* card) { return card->styleSheet().isEmpty(); }));
+        QCOMPARE(cards.front()->parentWidget()->styleSheet(), set_card::style_sheet());
+        QVERIFY(!set_card::style_sheet().isEmpty());
+    }
+
+    void results_stay_after_leaving_out() {
+        const reference_search* found = reference();
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        main_window window(files, settings);
+        window.show();
+        window.start_search(found->conditions);
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
+        const std::vector<std::string> texts = window.result_texts();
+        set_card* first = child<results_view>(window, "results")->findChildren<set_card*>().front();
+        first->toggle();
+        QToolButton* button = first->findChildren<QToolButton*>("leave_out_piece").front();
+        QTRY_VERIFY(button->isVisible() && button->width() > 0);
+        // the open card settles over more than one layout pass, a scroll bar can appear, so the click waits until the button stays put
+        QPoint settled(-1, -1);
+        QTRY_VERIFY(std::exchange(settled, button->mapTo(&window, QPoint(0, 0))) == button->mapTo(&window, QPoint(0, 0)));
+        QTest::mouseClick(button, Qt::LeftButton);
+        const std::string helmet = found->sets.front().get_helmet()->get_name();
+        const std::vector<std::string> left_out = child<exclusion_list>(window, "exclusions")->names(exclusion_kind::piece);
+        QVERIFY2(left_out == std::vector<std::string>({helmet}), qPrintable(QString("%1 / %2").arg(left_out.size()).arg(QString::fromStdString(helmet))));
+        QVERIFY(window.result_texts() == texts);
+        child<QPushButton>(window, "save_button")->click();
+        {
+            const user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
+            const std::vector<user_data::search_summary> listed = store.list();
+            QCOMPARE(listed.size(), std::size_t(1));
+            QVERIFY(store.load(listed.front().get_id()).value().get_conditions() == found->conditions);
+        }
+        const user_data::search_conditions again = child<search_form>(window, "search_form")->conditions();
+        QVERIFY(again.get_excluded().get_piece_names() == std::vector<std::string>({helmet}));
+        window.start_search(again);
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
+        user_data::live_results live(100);
+        std::vector<std::string> expected;
+        for (const data_structures::armor_set& set : user_data::run_search(again, *found->game, live).get_sets()) {
+            expected.push_back(set.to_string(found->game->get_decoration_lookup()));
+        }
+        QVERIFY(window.result_texts() == expected);
+        QVERIFY(window.result_texts() != texts);
+    }
+
+    void reference_search_matches_the_command_line() {
+        const reference_search* found = reference();
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        QCOMPARE(window.current_page(), QString("search"));
+        window.start_search(found->conditions);
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
+        search_logic::console_listener listener(std::cout);
+        const search_logic::search_result expected =
+            search_logic::search::find_solutions(search_logic::apply_exclusions(found->game->get_data(), found->game->get_recipes(), data_structures::exclusions()),
+                                                 search_logic::search_request(search_logic::threshold_group::all_of(found->conditions.wanted_thresholds()),
+                                                                              search_logic::hunter_class::gunner, search_logic::hunter_sex::male)
+                                                     .with_weapon_decoration_slots(3),
+                                                 0, listener);
+        QCOMPARE(expected.get_sets().size(), std::size_t(100));
+        QVERIFY(window.result_texts() == search_logic::set_texts(expected.get_sets(), found->game->get_data()));
+        QCOMPARE(child<QLineEdit>(window, "save_name")->text(), QString("Guts, Abnormal Sts Atk Up, Focus, Bullet Limit"));
+        QVERIFY2(label_text(window, "result_summary").startsWith("100 sets · "), qPrintable(label_text(window, "result_summary")));
+    }
+
+    void stopped_search_leaves_the_window_usable() {
+        const reference_search* found = reference();
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.show();
+        window.start_search(found->conditions);
+        QVERIFY(!child<QPushButton>(window, "search_button")->isEnabled());
+        QVERIFY(child<QPushButton>(window, "stop_button")->isVisible());
+        child<QPushButton>(window, "stop_button")->click();
+        // the end of the search comes through the event loop, until then the list says what the click did
+        QCOMPARE(label_text(window, "results_state"), QString("Stopping"));
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "search_button")->isEnabled(), 5000);
+        QCOMPARE(label_text(window, "results_state"), QString("Stopped"));
+        QVERIFY(!child<QPushButton>(window, "save_button")->isEnabled());
+        QVERIFY(child<QProgressBar>(window, "progress")->isHidden());
+    }
+
+    void saved_search_survives_a_restart() {
+        const reference_search* found = reference();
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        std::vector<std::string> texts;
+        {
+            main_window window(files, settings);
+            QCOMPARE(tab_text(window, "saved_searches_page"), QString("Searches (0)"));
+            window.start_search(found->conditions);
+            QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
+            texts = window.result_texts();
+            child<QLineEdit>(window, "save_name")->setText("Reference");
+            child<QPushButton>(window, "save_button")->click();
+            QVERIFY(!child<QPushButton>(window, "save_button")->isEnabled());
+            QCOMPARE(tab_text(window, "saved_searches_page"), QString("Searches (1)"));
+        }
+        main_window again(files, settings);
+        const saved_searches_page* page = child<saved_searches_page>(again, "saved_searches_page");
+        QCOMPARE(page->cards().size(), std::size_t(1));
+        search_card* card = page->cards().front();
+        QCOMPARE(label_text(*card, "search_title"), QString("Reference"));
+        auto* open = child<QPushButton>(*card, "search_open");
+        QVERIFY(open->isEnabled());
+        // the form is the search that was saved, Open does not ask
+        open->click();
+        QVERIFY(again.findChild<QMessageBox*>("open_question") == nullptr || again.findChild<QMessageBox*>("open_question")->isHidden());
+        QCOMPARE(texts.size(), std::size_t(100));
+        QVERIFY(again.result_texts() == texts);
+        QVERIFY(child<search_form>(again, "search_form")->conditions() == found->conditions);
+        QVERIFY(!child<QPushButton>(again, "save_button")->isEnabled());
+        QVERIFY2(label_text(again, "result_summary").startsWith("100 sets · saved "), qPrintable(label_text(again, "result_summary")));
+        card->toggle();
+        child<QPushButton>(*card, "search_delete")->click();
+        settle();
+        QVERIFY(page->cards().empty());
+        QCOMPARE(tab_text(again, "saved_searches_page"), QString("Searches (0)"));
+    }
+
+    void open_asks_when_the_form_is_not_saved() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        (void) user_data::saved_searches::open(files.get_user_data()).save("2026-11-28T10:00:00Z", "Attack", attack_search(), {});
+        main_window window(files, settings);
+        window.show();
+        auto* form = child<search_form>(window, "search_form");
+        form->add_skills({"Guts"});
+        const user_data::search_conditions typed = form->conditions();
+        click_open(window, 0);
+        auto* question = window.findChild<QMessageBox*>("open_question");
+        QVERIFY(question != nullptr);
+        QTRY_VERIFY(question->isVisible());
+        QCOMPARE(question->text(), QString("Open Attack? The current search is not saved and will be replaced."));
+        question->button(QMessageBox::Cancel)->click();
+        QTRY_VERIFY(question->isHidden());
+        QVERIFY(form->conditions() == typed);
+        click_open(window, 0);
+        QTRY_VERIFY(question->isVisible());
+        open_button_of(*question)->click();
+        QTRY_VERIFY(question->isHidden());
+        QCOMPARE(form->conditions().wanted_thresholds(), std::vector<std::string>({"Attack Up (Large)"}));
+    }
+
+    // switched off skills are still the player's tree
+    void open_asks_when_every_skill_is_off() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        (void) user_data::saved_searches::open(files.get_user_data()).save("2026-11-28T10:00:00Z", "Attack", attack_search(), {});
+        main_window window(files, settings);
+        window.show();
+        auto* form = child<search_form>(window, "search_form");
+        const user_data::condition_group off("", std::nullopt, true, {user_data::condition_leaf("Guts", false)}, {});
+        (void) form->set_conditions(user_data::search_conditions(off, true, true, 0, "", data_structures::exclusions(), 1000, 100));
+        QVERIFY(form->conditions().wanted_thresholds().empty());
+        click_open(window, 0);
+        auto* question = window.findChild<QMessageBox*>("open_question");
+        QVERIFY(question != nullptr);
+        QTRY_VERIFY(question->isVisible());
+    }
+
+    void open_does_not_ask_for_a_saved_form() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        int attack = 0;
+        {
+            user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
+            attack = store.save("2026-11-28T10:00:00Z", "Attack", attack_search(), {});
+            (void) store.save("2026-11-28T11:00:00Z", "Guts", user_data::search_conditions({"Guts"}, true, true, 0, "", data_structures::exclusions(), 1000, 100), {});
+        }
+        main_window window(files, settings);
+        window.show();
+        // the form keeps only the highest threshold of Attack, the saved search has both
+        window.open_saved(attack);
+        click_open(window, 0);
+        settle();
+        auto* question = window.findChild<QMessageBox*>("open_question");
+        QVERIFY(question == nullptr || question->isHidden());
+        QCOMPARE(child<search_form>(window, "search_form")->conditions().wanted_thresholds(), std::vector<std::string>({"Guts"}));
+    }
+
+    // the form of an opened search without the names the game data lacks comes back by opening it again
+    void open_does_not_ask_after_opening_a_search_with_missing_names() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        int missing = 0;
+        {
+            user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
+            (void) store.save("2026-11-28T10:00:00Z", "Attack", attack_search(), {});
+            missing = store.save("2026-11-28T11:00:00Z", "Old", user_data::search_conditions({"Guts", "Nope"}, true, true, 0, "", data_structures::exclusions(), 1000, 100), {});
+        }
+        main_window window(files, settings);
+        window.show();
+        window.open_saved(missing);
+        QCOMPARE(child<search_form>(window, "search_form")->conditions().wanted_thresholds(), std::vector<std::string>({"Guts"}));
+        // Attack is the second card, Old is newer
+        click_open(window, 1);
+        settle();
+        auto* question = window.findChild<QMessageBox*>("open_question");
+        QVERIFY(question == nullptr || question->isHidden());
+        QCOMPARE(child<search_form>(window, "search_form")->conditions().wanted_thresholds(), std::vector<std::string>({"Attack Up (Large)"}));
+        // a change after Open is the player's again
+        child<search_form>(window, "search_form")->add_skills({"Guts"});
+        click_open(window, 0);
+        QTRY_VERIFY(question != nullptr && question->isVisible());
+    }
+
+    void open_does_not_ask_for_an_empty_form() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        (void) user_data::saved_searches::open(files.get_user_data()).save("2026-11-28T10:00:00Z", "Attack", attack_search(), {});
+        main_window window(files, settings);
+        window.show();
+        QVERIFY(child<search_form>(window, "search_form")->conditions().wanted_thresholds().empty());
+        click_open(window, 0);
+        settle();
+        auto* question = window.findChild<QMessageBox*>("open_question");
+        QVERIFY(question == nullptr || question->isHidden());
+        QCOMPARE(child<search_form>(window, "search_form")->conditions().wanted_thresholds(), std::vector<std::string>({"Attack Up (Large)"}));
+    }
+
+    void open_switches_to_sets_and_clears_history() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        (void) user_data::saved_searches::open(files.get_user_data()).save("2026-11-28T10:00:00Z", "Attack", attack_search(), {});
+        main_window window(files, settings);
+        window.show();
+        auto* form = child<search_form>(window, "search_form");
+        auto* exclusions = child<exclusion_list>(window, "exclusions");
+        form->add_skills({"Guts"});
+        exclusions->toggle(exclusion_kind::decoration, "Guts Jewel");
+        QVERIFY(form->skills_history()->count() > 0);
+        QVERIFY(exclusions->history()->count() > 0);
+        auto* tabs = child<QTabWidget>(window, "right_tabs");
+        show_saved(window, "saved_searches_page");
+        click_open(window, 0);
+        auto* question = window.findChild<QMessageBox*>("open_question");
+        QVERIFY(question != nullptr);
+        QTRY_VERIFY(question->isVisible());
+        open_button_of(*question)->click();
+        QCOMPARE(form->skills_history()->count(), 0);
+        QCOMPARE(exclusions->history()->count(), 0);
+        QCOMPARE(tabs->currentWidget(), child<QWidget>(window, "results"));
+    }
+
+    void startup_has_no_history() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        {
+            main_window window(files, settings);
+            child<search_form>(window, "search_form")->add_skills({"Guts"});
+            child<exclusion_list>(window, "exclusions")->toggle(exclusion_kind::decoration, "Guts Jewel");
+        }
+        main_window again(files, settings);
+        auto* form = child<search_form>(again, "search_form");
+        QCOMPARE(form->conditions().wanted_thresholds(), std::vector<std::string>({"Guts"}));
+        QCOMPARE(form->skills_history()->count(), 0);
+        QCOMPARE(child<exclusion_list>(again, "exclusions")->history()->count(), 0);
+    }
+
+    void history_waits_while_searching() {
+        const reference_search* found = reference();
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        (void) user_data::saved_searches::open(files.get_user_data()).save("2026-11-28T10:00:00Z", "Attack", attack_search(), {});
+        main_window window(files, settings);
+        window.show();
+        auto* open = child<QPushButton>(*child<saved_searches_page>(window, "saved_searches_page")->cards().front(), "search_open");
+        QVERIFY(open->isEnabled());
+        window.start_search(found->conditions);
+        QVERIFY(!child<history_buttons>(window, "skills_history")->isEnabled());
+        QVERIFY(!child<history_buttons>(window, "leave_out_history")->isEnabled());
+        QVERIFY(!open->isEnabled());
+        child<QPushButton>(window, "stop_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "search_button")->isEnabled(), 5000);
+        QVERIFY(child<history_buttons>(window, "skills_history")->isEnabled());
+        QVERIFY(child<history_buttons>(window, "leave_out_history")->isEnabled());
+        QVERIFY(open->isEnabled());
+    }
+
+    void saved_searches_tab_counts() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        {
+            user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
+            (void) store.save("2026-11-28T10:00:00Z", "Attack", attack_search(), {});
+            (void) store.save("2026-11-28T11:00:00Z", "Again", attack_search(), {});
+        }
+        main_window window(files, settings);
+        auto* tabs = child<QTabWidget>(window, "saved_tabs");
+        const int index = tabs->indexOf(child<saved_searches_page>(window, "saved_searches_page"));
+        QCOMPARE(index, tabs->indexOf(child<QWidget>(window, "saved_sets_page")) + 1);
+        QVERIFY(tabs->isTabEnabled(index));
+        QCOMPARE(tabs->tabText(index), QString("Searches (2)"));
+        search_card* card = child<saved_searches_page>(window, "saved_searches_page")->cards().front();
+        card->toggle();
+        child<QPushButton>(*card, "search_delete")->click();
+        settle();
+        QCOMPARE(tabs->tabText(index), QString("Searches (1)"));
+        QVERIFY(window.menuBar()->findChild<QMenu*>("searches_open") == nullptr);
+    }
+
+    void saved_tab_holds_sets_and_searches() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        main_window window(files, settings);
+        const auto* tabs = child<QTabWidget>(window, "right_tabs");
+        QCOMPARE(tabs->count(), 5);
+        QCOMPARE(tabs->tabText(4), QString("Saved"));
+        const auto* saved = child<QTabWidget>(window, "saved_tabs");
+        QVERIFY(tabs->widget(4)->isAncestorOf(saved));
+        QCOMPARE(saved->count(), 2);
+        QCOMPARE(saved->tabText(saved->indexOf(child<QWidget>(window, "saved_sets_page"))), QString("Sets (0)"));
+        QCOMPARE(saved->tabText(saved->indexOf(child<QWidget>(window, "saved_searches_page"))), QString("Searches (0)"));
+        window.start_search(attack_search());
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
+        child<QPushButton>(window, "save_button")->click();
+        QCOMPARE(saved->tabText(saved->indexOf(child<QWidget>(window, "saved_searches_page"))), QString("Searches (1)"));
+    }
+
+    // a long goal name is shortened, the progress on the right stays in sight
+    void saved_set_card_fits() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        const QString name = "Attack Up (Large) · Guts · Evasion +2 · Sharpness +1 · Earplugs · Health +50 · Speed Setup · Recoil Down +2";
+        (void) user_data::goal_records::open(files.get_user_data())
+            .add_goal("2026-11-21T12:00:00Z", name.toStdString(), user_data::goal_content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {}));
+        main_window window(files, settings);
+        window.resize(1400, 900);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        show_saved(window, "saved_sets_page");
+        QTest::qWait(300);
+        QCOMPARE(window.width(), 1400);
+        const auto* page = child<saved_sets_page>(window, "saved_sets_page");
+        QCOMPARE(page->cards().size(), std::size_t(1));
+        const auto* scroll = page->findChild<QScrollArea*>();
+        QVERIFY(!scroll->horizontalScrollBar()->isVisible());
+        const goal_card* card = page->cards().front();
+        const auto* progress = child<QLabel>(*card, "goal_progress");
+        QVERIFY(progress->mapTo(scroll->viewport(), QPoint(progress->width(), 0)).x() <= scroll->viewport()->width());
+        const auto* title = child<QLabel>(*card, "goal_title");
+        QCOMPARE(title->text(), name);
+        QCOMPARE(title->toolTip(), name);
+    }
+
+    // the names are checked, the theme of the tests may have no pictures
+    void standard_actions_have_theme_icons() {
+        const test_icon_theme theme({"document-import", "application-exit", "help-about", "edit-find", "process-stop", "document-save", "document-open", "edit-delete"});
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        {
+            const std::filesystem::path store_file = files.get_user_data();
+            user_data::saved_searches searches = user_data::saved_searches::open(store_file);
+            user_data::goal_records goal_rows = user_data::goal_records::open(store_file);
+            (void) searches.save("2026-11-28T10:00:00Z", "Attack", attack_search(), {});
+            (void) goal_rows.add_goal("2026-11-21T12:00:00Z", "Goal", user_data::goal_content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {}));
+        }
+        main_window window(files, settings);
+        const auto icon_of_action = [&window](const QString& text) {
+            for (const QAction* menu : window.menuBar()->actions()) {
+                for (const QAction* item : menu->menu()->actions()) {
+                    if (item->text() == text) {
+                        return item->icon().name();
+                    }
+                }
+            }
+            return QString("not found");
+        };
+        QCOMPARE(child<QAction>(window, "action_import_again")->icon().name(), QString("document-import"));
+        QCOMPARE(child<QAction>(window, "action_import_other")->icon().name(), QString("document-import"));
+        QCOMPARE(icon_of_action("Quit"), QString("application-exit"));
+        QCOMPARE(icon_of_action("About MH Setsmith"), QString("help-about"));
+        QCOMPARE(child<QPushButton>(window, "search_button")->icon().name(), QString("edit-find"));
+        QCOMPARE(child<QPushButton>(window, "stop_button")->icon().name(), QString("process-stop"));
+        QCOMPARE(child<QPushButton>(window, "save_button")->icon().name(), QString("document-save"));
+        QCOMPARE(child<QPushButton>(window, "read_save")->icon().name(), QString("document-open"));
+        search_card* search = child<saved_searches_page>(window, "saved_searches_page")->cards().front();
+        search->toggle();
+        QCOMPARE(child<QPushButton>(*search, "search_open")->icon().name(), QString("document-open"));
+        QCOMPARE(child<QPushButton>(*search, "search_delete")->icon().name(), QString("edit-delete"));
+        goal_card* goal = child<saved_sets_page>(window, "saved_sets_page")->cards().front();
+        goal->toggle();
+        QCOMPARE(child<QPushButton>(*goal, "goal_delete")->icon().name(), QString("edit-delete"));
+        QTemporaryDir goals_directory;
+        goal_state goals;
+        goals.set_file(to_path(goals_directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, "", true, true, &exclusions, &owned, &goals);
+        card.toggle();
+        QCOMPARE(save_set(card)->icon().name(), QString("document-save"));
+    }
+
+    void window_title_names_the_search() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        QCOMPARE(window.windowTitle(), QString("MH Setsmith"));
+        window.start_search({{"Guts"}, true, true, 0, "", data_structures::exclusions(), 1000, 100});
+        QCOMPARE(window.windowTitle(), QString::fromUtf8("Guts — MH Setsmith"));
+        child<QPushButton>(window, "stop_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "search_button")->isEnabled(), 5000);
+    }
+
+    // the sets of the search before the import are no longer shown, so they cannot be saved
+    void import_again_forgets_the_shown_search() {
+        const QString iso = qEnvironmentVariable("SETSMITH_ISO");
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.start_search(attack_search());
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
+        window.start_import(iso);
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        QCOMPARE(empty_title(window, "results_empty"), QString("No sets shown"));
+        QVERIFY(!child<QPushButton>(window, "save_button")->isEnabled());
+        QCOMPARE(label_text(window, "result_summary"), QString());
+        QCOMPARE(tab_text(window, "results"), QString("Sets"));
+        QCOMPARE(window.windowTitle(), QString("MH Setsmith"));
+    }
+
+    // a stored search the form refuses is not searched from the empty state either
+    void empty_state_search_follows_the_form() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        user_data::current_search::open(files.get_user_data())
+            .save_current(user_data::search_conditions(std::vector<std::string>{}, true, true, 0, "", data_structures::exclusions(), 1000, 100));
+        main_window window(files, settings);
+        QCOMPARE(empty_title(window, "results_empty"), QString("No sets shown"));
+        QVERIFY(!child<QPushButton>(window, "search_button")->isEnabled());
+        child<QPushButton>(*child<empty_state>(window, "results_empty"), "empty_action")->click();
+        QVERIFY(!child<QPushButton>(window, "stop_button")->isEnabled() || child<QPushButton>(window, "stop_button")->isHidden());
+        QCOMPARE(empty_title(window, "results_empty"), QString("No sets shown"));
+    }
+
+    void welcome_page_has_the_plain_title() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        main_window window(files, settings);
+        window.start_search({{"Guts"}, true, true, 0, "", data_structures::exclusions(), 1000, 100});
+        child<QPushButton>(window, "stop_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "search_button")->isEnabled(), 5000);
+        QVERIFY(window.windowTitle() != QString("MH Setsmith"));
+        QVERIFY(QFile::remove(to_qstring(files.get_game_data())));
+        window.start_import(directory.filePath("none.iso"));
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("welcome"), 60000);
+        QCOMPARE(window.windowTitle(), QString("MH Setsmith"));
+    }
+
+    void missing_names_are_left_out_of_the_form() {
+        const reference_search* found = reference();
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        int id = 0;
+        {
+            const user_data::saved_set real = user_data::saved_set_of(found->sets.front(), found->game->get_data());
+            std::array<std::string, 5> pieces = real.get_pieces();
+            pieces.at(0) = "Gone Helm";
+            const user_data::saved_set gone(pieces, real.get_weapon_decoration_slots(), real.get_equipped_decorations(), real.get_plate_decorations(), real.get_free_1_slots(),
+                                            real.get_free_2_slots(), real.get_free_3_slots(), real.get_free_plate_slots(), real.get_reached_thresholds());
+            user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
+            id = store.save("2026-11-09T10:00:00Z", "Old", user_data::search_conditions({"Guts", "Nope"}, false, true, 3, "", data_structures::exclusions(), 1000, 100),
+                            {gone});
+        }
+        main_window window(files, settings);
+        window.open_saved(id);
+        const QString notice = label_text(window, "missing_notice");
+        QVERIFY2(notice.contains("Nope") && notice.contains("Gone Helm"), qPrintable(notice));
+        QVERIFY(child<search_form>(window, "search_form")->conditions().wanted_thresholds() == std::vector<std::string>{"Guts"});
+        QVERIFY(child<QPushButton>(window, "search_button")->isEnabled());
+        child<QPushButton>(window, "search_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
+        QVERIFY(!window.result_texts().empty());
+    }
+
+    void import_is_disabled_while_searching() {
+        const reference_search* found = reference();
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.start_search(found->conditions);
+        QVERIFY(!child<QAction>(window, "action_import_again")->isEnabled());
+        QVERIFY(!child<QAction>(window, "action_import_other")->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
+        QVERIFY(child<QAction>(window, "action_import_again")->isEnabled());
+        QVERIFY(child<QAction>(window, "action_import_other")->isEnabled());
+    }
+
+    void closing_during_search_stops_it() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        auto* window = new main_window(copied_game_data(directory), settings);
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        const QPointer<main_window> alive(window);
+        window->show();
+        // a weak cut, this search would run for a long time and gather many sets
+        window->start_search(user_data::search_conditions({"Attack Up (Large)"}, true, true, 3, "", data_structures::exclusions(), 1000, 1000000));
+        QTest::qWait(2000);
+        QElapsedTimer timer;
+        timer.start();
+        window->close();
+        QVERIFY(!window->isVisible());
+        QVERIFY2(timer.elapsed() < 200, qPrintable(QString::number(timer.elapsed())));
+        // the window waits for the search and then closes
+        QTRY_VERIFY_WITH_TIMEOUT(alive.isNull(), 120000);
+    }
+
+    // Qt ends the program only for an accepted close of a visible window, a hidden one would leave the process running
+    void close_during_search_is_accepted() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.show();
+        window.start_search(user_data::search_conditions({"Attack Up (Large)"}, true, true, 3, "", data_structures::exclusions(), 1000, 1000000));
+        QCloseEvent event;
+        QCoreApplication::sendEvent(&window, &event);
+        QVERIFY(event.isAccepted());
+        QVERIFY(window.isVisible());
+    }
+
+    void close_during_extra_is_accepted() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.show();
+        window.start_extra(one_extra_threshold());
+        QCloseEvent event;
+        QCoreApplication::sendEvent(&window, &event);
+        QVERIFY(event.isAccepted());
+        // without the stop the run ends complete and the state counts the extra skills
+        QTRY_COMPARE_WITH_TIMEOUT(child<QLabel>(window, "extra_state")->text(), QString("Stopped"), 3000);
+    }
+
+    void extra_button_follows_the_search_button() {
+        exclusion_list exclusions;
+        search_form form(&exclusions);
+        form.set_choices(made_up_choices());
+        form.resize(420, 800);
+        form.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&form));
+        auto* extra = child<QPushButton>(form, "extra_button");
+        const auto* search = child<QPushButton>(form, "search_button");
+        QCOMPARE(extra->text(), QString("Find Extra Skills"));
+        QVERIFY(!extra->isEnabled());
+        form.set_conditions(user_data::search_conditions({"Guts"}, true, true, 0, "", data_structures::exclusions(), 1000, 100));
+        QVERIFY(extra->isEnabled());
+        QCOMPARE(extra->geometry().top(), search->geometry().top());
+        QVERIFY(extra->geometry().left() > search->geometry().left());
+        QSignalSpy requested(&form, &search_form::extra_requested);
+        extra->click();
+        QCOMPARE(requested.count(), 1);
+    }
+
+    void extra_add_adds_once() {
+        exclusion_list exclusions;
+        search_form form(&exclusions);
+        form.set_choices(made_up_choices());
+        form.set_conditions(user_data::search_conditions({"Guts"}, true, true, 0, "", data_structures::exclusions(), 1000, 100));
+        extra_skills_page page;
+        QObject::connect(&page, &extra_skills_page::combination_chosen, &form, &search_form::add_skills);
+        page.resize(600, 400);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        page.show_running({"Guts"});
+        QCOMPARE(child<QLabel>(page, "extra_for")->text(), QString("For: Guts"));
+        page.show_finished(user_data::extra_result({{{"Focus"}, 250, {}}, {{"Attack Up (Small)"}, 240, {}}}, {}, true, true), 0.5);
+        auto* list = child<QTreeWidget>(page, "extra_list");
+        QCOMPARE(list->topLevelItemCount(), 2);
+        QCOMPARE(list->topLevelItem(0)->text(0), QString("Attack Up (Small)"));
+        QCOMPARE(list->topLevelItem(0)->text(2), QString("240"));
+        QVERIFY(child<QLabel>(page, "extra_state")->text().startsWith("2 extra skills · "));
+        const QRect list_at = list->geometry();
+        for (int click = 0; click < 2; click++) {
+            qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(1), 6))->click();
+            QApplication::processEvents();
+            QVERIFY(form.conditions().wanted_thresholds() == std::vector<std::string>({"Guts", "Focus"}));
+            QCOMPARE(list->geometry(), list_at);
+            QCOMPARE(list->topLevelItem(1)->text(0), QString("Focus"));
+        }
+        page.show_finished(user_data::extra_result({}, {}, true, true), 0.5);
+        QCOMPARE(child<QLabel>(page, "extra_state")->text(), QString("No extra skills"));
+        page.show_finished(user_data::extra_result({}, {}, true, false), 0.5);
+        QCOMPARE(child<QLabel>(page, "extra_state")->text(), QString("Stopped"));
+    }
+
+    void form_shows_the_players_tree_whole() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(child<search_form>(window, "search_form")->set_conditions(players_conditions()).empty());
+        QApplication::processEvents();
+        const auto* scroll = child<QScrollArea>(window, "diagram_scroll");
+        QVERIFY(scroll->widget()->width() <= scroll->viewport()->width());
+    }
+
+    void many_branches_are_shown() {
+        const reference_search* found = reference();
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.show();
+        window.start_search(one_of_three_groups(found->game->get_data(), 7));
+        QTRY_VERIFY_WITH_TIMEOUT(notice_sentence(window, "run_notice").contains("2187 branches in the condition, the search can take long."), 300000);
+        QCOMPARE(shown_notice(window, "run_notice")->kind(), notice_kind::info);
+        // a closed message stays closed on the next ticks of the same search
+        child<QToolButton>(*shown_notice(window, "run_notice"), "notice_close")->click();
+        QTest::qWait(500);
+        QVERIFY(shown_notice(window, "run_notice") == nullptr);
+        child<QPushButton>(window, "stop_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "search_button")->isEnabled(), 300000);
+        window.start_search(found->conditions);
+        QVERIFY(!notice_sentence(window, "run_notice").contains("branches"));
+        child<QPushButton>(window, "stop_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "search_button")->isEnabled(), 300000);
+    }
+
+    void extra_round_buttons_follow_the_state() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        auto* list = child<QTreeWidget>(window, "extra_list");
+        auto* all = child<QPushButton>(window, "extra_next_all");
+        window.start_extra(few_pieces_attack());
+        wait_for_extra(window);
+        QVERIFY(list->topLevelItemCount() > 0);
+        QVERIFY(all->isEnabled());
+        QVERIFY(next_button(list, 0)->isEnabled());
+        next_button(list, 0)->click();
+        QVERIFY(!child<QPushButton>(window, "stop_button")->isHidden());
+        QVERIFY(!all->isEnabled());
+        QVERIFY(!next_button(list, 0)->isEnabled());
+        wait_for_extra(window);
+        QVERIFY(all->isEnabled());
+        window.start_extra(few_pieces_attack());
+        child<QPushButton>(window, "stop_button")->click();
+        QCOMPARE(child<QLabel>(window, "extra_state")->text(), QString("Stopping"));
+        wait_for_extra(window);
+        QCOMPARE(child<QLabel>(window, "extra_state")->text(), QString("Stopped"));
+        QVERIFY(!all->isEnabled());
+        for (int row = 0; row < list->topLevelItemCount(); row++) {
+            QVERIFY(!next_button(list, row)->isEnabled());
+        }
+    }
+
+    void extra_next_round_keeps_the_form() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.resize(1400, 900);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* list = child<QTreeWidget>(window, "extra_list");
+        auto* form = child<search_form>(window, "search_form");
+        window.start_extra(few_pieces_attack());
+        wait_for_extra(window);
+        const int singles = list->topLevelItemCount();
+        QVERIFY(singles > 1);
+        const QString first = list->topLevelItem(0)->text(0);
+        qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(0), 6))->click();
+        const user_data::search_conditions chosen = form->conditions();
+        QCOMPARE(chosen.wanted_thresholds(), std::vector<std::string>({"Attack Up (Large)", first.toStdString()}));
+        next_button(list, 1)->click();
+        wait_for_extra(window);
+        QVERIFY(form->conditions() == chosen);
+        QCOMPARE(child<QLabel>(window, "extra_for")->text(), QString("For: Attack Up (Large)"));
+        QVERIFY(list->topLevelItemCount() > singles);
+        for (int row = 0; row < list->topLevelItemCount(); row++) {
+            const int size = list->topLevelItem(row)->data(1, Qt::DisplayRole).toInt();
+            QVERIFY(size == 1 || size == 2);
+        }
+        auto* tabs = child<QTabWidget>(window, "right_tabs");
+        QCOMPARE(tabs->tabText(tabs->indexOf(child<extra_skills_page>(window, "extra_skills_page"))), QString("Extra Skills (%1)").arg(list->topLevelItemCount()));
+    }
+
+    void extra_next_round_after_stop_adds_no_twins() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        auto* list = child<QTreeWidget>(window, "extra_list");
+        auto* all = child<QPushButton>(window, "extra_next_all");
+        window.start_extra(few_pieces_attack());
+        wait_for_extra(window);
+        const int singles = list->topLevelItemCount();
+        all->click();
+        // stopped once the first pairs are in the list
+        QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItemCount() > singles, 60000);
+        child<QPushButton>(window, "stop_button")->click();
+        wait_for_extra(window);
+        QCOMPARE(child<QLabel>(window, "extra_state")->text(), QString("Stopped"));
+        QVERIFY(all->isEnabled());
+        all->click();
+        wait_for_extra(window);
+        const QStringList rows = extra_rows(list);
+        QCOMPARE(QSet<QString>(rows.begin(), rows.end()).size(), rows.size());
+        int pairs = 0;
+        for (int row = 0; row < list->topLevelItemCount(); row++) {
+            pairs += list->topLevelItem(row)->data(1, Qt::DisplayRole).toInt() == 2 ? 1 : 0;
+        }
+        QVERIFY(pairs > 0);
+    }
+
+    void extra_page_shows_the_reference() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        auto* tabs = child<QTabWidget>(window, "right_tabs");
+        auto* page = child<extra_skills_page>(window, "extra_skills_page");
+        QCOMPARE(tabs->indexOf(page), 1);
+        QCOMPARE(tabs->indexOf(child<leave_out_page>(window, "leave_out_page")), 2);
+        QCOMPARE(tabs->tabText(1), QString("Extra Skills"));
+        window.start_extra(reference_extra_conditions());
+        QCOMPARE(tabs->currentWidget(), page);
+        auto* form = child<search_form>(window, "search_form");
+        QVERIFY(!form->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(form->isEnabled(), 60000);
+        QCOMPARE(tabs->tabText(1), QString("Extra Skills (2)"));
+        QCOMPARE(child<QLabel>(window, "extra_for")->text(), QString("For: Guts, Abnormal Sts Atk Up, Focus, Bullet Limit"));
+        auto* list = child<QTreeWidget>(window, "extra_list");
+        QCOMPARE(list->topLevelItemCount(), 2);
+        QCOMPARE(list->topLevelItem(0)->text(0), QString("TerrainDamageHalf"));
+        QCOMPARE(list->topLevelItem(1)->text(0), QString("TerrainDamageNegate"));
+        QVERIFY(child<QLabel>(window, "extra_state")->text().startsWith("2 extra skills · "));
+        // the summary belongs to the sets
+        QVERIFY(child<QLabel>(window, "result_summary")->text().isEmpty());
+        Q_EMIT page->combination_chosen({"TerrainDamageHalf"});
+        Q_EMIT page->combination_chosen({"TerrainDamageHalf"});
+        const std::vector<std::string> chosen = form->conditions().wanted_thresholds();
+        QCOMPARE(std::ranges::count(chosen, std::string("TerrainDamageHalf")), 1);
+        QCOMPARE(chosen.size(), std::size_t(5));
+    }
+
+    void extra_locks_the_form() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.start_extra(one_extra_threshold());
+        auto* form = child<search_form>(window, "search_form");
+        QVERIFY(!form->isEnabled());
+        QVERIFY(!child<leave_out_page>(window, "leave_out_page")->isEnabled());
+        auto* list = child<QTreeWidget>(window, "extra_list");
+        QVERIFY(!list->isEnabled());
+        // at once, so that the run of a few seconds cannot end before the stop
+        child<QPushButton>(window, "stop_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(form->isEnabled(), 30000);
+        QCOMPARE(child<QLabel>(window, "extra_state")->text(), QString("Stopped"));
+        QVERIFY(list->isEnabled());
+        QVERIFY(child<leave_out_page>(window, "leave_out_page")->isEnabled());
+    }
+
+    void extra_keeps_the_last_search() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        // every helmet of rarity 1 a male blademaster can wear is left out, as in nothing_to_search_is_complete
+        const user_data::search_conditions nothing({"Guts"}, true, true, 0, "",
+                                                   data_structures::exclusions({"Chain Helm", "Hunter's Cap", "Hunter's Helm", "Leather Helm", "Mafumofu Hood"}, {}, {}, 1, 1),
+                                                   1000, 100);
+        window.start_search(nothing);
+        auto* save = child<QPushButton>(window, "save_button");
+        QTRY_VERIFY_WITH_TIMEOUT(save->isEnabled(), 30000);
+        const QString summary = child<QLabel>(window, "result_summary")->text();
+        QVERIFY(summary.startsWith("0 sets · "));
+        auto* tabs = child<QTabWidget>(window, "right_tabs");
+        auto* page = child<extra_skills_page>(window, "extra_skills_page");
+        window.start_extra(nothing);
+        QVERIFY(!save->isEnabled());
+        QCOMPARE(child<QLabel>(window, "result_summary")->text(), summary);
+        QTRY_COMPARE_WITH_TIMEOUT(child<QLabel>(window, "extra_state")->text(), QString("No sets found"), 30000);
+        QCOMPARE(tabs->tabText(tabs->indexOf(page)), QString("Extra Skills (0)"));
+        QCOMPARE(child<QLabel>(window, "result_summary")->text(), summary);
+        QVERIFY(save->isEnabled());
+    }
+
+    void extra_without_base_sets_says_so() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        // every helmet of rarity 1 a male blademaster can wear is left out
+        window.start_extra(user_data::search_conditions(
+            {"Guts"}, true, true, 0, "", data_structures::exclusions({"Chain Helm", "Hunter's Cap", "Hunter's Helm", "Leather Helm", "Mafumofu Hood"}, {}, {}, 1, 1),
+            1000, 100));
+        QTRY_COMPARE_WITH_TIMEOUT(child<QLabel>(window, "extra_state")->text(), QString("No sets found"), 30000);
+        QCOMPARE(child<QTreeWidget>(window, "extra_list")->topLevelItemCount(), 0);
+    }
+
+    void first_start_leaves_out_the_training_piercings() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const main_window window(copied_game_data(directory), settings);
+        const auto* exclusions = child<exclusion_list>(window, "exclusions");
+        std::vector<std::string> pieces = exclusions->names(exclusion_kind::piece);
+        std::ranges::sort(pieces);
+        QVERIFY(pieces == TRAINING_PIERCINGS);
+        QVERIFY(exclusions->names(exclusion_kind::decoration).empty());
+        QVERIFY(exclusions->names(exclusion_kind::material).empty());
+    }
+
+    void current_search_survives_a_restart() {
+        const reference_search* found = reference();
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        const std::string jewel = user_data::choices_of(*found->game).get_decorations().front();
+        std::optional<user_data::search_conditions> before;
+        {
+            main_window window(files, settings);
+            auto* exclusions = child<exclusion_list>(window, "exclusions");
+            exclusions->toggle(exclusion_kind::piece, "Kirin Piercing");
+            exclusions->toggle(exclusion_kind::decoration, jewel);
+            child<QSpinBox>(window, "max_solutions")->setValue(50);
+            before = child<search_form>(window, "search_form")->conditions();
+        }
+        QCOMPARE(before->get_max_solutions(), std::uint32_t(50));
+        QVERIFY(before->get_excluded().get_decoration_names() == std::vector<std::string>({jewel}));
+        const main_window again(files, settings);
+        QVERIFY(child<search_form>(again, "search_form")->conditions() == before.value());
+        QVERIFY(!child<exclusion_list>(again, "exclusions")->contains(exclusion_kind::piece, "Kirin Piercing"));
+    }
+
+    void opening_twice_keeps_the_current_search() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        std::optional<user_data::search_conditions> first;
+        {
+            main_window window(files, settings);
+            child<QSpinBox>(window, "max_solutions")->setValue(70);
+            first = child<search_form>(window, "search_form")->conditions();
+        }
+        for (int time = 0; time < 2; time++) {
+            const main_window window(files, settings);
+            QVERIFY(child<search_form>(window, "search_form")->conditions() == first.value());
+        }
+    }
+
+    void current_search_follows_an_opened_saved_search() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        const user_data::search_conditions saved({"Guts"}, true, true, 0, "", data_structures::exclusions({"Kirin Piercing"}, {}, {}, 2, 9), 1000, 100);
+        int id = 0;
+        {
+            user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
+            id = store.save("2026-11-10T10:00:00Z", "Guts", saved, {});
+        }
+        {
+            main_window window(files, settings);
+            window.open_saved(id);
+            QVERIFY(child<search_form>(window, "search_form")->conditions() == saved);
+        }
+        const main_window again(files, settings);
+        QVERIFY(child<search_form>(again, "search_form")->conditions() == saved);
+    }
+
+    void current_search_reports_missing_names() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        {
+            user_data::current_search store = user_data::current_search::open(files.get_user_data());
+            store.save_current(user_data::search_conditions({"Guts"}, true, true, 0, "", data_structures::exclusions({"No Such Piece", "Kirin Piercing"}, {}, {}, 1, 10),
+                                                            1000, 100));
+        }
+        const main_window window(files, settings);
+        QVERIFY2(label_text(window, "missing_notice").contains("No Such Piece"), qPrintable(label_text(window, "missing_notice")));
+        QVERIFY(child<exclusion_list>(window, "exclusions")->names(exclusion_kind::piece) == std::vector<std::string>({"Kirin Piercing"}));
+    }
+
+    // the window does not write the current search on every keystroke, it waits a moment and writes once, and at the end
+    void current_search_is_written_after_a_pause() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        const auto current = [&files] { return user_data::current_search::open(files.get_user_data()).load_current(); };
+        main_window window(files, settings);
+        auto* max_solutions = child<QSpinBox>(window, "max_solutions");
+        max_solutions->setValue(51);
+        max_solutions->setValue(52);
+        QVERIFY(!current().has_value());
+        QTRY_VERIFY(current().has_value() && current()->get_max_solutions() == 52);
+    }
+
+    // a failed write of the current search stays in the notice when the search starts or a saved one opens
+    void failed_current_save_is_shown() {
+        const reference_search* found = reference();
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        int id = 0;
+        {
+            user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
+            id = store.save("2026-11-10T10:00:00Z", "Guts", found->conditions, {});
+        }
+        main_window window(files, settings);
+        const QString user_file = to_qstring(files.get_user_data());
+        QVERIFY(QFile::setPermissions(user_file, QFileDevice::ReadOwner));
+        window.start_search(found->conditions);
+        const QString after_start = notice_sentence(window, "data_notice");
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
+        window.open_saved(id);
+        const QString after_open = notice_sentence(window, "data_notice");
+        QFile::setPermissions(user_file, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QVERIFY2(after_start == "The saved data file cannot be written.", qPrintable(after_start));
+        QVERIFY2(after_open == "The saved data file cannot be written.", qPrintable(after_open));
+    }
+
+    // an import does not hide an error of the user file from before it
+    void import_keeps_a_data_error() {
+        const reference_search* found = reference();
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        write_text(directory.filePath("bad.iso"), "not an image of a disc");
+        main_window window(files, settings);
+        const QString user_file = to_qstring(files.get_user_data());
+        QVERIFY(QFile::setPermissions(user_file, QFileDevice::ReadOwner));
+        window.start_search(found->conditions);
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
+        QFile::setPermissions(user_file, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        window.start_import(directory.filePath("bad.iso"));
+        QTRY_COMPARE(window.current_page(), QString("search"));
+        QCOMPARE(notice_sentence(window, "data_notice"), QString("The saved data file cannot be written."));
+    }
+
+    // a write of the current search that works again ends its own error
+    void current_save_error_clears_after_a_write() {
+        const reference_search* found = reference();
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        main_window window(files, settings);
+        const QString user_file = to_qstring(files.get_user_data());
+        QVERIFY(QFile::setPermissions(user_file, QFileDevice::ReadOwner));
+        window.start_search(found->conditions);
+        const QString failed = notice_sentence(window, "data_notice");
+        QFile::setPermissions(user_file, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QCOMPARE(failed, QString("The saved data file cannot be written."));
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
+        window.start_search(found->conditions);
+        QVERIFY(notice_sentence(window, "data_notice").isEmpty());
+        child<QPushButton>(window, "stop_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "stop_button")->isHidden(), 300000);
+    }
+
+    void start_right_after_finished_starts() {
+        const reference_search* found = reference();
+        // short searches, so that many starts fall right after the end of the last one
+        const user_data::search_conditions conditions({"Guts"}, true, true, 3, "", data_structures::exclusions(), 1000, 1);
+        search_runner runner;
+        int finished = 0;
+        QObject::connect(&runner, &search_runner::finished, &runner, [&](const std::shared_ptr<const search_logic::search_result>& result) {
+            QVERIFY(result != nullptr);
+            finished++;
+            if (finished < 30) {
+                runner.start(found->game, conditions);
+            }
+        });
+        runner.start(found->game, conditions);
+        QTRY_COMPARE_WITH_TIMEOUT(finished, 30, 60000);
+    }
+
+    void start_during_a_search_starts_again() {
+        const reference_search* found = reference();
+        search_runner runner;
+        std::vector<std::shared_ptr<const search_logic::search_result>> results;
+        QObject::connect(&runner, &search_runner::finished, &runner,
+                         [&results](const std::shared_ptr<const search_logic::search_result>& result) { results.push_back(result); });
+        runner.start(found->game, user_data::search_conditions({"Attack Up (Large)"}, true, true, 3, "", data_structures::exclusions(), 1000, 1000000));
+        runner.start(found->game, found->conditions);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(2), 60000);
+        QVERIFY(results.front() != nullptr && !results.front()->is_complete());
+        QVERIFY(results.back() != nullptr && results.back()->is_complete());
+        QCOMPARE(results.back()->get_sets().size(), std::size_t(100));
+    }
+
+    void extra_runner_reports_the_reference() {
+        const reference_search* found = reference();
+        extra_runner runner;
+        std::vector<std::shared_ptr<const user_data::extra_result>> results;
+        QObject::connect(&runner, &extra_runner::finished, &runner,
+                         [&results](const std::shared_ptr<const user_data::extra_result>& result) { results.push_back(result); });
+        runner.start(found->game, reference_extra_conditions());
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(1), 60000);
+        QVERIFY(results.front() != nullptr && results.front()->is_complete());
+        QCOMPARE(results.front()->get_found().size(), std::size_t(2));
+        QCOMPARE(results.front()->get_found().front().get_skills(), std::vector<std::string>({"TerrainDamageHalf"}));
+        QVERIFY((runner.progress()->progress() == std::pair<std::size_t, std::size_t>(144, 144)));
+        QVERIFY(!runner.is_running());
+    }
+
+    void extra_start_during_a_run_starts_again() {
+        const reference_search* found = reference();
+        extra_runner runner;
+        std::vector<std::shared_ptr<const user_data::extra_result>> results;
+        QObject::connect(&runner, &extra_runner::finished, &runner,
+                         [&results](const std::shared_ptr<const user_data::extra_result>& result) { results.push_back(result); });
+        runner.start(found->game, user_data::search_conditions({"Attack Up (Large)"}, true, true, 0, "", data_structures::exclusions(), 1000, 100));
+        runner.start(found->game, reference_extra_conditions());
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(2), 60000);
+        QVERIFY(results.front() != nullptr && !results.front()->is_complete());
+        QVERIFY(results.back() != nullptr && results.back()->is_complete());
+        QCOMPARE(results.back()->get_found().size(), std::size_t(2));
+    }
+
+    void extra_stop_ends_early() {
+        const reference_search* found = reference();
+        extra_runner runner;
+        std::vector<std::shared_ptr<const user_data::extra_result>> results;
+        QObject::connect(&runner, &extra_runner::finished, &runner,
+                         [&results](const std::shared_ptr<const user_data::extra_result>& result) { results.push_back(result); });
+        QVERIFY(runner.progress() == nullptr);
+        runner.start(found->game, user_data::search_conditions({"Attack Up (Large)"}, true, true, 0, "", data_structures::exclusions(), 1000, 100));
+        runner.stop();
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(1), 60000);
+        QVERIFY(results.front() != nullptr && !results.front()->is_complete());
+    }
+
+    void no_sets_shows_limits() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        // every helmet of rarity 1 a male blademaster can wear is left out, as in nothing_to_search_is_complete
+        window.start_search({{"Guts"}, true, true, 0, "", data_structures::exclusions({"Chain Helm", "Hunter's Cap", "Hunter's Helm", "Leather Helm", "Mafumofu Hood"}, {}, {}, 1, 1),
+                             1000, 100});
+        QTRY_COMPARE_WITH_TIMEOUT(empty_title(window, "results_empty"), QString("No sets found"), 300000);
+        const QString limits = QString::fromUtf8("Rarity 1\u2013" "1 \u00b7 5 pieces left out");
+        QCOMPARE(empty_line(window, "results_empty"), limits);
+        QVERIFY(child<QPushButton>(window, "save_button")->isEnabled());
+        QVERIFY(window.result_texts().empty());
+        // the line keeps the limits of the search, not of the form changed after it
+        child<exclusion_list>(window, "exclusions")->toggle(exclusion_kind::piece, "Chain Helm");
+        settle();
+        QCOMPARE(empty_line(window, "results_empty"), limits);
+    }
+
+    void about_counts_the_game() {
+        const QString database = qEnvironmentVariable("SETSMITH_DB");
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const main_window window(copied_game_data(directory), settings);
+        const QString about = window.about_text();
+        QVERIFY2(about.contains("Game data: 2075 armor pieces, 168 decorations, 1502 weapons, 99 skills"), qPrintable(about));
+        QCOMPARE(count_all(database, "ARMOR_PIECES"), 2075);
+        QVERIFY2(about.contains("ISO: "), qPrintable(about));
+        QVERIFY2(about.contains("Imported: "), qPrintable(about));
+        QVERIFY(about.startsWith("MH Setsmith "));
+        bool listed = false;
+        for (const QAction* menu : window.menuBar()->actions()) {
+            for (const QAction* item : menu->menu()->actions()) {
+                listed = listed || item->text() == "About MH Setsmith";
+            }
+        }
+        QVERIFY(listed);
+    }
+
+    void about_without_game_data_has_two_lines() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const main_window window(app_files::in(directory.filePath("data")), settings);
+        QCOMPARE(window.current_page(), QString("welcome"));
+        const QString about = window.about_text();
+        QVERIFY2(!about.contains("Game data") && !about.contains("ISO: ") && !about.contains("Imported: "), qPrintable(about));
+        QCOMPARE(about.split('\n', Qt::SkipEmptyParts).size(), 2);
+    }
+
+    void no_status_bar() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QCOMPARE(window.current_page(), QString("search"));
+        const auto* bar = window.findChild<QStatusBar*>();
+        QVERIFY(bar == nullptr || !bar->isVisible());
+    }
+
+    void other_schema() {
+        const QString database = qEnvironmentVariable("SETSMITH_DB");
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = app_files::in(directory.filePath("data"));
+        QVERIFY(QFile::copy(database, to_qstring(files.get_game_data())));
+        common::sqlite_database::open_or_create(files.get_game_data()).execute("PRAGMA user_version = 2");
+        const main_window window(files, settings);
+        QCOMPARE(window.current_page(), QString("search"));
+        QCOMPARE(notice_sentence(window, "game_notice"), QString("The game data is from another version of the program. Import it again."));
+        QCOMPARE(notice_action(window, "game_notice"), QString("Import Again"));
+    }
+
+    // the old game data cannot be used, so the failed import says why as an error
+    void failed_import_over_other_schema_says_why() {
+        const QString database = qEnvironmentVariable("SETSMITH_DB");
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = app_files::in(directory.filePath("data"));
+        QVERIFY(QFile::copy(database, to_qstring(files.get_game_data())));
+        common::sqlite_database::open_or_create(files.get_game_data()).execute("PRAGMA user_version = 2");
+        write_text(directory.filePath("bad.iso"), "not an image of a disc");
+        main_window window(files, settings);
+        window.start_import(directory.filePath("bad.iso"));
+        QTRY_COMPARE(window.current_page(), QString("search"));
+        QCOMPARE(notice_sentence(window, "game_notice"), QString("The file is not an ISO image."));
+        QCOMPARE(shown_notice(window, "game_notice")->kind(), notice_kind::error);
+        QCOMPARE(notice_action(window, "game_notice"), QString("Import Again"));
+    }
+
+    void failed_reimport_keeps_old_file() {
+        const QString database = qEnvironmentVariable("SETSMITH_DB");
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = app_files::in(directory.filePath("data"));
+        const QString game_data = to_qstring(files.get_game_data());
+        QVERIFY(QFile::copy(database, game_data));
+        const QByteArray before = bytes_of(game_data);
+        write_text(directory.filePath("bad.iso"), "not an image of a disc");
+        main_window window(files, settings);
+        QCOMPARE(window.current_page(), QString("search"));
+        window.start_import(directory.filePath("bad.iso"));
+        QCOMPARE(window.current_page(), QString("importing"));
+        QTRY_COMPARE(window.current_page(), QString("search"));
+        QCOMPARE(notice_sentence(window, "game_notice"), QString("The file is not an ISO image. The old game data is still in use."));
+        QCOMPARE(shown_notice(window, "game_notice")->kind(), notice_kind::warning);
+        QCOMPARE(notice_action(window, "game_notice"), QString("Import Again"));
+        QVERIFY(bytes_of(game_data) == before);
+        QVERIFY(!QFile::exists(game_data + ".new"));
+    }
+
+    void failed_import_twice_shows_one_warning() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = app_files::in(directory.filePath("data"));
+        QVERIFY(QFile::copy(qEnvironmentVariable("SETSMITH_DB"), to_qstring(files.get_game_data())));
+        write_text(directory.filePath("bad.iso"), "not an image of a disc");
+        main_window window(files, settings);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            window.start_import(directory.filePath("bad.iso"));
+            QTRY_COMPARE(window.current_page(), QString("search"));
+        }
+        QCOMPARE(notice_sentence(window, "game_notice"), QString("The file is not an ISO image. The old game data is still in use."));
+    }
+
+    // an import that works after damaged game data leaves no error behind
+    void import_after_unreadable_clears_error() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = app_files::in(directory.filePath("data"));
+        write_text(to_qstring(files.get_game_data()), "not a database");
+        main_window window(files, settings);
+        QVERIFY(shown_notice(window, "welcome_notice") != nullptr);
+        window.start_import(qEnvironmentVariable("SETSMITH_ISO"));
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        QVERIFY(shown_notice(window, "game_notice") == nullptr);
+        QVERIFY(shown_notice(window, "data_notice") == nullptr);
+        QVERIFY(shown_notice(window, "run_notice") == nullptr);
+    }
+
+    void real_import() {
+        const QString database = qEnvironmentVariable("SETSMITH_DB");
+        const QString iso = qEnvironmentVariable("SETSMITH_ISO");
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        // a folder name outside ASCII, as a Slovenian or a Japanese user name would give
+        const app_files files = app_files::in(directory.filePath("data-č"));
+        {
+            user_data::saved_searches saved = user_data::saved_searches::open(files.get_user_data());
+            (void) saved.save("2026-11-09T16:00:00Z", "Guts", user_data::search_conditions({"Guts"}, true, true, 0, "", data_structures::exclusions(), 1000, 100), {});
+        }
+        const QByteArray user_before = bytes_of(to_qstring(files.get_user_data()));
+        main_window window(files, settings);
+        QCOMPARE(window.current_page(), QString("welcome"));
+        window.start_import(iso);
+        QCOMPARE(window.current_page(), QString("importing"));
+        QVERIFY(!window.findChild<QAction*>("action_import_again")->isEnabled());
+        QVERIFY(!label_text(window, "import_message").isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        QVERIFY(window.findChild<QAction*>("action_import_again")->isEnabled());
+        const QString about = window.about_text();
+        QVERIFY2(about.contains(QString("Game data: %1 armor pieces, %2 decorations, %3 weapons, %4 skills")
+                                    .arg(count_all(database, "ARMOR_PIECES"))
+                                    .arg(count_all(database, "DECORATIONS"))
+                                    .arg(count_all(database, "WEAPON"))
+                                    .arg(count_all(database, "SKILLS"))),
+                 qPrintable(about));
+        QVERIFY2(about.contains("ISO: " + iso + "\n"), qPrintable(about));
+        QCOMPARE(settings.value("iso/path").toString(), iso);
+        QVERIFY(!settings.value("import/finished_at").toString().isEmpty());
+        const QDateTime finished = QDateTime::fromString(settings.value("import/finished_at").toString(), Qt::ISODate);
+        QVERIFY2(about.contains("Imported: " + QLocale().toString(finished.toLocalTime(), QLocale::ShortFormat)), qPrintable(about));
+        QVERIFY(bytes_of(to_qstring(files.get_user_data())) == user_before);
+        // the current search stays after the next import
+        child<exclusion_list>(window, "exclusions")->toggle(exclusion_kind::piece, "Kirin Piercing");
+        child<QSpinBox>(window, "max_solutions")->setValue(60);
+        const user_data::search_conditions before = child<search_form>(window, "search_form")->conditions();
+        window.start_import(iso);
+        QCOMPARE(window.current_page(), QString("importing"));
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        QVERIFY(child<search_form>(window, "search_form")->conditions() == before);
+    }
+
+    // the saved cards get the icons of the game data the window imported
+    void imported_game_draws_saved_cards() {
+        const QString iso = qEnvironmentVariable("SETSMITH_ISO");
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = app_files::in(directory.filePath("data"));
+        {
+            (void) user_data::user_file::open(files.get_user_data());
+            goal_state goals;
+            goals.set_file(files.get_user_data());
+            QVERIFY(goals.add("First", user_data::goal_content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {})).has_value());
+            settle();
+        }
+        main_window window(files, settings);
+        QCOMPARE(window.current_page(), QString("welcome"));
+        window.start_import(iso);
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        show_saved(window, "saved_sets_page");
+        const auto [page, text] = saved_tab(window);
+        QCOMPARE(page->cards().size(), std::size_t{1});
+        goal_card* card = page->cards().front();
+        card->toggle();
+        QVERIFY(has_drawn_pixels(child<QLabel>(*card, "weapon_icon")->pixmap().toImage()));
+    }
+
+    // the rows were found on the old game data, the window forgets them with its book
+    void new_game_data_clears_the_extra_rows() {
+        const QString iso = qEnvironmentVariable("SETSMITH_ISO");
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        auto* list = child<QTreeWidget>(window, "extra_list");
+        window.start_extra(few_pieces_attack());
+        wait_for_extra(window);
+        QVERIFY(list->topLevelItemCount() > 0);
+        window.start_import(iso);
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        QCOMPARE(list->topLevelItemCount(), 0);
+        QVERIFY(label_text(window, "extra_state").isEmpty());
+        QVERIFY(!child<QPushButton>(window, "extra_next_all")->isEnabled());
+        const auto* tabs = child<QTabWidget>(window, "right_tabs");
+        QCOMPARE(tabs->tabText(tabs->indexOf(child<QWidget>(window, "extra_skills_page"))), QString("Extra Skills"));
+    }
+
+    void closing_during_import_remembers_the_iso() {
+        const QString iso = qEnvironmentVariable("SETSMITH_ISO");
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(app_files::in(directory.filePath("data")), settings);
+        window.show();
+        window.start_import(iso);
+        // the window stays, says so and closes by itself once the import is over
+        window.close();
+        QVERIFY(window.isVisible());
+        QVERIFY(label_text(window, "import_message").contains("close"));
+        QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 300000);
+        QCOMPARE(settings.value("iso/path").toString(), iso);
+    }
+
+    void runner_waits_for_the_import_when_destroyed() {
+        const QString iso = qEnvironmentVariable("SETSMITH_ISO");
+        QTemporaryDir directory;
+        const app_files files = app_files::in(directory.filePath("data"));
+        {
+            import_runner runner;
+            runner.start(to_path(iso), files.get_game_data());
+        }
+        // the worker reports to the runner, so the runner may only go once the import is over
+        QVERIFY(QFile::exists(to_qstring(files.get_game_data())));
+    }
+
+    void unwritable_folder_keeps_the_form() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        const QString data = to_qstring(files.get_game_data().parent_path());
+        QVERIFY(QFile::setPermissions(data, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        main_window window(files, settings);
+        child<QSpinBox>(window, "max_solutions")->setValue(40);
+        child<exclusion_list>(window, "exclusions")->toggle(exclusion_kind::piece, "Kirin Piercing");
+        QFile::setPermissions(data, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        QCOMPARE(window.current_page(), QString("search"));
+        QVERIFY(notice_sentence(window, "data_notice").contains("cannot be written"));
+        QCOMPARE(child<search_form>(window, "search_form")->conditions().get_max_solutions(), std::uint32_t(40));
+    }
+
+    // a user file of a newer program gives no stored hunter, the page still lists the hunters
+    void owned_page_survives_a_newer_user_file() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        {
+            common::sqlite_database newer = common::sqlite_database::create_new(to_path(directory.filePath("user-data.sqlite3")));
+            newer.execute("CREATE TABLE FUTURE (ID INTEGER); PRAGMA user_version = " + std::to_string(user_data::user_file::VERSION + 1));
+        }
+        owned_page page;
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        auto* hunter = child<QComboBox>(page, "hunter");
+        QCOMPARE(hunter->count(), 2);
+        QCOMPARE(hunter->currentIndex(), 0);
+    }
+
+    void owned_page_reads_save() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        const std::vector<save_game::hunter_block> hunters = save_game_test::sample_hunters(*reference()->game);
+        auto* hunter = child<QComboBox>(page, "hunter");
+        // a slot without a name is no hunter
+        std::vector<const save_game::hunter_block*> named;
+        for (const save_game::hunter_block& block : hunters) {
+            if (!block.get_name().empty()) {
+                named.push_back(&block);
+            }
+        }
+        QVERIFY(named.size() == 2 && named.at(1)->get_slot() == 1);
+        QCOMPARE(hunter->count(), static_cast<int>(named.size()));
+        for (std::size_t row = 0; row < named.size(); row++) {
+            QCOMPARE(hunter->itemText(static_cast<int>(row)), QString::fromStdString(named.at(row)->get_name()));
+            QCOMPARE(hunter->itemData(static_cast<int>(row)).toInt(), named.at(row)->get_slot());
+        }
+        hunter->setCurrentIndex(1);
+        page.read_save();
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString("Read %1").arg(QString::fromStdString(named.at(1)->get_name())));
+        const user_data::owned_list want = sample_owned(1);
+        const auto* kinds = child<QTabWidget>(page, "owned_kinds");
+        QCOMPARE(kinds->tabText(0), QString("Materials (%1)").arg(want.get_materials().size()));
+        QCOMPARE(kinds->tabText(1), QString("Decorations (%1)").arg(want.get_decorations().size()));
+        QCOMPARE(kinds->tabText(2), QString("Armor (%1)").arg(want.get_armor().size()));
+        QCOMPARE(kinds->tabText(3), QString("Weapons (%1)").arg(want.get_weapons().size()));
+        for (const user_data::owned_material& material : want.get_materials()) {
+            QCOMPARE(owned_row(page, 0, QString::fromStdString(material.get_name())).data(owned_model::count_role).toInt(), material.get_count());
+        }
+        for (const user_data::owned_decoration& decoration : want.get_decorations()) {
+            const QModelIndex row = owned_row(page, 1, QString::fromStdString(decoration.get_name()));
+            QCOMPARE(row.data(owned_model::count_role).toInt(), decoration.get_in_box());
+            QCOMPARE(row.data(owned_model::attached_role).toInt(), decoration.get_attached());
+        }
+        // armor and weapons show only what the hunter owns
+        QCOMPARE(owned_view(page, 2)->model()->rowCount(), static_cast<int>(want.get_armor().size()));
+        for (const user_data::owned_armor& piece : want.get_armor()) {
+            QCOMPARE(owned_row(page, 2, QString::fromStdString(piece.get_name())).data(owned_model::level_role).toInt(), piece.get_level());
+        }
+        QCOMPARE(owned_view(page, 3)->model()->rowCount(), static_cast<int>(want.get_weapons().size()));
+        QVERIFY(!child<QLabel>(page, "read_at")->text().isEmpty());
+        const user_data::owned_records store = user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3")));
+        const std::optional<user_data::save_source> source = store.load_save_source();
+        QVERIFY(source.has_value());
+        QCOMPARE(QString::fromStdString(source->get_path()), save);
+        QCOMPARE(source->get_hunter(), 1);
+        QCOMPARE(source->get_hunter_name(), hunters.at(1).get_name());
+        QCOMPARE(store.load_owned().get_materials().size(), want.get_materials().size());
+    }
+
+    void read_save_can_be_undone() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        const data_structures::armor_piece& piece = *reference()->game->get_data().get_armor_pieces().front().get_piece();
+        const int type = std::to_underlying(piece.get_type()) + 1;
+        const user_data::owned_list before({}, {}, {{type, piece.get_name(), 0}}, {});
+        user_data::owned_records::open(file).replace_owned(user_data::save_source(save.toStdString(), 0, "Old", "2026-11-01T10:00:00Z"), before);
+        owned_page page;
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        const QString read_before = child<QLabel>(page, "read_at")->text();
+        QVERIFY(!read_before.isEmpty());
+        child<QComboBox>(page, "hunter")->setCurrentIndex(1);
+        page.read_save();
+        const std::string hunter_name = save_game_test::sample_hunters(*reference()->game).at(1).get_name();
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString("Read %1").arg(QString::fromStdString(hunter_name)));
+        QCOMPARE(notice_action(page, "owned_notice"), QString("Undo"));
+        QVERIFY(owned_lines(user_data::owned_records::open(file).load_owned()) != owned_lines(before));
+        child<QPushButton>(*child<notice_bar>(page, "owned_notice"), "notice_action")->click();
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString());
+        const user_data::owned_records store = user_data::owned_records::open(file);
+        QCOMPARE(owned_lines(store.load_owned()), owned_lines(before));
+        QCOMPARE(owned_view(page, 2)->model()->rowCount(), 1);
+        const std::optional<user_data::save_source> source = store.load_save_source();
+        QVERIFY(source.has_value());
+        QCOMPARE(source->get_read_at(), std::string("2026-11-01T10:00:00Z"));
+        QCOMPARE(source->get_hunter_name(), std::string("Old"));
+        QCOMPARE(child<QLabel>(page, "read_at")->text(), read_before);
+    }
+
+    void undo_after_second_read_restores_the_first() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        owned_page page;
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        auto* hunter = child<QComboBox>(page, "hunter");
+        hunter->setCurrentIndex(0);
+        page.read_save();
+        const std::optional<user_data::save_source> first = user_data::owned_records::open(file).load_save_source();
+        QVERIFY(first.has_value());
+        const QString read_first = child<QLabel>(page, "read_at")->text();
+        hunter->setCurrentIndex(1);
+        page.read_save();
+        QCOMPARE(owned_lines(user_data::owned_records::open(file).load_owned()), owned_lines(sample_owned(1)));
+        child<QPushButton>(*child<notice_bar>(page, "owned_notice"), "notice_action")->click();
+        const user_data::owned_records store = user_data::owned_records::open(file);
+        QCOMPARE(owned_lines(store.load_owned()), owned_lines(sample_owned(0)));
+        const std::optional<user_data::save_source> source = store.load_save_source();
+        QVERIFY(source.has_value());
+        QCOMPARE(source->get_hunter(), first->get_hunter());
+        QCOMPARE(source->get_hunter_name(), first->get_hunter_name());
+        QCOMPARE(source->get_read_at(), first->get_read_at());
+        QCOMPARE(child<QLabel>(page, "read_at")->text(), read_first);
+        QCOMPARE(hunter->currentData().toInt(), first->get_hunter());
+        // one step back only
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString());
+    }
+
+    void undo_of_first_read_forgets_the_source() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        owned_page page;
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        page.read_save();
+        child<QPushButton>(*child<notice_bar>(page, "owned_notice"), "notice_action")->click();
+        const user_data::owned_records store = user_data::owned_records::open(file);
+        QVERIFY(owned_lines(store.load_owned()).empty());
+        // the chosen save stays, its reading is gone
+        const std::optional<user_data::save_source> source = store.load_save_source();
+        QVERIFY(source.has_value());
+        QCOMPARE(QString::fromStdString(source->get_path()), save);
+        QVERIFY(source->get_hunter_name().empty());
+        QVERIFY(source->get_read_at().empty());
+        QCOMPARE(child<QLabel>(page, "read_at")->text(), QString());
+        QCOMPARE(child<QLineEdit>(page, "save_path")->text(), save);
+    }
+
+    // a set card changes the shared list, the reading can no longer be undone
+    void undo_is_forgotten_after_an_edit() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        owned_state owned;
+        owned_page page(&owned);
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        page.read_save();
+        QCOMPARE(notice_action(page, "owned_notice"), QString("Undo"));
+        const data_structures::armor_piece& piece = *reference()->game->get_data().get_armor_pieces().front().get_piece();
+        QVERIFY(owned.set_armor(std::to_underlying(piece.get_type()) + 1, piece.get_name(), true));
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString());
+    }
+
+    void newer_save_is_told() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        page.read_save();
+        // a check right after the reading finds nothing
+        page.check_save();
+        QVERIFY(notice_sentence(page, "owned_notice").startsWith("Read "));
+        QFile file(save);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.setFileTime(QDateTime::currentDateTimeUtc().addSecs(60), QFileDevice::FileModificationTime));
+        file.close();
+        page.check_save();
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString("The save changed."));
+        QCOMPARE(notice_action(page, "owned_notice"), QString("Read Save"));
+        child<QPushButton>(*child<notice_bar>(page, "owned_notice"), "notice_action")->click();
+        QVERIFY(notice_sentence(page, "owned_notice") != QString("The save changed."));
+        QVERIFY(notice_sentence(page, "owned_notice").startsWith("Read "));
+    }
+
+    void owned_page_names_its_save() {
+        owned_page page;
+        QVERIFY(child<QPushButton>(page, "read_save")->text() == QString("Read Save"));
+        bool labelled = false;
+        for (const QLabel* label : page.findChildren<QLabel*>()) {
+            labelled = labelled || label->text() == "Save file";
+        }
+        QVERIFY(labelled);
+    }
+
+    void window_activation_checks_the_save() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        main_window window(files, settings);
+        auto* page = child<owned_page>(window, "owned_page");
+        page->choose_save(save);
+        page->read_save();
+        QFile file(save);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.setFileTime(QDateTime::currentDateTimeUtc().addSecs(60), QFileDevice::FileModificationTime));
+        file.close();
+        // the Owned tab stays hidden, only the window becomes active
+        QVERIFY(child<QTabWidget>(window, "right_tabs")->currentWidget() != page);
+        window.show();
+        window.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        QTRY_COMPARE(notice_sentence(*page, "owned_notice"), QString("The save changed."));
+    }
+
+    // a save whose time is ahead of the clock is told once, not again after it is read
+    void save_ahead_of_the_clock_is_told_once() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        page.read_save();
+        QFile file(save);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY(file.setFileTime(QDateTime::currentDateTimeUtc().addSecs(3600), QFileDevice::FileModificationTime));
+        file.close();
+        page.check_save();
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString("The save changed."));
+        child<QPushButton>(*child<notice_bar>(page, "owned_notice"), "notice_action")->click();
+        page.check_save();
+        QVERIFY(notice_sentence(page, "owned_notice").startsWith("Read "));
+    }
+
+    // a closed notice of a newer save stays closed until the save changes again
+    void closed_save_notice_stays_closed() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        page.read_save();
+        const auto newer = [&save](const int seconds) {
+            QFile file(save);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(QDateTime::currentDateTimeUtc().addSecs(seconds), QFileDevice::FileModificationTime));
+        };
+        newer(60);
+        page.check_save();
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString("The save changed."));
+        child<QToolButton>(*child<notice_bar>(page, "owned_notice"), "notice_close")->click();
+        page.check_save();
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString());
+        newer(120);
+        page.check_save();
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString("The save changed."));
+    }
+
+    void failed_read_keeps_the_list() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        child<QComboBox>(page, "hunter")->setCurrentIndex(1);
+        page.read_save();
+        const user_data::owned_material first = sample_owned(1).get_materials().front();
+        const QModelIndex row = owned_row(page, 0, QString::fromStdString(first.get_name()));
+        QVERIFY(owned_view(page, 0)->model()->setData(row, first.get_count() + 5, owned_model::count_role));
+        const QString titles = child<QTabWidget>(page, "owned_kinds")->tabText(0);
+        QByteArray damaged = bytes_of(save);
+        damaged[0x10000] = static_cast<char>(damaged.at(0x10000) ^ 1);
+        write_text(directory.filePath("damaged.BIN"), damaged);
+        page.choose_save(directory.filePath("damaged.BIN"));
+        page.read_save();
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString("Damaged save or another game."));
+        QCOMPARE(owned_row(page, 0, QString::fromStdString(first.get_name())).data(owned_model::count_role).toInt(), first.get_count() + 5);
+        QCOMPARE(child<QTabWidget>(page, "owned_kinds")->tabText(0), titles);
+        const user_data::owned_list kept = user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3"))).load_owned();
+        const auto stored = std::ranges::find(kept.get_materials(), first.get_name(), &user_data::owned_material::get_name);
+        QVERIFY(stored != kept.get_materials().end());
+        QCOMPARE(stored->get_count(), first.get_count() + 5);
+    }
+
+    void owned_find_filters_while_typing() {
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        QCOMPARE(owned_names(page, 0).size(), 743);
+        QTest::keyClicks(child<QLineEdit>(*child<QTabWidget>(page, "owned_kinds")->widget(0), "owned_find"), "ore");
+        const QStringList names = owned_names(page, 0);
+        const auto with_ore = std::ranges::count_if(reference()->game->get_materials(), [](const user_data::material_entry& material) {
+            return QString::fromStdString(material.get_name()).contains("ore", Qt::CaseInsensitive);
+        });
+        QCOMPARE(names.size(), static_cast<int>(with_ore));
+        QVERIFY(names.contains("Iron Ore"));
+        QVERIFY(std::ranges::all_of(names, [](const QString& name) { return name.contains("ore", Qt::CaseInsensitive); }));
+    }
+
+    void unchecked_item_stays_until_refilter() {
+        QTemporaryDir directory;
+        const auto helmet = std::ranges::find_if(reference()->game->get_data().get_armor_pieces(), [](const data_structures::armor_piece_record& record) {
+            return record.get_piece()->get_type() == data_structures::armor_piece_type::HELMET;
+        });
+        const QString name = QString::fromStdString(helmet->get_piece()->get_name());
+        user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3"))).set_armor(1, name.toStdString(), 3);
+        owned_page page;
+        open_owned_page(page, directory);
+        auto* kinds = child<QTabWidget>(page, "owned_kinds");
+        QCOMPARE(kinds->tabText(2), QString("Armor (1)"));
+        QCOMPARE(owned_names(page, 2), QStringList{name});
+        QAbstractItemModel* model = owned_view(page, 2)->model();
+        QVERIFY(model->setData(model->index(0, 0), Qt::Unchecked, Qt::CheckStateRole));
+        QCOMPARE(owned_names(page, 2), QStringList{name});
+        QCOMPARE(model->index(0, 0).data(Qt::CheckStateRole).toInt(), static_cast<int>(Qt::Unchecked));
+        QCOMPARE(kinds->tabText(2), QString("Armor (0)"));
+        QVERIFY(user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3"))).load_owned().get_armor().empty());
+        child<QComboBox>(*kinds->widget(2), "owned_sort")->setCurrentText("Name");
+        QCOMPARE(owned_names(page, 2), QStringList());
+    }
+
+    // a change through the state shows on the page, an edit on the page reaches the state and keeps its row
+    void owned_page_follows_owned_state() {
+        QTemporaryDir directory;
+        const auto helmet = std::ranges::find_if(reference()->game->get_data().get_armor_pieces(), [](const data_structures::armor_piece_record& record) {
+            return record.get_piece()->get_type() == data_structures::armor_piece_type::HELMET;
+        });
+        const QString name = QString::fromStdString(helmet->get_piece()->get_name());
+        owned_state state;
+        owned_page page(&state);
+        open_owned_page(page, directory);
+        QSignalSpy changed(&state, &owned_state::changed);
+        auto* kinds = child<QTabWidget>(page, "owned_kinds");
+        QCOMPARE(kinds->tabText(2), QString("Armor (0)"));
+        state.set_armor(1, name.toStdString(), true);
+        QCOMPARE(kinds->tabText(2), QString("Armor (1)"));
+        QCOMPARE(owned_names(page, 2), QStringList{name});
+        QAbstractItemModel* model = owned_view(page, 2)->model();
+        QVERIFY(model->setData(model->index(0, 0), Qt::Unchecked, Qt::CheckStateRole));
+        QCOMPARE(changed.count(), 2);
+        QVERIFY(state.get().get_armor().empty());
+        QCOMPARE(owned_names(page, 2), QStringList{name});
+        QCOMPARE(kinds->tabText(2), QString("Armor (0)"));
+    }
+
+    // only owned of a list with nothing owned says so, the full list does not
+    void owned_nothing_owned() {
+        QTemporaryDir directory;
+        const auto helmet = std::ranges::find_if(reference()->game->get_data().get_armor_pieces(), [](const data_structures::armor_piece_record& record) {
+            return record.get_piece()->get_type() == data_structures::armor_piece_type::HELMET;
+        });
+        owned_state state;
+        owned_page page(&state);
+        open_owned_page(page, directory);
+        const auto* kinds = child<QTabWidget>(page, "owned_kinds");
+        QWidget* armor = kinds->widget(2);
+        QCOMPARE(empty_title(*armor, "owned_empty"), QString("Nothing owned"));
+        QCOMPARE(empty_line(*armor, "owned_empty"), QString("Read a save file or tick Have."));
+        QVERIFY(empty_icon_shown(*armor, "owned_empty"));
+        // materials list every item, only owned is off
+        QVERIFY(empty_title(*kinds->widget(0), "owned_empty").isEmpty());
+        auto* only_owned = child<QCheckBox>(*armor, "owned_only");
+        only_owned->setChecked(false);
+        QVERIFY(empty_title(*armor, "owned_empty").isEmpty());
+        only_owned->setChecked(true);
+        QCOMPARE(empty_title(*armor, "owned_empty"), QString("Nothing owned"));
+        state.set_armor(1, helmet->get_piece()->get_name(), true);
+        QVERIFY(empty_title(*armor, "owned_empty").isEmpty());
+    }
+
+    // an error of a write has no close button, the next write that works ends it
+    void owned_error_clears_after_a_write() {
+        QTemporaryDir directory;
+        owned_state state;
+        owned_page page(&state);
+        open_owned_page(page, directory);
+        const QString user_file = directory.filePath("user-data.sqlite3");
+        QAbstractItemModel* model = owned_view(page, 0)->model();
+        const QModelIndex row = model->index(0, 0);
+        QVERIFY(QFile::setPermissions(user_file, QFileDevice::ReadOwner));
+        (void) model->setData(row, 3, owned_model::count_role);
+        const QString failed = notice_sentence(page, "owned_notice");
+        QFile::setPermissions(user_file, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QVERIFY2(!failed.isEmpty(), "the write did not fail");
+        QVERIFY(model->setData(model->index(0, 0), 4, owned_model::count_role));
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString());
+    }
+
+    // without game data the lists are empty, not a statement that nothing is owned
+    void owned_without_game_says_nothing() {
+        QTemporaryDir directory;
+        owned_state state;
+        owned_page page(&state);
+        open_owned_page(page, directory);
+        page.set_game(nullptr, game_icons::none());
+        QVERIFY(empty_title(*child<QTabWidget>(page, "owned_kinds")->widget(2), "owned_empty").isEmpty());
+    }
+
+    void owned_columns_follow_width() {
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        const auto columns = [&](const int width) {
+            page.resize(width, 600);
+            QApplication::processEvents();
+            QListView* view = owned_view(page, 0);
+            view->doItemsLayout();
+            std::map<int, std::vector<std::pair<int, int>>> by_x;
+            for (int row = 0; row < view->model()->rowCount(); row++) {
+                const QRect place = view->visualRect(view->model()->index(row, 0));
+                by_x[place.x()].emplace_back(place.y(), row);
+            }
+            return by_x;
+        };
+        const auto narrow = columns(400);
+        const auto wide = columns(1200);
+        QVERIFY(narrow.size() != wide.size());
+        QVERIFY(wide.size() > 1);
+        // down the first column, then on at the top of the second
+        const std::vector<std::pair<int, int>>& first = wide.begin()->second;
+        const std::vector<std::pair<int, int>>& second = std::next(wide.begin())->second;
+        QCOMPARE(std::ranges::max(first).second + 1, std::ranges::min(second).second);
+        QVERIFY(std::ranges::is_sorted(first));
+    }
+
+    void owned_tab_reads_save_in_window() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        main_window window(files, settings);
+        auto* owned = child<owned_page>(window, "owned_page");
+        QVERIFY(owned->isEnabled());
+        owned->choose_save(save);
+        child<QComboBox>(*owned, "hunter")->setCurrentIndex(0);
+        owned->read_save();
+        const std::string hunter_name = save_game_test::sample_hunters(*reference()->game).at(0).get_name();
+        QCOMPARE(notice_sentence(*owned, "owned_notice"), QString("Read %1").arg(QString::fromStdString(hunter_name)));
+        QCOMPARE(user_data::owned_records::open(files.get_user_data()).load_owned().get_materials().size(), sample_owned(0).get_materials().size());
+        QCOMPARE(child<QTabWidget>(*owned, "owned_kinds")->tabText(0), QString("Materials (%1)").arg(sample_owned(0).get_materials().size()));
+    }
+
+    // each change in an editor is written at once and none undoes another
+    void owned_editors_write_every_value() {
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.resize(1000, 700);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        const user_data::loaded_game& game = *reference()->game;
+        const auto stored = [&] { return user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3"))).load_owned(); };
+
+        const QString jewel = QString::fromStdString(game.get_data().get_decorations().front().get_name());
+        QWidget* editor = open_owned_editor(page, 1, jewel);
+        child<QSpinBox>(*editor, "owned_count")->setValue(3);
+        child<QSpinBox>(*editor, "owned_attached")->setValue(2);
+        QCOMPARE(owned_row(page, 1, jewel).data(owned_model::count_role).toInt(), 3);
+        QCOMPARE(owned_row(page, 1, jewel).data(owned_model::attached_role).toInt(), 2);
+        QCOMPARE(stored().get_decorations().size(), std::size_t(1));
+        QCOMPARE(stored().get_decorations().front().get_attached(), 2);
+
+        const auto helmet = std::ranges::find_if(game.get_data().get_armor_pieces(), [](const data_structures::armor_piece_record& record) {
+            return record.get_piece()->get_type() == data_structures::armor_piece_type::HELMET;
+        });
+        const QString piece = QString::fromStdString(helmet->get_piece()->get_name());
+        editor = open_owned_editor(page, 2, piece);
+        child<QCheckBox>(*editor, "owned_mark")->setChecked(true);
+        child<QSpinBox>(*editor, "owned_level")->setValue(4);
+        QCOMPARE(owned_row(page, 2, piece).data(owned_model::level_role).toInt(), 3);
+        QCOMPARE(stored().get_armor().size(), std::size_t(1));
+        QCOMPARE(stored().get_armor().front().get_level(), 3);
+
+        const auto light = std::ranges::find(game.get_weapons().get_weapons(), data_structures::weapon_class::light_bowgun, &data_structures::weapon::get_class);
+        const QString bowgun = QString::fromStdString(light->get_name());
+        editor = open_owned_editor(page, 3, bowgun);
+        child<QCheckBox>(*editor, "owned_mark")->setChecked(true);
+        child<QSpinBox>(*editor, "owned_stage")->setValue(3);
+        child<QCheckBox>(*editor, "owned_attachment_0")->setChecked(true);
+        QCOMPARE(owned_row(page, 3, bowgun).data(owned_model::stage_role).toInt(), 2);
+        QCOMPARE(owned_row(page, 3, bowgun).data(owned_model::attachments_role).toInt(), 1 << std::to_underlying(data_structures::bowgun_attachment::silencer));
+        // the long barrel takes the silencer off as in the game
+        child<QCheckBox>(*editor, "owned_attachment_1")->setChecked(true);
+        QCOMPARE(owned_row(page, 3, bowgun).data(owned_model::attachments_role).toInt(), 1 << std::to_underlying(data_structures::bowgun_attachment::long_barrel));
+        QCOMPARE(stored().get_weapons().size(), std::size_t(1));
+        QVERIFY(stored().get_weapons().front().get_bowgun().has_value());
+        QCOMPARE(stored().get_weapons().front().get_bowgun()->get_stage(), 2);
+        QVERIFY(stored().get_weapons().front().get_bowgun()->has(data_structures::bowgun_attachment::long_barrel));
+    }
+
+    // a count typed and left for the find field stays
+    void owned_edit_survives_find() {
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.resize(1000, 700);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        const QString material = QString::fromStdString(reference()->game->get_materials().front().get_name());
+        QTest::keyClicks(child<QSpinBox>(*open_owned_editor(page, 0, material), "owned_count"), "7");
+        auto* find = child<QLineEdit>(*child<QTabWidget>(page, "owned_kinds")->widget(0), "owned_find");
+        find->setFocus();
+        QTest::keyClicks(find, material.left(3));
+        QCOMPARE(owned_row(page, 0, material).data(owned_model::count_role).toInt(), 7);
+        const user_data::owned_list kept = user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3"))).load_owned();
+        QCOMPARE(kept.get_materials().size(), std::size_t(1));
+        QCOMPARE(kept.get_materials().front().get_count(), 7);
+    }
+
+    void choosing_another_save_forgets_the_reading() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        page.read_save();
+        QVERIFY(!child<QLabel>(page, "read_at")->text().isEmpty());
+        write_text(directory.filePath("other.BIN"), "not a save");
+        page.choose_save(directory.filePath("other.BIN"));
+        QCOMPARE(child<QLabel>(page, "read_at")->text(), QString());
+        const std::optional<user_data::save_source> source = user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3"))).load_save_source();
+        QVERIFY(source.has_value());
+        QCOMPARE(QString::fromStdString(source->get_path()), directory.filePath("other.BIN"));
+        QVERIFY(source->get_read_at().empty() && source->get_hunter_name().empty());
+    }
+
+    // a count above the editor's old limit stays when its editor opens
+    void large_count_survives_its_editor() {
+        QTemporaryDir directory;
+        const QString material = QString::fromStdString(reference()->game->get_materials().front().get_name());
+        user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3"))).set_material(material.toStdString(), 12000);
+        owned_page page;
+        open_owned_page(page, directory);
+        page.resize(1000, 700);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        auto* count = child<QSpinBox>(*open_owned_editor(page, 0, material), "owned_count");
+        QCOMPARE(count->value(), 12000);
+        count->setValue(12001);
+        QCOMPARE(owned_row(page, 0, material).data(owned_model::count_role).toInt(), 12001);
+    }
+
+    // Page Down moves by what the area shows, within the column
+    void page_down_moves_by_the_view() {
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.resize(1000, 500);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        QListView* view = owned_view(page, 0);
+        view->setCurrentIndex(view->model()->index(0, 0));
+        view->setFocus();
+        QTest::keyClick(view, Qt::Key_PageDown);
+        const QRect first = view->visualRect(view->model()->index(0, 0));
+        const QRect now = view->visualRect(view->currentIndex());
+        QVERIFY(view->currentIndex().row() > 1);
+        QCOMPARE(now.x(), first.x());
+        QVERIFY(now.y() < 500);
+    }
+
+    // the save is opened for the hunter names only when the page is shown, not at every start
+    void hunters_are_read_when_shown() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3"))).set_save_path(save.toStdString(), 1);
+        owned_page page;
+        open_owned_page(page, directory);
+        auto* hunter = child<QComboBox>(page, "hunter");
+        QCOMPARE(hunter->count(), 0);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        // the two hunters with a name
+        QCOMPARE(hunter->count(), 2);
+        QCOMPARE(hunter->currentData().toInt(), 1);
+    }
+
+    void game_order_is_default() {
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        QCOMPARE(child<QComboBox>(*child<QTabWidget>(page, "owned_kinds")->widget(0), "owned_sort")->currentText(), QString("Game order"));
+        const auto lowest = std::ranges::min(reference()->game->get_materials(), {}, &user_data::material_entry::get_item_id);
+        QCOMPARE(owned_names(page, 0).front(), QString::fromStdString(lowest.get_name()));
+    }
+
+    void goal_header_shows_progress() {
+        QTemporaryDir directory;
+        goal_state goals;
+        const user_data::resolved_goal goal = sketch_goal(directory, goals);
+        QVERIFY(goal.get_set().has_value());
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        goal_card card(goal, reference()->game, reference()->icons, &owned, &goals);
+        QString text = card.header_text();
+        QVERIFY2(text.contains("Sketch goal") && text.contains("0/5 pieces  " + money(goal_price(goal, owned))), qPrintable(text));
+        QCOMPARE(labels_named(card, "missing_icon"), 6);
+        QCOMPARE(labels_named(card, "have_icon"), 0);
+        own_the_sketch_start(directory);
+        QVERIFY(owned.reload());
+        settle();
+        text = card.header_text();
+        QVERIFY2(text.contains("1/5 pieces  " + money(goal_price(goal, owned))), qPrintable(text));
+        QCOMPARE(labels_named(card, "have_icon"), 1);
+        QCOMPARE(labels_named(card, "missing_icon"), 5);
+    }
+
+    void goal_is_done_when_everything_is_owned() {
+        QTemporaryDir directory;
+        goal_state goals;
+        const user_data::resolved_goal goal = sketch_goal(directory, goals);
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        const data_structures::armor_set& set = *goal.get_set();
+        for (const auto& piece : {set.get_helmet(), set.get_plate(), set.get_gauntlets(), set.get_waist(), set.get_leggings()}) {
+            QVERIFY(owned.set_armor(std::to_underlying(piece->get_type()) + 1, piece->get_name(), true));
+        }
+        QVERIFY(owned.write([](user_data::owned_records& store) { store.set_decoration("Fierce Jewel", 5, 0); }));
+        goal_card card(goal, reference()->game, reference()->icons, &owned, &goals);
+        QVERIFY2(!card.header_text().contains("Done"), qPrintable(card.header_text()));
+        QVERIFY(owned.set_weapon(false, "Knockout Dragonsword", true, false));
+        settle();
+        QVERIFY2(card.header_text().contains("Done"), qPrintable(card.header_text()));
+        QCOMPARE(labels_named(card, "have_icon"), 6);
+    }
+
+    void goal_card_writes_a_way() {
+        QTemporaryDir directory;
+        goal_state goals;
+        owned_state owned;
+        {
+            goal_card card(sketch_goal(directory, goals), reference()->game, reference()->icons, &owned, &goals);
+            open_weapon_section(card);
+            click_node(card, "Bone Blade");
+        }
+        goal_state again;
+        again.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        const user_data::loaded_game& game = *reference()->game;
+        goal_card card(user_data::resolve_goal(again.get().front(), game.get_data(), game.get_weapons(), game.get_decoration_costs()), reference()->game, reference()->icons, &owned, &again);
+        open_weapon_section(card);
+        QVERIFY2(card.weapon_text().contains("Start: Bone Blade") && card.weapon_text().contains(money(289700)), qPrintable(card.weapon_text()));
+    }
+
+    void goal_card_writes_weapon_and_target() {
+        QTemporaryDir directory;
+        goal_state goals;
+        owned_state owned;
+        {
+            goal_card card(sketch_goal(directory, goals, false, ""), reference()->game, reference()->icons, &owned, &goals);
+            open_weapon_section(card);
+            choose_weapon(card, "Bone Shooter");
+            auto* target = card.findChild<QComboBox*>("mod_target");
+            QVERIFY(target != nullptr);
+            target->setCurrentIndex(target->findText("Mod 2"));
+            settle();
+        }
+        goal_state again;
+        again.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        QCOMPARE(again.get().front().get_content().get_weapon_name(), std::string("Bone Shooter"));
+        const user_data::loaded_game& game = *reference()->game;
+        goal_card card(user_data::resolve_goal(again.get().front(), game.get_data(), game.get_weapons(), game.get_decoration_costs()), reference()->game, reference()->icons, &owned, &again);
+        open_weapon_section(card);
+        QCOMPARE(card.findChild<QLabel*>("weapon_name")->text(), QString("Bone Shooter"));
+        QCOMPARE(card.findChild<QComboBox*>("mod_target")->currentText(), QString("Mod 2"));
+    }
+
+    // a chain the game data does not know: the card takes the cheapest path and writes nothing until the player chooses
+    void opening_a_goal_writes_nothing() {
+        QTemporaryDir directory;
+        goal_state goals;
+        owned_state owned;
+        const user_data::named_choices unknown(
+            {user_data::named_row_way(user_data::cost_row_kind::weapon, "Knockout Dragonsword",
+                                      user_data::named_weapon_path({"No Such Blade", "Knockout Dragonsword"}, 0, data_structures::step_kind::forge))},
+            {});
+        goal_card card(sketch_goal(directory, goals, true, "Knockout Dragonsword", unknown), reference()->game, reference()->icons, &owned, &goals);
+        const QString file = directory.filePath("user-data.sqlite3");
+        const QByteArray before = bytes_of(file);
+        open_cost_table(card);
+        open_weapon_section(card);
+        QVERIFY(bytes_of(file) == before);
+        QVERIFY2(card.cost_text().contains("weapon " + money(281350)), qPrintable(card.cost_text()));
+        // the sketch has no row with a second way in its table
+        auto* section = card.findChild<cost_section*>();
+        QVERIFY(section != nullptr);
+        section->choose_way(user_data::cost_row_kind::decoration, sketch_set()->get_equipped_decorations().begin()->first, 0);
+        settle();
+        QVERIFY(bytes_of(file) != before);
+        const std::vector<user_data::named_row_way>& ways = goals.get().front().get_content().get_choices().get_ways();
+        QCOMPARE(ways.size(), std::size_t{2});
+        QVERIFY(std::ranges::contains(ways, unknown.get_ways().front()));
+    }
+
+    void goal_rename_and_empty_name() {
+        QTemporaryDir directory;
+        goal_state goals;
+        owned_state owned;
+        const user_data::resolved_goal goal = sketch_goal(directory, goals);
+        goal_card card(goal, reference()->game, reference()->icons, &owned, &goals);
+        card.toggle();
+        auto* name = card.findChild<QLineEdit*>("goal_name");
+        QVERIFY(name != nullptr);
+        QCOMPARE(name->text(), QString("Sketch goal"));
+        name->setText("Farm");
+        Q_EMIT name->editingFinished();
+        QCOMPARE(card.findChild<QLabel*>("goal_title")->text(), QString("Farm"));
+        QCOMPARE(goals.get().front().get_name(), std::string("Farm"));
+        name->setText("  ");
+        Q_EMIT name->editingFinished();
+        const std::string suggested = user_data::goal_name({}, goal.get_set()->get_reached_thresholds());
+        QCOMPARE(goals.get().front().get_name(), suggested);
+        QCOMPARE(name->text(), QString::fromStdString(suggested));
+        QCOMPARE(card.findChild<QLabel*>("goal_title")->text(), QString::fromStdString(suggested));
+    }
+
+    void goal_card_has_no_leave_out_buttons() {
+        QTemporaryDir directory;
+        goal_state goals;
+        owned_state owned;
+        goal_card card(sketch_goal(directory, goals), reference()->game, reference()->icons, &owned, &goals);
+        card.toggle();
+        QVERIFY(card.is_open());
+        QVERIFY(card.findChildren<QToolButton*>("leave_out_piece").isEmpty());
+        QVERIFY(card.findChildren<QToolButton*>("leave_out_decoration").isEmpty());
+        QVERIFY(card.findChild<QPushButton*>("goal_delete") != nullptr);
+    }
+
+    void cost_section_signals_only_choices() {
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const user_data::loaded_game& game = *reference()->game;
+        cost_section section(*set, reference()->game, reference()->icons, game.get_weapons().find("Knockout Dragonsword")->get_id(), true, nullptr);
+        QSignalSpy ways(&section, &cost_section::way_chosen);
+        QSignalSpy weapons(&section, &cost_section::weapon_chosen);
+        QSignalSpy targets(&section, &cost_section::bowgun_target_chosen);
+        section.refresh();
+        QCOMPARE(ways.count() + weapons.count() + targets.count(), 0);
+        section.choose_way(user_data::cost_row_kind::decoration, set->get_equipped_decorations().begin()->first, 1);
+        QCOMPARE(ways.count(), 1);
+        const int shooter = game.get_weapons().find("Bone Shooter")->get_id();
+        section.choose_weapon(shooter);
+        QCOMPARE(weapons.count(), 1);
+        section.choose_bowgun_target(shooter, data_structures::bowgun_state(1, {}));
+        QCOMPARE(targets.count(), 1);
+        section.refresh();
+        QCOMPARE(ways.count() + weapons.count() + targets.count(), 3);
+    }
+
+    // Save set needs the cost of the open card, so a closed card has none
+    void closed_card_has_no_save_button() {
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state owned;
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, &goals);
+        QVERIFY(save_set(card) == nullptr);
+        card.toggle();
+        QVERIFY(save_set(card) != nullptr && save_set(card)->isVisibleTo(&card));
+        card.toggle();
+        QVERIFY(!save_set(card)->isVisibleTo(&card));
+    }
+
+    void save_set_adds_a_goal() {
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state owned;
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, &goals);
+        QVERIFY(save_set(card) == nullptr || !save_set(card)->isVisibleTo(&card));
+        open_weapon_section(card);
+        click_node(card, "Bone Blade");
+        QPushButton* save = save_set(card);
+        QVERIFY(save != nullptr && save->isVisibleTo(&card));
+        QCOMPARE(save->text(), QString("Save Set"));
+        save->click();
+        QCOMPARE(save->text(), QString("Saved"));
+        QVERIFY(!save->isEnabled());
+        QCOMPARE(goals.get().size(), std::size_t{1});
+        const user_data::goal_set& goal = goals.get().front();
+        QCOMPARE(goal.get_name(), user_data::goal_name({}, set->get_reached_thresholds()));
+        QCOMPARE(goal.get_content().get_weapon_name(), std::string("Knockout Dragonsword"));
+        const std::vector<user_data::named_row_way>& ways = goal.get_content().get_choices().get_ways();
+        QCOMPARE(ways.size(), std::size_t{1});
+        QCOMPARE(std::get<user_data::named_weapon_path>(ways.front().get_way()).get_chain().front(), std::string("Bone Blade"));
+        card.toggle();
+        QVERIFY(!save->isVisibleTo(&card));
+    }
+
+    void saved_follows_the_weapon() {
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state owned;
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, &goals);
+        open_weapon_section(card);
+        save_set(card)->click();
+        choose_weapon(card, "Red Dragonsword");
+        QCOMPARE(save_set(card)->text(), QString("Save Set"));
+        QVERIFY(save_set(card)->isEnabled());
+        save_set(card)->click();
+        QCOMPARE(goals.get().size(), std::size_t{2});
+        QCOMPARE(goals.get().front().get_content().get_weapon_name(), std::string("Red Dragonsword"));
+        choose_weapon(card, "Knockout Dragonsword");
+        QCOMPARE(save_set(card)->text(), QString("Saved"));
+    }
+
+    void saved_survives_a_new_card() {
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state owned;
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        {
+            found_card card(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, &goals);
+            card.toggle();
+            save_set(card)->click();
+        }
+        found_card card(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, &goals);
+        card.toggle();
+        QCOMPARE(save_set(card)->text(), QString("Saved"));
+    }
+
+    void page_lists_goals_newest_first() {
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state owned;
+        saved_sets_page page(&goals, &owned);
+        page.set_game(reference()->game, reference()->icons);
+        const user_data::goal_content content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {});
+        const std::optional<int> first = goals.add("First", content);
+        const std::optional<int> second = goals.add("Second", content);
+        QVERIFY(first && second);
+        QCOMPARE(goal_ids(page), (std::vector<int>{*second, *first}));
+        const std::vector<goal_card*> before = page.cards();
+        const std::optional<int> third = goals.add("Third", content);
+        QVERIFY(third);
+        settle();
+        QCOMPARE(goal_ids(page), (std::vector<int>{*third, *second, *first}));
+        QVERIFY(page.cards().at(1) == before.at(0) && page.cards().at(2) == before.at(1));
+        QVERIFY(page.isEnabled());
+    }
+
+    void deleted_goal_comes_back() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        const user_data::named_choices choices({user_data::named_row_way(user_data::cost_row_kind::decoration, "Fierce Jewel", 0)},
+                                               {{"Shooter's Barrel", data_structures::bowgun_state(1, {})}});
+        const user_data::goal_content content(true, true, sketch_saved(), "Knockout Dragonsword", {}, choices);
+        {
+            user_data::goal_records store = user_data::goal_records::open(file);
+            (void) store.add_goal("2026-11-21T10:00:00Z", "First", content);
+            (void) store.add_goal("2026-11-21T11:00:00Z", "Middle", content);
+            (void) store.add_goal("2026-11-21T12:00:00Z", "Last", content);
+        }
+        goal_state goals;
+        goals.set_file(file);
+        owned_state owned;
+        saved_sets_page page(&goals, &owned);
+        page.set_game(reference()->game, reference()->icons);
+        const user_data::goal_set middle = goals.get().at(1);
+        delete_goal_card(page, 1);
+        QCOMPARE(goals.get().size(), std::size_t(2));
+        const notice_bar* bar = child<notice_bar>(page, "goals_undo");
+        QVERIFY(!bar->isHidden());
+        QCOMPARE(child<QLabel>(*bar, "notice_sentence")->text(), QString("Deleted Middle"));
+        child<QPushButton>(*bar, "notice_action")->click();
+        settle();
+        QCOMPARE(goals.get().size(), std::size_t(3));
+        const user_data::goal_set& back = goals.get().at(1);
+        QCOMPARE(back.get_name(), middle.get_name());
+        QCOMPARE(back.get_saved_at(), middle.get_saved_at());
+        QVERIFY(back.get_content() == middle.get_content());
+        QCOMPARE(page.cards().at(1)->goal_id(), std::optional(back.get_id()));
+        QVERIFY(bar->isHidden());
+    }
+
+    void undo_shows_the_delete_before() {
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state owned;
+        saved_sets_page page(&goals, &owned);
+        page.set_game(reference()->game, reference()->icons);
+        const user_data::goal_content content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {});
+        QVERIFY(goals.add("First", content) && goals.add("Second", content));
+        delete_goal_card(page, 0);
+        delete_goal_card(page, 0);
+        const notice_bar* bar = child<notice_bar>(page, "goals_undo");
+        QCOMPARE(child<QLabel>(*bar, "notice_sentence")->text(), QString("Deleted First"));
+        child<QPushButton>(*bar, "notice_action")->click();
+        settle();
+        QCOMPARE(child<QLabel>(*bar, "notice_sentence")->text(), QString("Deleted Second"));
+        child<QPushButton>(*bar, "notice_action")->click();
+        settle();
+        QVERIFY(bar->isHidden());
+        QCOMPARE(goals.get().size(), std::size_t(2));
+    }
+
+    void close_forgets_deleted_goals() {
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state owned;
+        saved_sets_page page(&goals, &owned);
+        page.set_game(reference()->game, reference()->icons);
+        QVERIFY(goals.add("First", user_data::goal_content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {})));
+        delete_goal_card(page, 0);
+        notice_bar* bar = child<notice_bar>(page, "goals_undo");
+        child<QToolButton>(*bar, "notice_close")->click();
+        QVERIFY(bar->isHidden());
+        QVERIFY(goals.add("Second", user_data::goal_content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {})));
+        delete_goal_card(page, 0);
+        QCOMPARE(child<QLabel>(*bar, "notice_sentence")->text(), QString("Deleted Second"));
+        child<QPushButton>(*bar, "notice_action")->click();
+        settle();
+        QVERIFY(bar->isHidden());
+    }
+
+    void delete_undo_delete_keeps_one_entry() {
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state owned;
+        saved_sets_page page(&goals, &owned);
+        page.set_game(reference()->game, reference()->icons);
+        QVERIFY(goals.add("Only", user_data::goal_content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {})));
+        delete_goal_card(page, 0);
+        notice_bar* bar = child<notice_bar>(page, "goals_undo");
+        child<QPushButton>(*bar, "notice_action")->click();
+        settle();
+        delete_goal_card(page, 0);
+        QCOMPARE(child<QLabel>(*bar, "notice_sentence")->text(), QString("Deleted Only"));
+        child<QPushButton>(*bar, "notice_action")->click();
+        settle();
+        QVERIFY(bar->isHidden());
+        QCOMPARE(goals.get().size(), std::size_t(1));
+    }
+
+    void failed_restore_keeps_the_entry() {
+        QTemporaryDir directory;
+        const QString file = directory.filePath("user-data.sqlite3");
+        goal_state goals;
+        goals.set_file(to_path(file));
+        owned_state owned;
+        saved_sets_page page(&goals, &owned);
+        page.set_game(reference()->game, reference()->icons);
+        QVERIFY(goals.add("Only", user_data::goal_content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {})));
+        delete_goal_card(page, 0);
+        QVERIFY(QFile::setPermissions(file, QFileDevice::ReadOwner));
+        notice_bar* bar = child<notice_bar>(page, "goals_undo");
+        child<QPushButton>(*bar, "notice_action")->click();
+        settle();
+        QVERIFY(!bar->isHidden());
+        QCOMPARE(child<QLabel>(*bar, "notice_sentence")->text(), QString("Deleted Only"));
+        QVERIFY(!child<notice_bar>(page, "goals_notice")->isHidden());
+        QVERIFY(QFile::setPermissions(file, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+        child<QPushButton>(*bar, "notice_action")->click();
+        settle();
+        QCOMPARE(goals.get().size(), std::size_t(1));
+        QVERIFY(bar->isHidden());
+    }
+
+    void delete_undo_delete_keeps_one_search() {
+        QTemporaryDir directory;
+        saved_search_state searches;
+        searches.set_file(searches_file(directory, {{"2026-11-21T10:00:00Z", "Only", 1}}));
+        saved_searches_page page(&searches);
+        delete_search_card(page, 0);
+        notice_bar* bar = child<notice_bar>(page, "searches_undo");
+        child<QPushButton>(*bar, "notice_action")->click();
+        settle();
+        delete_search_card(page, 0);
+        QCOMPARE(child<QLabel>(*bar, "notice_sentence")->text(), QString("Deleted Only"));
+        child<QPushButton>(*bar, "notice_action")->click();
+        settle();
+        QVERIFY(bar->isHidden());
+        QCOMPARE(searches.get().size(), std::size_t(1));
+    }
+
+    void failed_restore_keeps_the_search() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = searches_file(directory, {{"2026-11-21T10:00:00Z", "Only", 1}});
+        saved_search_state searches;
+        searches.set_file(file);
+        saved_searches_page page(&searches);
+        delete_search_card(page, 0);
+        QVERIFY(QFile::setPermissions(to_qstring(file), QFileDevice::ReadOwner));
+        notice_bar* bar = child<notice_bar>(page, "searches_undo");
+        child<QPushButton>(*bar, "notice_action")->click();
+        settle();
+        QVERIFY(!bar->isHidden());
+        QCOMPARE(child<QLabel>(*bar, "notice_sentence")->text(), QString("Deleted Only"));
+        QVERIFY(!child<notice_bar>(page, "searches_notice")->isHidden());
+        QVERIFY(QFile::setPermissions(to_qstring(file), QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+        child<QPushButton>(*bar, "notice_action")->click();
+        settle();
+        QCOMPARE(searches.get().size(), std::size_t(1));
+        QVERIFY(bar->isHidden());
+        QVERIFY(child<notice_bar>(page, "searches_notice")->isHidden());
+    }
+
+    // Save is the window's, its error is told above the page and not left in the tab
+    void failed_save_is_not_left_in_the_tab() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = searches_file(directory, {{"2026-11-21T10:00:00Z", "Only", 1}});
+        saved_search_state searches;
+        searches.set_file(file);
+        saved_searches_page page(&searches);
+        QVERIFY(QFile::setPermissions(to_qstring(file), QFileDevice::ReadOwner));
+        QVERIFY(!searches.save("Second", attack_search(), {}).has_value());
+        QVERIFY(!searches.last_error().get_sentence().empty());
+        QVERIFY(child<notice_bar>(page, "searches_notice")->isHidden());
+        QVERIFY(QFile::setPermissions(to_qstring(file), QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+    }
+
+    void search_card_shows_the_search() {
+        QTemporaryDir directory;
+        saved_search_state searches;
+        searches.set_file(searches_file(directory, {{"2026-11-21T10:00:00Z", "Fatalis", 12}}));
+        search_card card(searches.get().front(), &searches);
+        QCOMPARE(label_text(card, "search_title"), QString("Fatalis"));
+        QStringList chips;
+        for (const QLabel* label : card.findChildren<QLabel*>()) {
+            if (label->property("chip").toString() == "wanted") {
+                chips.append(label->text());
+            }
+        }
+        QCOMPARE(chips, QStringList({"Guts", "Focus"}));
+        QCOMPARE(label_text(card, "search_count"), QString("12 sets"));
+        QVERIFY(child<QWidget>(card, "search_body")->isHidden());
+        card.toggle();
+        QVERIFY(!child<QWidget>(card, "search_body")->isHidden());
+        QCOMPARE(label_text(card, "search_hunter"), QString("blademaster, male, weapon Iron Sword"));
+        QCOMPARE(label_text(card, "search_limits"), QString("any penalties, rarity 1 to 10, 100 results"));
+        QCOMPARE(label_text(card, "search_leave_out"), QString("2 pieces, 0 decorations, 0 materials"));
+        QVERIFY(!label_text(card, "search_saved").isEmpty());
+    }
+
+    void search_card_counts() {
+        QTemporaryDir directory;
+        saved_search_state searches;
+        searches.set_file(searches_file(directory, {{"2026-11-21T10:00:00Z", "One", 1}, {"2026-11-21T09:00:00Z", "None", 0}}));
+        QCOMPARE(label_text(search_card(searches.get().at(0), &searches), "search_count"), QString("1 set"));
+        QCOMPARE(label_text(search_card(searches.get().at(1), &searches), "search_count"), QString("no sets"));
+    }
+
+    // many skills wrap into more rows, Open stays in the card
+    void search_card_wraps_its_skills() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        (void) user_data::saved_searches::open(file).save("2026-11-28T10:00:00Z", "Sharp blademaster", players_conditions(), {});
+        saved_search_state searches;
+        searches.set_file(file);
+        search_card card(searches.get().front(), &searches);
+        QVERIFY2(card.minimumSizeHint().width() <= 400, qPrintable(QString::number(card.minimumSizeHint().width())));
+        card.resize(400, 300);
+        card.show();
+        settle();
+        const auto* open = child<QPushButton>(card, "search_open");
+        QVERIFY(card.rect().contains(QRect(open->mapTo(&card, QPoint(0, 0)), open->size())));
+    }
+
+    void search_card_empty_name_takes_suggested() {
+        QTemporaryDir directory;
+        saved_search_state searches;
+        searches.set_file(searches_file(directory, {{"2026-11-21T10:00:00Z", "Fatalis", 0}}));
+        search_card card(searches.get().front(), &searches);
+        card.toggle();
+        auto* name = child<QLineEdit>(card, "search_name");
+        name->setText("Farm");
+        Q_EMIT name->editingFinished();
+        QCOMPARE(searches.get().front().get_name(), std::string("Farm"));
+        QCOMPARE(label_text(card, "search_title"), QString("Farm"));
+        name->setText("  ");
+        Q_EMIT name->editingFinished();
+        const std::string suggested = searches.get().front().get_conditions().suggested_name();
+        QVERIFY(!suggested.empty());
+        QCOMPARE(searches.get().front().get_name(), suggested);
+        QCOMPARE(label_text(card, "search_title"), QString::fromStdString(suggested));
+        QCOMPARE(name->text(), QString::fromStdString(suggested));
+    }
+
+    void deleted_search_comes_back() {
+        QTemporaryDir directory;
+        saved_search_state searches;
+        searches.set_file(searches_file(directory, {{"2026-11-21T12:00:00Z", "Last", 0}, {"2026-11-21T11:00:00Z", "Middle", 3}, {"2026-11-21T10:00:00Z", "First", 0}}));
+        saved_searches_page page(&searches);
+        page.set_game(reference()->game, reference()->icons);
+        const std::optional<user_data::saved_search> middle = searches.load(searches.get().at(1).get_id());
+        QVERIFY(middle.has_value());
+        search_card* card = page.cards().at(1);
+        card->toggle();
+        child<QPushButton>(*card, "search_delete")->click();
+        settle();
+        QCOMPARE(searches.get().size(), std::size_t(2));
+        notice_bar* bar = child<notice_bar>(page, "searches_undo");
+        QCOMPARE(child<QLabel>(*bar, "notice_sentence")->text(), QString("Deleted Middle"));
+        child<QPushButton>(*bar, "notice_action")->click();
+        settle();
+        QVERIFY(bar->isHidden());
+        QCOMPARE(searches.get().size(), std::size_t(3));
+        const std::optional<user_data::saved_search> back = searches.load(searches.get().at(1).get_id());
+        QVERIFY(back.has_value());
+        QCOMPARE(back->get_name(), middle->get_name());
+        QCOMPARE(back->get_saved_at(), middle->get_saved_at());
+        QVERIFY(back->get_conditions() == middle->get_conditions());
+        QVERIFY(back->get_sets() == middle->get_sets());
+        QCOMPARE(page.cards().at(1)->search_id(), back->get_id());
+    }
+
+    // SQLite gives a new search the id of a deleted one, the card shows the new search; a rename keeps the card
+    void card_follows_a_search_with_the_same_id() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = searches_file(directory, {{"2026-11-21T10:00:00Z", "Old", 0}});
+        saved_search_state searches;
+        searches.set_file(file);
+        saved_searches_page page(&searches);
+        const int id = searches.get().front().get_id();
+        {
+            user_data::saved_searches store = user_data::saved_searches::open(file);
+            store.remove(id);
+            QCOMPARE(store.save("2026-11-28T10:00:00Z", "New", attack_search(), {}), id);
+        }
+        searches.set_file(file);
+        settle();
+        QCOMPARE(page.cards().size(), std::size_t(1));
+        search_card* card = page.cards().front();
+        QCOMPARE(label_text(*card, "search_title"), QString("New"));
+        card->toggle();
+        auto* name = child<QLineEdit>(*card, "search_name");
+        name->setText("Newer");
+        Q_EMIT name->editingFinished();
+        settle();
+        QCOMPARE(page.cards().front(), card);
+        QCOMPARE(label_text(*card, "search_title"), QString("Newer"));
+    }
+
+    void saved_searches_empty() {
+        QTemporaryDir directory;
+        saved_search_state searches;
+        searches.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        saved_searches_page page(&searches);
+        page.set_game(reference()->game, reference()->icons);
+        QCOMPARE(empty_title(page, "saved_searches_empty"), QString("No saved searches"));
+        QCOMPARE(empty_line(page, "saved_searches_empty"), QString("Save keeps the current search here."));
+    }
+
+    void open_button_asks_the_page() {
+        QTemporaryDir directory;
+        saved_search_state searches;
+        searches.set_file(searches_file(directory, {{"2026-11-21T10:00:00Z", "Fatalis", 0}}));
+        saved_searches_page page(&searches);
+        page.set_game(reference()->game, reference()->icons);
+        QSignalSpy asked(&page, &saved_searches_page::open_requested);
+        auto* open = child<QPushButton>(*page.cards().front(), "search_open");
+        // the window allows Open, until then it waits
+        QVERIFY(!open->isEnabled());
+        page.set_open_enabled(true);
+        open->click();
+        QCOMPARE(asked.size(), 1);
+        QCOMPARE(asked.front().front().toInt(), searches.get().front().get_id());
+    }
+
+    void saved_sets_empty() {
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state owned;
+        saved_sets_page page(&goals, &owned);
+        page.set_game(reference()->game, reference()->icons);
+        QCOMPARE(empty_title(page, "saved_sets_empty"), QString("No saved sets"));
+        QCOMPARE(empty_line(page, "saved_sets_empty"), QString("Save Set on a card keeps it here."));
+        QVERIFY(empty_icon_shown(page, "saved_sets_empty"));
+        QVERIFY(goals.add("First", user_data::goal_content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {})));
+        settle();
+        QVERIFY(empty_title(page, "saved_sets_empty").isEmpty());
+    }
+
+    // without game data the goals are still there, the page does not say there are none
+    void saved_sets_without_game_are_not_empty() {
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state owned;
+        saved_sets_page page(&goals, &owned);
+        page.set_game(reference()->game, reference()->icons);
+        QVERIFY(goals.add("First", user_data::goal_content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {})));
+        settle();
+        page.set_game(nullptr, game_icons::none());
+        QVERIFY(empty_title(page, "saved_sets_empty").isEmpty());
+    }
+
+    void delete_removes_the_open_card() {
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state owned;
+        exclusion_list exclusions;
+        saved_sets_page page(&goals, &owned);
+        page.set_game(reference()->game, reference()->icons);
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, &goals);
+        card.toggle();
+        save_set(card)->click();
+        // Saved from opening the card again, so only the deletion can turn it back
+        card.toggle();
+        card.toggle();
+        QCOMPARE(save_set(card)->text(), QString("Saved"));
+        QCOMPARE(page.cards().size(), std::size_t{1});
+        goal_card* goal = page.cards().front();
+        goal->toggle();
+        goal->findChild<QPushButton*>("goal_delete")->click();
+        settle();
+        QVERIFY(page.cards().empty());
+        QVERIFY(page.findChildren<set_card*>().isEmpty());
+        QVERIFY(goals.get().empty());
+        QCOMPARE(save_set(card)->text(), QString("Save Set"));
+        QVERIFY(save_set(card)->isEnabled());
+    }
+
+    void goal_survives_a_new_window() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        const user_data::search_conditions conditions(std::vector<std::string>{}, true, true, 0, "Knockout Dragonsword", data_structures::exclusions(), 1000, 100);
+        int id = 0;
+        {
+            user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
+            id = store.save("2026-11-21T10:00:00Z", "Sketch", conditions, {sketch_saved()});
+        }
+        QString header;
+        {
+            main_window window(files, settings);
+            QCOMPARE(saved_tab(window).second, QString("Sets (0)"));
+            window.open_saved(id);
+            const QList<set_card*> found = child<results_view>(window, "results")->findChildren<set_card*>();
+            QCOMPARE(found.size(), 1);
+            found.front()->toggle();
+            save_set(*found.front())->click();
+            QCOMPARE(saved_tab(window).second, QString("Sets (1)"));
+            header = saved_tab(window).first->cards().front()->header_text();
+        }
+        const main_window again(files, settings);
+        const auto [page, text] = saved_tab(again);
+        QCOMPARE(text, QString("Sets (1)"));
+        QCOMPARE(page->cards().size(), std::size_t{1});
+        QCOMPARE(page->cards().front()->header_text(), header);
+        QVERIFY2(header.contains("0/5 pieces"), qPrintable(header));
+    }
+
+    void missing_goal_card_has_name_and_delete() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        const user_data::saved_set unknown({"No Such Head", "Fatalis Hide Z", "Fatalis Claw Z", "Fatalis Spine Z", "Fatalis Feet Z"}, 0, {}, {}, 0, 0, 0, 0, {});
+        (void) user_data::goal_records::open(file).add_goal("2026-11-21T12:00:00Z", "Lost", user_data::goal_content(true, true, unknown, "", {}, {}));
+        goal_state goals;
+        goals.set_file(file);
+        owned_state owned;
+        saved_sets_page page(&goals, &owned);
+        page.set_game(reference()->game, reference()->icons);
+        QCOMPARE(page.cards().size(), std::size_t{1});
+        goal_card* card = page.cards().front();
+        QVERIFY2(card->header_text().contains("Lost") && card->header_text().contains("No Such Head (missing)"), qPrintable(card->header_text()));
+        card->toggle();
+        card->findChild<QPushButton*>("goal_delete")->click();
+        settle();
+        QVERIFY(page.cards().empty());
+        QVERIFY(goals.get().empty());
+    }
+
+    // a goal whose weapon the new data lacks cannot be built, the header names the weapon and the card opens without a cost
+    void goal_with_unknown_weapon_is_missing() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        const user_data::saved_set fatalis({"Fatalis Head Z", "Fatalis Hide Z", "Fatalis Claw Z", "Fatalis Spine Z", "Fatalis Feet Z"}, 0, {}, {}, 0, 0, 0, 0, {});
+        (void) user_data::goal_records::open(file).add_goal("2026-11-21T12:00:00Z", "Gone", user_data::goal_content(true, true, fatalis, "No Such Blade", {}, {}));
+        goal_state goals;
+        goals.set_file(file);
+        owned_state owned;
+        saved_sets_page page(&goals, &owned);
+        page.set_game(reference()->game, reference()->icons);
+        QCOMPARE(page.cards().size(), std::size_t{1});
+        goal_card* card = page.cards().front();
+        QVERIFY2(card->header_text().contains("No Such Blade (missing)"), qPrintable(card->header_text()));
+        card->toggle();
+        settle();
+        QVERIFY(card->is_open());
+        QCOMPARE(card->cost_text(), QString());
+    }
+
+    void no_user_file_no_goals() {
+        owned_state owned;
+        exclusion_list exclusions;
+        goal_state no_file;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card plain(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned);
+        plain.toggle();
+        QVERIFY(save_set(plain) == nullptr);
+        found_card without(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, &no_file);
+        without.toggle();
+        QVERIFY(save_set(without) == nullptr || !save_set(without)->isVisibleTo(&without));
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        const QString data = to_qstring(files.get_game_data().parent_path());
+        QVERIFY(QFile::setPermissions(data, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        const main_window window(files, settings);
+        QFile::setPermissions(data, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        const auto [page, text] = saved_tab(window);
+        QVERIFY(page != nullptr);
+        QTabWidget* tabs = tabs_of(window, page);
+        QVERIFY(tabs != nullptr);
+        QVERIFY(!tabs->isTabEnabled(tabs->indexOf(page)));
+        QVERIFY(page->cards().empty());
+    }
+
+    // the file keeps the way of the weapon before, so the card shows it again
+    void goal_card_keeps_the_way_after_swapping_back() {
+        QTemporaryDir directory;
+        goal_state goals;
+        owned_state owned;
+        goal_card card(sketch_goal(directory, goals), reference()->game, reference()->icons, &owned, &goals);
+        open_weapon_section(card);
+        click_node(card, "Bone Blade");
+        choose_weapon(card, "Red Dragonsword");
+        choose_weapon(card, "Knockout Dragonsword");
+        QVERIFY2(card.weapon_text().contains("Start: Bone Blade"), qPrintable(card.weapon_text()));
+    }
+
+    void unreadable_goals_show_an_error() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        {
+            goal_state writer;
+            const user_data::named_choices way({user_data::named_row_way(user_data::cost_row_kind::decoration, "Fierce Jewel", 0)}, {});
+            (void) sketch_goal(directory, writer, true, "Knockout Dragonsword", way);
+        }
+        common::sqlite_database::open_or_create(file).execute("UPDATE GOAL_WAYS SET ROW_KIND = 'nonsense'");
+        goal_state goals;
+        owned_state owned;
+        saved_sets_page page(&goals, &owned);
+        goals.set_file(file);
+        page.set_game(reference()->game, reference()->icons);
+        QCOMPARE(notice_sentence(page, "goals_notice"), QString("The saved data file cannot be read."));
+        QVERIFY2(notice_details(page, "goals_notice").contains("unknown row"), qPrintable(notice_details(page, "goals_notice")));
+    }
+
+    void failed_save_shows_on_the_button() {
+        goal_state goals;
+        goals.set_file(std::filesystem::path("/nonexistent-setsmith/user-data.sqlite3"));
+        owned_state owned;
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, &goals);
+        card.toggle();
+        save_set(card)->click();
+        QCOMPARE(save_set(card)->text(), QString("Not saved"));
+        QVERIFY(save_set(card)->isEnabled());
+        // the reason stands under the card, the details behind a toggle
+        const reason_line* reason = card.findChild<reason_line*>("save_reason");
+        QVERIFY(reason != nullptr && !reason->isHidden());
+        QCOMPARE(reason->findChild<QLabel*>("reason_sentence")->text(), QString("The saved data file cannot be opened."));
+        QVERIFY(!reason->findChild<QTextEdit*>("reason_details")->toPlainText().isEmpty());
+    }
+
+    void clicking_saved_keeps_the_card_open() {
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state owned;
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, &goals);
+        card.resize(980, 600);
+        card.show();
+        card.toggle();
+        QTest::mouseClick(save_set(card), Qt::LeftButton);
+        QCOMPARE(save_set(card)->text(), QString("Saved"));
+        QTest::mouseClick(save_set(card), Qt::LeftButton);
+        QVERIFY(card.is_open());
+    }
+
+    void missing_goal_suggests_positive_skills() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        const user_data::saved_set unknown({"No Such Head", "Fatalis Hide Z", "Fatalis Claw Z", "Fatalis Spine Z", "Fatalis Feet Z"}, 0, {}, {}, 0, 0, 0, 0,
+                                           {"Sharpness +1", "Damage Rec Speed -1"});
+        (void) user_data::goal_records::open(file).add_goal("2026-11-21T12:00:00Z", "Lost", user_data::goal_content(true, true, unknown, "", {}, {}));
+        goal_state goals;
+        goals.set_file(file);
+        owned_state owned;
+        const user_data::loaded_game& game = *reference()->game;
+        goal_card card(user_data::resolve_goal(goals.get().front(), game.get_data(), game.get_weapons(), game.get_decoration_costs()), reference()->game, reference()->icons, &owned, &goals);
+        card.toggle();
+        auto* name = card.findChild<QLineEdit*>("goal_name");
+        name->setText("");
+        Q_EMIT name->editingFinished();
+        QCOMPARE(goals.get().front().get_name(), std::string("Sharpness +1"));
+    }
+
+    // the goal is written although reading the file back fails
+    void add_reports_a_written_goal() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        {
+            goal_state writer;
+            const user_data::named_choices way({user_data::named_row_way(user_data::cost_row_kind::decoration, "Fierce Jewel", 0)}, {});
+            (void) sketch_goal(directory, writer, true, "Knockout Dragonsword", way);
+        }
+        common::sqlite_database::open_or_create(file).execute("UPDATE GOAL_WAYS SET ROW_KIND = 'nonsense'");
+        goal_state goals;
+        goals.set_file(file);
+        QVERIFY(goals.add("Second", user_data::goal_content(true, true, sketch_saved(), "", {}, {})).has_value());
+        QCOMPARE(count_all(directory.filePath("user-data.sqlite3"), "GOALS"), 2);
+    }
+
+    // a goal without a weapon keeps the room of its icon, the names line up
+    void goal_names_line_up() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        {
+            user_data::goal_records store = user_data::goal_records::open(file);
+            (void) store.add_goal("2026-11-21T12:00:00Z", "With", user_data::goal_content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {}));
+            (void) store.add_goal("2026-11-21T12:00:01Z", "Without", user_data::goal_content(true, true, sketch_saved(), "", {}, {}));
+        }
+        goal_state goals;
+        goals.set_file(file);
+        owned_state owned;
+        saved_sets_page page(&goals, &owned);
+        page.set_game(reference()->game, reference()->icons);
+        page.resize(980, 400);
+        page.show();
+        QCoreApplication::processEvents();
+        QCOMPARE(page.cards().size(), std::size_t{2});
+        const auto title_x = [](const set_card* card) { return card->findChild<QLabel*>("goal_title")->x(); };
+        QCOMPARE(title_x(page.cards().at(0)), title_x(page.cards().at(1)));
+    }
+};
+
+// ctest reads this exit code as a skipped test
+constexpr int SKIPPED = 77;
+
+// the game data ctest builds from the ISO and the ISO itself, without them every test here is skipped
+int main(int argc, char** argv) {
+    if (!QFileInfo::exists(qEnvironmentVariable("SETSMITH_DB")) || !QFileInfo::exists(qEnvironmentVariable("SETSMITH_ISO"))) {
+        std::cout << "SKIPPED: the window tests with game data need SETSMITH_ISO and the game data ctest builds from it\n";
+        return SKIPPED;
+    }
+    QApplication app(argc, argv);
+    app.setAttribute(Qt::AA_Use96Dpi, true);
+    gui_game_tests tests;
+    QTEST_SET_MAIN_SOURCE_PATH
+    // qExec returns the number of failed tests, 77 of them must not read as skipped
+    const int failed = QTest::qExec(&tests, argc, argv);
+    return failed == SKIPPED ? SKIPPED + 1 : failed;
+}
+
+#include "gui_game_tests.moc"

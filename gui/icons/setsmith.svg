@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="bronze" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd98a"/>
+      <stop offset="0.45" stop-color="#d0943a"/>
+      <stop offset="1" stop-color="#7a4a18"/>
+    </linearGradient>
+    <linearGradient id="steelL" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fbfdfe"/>
+      <stop offset="1" stop-color="#cfd8e0"/>
+    </linearGradient>
+    <linearGradient id="steelR" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b4bec8"/>
+      <stop offset="1" stop-color="#78838f"/>
+    </linearGradient>
+    <linearGradient id="wing" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e0573a"/>
+      <stop offset="1" stop-color="#7a1e12"/>
+    </linearGradient>
+    <radialGradient id="core" cx="0.5" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#8a2a1c"/>
+      <stop offset="1" stop-color="#3a0f0a"/>
+    </radialGradient>
+    <path id="ring" d="M 85.36 23.83 L 87.82 25.32 L 90.18 26.96 L 92.43 28.74 L 94.55 30.66 L 96.55 32.70 L 98.41 34.87 L 100.13 37.14 L 101.70 39.52 L 103.11 41.98 L 104.36 44.53 L 105.45 47.15 L 106.37 49.82 L 107.11 52.55 L 107.68 55.31 L 108.08 58.10 L 108.29 60.90 L 108.33 63.71 L 108.19 66.51 L 107.88 69.29 L 107.39 72.04 L 106.72 74.75 L 105.89 77.41 L 104.90 80.01 L 103.74 82.53 L 102.43 84.97 L 100.97 87.33 L 99.36 89.58 L 97.62 91.72 L 95.75 93.74 L 93.76 95.64 L 91.66 97.40 L 89.45 99.03 L 87.15 100.51 L 84.76 101.84 L 82.30 103.02 L 79.77 104.03 L 77.19 104.88 L 74.56 105.57 L 71.89 106.08 L 69.21 106.43 L 66.51 106.61 L 63.81 106.61 L 61.12 106.45 L 58.46 106.11 L 55.82 105.61 L 53.22 104.94 L 50.68 104.11 L 48.19 103.13 L 45.78 101.99 L 43.45 100.70 L 41.21 99.27 L 39.06 97.70 L 37.03 96.00 L 35.10 94.19 L 33.30 92.25 L 31.63 90.21 L 30.10 88.07 L 28.70 85.84 L 27.45 83.54 L 26.35 81.16 L 25.41 78.72 L 24.62 76.23 L 23.99 73.70 L 23.52 71.14 L 23.22 68.56 L 23.08 65.97 L 23.11 63.38 L 23.30 60.80 L 23.65 58.24 L 24.17 55.71 L 24.83 53.23 L 25.66 50.80 L 26.63 48.43 L 27.76 46.13 L 29.02 43.90 L 30.42 41.77 L 31.94 39.73 L 33.59 37.80 L 35.36 35.98 L 37.23 34.27 L 35.52 34.51 L 33.79 28.00 L 46.16 30.45 L 45.36 41.78 L 39.69 38.82 L 39.91 37.25 L 38.32 38.87 L 36.83 40.59 L 35.46 42.40 L 34.21 44.28 L 33.08 46.24 L 32.08 48.26 L 31.21 50.34 L 30.48 52.46 L 29.89 54.62 L 29.43 56.81 L 29.11 59.02 L 28.93 61.24 L 28.90 63.46 L 29.00 65.68 L 29.25 67.88 L 29.63 70.06 L 30.15 72.21 L 30.80 74.31 L 31.58 76.36 L 32.49 78.36 L 33.52 80.29 L 34.67 82.15 L 35.94 83.93 L 37.31 85.62 L 38.78 87.22 L 40.34 88.71 L 42.00 90.11 L 43.73 91.39 L 45.54 92.56 L 47.42 93.61 L 49.35 94.54 L 51.34 95.34 L 53.37 96.01 L 55.43 96.55 L 57.52 96.96 L 59.62 97.24 L 61.74 97.38 L 63.85 97.39 L 65.96 97.26 L 68.05 97.00 L 70.12 96.61 L 72.15 96.09 L 74.14 95.45 L 76.09 94.68 L 77.97 93.79 L 79.79 92.79 L 81.55 91.68 L 83.22 90.45 L 84.81 89.13 L 86.31 87.72 L 87.72 86.21 L 89.02 84.62 L 90.22 82.96 L 91.31 81.23 L 92.28 79.44 L 93.14 77.59 L 93.87 75.69 L 94.49 73.76 L 94.98 71.80 L 95.34 69.81 L 95.58 67.81 L 95.69 65.80 L 95.67 63.79 L 95.52 61.80 L 95.25 59.82 L 94.86 57.86 L 94.34 55.94 L 93.71 54.06 L 92.95 52.23 L 92.09 50.45 L 91.12 48.74 L 90.04 47.09 L 88.86 45.52 L 87.59 44.03 L 86.23 42.62 L 84.79 41.31 L 83.27 40.09 L 81.68 38.98 L 80.03 37.97 L 78.32 37.07 Z"/>
+  </defs>
+  <use href="#ring" fill="#000" opacity="0.12" transform="translate(0 2.5)"/>
+  <path d="M 92.77 32.04 L 115.40 29.33 L 112.86 46.21 L 126.85 59.61 L 116.19 73.20 L 118.83 90.74 L 95.21 92.10 Z" fill="url(#wing)" stroke="#1a1612" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M 96.70 34.56 L 113.74 30.45" stroke="#1a1612" stroke-width="2" stroke-linecap="round"/>
+  <path d="M 107.04 54.85 L 123.85 59.81" stroke="#1a1612" stroke-width="2" stroke-linecap="round"/>
+  <path d="M 105.85 77.60 L 117.93 90.30" stroke="#1a1612" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="64" cy="64" r="32.0" fill="url(#core)" stroke="#1a1612" stroke-width="2.5"/>
+  <g transform="translate(107.84 20.16) rotate(45)">
+    <path d="M 0.00 0.00 L -8.00 12.00 L -8.00 65.00 L -5.00 68.00 L -8.00 71.00 L -8.00 76.00 L 0.00 76.00 Z" fill="url(#steelL)"/>
+    <path d="M 0.00 0.00 L 8.00 12.00 L 8.00 65.00 L 5.00 68.00 L 8.00 71.00 L 8.00 76.00 L 0.00 76.00 Z" fill="url(#steelR)"/>
+    <path d="M 0 2 L 0 74.00" stroke="#1a1612" stroke-width="1" opacity="0.45"/>
+    <path d="M 0.00 0.00 L -8.00 12.00 L -8.00 65.00 L -5.00 68.00 L -8.00 71.00 L -8.00 76.00 L 8.00 76.00 L 8.00 71.00 L 5.00 68.00 L 8.00 65.00 L 8.00 12.00 Z" fill="none" stroke="#1a1612" stroke-width="2.5" stroke-linejoin="round"/>
+    <rect x="-2.8" y="80.00" width="5.6" height="32.00" fill="#7a4e27" stroke="#1a1612" stroke-width="2.2"/>
+    <path d="M -2.8 84.50 L 2.8 82.50" stroke="#3a2412" stroke-width="1.2"/>
+    <path d="M -2.8 87.70 L 2.8 85.70" stroke="#3a2412" stroke-width="1.2"/>
+    <path d="M -2.8 90.90 L 2.8 88.90" stroke="#3a2412" stroke-width="1.2"/>
+    <path d="M -2.8 94.10 L 2.8 92.10" stroke="#3a2412" stroke-width="1.2"/>
+    <path d="M -2.8 97.30 L 2.8 95.30" stroke="#3a2412" stroke-width="1.2"/>
+    <path d="M -2.8 100.50 L 2.8 98.50" stroke="#3a2412" stroke-width="1.2"/>
+    <path d="M -2.8 103.70 L 2.8 101.70" stroke="#3a2412" stroke-width="1.2"/>
+    <path d="M -2.8 106.90 L 2.8 104.90" stroke="#3a2412" stroke-width="1.2"/>
+    <path d="M -2.8 110.10 L 2.8 108.10" stroke="#3a2412" stroke-width="1.2"/>
+    <path d="M -16.80 69.00 L -9.00 75.00 L 9.00 75.00 L 16.80 69.00 L 12.80 81.00 L -12.80 81.00 Z" fill="url(#bronze)" stroke="#1a1612" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M -4.20 112.00 L 4.20 112.00 L 0.00 119.00 Z" fill="url(#bronze)" stroke="#1a1612" stroke-width="2.2" stroke-linejoin="round"/>
+  </g>
+  <path d="M 89.69 98.09 L 87.19 111.54 L 80.68 103.29 Z" fill="url(#bronze)" stroke="#1a1612" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M 69.13 105.80 L 60.39 115.57 L 58.87 105.80 Z" fill="url(#bronze)" stroke="#1a1612" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M 47.77 102.25 L 35.76 105.87 L 39.00 97.18 Z" fill="url(#bronze)" stroke="#1a1612" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M 31.27 88.66 L 19.68 85.61 L 26.28 80.01 Z" fill="url(#bronze)" stroke="#1a1612" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M 23.89 68.92 L 16.01 60.64 L 23.89 59.08 Z" fill="url(#bronze)" stroke="#1a1612" stroke-width="2.5" stroke-linejoin="round"/>
+  <use href="#ring" fill="url(#bronze)" stroke="#1a1612" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M 75.00 39.00 L 73.30 39.00 L 69.33 35.50 L 65.37 39.00 L 61.97 39.00 L 58.00 35.50 L 54.03 39.00 L 50.63 39.00 L 46.67 35.50 L 42.70 39.00 L 41.00 39.00 L 46.00 47.00 L 69.00 46.00 L 81.00 41.00 Z" fill="#b07a2c" stroke="#1a1612" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M 78.32 37.07 L 69.00 35.00 L 67.40 34.90 L 63.88 31.17 L 59.93 34.43 L 56.73 34.23 L 53.22 30.51 L 49.27 33.77 L 46.07 33.57 L 42.55 29.84 L 38.60 33.10 L 37.00 33.00 L 30.00 28.00 L 38.00 21.00 L 56.00 17.00 L 65.00 15.00 L 93.00 8.00 L 78.00 20.00 L 89.00 17.00 L 85.36 23.83 Z" fill="url(#bronze)" stroke="#1a1612" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M 49.00 24.00 L 60.00 21.00 L 56.00 26.00 Z" fill="#ffe07a" stroke="#1a1612" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>

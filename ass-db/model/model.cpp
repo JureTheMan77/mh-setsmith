@@ -1,0 +1,618 @@
+#include "model.h"
+
+#include <algorithm>
+#include <format>
+#include <map>
+#include <ranges>
+#include <set>
+#include <stdexcept>
+#include <utility>
+
+#include "common/felyne_quests.h"
+#include "common/string_tools.h"
+
+namespace {
+    using model::value;
+
+    const std::vector<std::pair<game::piece_type, std::string>> piece_types = {
+        {game::piece_type::helmet, "Helmet"},
+        {game::piece_type::plate, "Plate"},
+        {game::piece_type::gauntlets, "Gauntlets"},
+        {game::piece_type::waist, "Waist"},
+        {game::piece_type::leggings, "Leggings"},
+    };
+
+    // Torso Inc has no threshold in the game and gets none here, the searcher reads the skill by name
+    const std::string torso_inc = "Torso Inc";
+
+    // one place for everything that is needed while the tables are filled
+    struct context {
+        explicit context(const game::data& from_game) : game(from_game) {}
+
+        const game::data& game;
+        model::database out;
+
+        std::map<std::pair<game::piece_type, std::string>, int> piece_ids; // (type, name in the game) -> id
+        std::map<std::string, int> decoration_ids;
+        std::map<std::pair<bool, int>, int> weapon_ids;
+        std::map<std::string, int> skill_numbers; // name in the game -> skill number, which is the id
+        std::map<std::pair<int, int>, int> threshold_by_value; // (skill number, value) -> id
+        std::map<int, std::pair<std::string, std::vector<game::upgrade_step>>> piece_upgrades; // piece id -> (name, steps)
+        int torso_inc_skill = 0;
+    };
+
+    // A table is filled as a local and only then handed over. Holding a reference into the vector of
+    // tables while another one is added would leave that reference dangling.
+    model::table new_table(const std::string& name, std::vector<std::string> columns) {
+        return {name, std::move(columns), {}};
+    }
+
+    void keep(context& state, model::table table) {
+        state.out.tables.push_back(std::move(table));
+    }
+
+    void note(context& state, const std::string& line) {
+        state.out.notes.push_back(line);
+    }
+
+    std::string trimmed(const std::string& name) {
+        return util::string_tools::trim(name);
+    }
+
+    // the weapon classes of the game: both bowguns and the bow are ranged, the others blade weapons
+    constexpr int heavy_bowgun_class = 1;
+    constexpr int light_bowgun_class = 5;
+    constexpr int bow_class = 10;
+
+    bool is_class_of(const bool ranged, const int weapon_class) {
+        const bool ranged_class = weapon_class == heavy_bowgun_class || weapon_class == light_bowgun_class || weapon_class == bow_class;
+        return weapon_class >= 0 && weapon_class <= bow_class && ranged_class == ranged;
+    }
+
+    std::string bowgun_name(const game::data& game, const int index) {
+        for (const game::weapon& weapon : game.weapons) {
+            if (weapon.ranged && weapon.index == index) {
+                return trimmed(weapon.name);
+            }
+        }
+        return std::to_string(index);
+    }
+
+    ////
+    //// Types, skills and their thresholds
+    ////
+
+    void build_types(context& state) {
+        model::table table = new_table("ARMOR_PIECE_TYPES", {"ID", "TYPE"});
+        for (const auto& [id, name] : piece_types) {
+            table.rows.push_back({value::number(std::to_underlying(id)), value::text(name)});
+        }
+        keep(state, std::move(table));
+    }
+
+    void build_skills(context& state) {
+        model::table table = new_table("SKILLS", {"ID", "NAME"});
+        for (size_t number = 1; number < state.game.skill_names.size(); number++) {
+            const std::string name = trimmed(state.game.skill(static_cast<int>(number)));
+            if (!state.skill_numbers.emplace(name, static_cast<int>(number)).second) {
+                throw std::runtime_error("The game holds two skills called " + name);
+            }
+            if (name == torso_inc) {
+                state.torso_inc_skill = static_cast<int>(number);
+            }
+            table.rows.push_back({value::number(static_cast<long long>(number)), value::text(name)});
+        }
+        if (state.torso_inc_skill == 0) {
+            throw std::runtime_error("The game holds no skill called " + torso_inc + ", which the searcher needs");
+        }
+        keep(state, std::move(table));
+    }
+
+    void build_thresholds(context& state) {
+        model::table table = new_table("SKILL_THRESHOLDS", {"ID", "SKILL_ID", "VALUE", "NAME"});
+        for (const game::threshold& threshold : state.game.thresholds) {
+            const std::string name = trimmed(threshold.name);
+            // the name index of the game is the id, which keeps the ids stable between runs
+            const int id = threshold.name_index;
+            if (!state.threshold_by_value.emplace(std::make_pair(threshold.skill_number, threshold.value), id).second) {
+                throw std::runtime_error(std::format("Skill {} has two thresholds at {}", state.game.skill(threshold.skill_number), threshold.value));
+            }
+            table.rows.push_back({value::number(id), value::number(threshold.skill_number), value::number(threshold.value), value::text(name)});
+        }
+        note(state, std::format("thresholds {} from the game", state.game.thresholds.size()));
+        keep(state, std::move(table));
+    }
+
+    ////
+    //// Pieces, decorations and their skills
+    ////
+
+    void build_pieces(context& state) {
+        model::table pieces = new_table("ARMOR_PIECES",
+                                         {"ID", "TYPE", "NAME", "DEFENCE", "FIRE_RESISTANCE", "THUNDER_RESISTANCE", "DRAGON_RESISTANCE", "WATER_RESISTANCE", "ICE_RESISTANCE", "MALE_EQUIP",
+                                          "FEMALE_EQUIP", "BLADEMASTER", "GUNNER", "RARITY", "DECORATION_SLOTS", "PRICE"});
+        model::table skills = new_table("ARMOR_PIECE_SKILLS", {"ID", "ARMOR_PIECE_ID", "SKILL_ID", "SKILL_POINTS"});
+
+        // The game holds one record per gender for the Guild Guard pieces, under the same name. The
+        // database keys on type and name, so the records are merged and every flag that any of them
+        // sets is set. Everything else has to be equal,
+        // and where it is not, the run says so instead of quietly picking one.
+        std::vector<game::piece> merged;
+        std::map<std::pair<game::piece_type, std::string>, size_t> position;
+        size_t joined = 0;
+        for (const game::piece& piece : state.game.pieces) {
+            const std::pair<game::piece_type, std::string> key{piece.type, trimmed(piece.name)};
+            const auto found = position.find(key);
+            if (found == position.end()) {
+                position.emplace(key, merged.size());
+                merged.push_back(piece);
+                continue;
+            }
+            joined++;
+            game::piece& kept = merged.at(found->second);
+            const bool same_class = kept.blademaster == piece.blademaster && kept.gunner == piece.gunner;
+            kept.male = kept.male || piece.male;
+            kept.female = kept.female || piece.female;
+            kept.blademaster = kept.blademaster || piece.blademaster;
+            kept.gunner = kept.gunner || piece.gunner;
+            if (!same_class) {
+                note(state, "the records of " + key.second + " disagree about the class, the merged piece allows both");
+            }
+            // one price and one row of upgrade steps per piece, so a disagreement cannot be kept quietly
+            const auto same_step = [](const game::upgrade_step& a, const game::upgrade_step& b) {
+                return a.level == b.level && a.price == b.price && a.item_index == b.item_index && a.amount == b.amount && a.extended == b.extended;
+            };
+            if (kept.price != piece.price || !std::ranges::equal(kept.upgrades, piece.upgrades, same_step)) {
+                throw std::runtime_error("The records of " + key.second + " differ in price or upgrade steps");
+            }
+            if (kept.defence != piece.defence || kept.slots != piece.slots || kept.rarity != piece.rarity || kept.skills.size() != piece.skills.size()) {
+                note(state, "the records of " + key.second + " differ in more than the flags, only the first one is kept");
+            }
+        }
+
+        int next_id = 0;
+        int next_skill_id = 0;
+        size_t doubled_skills = 0;
+        for (const game::piece& piece : merged) {
+            const std::string name = trimmed(piece.name);
+            const std::pair<game::piece_type, std::string> key{piece.type, name};
+            const int id = ++next_id;
+            state.piece_ids.emplace(key, id);
+            pieces.rows.push_back({
+                value::number(id), value::number(std::to_underlying(piece.type)), value::text(name), value::number(piece.defence), value::number(piece.fire), value::number(piece.thunder), value::number(piece.dragon),
+                value::number(piece.water), value::number(piece.ice), value::flag(piece.male), value::flag(piece.female), value::flag(piece.blademaster), value::flag(piece.gunner),
+                value::number(piece.rarity), value::number(piece.slots), value::number(piece.price)
+            });
+            state.piece_upgrades.emplace(id, std::make_pair(name, piece.upgrades));
+
+            std::set<int> seen;
+            for (const game::skill_points& skill : piece.skills) {
+                if (!seen.insert(skill.skill_number).second) {
+                    doubled_skills++;
+                    continue;
+                }
+                skills.rows.push_back({value::number(++next_skill_id), value::number(id), value::number(skill.skill_number), value::number(skill.points)});
+            }
+        }
+        note(state, std::format("pieces {}, {} records merged into a piece of the same name, skill rows {}", pieces.rows.size(), joined, skills.rows.size()));
+        if (doubled_skills > 0) {
+            note(state, std::format("pieces with the same skill twice in their record: {} rows dropped", doubled_skills));
+        }
+        // every record of the game keeps its number, the merged ones point at the same piece
+        model::table indexes = new_table("ARMOR_GAME_INDEXES", {"TYPE", "GAME_INDEX", "ARMOR_PIECE_ID"});
+        for (const game::piece& piece : state.game.pieces) {
+            indexes.rows.push_back({value::number(std::to_underlying(piece.type)), value::number(piece.index), value::number(state.piece_ids.at({piece.type, trimmed(piece.name)}))});
+        }
+        note(state, std::format("armor game indexes {}", indexes.rows.size()));
+        keep(state, std::move(pieces));
+        keep(state, std::move(skills));
+        keep(state, std::move(indexes));
+    }
+
+    void build_decorations(context& state) {
+        model::table decorations = new_table("DECORATIONS", {"ID", "NAME", "SLOT_SIZE", "COLOR", "PRICE"});
+        model::table skills = new_table("DECORATION_SKILLS", {"ID", "DECORATION_ID", "SKILL_ID", "SKILL_POINTS"});
+        int next_id = 0;
+        int next_skill_id = 0;
+        for (const game::decoration& decoration : state.game.decorations) {
+            const std::string name = trimmed(decoration.name);
+            const int id = ++next_id;
+            if (!state.decoration_ids.emplace(name, id).second) {
+                throw std::runtime_error("The game holds two decorations called " + name);
+            }
+            decorations.rows.push_back({value::number(id), value::text(name), value::number(decoration.slot_size), value::number(decoration.colour),
+                                       value::number(decoration.price)});
+            std::set<int> seen;
+            for (const game::skill_points& skill : decoration.skills) {
+                if (!seen.insert(skill.skill_number).second) {
+                    continue;
+                }
+                skills.rows.push_back({value::number(++next_skill_id), value::number(id), value::number(skill.skill_number), value::number(skill.points)});
+            }
+        }
+        note(state, std::format("decorations {}, skill rows {}", decorations.rows.size(), skills.rows.size()));
+        keep(state, std::move(decorations));
+        keep(state, std::move(skills));
+    }
+
+    ////
+    //// Items, materials and weapons
+    ////
+
+    void build_items(context& state) {
+        model::table table = new_table("ITEM", {"ID", "NAME", "ICON", "COLOR"});
+        if (state.game.item_looks.size() != state.game.item_names.size()) {
+            throw std::runtime_error(std::format("The game has {} item names but {} item icons", state.game.item_names.size(), state.game.item_looks.size()));
+        }
+        // item 0 is the empty slot of a recipe, not an item, and the item index is the id
+        for (size_t index = 1; index < state.game.item_names.size(); index++) {
+            const game::item_look& look = state.game.item_looks.at(index);
+            table.rows.push_back({value::number(static_cast<long long>(index)), value::text(trimmed(state.game.item(static_cast<int>(index)))), value::number(look.icon),
+                                  value::number(look.colour)});
+        }
+        note(state, std::format("items {}", table.rows.size()));
+        keep(state, std::move(table));
+    }
+
+    bool ticket_recipe(const context& state, const game::recipe& materials) {
+        for (const game::material& material : materials) {
+            if (game::is_ticket(state.game.item(material.item_index))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void build_piece_materials(context& state) {
+        model::table table = new_table("ARMOR_PIECE_MATERIALS", {"ID", "ARMOR_PIECE_ID", "ITEM_ID", "AMOUNT", "UPGRADE", "VARIANT"});
+        // the pieces of the game in the order the reader found them, so a recipe can be looked up by position
+        std::map<std::pair<game::piece_type, int>, std::string> name_of;
+        for (const game::piece& piece : state.game.pieces) {
+            name_of.emplace(std::make_pair(piece.type, piece.index), trimmed(piece.name));
+        }
+        int next_id = 0;
+        // the different recipes of each piece so far, the position is the variant
+        std::map<int, std::vector<const game::recipe*>> variants;
+        const auto same = [](const game::recipe& one, const game::recipe& other) {
+            return std::ranges::equal(one, other, [](const game::material& a, const game::material& b) {
+                return a.item_index == b.item_index && a.amount == b.amount;
+            });
+        };
+        for (const game::piece_recipe& recipe : state.game.piece_recipes) {
+            // a recipe that matched nothing would vanish without a trace, so the import stops
+            const auto named = name_of.find({recipe.type, recipe.index});
+            if (named == name_of.end()) {
+                throw std::runtime_error(std::format("The recipe of piece {} of type {} matches no piece of the game", recipe.index, std::to_underlying(recipe.type)));
+            }
+            const auto piece = state.piece_ids.at({recipe.type, named->second});
+            // the two records of a merged Guild Guard piece carry the same recipe, which is one variant
+            std::vector<const game::recipe*>& known = variants[piece];
+            if (std::ranges::any_of(known, [&](const game::recipe* other) { return same(*other, recipe.materials); })) {
+                continue;
+            }
+            const long long variant = static_cast<long long>(known.size());
+            known.push_back(&recipe.materials);
+            const bool upgrade = ticket_recipe(state, recipe.materials);
+            for (const game::material& material : recipe.materials) {
+                table.rows.push_back({
+                    value::number(++next_id), value::number(piece), value::number(material.item_index), value::number(material.amount), value::flag(upgrade),
+                    value::number(variant)
+                });
+            }
+        }
+        note(state, std::format("armor piece materials {} rows from {} recipes", table.rows.size(), state.game.piece_recipes.size()));
+        keep(state, std::move(table));
+    }
+
+    void build_decoration_materials(context& state) {
+        model::table table = new_table("DECORATION_MATERIALS", {"ID", "DECORATION_ID", "ITEM_ID", "AMOUNT", "VARIANT"});
+        int next_id = 0;
+        std::set<std::tuple<int, int, int>> seen;
+        for (const game::decoration_recipe& recipe : state.game.decoration_recipes) {
+            const auto decoration = state.decoration_ids.find(trimmed(state.game.item(recipe.item_index)));
+            if (decoration == state.decoration_ids.end()) {
+                throw std::runtime_error("A decoration recipe points at " + state.game.item(recipe.item_index) + ", which is no decoration of the model");
+            }
+            for (const game::material& material : recipe.materials) {
+                if (!seen.insert({decoration->second, material.item_index, recipe.variant}).second) {
+                    continue;
+                }
+                table.rows.push_back({
+                    value::number(++next_id), value::number(decoration->second), value::number(material.item_index), value::number(material.amount), value::number(recipe.variant)
+                });
+            }
+        }
+        note(state, std::format("decoration materials {} rows from {} recipes", table.rows.size(), state.game.decoration_recipes.size()));
+        keep(state, std::move(table));
+    }
+
+    void build_weapons(context& state) {
+        model::table weapons = new_table("WEAPON", {"ID", "GAME_INDEX", "RANGED", "NAME", "RARITY", "PRICE", "ATTACK", "DECORATION_SLOTS", "CLASS"});
+        int next_id = 0;
+        std::set<std::pair<bool, int>> bowguns;
+        for (const game::weapon& weapon : state.game.weapons) {
+            if (!is_class_of(weapon.ranged, weapon.weapon_class)) {
+                throw std::runtime_error(std::format("The {} weapon {} has the class {}, which is no class of its kind", std::string(weapon.ranged ? "ranged" : "blade"), trimmed(weapon.name), weapon.weapon_class));
+            }
+            if (weapon.ranged && weapon.weapon_class != bow_class) {
+                bowguns.insert({weapon.ranged, weapon.index});
+            }
+            const int id = ++next_id;
+            state.weapon_ids.emplace(std::make_pair(weapon.ranged, weapon.index), id);
+            weapons.rows.push_back({
+                value::number(id), value::number(weapon.index), value::flag(weapon.ranged), value::text(trimmed(weapon.name)), value::number(weapon.rarity), value::number(weapon.price),
+                value::number(weapon.attack), value::number(weapon.slots), value::number(weapon.weapon_class)
+            });
+        }
+
+        model::table upgrades = new_table("WEAPON_UPGRADE", {"ID", "FROM_ID", "TO_ID"});
+        int next_upgrade_id = 0;
+        std::set<std::pair<int, int>> edges;
+        for (const game::weapon_upgrade& upgrade : state.game.weapon_upgrades) {
+            const int from = state.weapon_ids.at({upgrade.ranged, upgrade.index});
+            for (const int child : upgrade.children) {
+                // bowguns are refitted outside the tree, an upgrade with one means the tree was misread
+                for (const int end : {upgrade.index, child}) {
+                    if (bowguns.contains({upgrade.ranged, end})) {
+                        throw std::runtime_error("The weapon upgrade tree holds the bowgun " + bowgun_name(state.game, end));
+                    }
+                }
+                const int to = state.weapon_ids.at({upgrade.ranged, child});
+                if (!edges.insert({from, to}).second) {
+                    continue;
+                }
+                upgrades.rows.push_back({value::number(++next_upgrade_id), value::number(from), value::number(to)});
+            }
+        }
+
+        std::map<int, std::string> weapon_names;
+        for (const game::weapon& weapon : state.game.weapons) {
+            weapon_names.emplace(state.weapon_ids.at({weapon.ranged, weapon.index}), trimmed(weapon.name));
+        }
+        model::table materials = new_table("WEAPON_MATERIALS", {"ID", "WEAPON_ID", "ITEM_ID", "AMOUNT", "KIND"});
+        int next_material_id = 0;
+        std::set<std::tuple<int, int, std::string>> seen;
+        const auto append = [&](const int weapon, const game::recipe& recipe, const std::string& kind) {
+            for (const game::material& material : recipe) {
+                // one recipe per weapon and kind fits the table, a second one would merge into the first
+                if (!seen.insert({weapon, material.item_index, kind}).second) {
+                    throw std::runtime_error("Weapon " + weapon_names.at(weapon) + " has " + state.game.item(material.item_index) + " twice in its " + kind + " materials");
+                }
+                materials.rows.push_back({
+                    value::number(++next_material_id), value::number(weapon), value::number(material.item_index), value::number(material.amount), value::text(kind)
+                });
+            }
+        };
+        for (const game::weapon_recipe& recipe : state.game.weapon_recipes) {
+            // as with armor, the second recipe of a weapon swaps materials for a ticket
+            append(state.weapon_ids.at({recipe.ranged, recipe.index}), recipe.materials, ticket_recipe(state, recipe.materials) ? "ticket" : "forge");
+        }
+        for (const game::weapon_upgrade& upgrade : state.game.weapon_upgrades) {
+            append(state.weapon_ids.at({upgrade.ranged, upgrade.index}), upgrade.materials, "upgrade");
+        }
+        note(state, std::format("weapons {}, upgrades {}, material rows {}, {} recipes of rusted weapons left out", weapons.rows.size(), upgrades.rows.size(), materials.rows.size(), state.game.buried_weapon_recipes));
+        keep(state, std::move(weapons));
+        keep(state, std::move(upgrades));
+        keep(state, std::move(materials));
+    }
+
+    void build_piece_upgrades(context& state) {
+        model::table table = new_table("ARMOR_UPGRADES", {"ID", "ARMOR_PIECE_ID", "LEVEL", "PRICE", "ITEM_ID", "AMOUNT", "EXTENDED"});
+        int next_id = 0;
+        for (const auto& [piece, named_steps] : state.piece_upgrades) {
+            const auto& [name, steps] = named_steps;
+            for (const game::upgrade_step& step : steps) {
+                if (step.item_index < 1 || static_cast<size_t>(step.item_index) >= state.game.item_names.size()) {
+                    throw std::runtime_error(std::format("Upgrade level {} of {} needs item {}, which the game does not hold", step.level, name, step.item_index));
+                }
+                table.rows.push_back({
+                    value::number(++next_id), value::number(piece), value::number(step.level), value::number(step.price), value::number(step.item_index), value::number(step.amount),
+                    value::flag(step.extended)
+                });
+            }
+        }
+        note(state, std::format("armor upgrade steps {}", table.rows.size()));
+        keep(state, std::move(table));
+    }
+
+    void build_felyne(context& state) {
+        std::map<std::pair<game::piece_type, int>, const game::piece*> record_of;
+        for (const game::piece& piece : state.game.pieces) {
+            record_of.emplace(std::make_pair(piece.type, piece.index), &piece);
+        }
+        model::table armor = new_table("FELYNE_ARMOR", {"ID", "ARMOR_PIECE_ID", "STAGE", "FEMALE"});
+        std::set<std::tuple<int, int, bool>> seen_pieces;
+        for (const game::felyne_piece& offer : state.game.felyne_pieces) {
+            const auto record = record_of.find({offer.type, offer.index});
+            if (record == record_of.end()) {
+                throw std::runtime_error(std::format("The Felyne sells piece {} of type {}, which matches no piece of the game", offer.index, std::to_underlying(offer.type)));
+            }
+            const std::string name = trimmed(record->second->name);
+            const int piece = state.piece_ids.at({offer.type, name});
+            // the list of one sex holding a record the other sex wears would mean the lists are not split by sex
+            if (offer.female ? !record->second->female : !record->second->male) {
+                throw std::runtime_error("The Felyne list for " + std::string(offer.female ? "women" : "men") + " holds " + name + ", which they cannot wear");
+            }
+            if (!seen_pieces.insert({piece, offer.stage, offer.female}).second) {
+                continue;
+            }
+            armor.rows.push_back({value::number(static_cast<long long>(armor.rows.size()) + 1), value::number(piece), value::number(offer.stage), value::flag(offer.female)});
+        }
+        model::table weapons = new_table("FELYNE_WEAPONS", {"ID", "WEAPON_ID", "STAGE"});
+        std::set<std::pair<int, int>> seen_weapons;
+        for (const game::felyne_weapon& offer : state.game.felyne_weapons) {
+            const auto weapon = state.weapon_ids.find({offer.ranged, offer.index});
+            if (weapon == state.weapon_ids.end()) {
+                throw std::runtime_error(std::format("The Felyne sells weapon {}, which matches no weapon of the game", offer.index));
+            }
+            if (!seen_weapons.insert({weapon->second, offer.stage}).second) {
+                continue;
+            }
+            weapons.rows.push_back({value::number(static_cast<long long>(weapons.rows.size()) + 1), value::number(weapon->second), value::number(offer.stage)});
+        }
+        note(state, std::format("Felyne offers: armor {} rows, weapons {} rows", armor.rows.size(), weapons.rows.size()));
+        keep(state, std::move(armor));
+        keep(state, std::move(weapons));
+    }
+
+    // a quest repeats across subfiles of DATA.BIN, always under the same name
+    void build_quests(context& state) {
+        std::map<int, std::string> names;
+        for (const game::quest& quest : state.game.quests) {
+            const std::string name = trimmed(quest.name);
+            const auto [at, inserted] = names.emplace(quest.id, name);
+            if (!inserted && at->second != name) {
+                throw std::runtime_error(std::format("The quest {} is called both {} and {}", quest.id, at->second, name));
+            }
+            if (!util::string_tools::is_valid_utf8(name)) {
+                throw std::runtime_error(std::format("The name of quest {} is not valid UTF-8", quest.id));
+            }
+        }
+        for (const int id : common::FELYNE_STAGE_QUESTS) {
+            if (!names.contains(id)) {
+                throw std::runtime_error(std::format("The quest {}, which opens a stage of the Felyne, is not in the game", id));
+            }
+        }
+        model::table quests = new_table("QUESTS", {"ID", "NAME"});
+        for (const auto& [id, name] : names) {
+            quests.rows.push_back({value::number(id), value::text(name)});
+        }
+        note(state, std::format("quests {}", quests.rows.size()));
+        keep(state, std::move(quests));
+    }
+
+    void build_icons(context& state) {
+        model::table icons = new_table("ICONS", {"NAME", "SIZE", "WIDTH", "HEIGHT", "PIXELS"});
+        for (const game::icon& icon : state.game.icons) {
+            icons.rows.push_back({value::text(icon.name), value::number(icon.size), value::number(icon.image.width), value::number(icon.image.height),
+                                  value::blob(icon.image.pixels)});
+        }
+        note(state, std::format("icons {}", icons.rows.size()));
+        keep(state, std::move(icons));
+    }
+
+    void build_save(context& state) {
+        const game::save_cipher& cipher = state.game.save;
+        model::table keys = new_table("SAVE_KEYS", {"REGION", "PSP_KEY", "SALT"});
+        keys.rows.push_back({value::text("japan"), value::blob(cipher.japan.psp_key), value::blob(cipher.japan.salt)});
+        keys.rows.push_back({value::text("western"), value::blob(cipher.western.psp_key), value::blob(cipher.western.salt)});
+        model::table inner = new_table("SAVE_CIPHER", {"DECODE_TABLE", "SEED_DEFAULT_LOW", "SEED_DEFAULT_HIGH", "MULTIPLIER_LOW", "MODULUS_LOW", "MULTIPLIER_HIGH", "MODULUS_HIGH"});
+        inner.rows.push_back({value::blob(cipher.decode_table), value::number(cipher.seed_default_low), value::number(cipher.seed_default_high), value::number(cipher.multiplier_low),
+                              value::number(cipher.modulus_low), value::number(cipher.multiplier_high), value::number(cipher.modulus_high)});
+        keep(state, std::move(keys));
+        keep(state, std::move(inner));
+    }
+}
+
+model::value model::value::number(const long long content) {
+    value out;
+    out.which = kind::number;
+    out.numeric = content;
+    return out;
+}
+
+model::value model::value::text(std::string content) {
+    value out;
+    out.which = kind::text;
+    out.content = std::move(content);
+    return out;
+}
+
+model::value model::value::flag(const bool content) {
+    value out;
+    out.which = kind::flag;
+    out.numeric = content ? 1 : 0;
+    return out;
+}
+
+model::value model::value::blob(std::string content) {
+    value out;
+    out.which = kind::blob;
+    out.content = std::move(content);
+    return out;
+}
+
+std::string model::value::literal() const {
+    switch (which) {
+        case kind::number: return std::to_string(numeric);
+        case kind::flag: return numeric != 0 ? "true" : "false";
+        case kind::blob: {
+            static constexpr char digits[] = "0123456789abcdef";
+            std::string out = "X'";
+            for (const char byte : content) {
+                out.push_back(digits[static_cast<unsigned char>(byte) >> 4]);
+                out.push_back(digits[static_cast<unsigned char>(byte) & 0x0F]);
+            }
+            return out + "'";
+        }
+        default: return util::string_tools::sql_literal(content);
+    }
+}
+
+bool model::value::is_valid_utf8() const {
+    return which != kind::text || util::string_tools::is_valid_utf8(content);
+}
+
+const model::table& model::database::find(const std::string& name) const {
+    for (const table& one : tables) {
+        if (one.name == name) {
+            return one;
+        }
+    }
+    throw std::runtime_error("The model holds no table called " + name);
+}
+
+const std::vector<std::string>& model::table_names() {
+    static const std::vector<std::string> names = {
+        "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "DECORATIONS", "DECORATION_SKILLS", "ITEM",
+        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "ICONS",
+        "SAVE_KEYS", "SAVE_CIPHER",
+    };
+    return names;
+}
+
+model::database model::build(const game::data& from_game) {
+    context state(from_game);
+
+    build_types(state);
+    build_skills(state);
+    build_thresholds(state);
+    build_pieces(state);
+    build_decorations(state);
+    build_items(state);
+    build_piece_materials(state);
+    build_decoration_materials(state);
+    build_weapons(state);
+    build_piece_upgrades(state);
+    build_felyne(state);
+    build_quests(state);
+    build_icons(state);
+    build_save(state);
+
+    // the tables have to come out in the order they are filled, and every one of them has to be there
+    if (state.out.tables.size() != table_names().size()) {
+        throw std::runtime_error(std::format("The model built {} tables, but {} are expected", state.out.tables.size(), table_names().size()));
+    }
+    for (const auto& [table, expected] : std::views::zip(state.out.tables, table_names())) {
+        if (table.name != expected) {
+            throw std::runtime_error("Table " + table.name + " was built where " + expected + " is expected");
+        }
+    }
+    // the searcher compares skill and threshold names with fold_case, which needs UTF-8
+    for (const table& one : state.out.tables) {
+        if (one.name != "SKILLS" && one.name != "SKILL_THRESHOLDS") {
+            continue;
+        }
+        for (size_t column = 0; column < one.columns.size(); column++) {
+            if (one.columns.at(column) != "NAME") {
+                continue;
+            }
+            for (const std::vector<value>& row : one.rows) {
+                if (!row.at(column).is_valid_utf8()) {
+                    throw std::runtime_error("The name " + row.at(column).literal() + " in " + one.name + " is not valid UTF-8");
+                }
+            }
+        }
+    }
+    return std::move(state.out);
+}

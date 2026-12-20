@@ -1,0 +1,3605 @@
+//
+// The parts of the window program that need no window: the saved searches, the names and the state of the game data.
+// The checks against the real game data run only when SETSMITH_DB names the file.
+//
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdlib>
+#include <exception>
+#include <expected>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <iterator>
+#include <new>
+#include <sqlite3.h>
+#include <sstream>
+#include <stdexcept>
+#include <map>
+#include <memory>
+#include <optional>
+#include <random>
+#include <set>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "common/sqlite_database.h"
+#include "import/importer.h"
+#include "common/sqlite_error.h"
+#include "notices/limits_line.h"
+#include "notices/progress_line.h"
+#include "notices/text_of.h"
+#include "save_game/save_error.h"
+#include "user_data/newer_file_error.h"
+#include "iso/iso_error.h"
+#include "support/made_up_game.h"
+#include "support/made_up_iso.h"
+#include "common/sqlite_statement.h"
+#include "data_structures/exclusions.h"
+#include "common/database_location.h"
+#include "data_structures/armor_piece.h"
+#include "data_structures/armor_piece_record.h"
+#include "data_structures/armor_set.h"
+#include "data_structures/decoration.h"
+#include "data_structures/game_data.h"
+#include "data_structures/recipe_book.h"
+#include "data_structures/skill_names.h"
+#include "data_structures/skill_threshold.h"
+#include "data_structures/skill_with_thresholds.h"
+#include "data_structures/weapon_tree.h"
+#include "db/controller.h"
+#include "game_data_status/inspect.h"
+#include "common/schema_version.h"
+#include "sql/statements.h"
+#include "search_logic/console_listener.h"
+#include "search_logic/exclusion_filter.h"
+#include "search_logic/search.h"
+#include "search_session/combination_book.h"
+#include "search_session/decoration_placement.h"
+#include "search_session/weapon_choice.h"
+#include "user_data/weapon_paths.h"
+#include "search_session/weapon_tree_layout.h"
+#include "search_session/set_costing.h"
+#include "data_structures/armor_costs.h"
+#include "data_structures/decoration_costs.h"
+#include "search_session/extra_progress.h"
+#include "search_session/find_extra.h"
+#include "search_session/form_choices.h"
+#include "search_session/live_results.h"
+#include "search_session/loaded_game.h"
+#include "search_session/run_search.h"
+#include "search_session/search_session.h"
+#include "search_session/set_overview.h"
+#include "search_session/skill_groups.h"
+#include "user_data/threshold_choice.h"
+#include "user_data/condition_edit.h"
+#include "user_data/condition_group.h"
+#include "user_data/condition_tree.h"
+#include "user_data/conversion.h"
+#include "user_data/goal_conversion.h"
+#include "user_data/goal_set.h"
+#include "search_session/goal_progress.h"
+#include "user_data/newer_file_error.h"
+#include "user_data/current_search.h"
+#include "user_data/goal_records.h"
+#include "user_data/owned_records.h"
+#include "user_data/saved_searches.h"
+#include "user_data/user_file.h"
+#include "save_game/aes128.h"
+#include "save_game/sha1.h"
+#include "save_game/save_error.h"
+#include "save_game/save_unlock.h"
+#include "save_game/unlocked_save.h"
+#include "save_game/hunter_block.h"
+#include "save_game/owned_from_save.h"
+#include "user_data/owned_list.h"
+#include "support/made_up_save.h"
+#include "user_data/save_source.h"
+#include "game/save_keys.h"
+#include "iso/iso_image.h"
+
+namespace {
+    int failures = 0;
+    int checks = 0;
+
+    void check(const bool condition, const std::string& what, const int line) {
+        checks++;
+        if (!condition) {
+            failures++;
+            std::cerr << "FAIL (line " << line << "): " << what << "\n";
+        }
+    }
+
+#define CHECK(expression) check((expression), #expression, __LINE__)
+
+    // false when the test threw, the exception written to errors
+    bool run_one(const std::string& name, const std::function<void()>& test, std::ostream& errors) {
+        try {
+            test();
+            return true;
+        }
+        catch (const std::exception& error) {
+            errors << "FAIL (" << name << "): unexpected exception: " << error.what() << "\n";
+        }
+        catch (...) {
+            errors << "FAIL (" << name << "): unexpected exception\n";
+        }
+        return false;
+    }
+
+    // a test that throws counts as one failed check, the next test still runs
+    void run(const std::string& name, const std::function<void()>& test, std::ostream& errors = std::cerr) {
+        if (!run_one(name, test, errors)) {
+            checks++;
+            failures++;
+        }
+    }
+
+#define RUN(test, ...) run(#test, [&] { test(__VA_ARGS__); })
+
+    void run_one_reports_an_exception_and_goes_on() {
+        std::ostringstream errors;
+        CHECK(!run_one("thrower", [] { throw std::runtime_error("broken"); }, errors));
+        CHECK(errors.str() == "FAIL (thrower): unexpected exception: broken\n");
+        std::ostringstream other;
+        CHECK(!run_one("number", [] { throw 7; }, other));
+        CHECK(other.str() == "FAIL (number): unexpected exception\n");
+        std::ostringstream quiet;
+        CHECK(run_one("fine", [] {}, quiet));
+        CHECK(quiet.str().empty());
+    }
+
+    void run_counts_a_thrown_test_as_one_failure() {
+        const int checks_before = checks;
+        const int failures_before = failures;
+        std::ostringstream errors;
+        run("thrower", [] { throw std::runtime_error("broken"); }, errors);
+        const bool counted = checks == checks_before + 1 && failures == failures_before + 1;
+        run("fine", [] {}, errors);
+        const bool fine_not_counted = checks == checks_before + 1 && failures == failures_before + 1;
+        // the throw was on purpose, it must not fail this run
+        checks = checks_before;
+        failures = failures_before;
+        CHECK(counted);
+        CHECK(fine_not_counted);
+        CHECK(errors.str() == "FAIL (thrower): unexpected exception: broken\n");
+    }
+
+    bool throws(const std::function<void()>& action) {
+        try {
+            action();
+        }
+        catch (const std::exception&) {
+            return true;
+        }
+        return false;
+    }
+
+    // one directory per run, so that two runs at the same time do not share files
+    const std::filesystem::path run_directory = std::filesystem::temp_directory_path() / ("mhfu-app-tests-" + std::to_string(std::random_device()()));
+
+    std::filesystem::path fresh_directory(const std::string& name) {
+        const std::filesystem::path directory = run_directory / name;
+        std::filesystem::remove_all(directory);
+        std::filesystem::create_directories(directory);
+        return directory;
+    }
+
+    std::string bytes_of(const std::filesystem::path& file) {
+        std::ifstream stream(file, std::ios::binary);
+        return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    }
+
+    int count_rows(const std::filesystem::path& file, const std::string& sql, const int id) {
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        common::sqlite_statement query = database.prepare(sql);
+        query.bind(1, id);
+        return query.step() ? query.column_int(0) : -1;
+    }
+
+    // 18 icons in two sizes, each whole and with both see-through and solid pixels; the pixels themselves stay out of the tests
+    // what versions 5 and 6 added: game numbers of the pieces, item icons and colours, what unlocks a save, decoration prices
+    void game_data_schema_6(const std::filesystem::path& file) {
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        const auto number = [&](const std::string& sql) {
+            common::sqlite_statement query = database.prepare(sql);
+            return query.step() ? query.column_int(0) : -1;
+        };
+        CHECK(number("SELECT COUNT(*) FROM ARMOR_GAME_INDEXES") == 2091);
+        CHECK(number("SELECT COUNT(DISTINCT ARMOR_PIECE_ID) FROM ARMOR_GAME_INDEXES") == 2075);
+        CHECK(number("SELECT COUNT(*) FROM ITEM WHERE (SELECT COUNT(*) FROM ICONS WHERE NAME = 'item_' || ITEM.ICON) != 2") == 0);
+        CHECK(number("SELECT COUNT(*) FROM ICONS") == 36 + 2 * number("SELECT COUNT(DISTINCT ICON) FROM ITEM"));
+        CHECK(number("SELECT COUNT(*) FROM SAVE_KEYS WHERE length(PSP_KEY) = 16 AND length(SALT) = 20") == 2);
+        CHECK(number("SELECT COUNT(*) FROM SAVE_KEYS") == 2);
+        CHECK(number("SELECT COUNT(*) FROM SAVE_CIPHER WHERE length(DECODE_TABLE) = 256") == 1);
+        CHECK(number("SELECT COUNT(*) FROM SAVE_CIPHER") == 1);
+        CHECK(number("SELECT COUNT(*) FROM (SELECT ITEM_ID FROM ARMOR_PIECE_MATERIALS UNION SELECT ITEM_ID FROM DECORATION_MATERIALS"
+                     " UNION SELECT ITEM_ID FROM WEAPON_MATERIALS UNION SELECT ITEM_ID FROM ARMOR_UPGRADES)") == 743);
+        // the price of the item record follows the slot size
+        CHECK(number("SELECT COUNT(DISTINCT SLOT_SIZE) FROM DECORATIONS") == number("SELECT COUNT(DISTINCT SLOT_SIZE || '-' || PRICE) FROM DECORATIONS"));
+        CHECK(number("SELECT COUNT(*) FROM DECORATIONS WHERE PRICE > 0") == 168);
+    }
+
+    void game_data_has_icons(const std::filesystem::path& file) {
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        common::sqlite_statement query = database.prepare("SELECT NAME, SIZE, WIDTH, HEIGHT, length(PIXELS), hex(PIXELS) FROM ICONS");
+        std::set<std::pair<std::string, int>> found;
+        while (query.step()) {
+            const int size = query.column_int(1);
+            found.insert({query.column_text(0), size});
+            CHECK(query.column_int(2) == size && query.column_int(3) == size);
+            CHECK(query.column_int(4) == size * size * 4);
+            const std::string pixels = query.column_text(5);
+            bool clear = false;
+            bool solid = false;
+            for (std::size_t alpha = 6; alpha + 2 <= pixels.size(); alpha += 8) {
+                clear = clear || pixels.substr(alpha, 2) == "00";
+                solid = solid || pixels.substr(alpha, 2) == "FF";
+            }
+            CHECK(clear && solid);
+        }
+        std::vector<std::string> names = {"helmet", "plate", "gauntlets", "waist", "leggings", "no_weapon", "decoration"};
+        for (int kind = 0; kind <= 10; kind++) {
+            names.push_back("weapon_" + std::to_string(kind));
+        }
+        CHECK(std::ranges::count_if(found, [](const auto& icon) { return !icon.first.starts_with("item_"); }) == 36);
+        for (const std::string& name : names) {
+            CHECK(found.contains({name, 24}) && found.contains({name, 16}));
+        }
+    }
+
+    // the counts of decorations per colour, read from the game with a separate script on 2026-11-15
+    void decorations_have_game_colours(const std::filesystem::path& file) {
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        common::sqlite_statement query = database.prepare("SELECT COLOR, COUNT(*) FROM DECORATIONS GROUP BY COLOR");
+        std::map<int, int> counts;
+        while (query.step()) {
+            counts.emplace(query.column_int(0), query.column_int(1));
+        }
+        const std::map<int, int> expected = {{0xFFFFFF, 20}, {0xFF5D5D, 17}, {0x73CB8D, 15}, {0x96B5FD, 18}, {0xFFD35D, 16},
+                                             {0xB895C6, 17}, {0x9BDFF0, 17}, {0xFF985D, 15}, {0xED93A4, 14}, {0xA0A0A0, 19}};
+        CHECK(counts == expected);
+    }
+
+    void loaded_game_has_save_data(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const std::vector<user_data::material_entry>& materials = game.get_materials();
+        CHECK(materials.size() == 743);
+        CHECK(std::ranges::is_sorted(materials, {}, &user_data::material_entry::get_item_id));
+        CHECK(std::ranges::all_of(materials, [&](const user_data::material_entry& material) {
+            return material.get_recipe_count() > 0 && game.item_name(material.get_item_id()) == material.get_name() &&
+                   game.item_look(material.get_item_id()) == std::make_pair(material.get_icon(), material.get_colour());
+        }));
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        common::sqlite_statement indexes = database.prepare("SELECT TYPE, GAME_INDEX, ARMOR_PIECE_ID FROM ARMOR_GAME_INDEXES");
+        int rows = 0;
+        int matching = 0;
+        while (indexes.step()) {
+            rows++;
+            matching += game.piece_of_game_index(indexes.column_int(0), indexes.column_int(1)) == std::optional<int>(indexes.column_int(2)) ? 1 : 0;
+        }
+        CHECK(rows == 2091 && matching == rows);
+        CHECK(game.piece_of_game_index(1, 100000) == std::nullopt);
+        const auto weapon_name = [&](const std::optional<int> id) {
+            common::sqlite_statement name = database.prepare("SELECT NAME FROM WEAPON WHERE ID = ?");
+            name.bind(1, id.value_or(-1));
+            return name.step() ? name.column_text(0) : std::string();
+        };
+        CHECK(weapon_name(game.weapon_of_game_index(false, 11)) == "Iron Katana \"Grace\"");
+        CHECK(weapon_name(game.weapon_of_game_index(true, 293)) == "Abominable Bow II");
+        CHECK(game.weapon_of_game_index(true, 100000) == std::nullopt);
+        common::sqlite_statement iron = database.prepare("SELECT ID, ICON, COLOR FROM ITEM WHERE NAME = 'Iron Ore'");
+        CHECK(iron.step());
+        CHECK(game.item_name(iron.column_int(0)) == std::optional<std::string>("Iron Ore"));
+        CHECK(game.item_look(iron.column_int(0)) == std::make_optional(std::make_pair(iron.column_int(1), iron.column_int(2))));
+        CHECK(game.item_name(0) == std::nullopt && game.item_look(0) == std::nullopt);
+        const user_data::save_cipher_data& cipher = game.get_save_cipher();
+        CHECK(cipher.get_japan_key().size() == 16 && cipher.get_western_key().size() == 16);
+        CHECK(cipher.get_japan_salt().size() == 20 && cipher.get_western_salt().size() == 20);
+        CHECK(cipher.get_decode_table().size() == 256);
+        CHECK(cipher.get_multiplier_low() == 0x215F && cipher.get_modulus_low() == 0xFF8F);
+        CHECK(cipher.get_multiplier_high() == 0xDFA3 && cipher.get_modulus_high() == 0xFFEF);
+        CHECK(cipher.get_seed_default_low() == 0x215F && cipher.get_seed_default_high() == 0xDFA3);
+    }
+
+    void loaded_game_has_game_order(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        common::sqlite_statement pieces = database.prepare(
+            "SELECT p.ID, (SELECT MIN(GAME_INDEX) FROM ARMOR_GAME_INDEXES g WHERE g.ARMOR_PIECE_ID = p.ID), "
+            "(SELECT COALESCE(MAX(LEVEL), 0) FROM ARMOR_UPGRADES u WHERE u.ARMOR_PIECE_ID = p.ID) FROM ARMOR_PIECES p");
+        int piece_rows = 0;
+        int piece_matches = 0;
+        while (pieces.step()) {
+            piece_rows++;
+            piece_matches += game.piece_game_index(pieces.column_int(0)) == std::optional<int>(pieces.column_int(1)) &&
+                             game.highest_level_of(pieces.column_int(0)) == pieces.column_int(2) ? 1 : 0;
+        }
+        CHECK(piece_rows == 2075 && piece_matches == piece_rows);
+        common::sqlite_statement weapons = database.prepare("SELECT ID, GAME_INDEX FROM WEAPON");
+        int weapon_rows = 0;
+        int weapon_matches = 0;
+        while (weapons.step()) {
+            weapon_rows++;
+            weapon_matches += game.weapon_game_index(weapons.column_int(0)) == std::optional<int>(weapons.column_int(1)) ? 1 : 0;
+        }
+        CHECK(weapon_rows == 1502 && weapon_matches == weapon_rows);
+        common::sqlite_statement tigrex = database.prepare("SELECT ID FROM ARMOR_PIECES WHERE NAME = 'Tigrex Mail'");
+        CHECK(tigrex.step());
+        // the step of LEVEL n takes the stored level n - 1 to n, so 0 to 34, the game shows Lv 1 to 35
+        CHECK(game.highest_level_of(tigrex.column_int(0)) == 34);
+        CHECK(game.piece_game_index(-1) == std::nullopt && game.weapon_game_index(-1) == std::nullopt && game.highest_level_of(-1) == 0);
+    }
+
+    void loaded_game_has_icons_and_colours(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        // the 36 of the window and item_<n> for the items
+        CHECK(static_cast<int>(game.get_icons().size()) == count_rows(file, "SELECT COUNT(*) + 0 * ? FROM ICONS", 0));
+        CHECK(std::ranges::count_if(game.get_icons(), [](const user_data::icon_image& icon) { return !icon.get_name().starts_with("item_"); }) == 36);
+        CHECK(std::ranges::all_of(game.get_icons(), [](const user_data::icon_image& icon) {
+            return icon.get_width() == icon.get_size() && icon.get_pixels().size() == static_cast<std::size_t>(icon.get_size() * icon.get_size() * 4);
+        }));
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        common::sqlite_statement colour = database.prepare("SELECT ID, COLOR FROM DECORATIONS WHERE NAME = 'Paralysis Jewel'");
+        CHECK(colour.step());
+        CHECK(game.decoration_colour_of(colour.column_int(0)) == std::optional<int>(colour.column_int(1)));
+        CHECK(game.decoration_colour_of(-1) == std::nullopt);
+        const std::optional<data_structures::weapon> sword = game.get_weapons().find("Iron Devil");
+        CHECK(sword.has_value());
+        common::sqlite_statement rarity = database.prepare("SELECT RARITY FROM WEAPON WHERE ID = ?");
+        rarity.bind(1, sword->get_id());
+        CHECK(rarity.step());
+        CHECK(game.weapon_rarity_of(sword->get_id()) == rarity.column_int(0));
+        CHECK(game.weapon_rarity_of(-1) == 0);
+    }
+
+    // root Guts, group "Sharp" 1 of (Focus, Earplug off), disabled group (Evasion +1)
+    user_data::condition_group sample_tree() {
+        return {"", std::nullopt, true, {{"Guts"}},
+                {{"Sharp", 1, true, {{"Focus"}, {"Earplug", false}}, {}}, {"", std::nullopt, false, {{"Evasion +1"}}, {}}}};
+    }
+
+    user_data::search_conditions all_conditions() {
+        return {
+            {"Guts", "PierceS/PierceBow Up"}, false, false, 2, "Wyvern's Bow",
+            data_structures::exclusions({"Rathalos Helm"}, {"Attack Jewel"}, {"Wyvern's Fang"}, 2, 8), 1, 50
+        };
+    }
+
+    std::vector<user_data::saved_set> two_sets() {
+        const user_data::saved_set first({"Helm A", "Mail A", "Vambraces A", "Coil A", "Greaves A"}, 1, {{"Attack Jewel", 2}, {"Guard Jewel", 1}}, {}, 1, 0, 0, 0,
+                                         {"Attack Up (Small)", "Guts"});
+        // Torso Inc: the same decoration on the plate and elsewhere, counted apart
+        const user_data::saved_set second({"Helm B", "Mail B", "Vambraces B", "Coil B", "Greaves B"}, 3, {{"Attack Jewel", 1}}, {{"Attack Jewel", 2}}, 0, 1, 0, 1,
+                                          {"PierceS/PierceBow Up"});
+        return {first, second};
+    }
+
+    // a wrong file for the import says which kind of wrong it is
+    void import_errors_have_reasons() {
+        const std::filesystem::path directory = fresh_directory("iso-errors");
+        int written = 0;
+        const auto reason_of = [&](const std::filesystem::path& iso) -> std::optional<iso::iso_error::reason> {
+            std::ostringstream log;
+            try {
+                importer::import_game(iso, directory / ("game-" + std::to_string(written++) + ".sqlite3"), log);
+            }
+            catch (const iso::iso_error& error) {
+                return error.get_reason();
+            }
+            catch (const std::exception&) {
+            }
+            return std::nullopt;
+        };
+        CHECK(reason_of(directory / "none.iso") == iso::iso_error::reason::cannot_open);
+        std::ofstream(directory / "zeros.iso", std::ios::binary) << std::string(64 * 2048, '\0');
+        CHECK(reason_of(directory / "zeros.iso") == iso::iso_error::reason::not_iso);
+        test_support::write_made_up_iso(directory / "empty.iso");
+        CHECK(reason_of(directory / "empty.iso") == iso::iso_error::reason::not_fucomplete);
+    }
+
+    // the error a call throws, or nothing
+    template <typename call>
+    std::optional<common::sqlite_error> sqlite_error_of(call&& run) {
+        try {
+            run();
+        }
+        catch (const common::sqlite_error& error) {
+            return error;
+        }
+        return std::nullopt;
+    }
+
+    // every error becomes a short sentence, the technical text goes to the details
+    // a failed import keeps the old game data, so its sentence never asks to import again
+    void text_of_import_does_not_ask_again() {
+        using notices::notice_subject;
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_CANTOPEN, "x"), notice_subject::iso).get_sentence() == "The game data file cannot be opened.");
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_CORRUPT, "x"), notice_subject::iso).get_sentence() == "The game data file is damaged.");
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_IOERR_WRITE, "x"), notice_subject::iso).get_sentence() == "The game data file cannot be written.");
+    }
+
+    void text_of_maps_codes() {
+        using notices::file_use;
+        using notices::notice_subject;
+        using notices::notice_text;
+        const std::filesystem::path directory = fresh_directory("text-of");
+        std::ofstream(directory / "text.sqlite3") << std::string(4096, 'x');
+        const std::optional<common::sqlite_error> notadb = sqlite_error_of([&] {
+            common::sqlite_database database = common::sqlite_database::open_read_only(directory / "text.sqlite3");
+            (void) database.prepare("PRAGMA user_version").step();
+        });
+        CHECK(notadb.has_value());
+        if (notadb) {
+            CHECK(notices::text_of(*notadb, notice_subject::game_data).get_sentence() == "The game data file is damaged. Import it again.");
+            CHECK(notices::text_of(*notadb, notice_subject::game_data).get_details() == notadb->what());
+            CHECK(notices::text_of(*notadb, notice_subject::saved_data).get_sentence() == "The saved data file is damaged.");
+        }
+        const std::optional<common::sqlite_error> cantopen = sqlite_error_of([&] { (void) common::sqlite_database::open_read_only(directory / "none.sqlite3"); });
+        CHECK(cantopen.has_value());
+        if (cantopen) {
+            CHECK(notices::text_of(*cantopen, notice_subject::saved_data).get_sentence() == "The saved data file cannot be opened.");
+            CHECK(notices::text_of(*cantopen, notice_subject::game_data).get_sentence() == "The game data file cannot be opened. Import it again.");
+        }
+        common::sqlite_database holder = common::sqlite_database::open_or_create(directory / "busy.sqlite3");
+        holder.execute("CREATE TABLE T (ID INTEGER); BEGIN EXCLUSIVE; INSERT INTO T VALUES (1);");
+        const std::optional<common::sqlite_error> busy = sqlite_error_of([&] {
+            common::sqlite_database other = common::sqlite_database::open_or_create(directory / "busy.sqlite3");
+            other.execute("INSERT INTO T VALUES (2)");
+        });
+        CHECK(busy.has_value());
+        if (busy) {
+            CHECK(notices::text_of(*busy, notice_subject::saved_data, file_use::write).get_sentence() == "The saved data file is in use by another program.");
+            CHECK(notices::text_of(*busy, notice_subject::game_data).get_sentence() == "The game data file is in use by another program.");
+        }
+        holder.execute("ROLLBACK");
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_READONLY, "x"), notice_subject::saved_data, file_use::write).get_sentence() ==
+              "The saved data file cannot be written.");
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_PERM, "x"), notice_subject::saved_data, file_use::write).get_sentence() ==
+              "The saved data file cannot be written.");
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_FULL, "x"), notice_subject::game_data, file_use::write).get_sentence() == "The disk is full.");
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_FULL, "x"), notice_subject::saved_data, file_use::write).get_sentence() == "The disk is full.");
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_IOERR_READ, "x"), notice_subject::saved_data).get_sentence() == "The saved data file cannot be read.");
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_IOERR_WRITE, "x"), notice_subject::saved_data, file_use::write).get_sentence() ==
+              "The saved data file cannot be written.");
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_IOERR_READ, "x"), notice_subject::game_data).get_sentence() ==
+              "The game data file cannot be read. Import it again.");
+        CHECK(notices::text_of(std::runtime_error("x"), notice_subject::game_data).get_sentence() == "The game data file cannot be read. Import it again.");
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_CORRUPT, "x"), notice_subject::game_data).get_sentence() ==
+              "The game data file is damaged. Import it again.");
+        // the import
+        CHECK(notices::text_of(iso::iso_error(iso::iso_error::reason::cannot_open, "t"), notice_subject::iso).get_sentence() == "The ISO cannot be opened.");
+        CHECK(notices::text_of(iso::iso_error(iso::iso_error::reason::not_iso, "t"), notice_subject::iso).get_sentence() == "The file is not an ISO image.");
+        CHECK(notices::text_of(iso::iso_error(iso::iso_error::reason::not_fucomplete, "t"), notice_subject::iso) ==
+              notice_text("This ISO is not FUComplete 1.4.0.", "t"));
+        CHECK(notices::text_of(std::runtime_error("t"), notice_subject::iso) == notice_text("The import failed.", "t"));
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_FULL, "t"), notice_subject::iso).get_sentence() == "The disk is full.");
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_READONLY, "t"), notice_subject::iso).get_sentence() == "The game data file cannot be written.");
+        // errors that are already meant for the player
+        CHECK(notices::text_of(save_game::save_error(save_game::save_error::reason::not_a_save), notice_subject::save_file) ==
+              notice_text("Not a save file.", ""));
+        CHECK(notices::text_of(std::runtime_error("t"), notice_subject::save_file) == notice_text("The save file cannot be read.", "t"));
+        CHECK(notices::text_of(common::sqlite_error(SQLITE_READONLY, "t"), notice_subject::save_file, file_use::write).get_sentence() ==
+              "The saved data file cannot be written.");
+        const user_data::newer_file_error newer(7, 6);
+        CHECK(notices::text_of(newer, notice_subject::saved_data) == notice_text(newer.what(), ""));
+        // a run
+        CHECK(notices::text_of(std::bad_alloc(), notice_subject::search) == notice_text("The search failed.", std::bad_alloc().what()));
+    }
+
+    data_structures::exclusions excluded(std::vector<std::string> pieces, std::vector<std::string> decorations, std::vector<std::string> materials, const int low,
+                                         const int high) {
+        return {std::move(pieces), std::move(decorations), std::move(materials), low, high};
+    }
+
+    user_data::search_conditions limited(data_structures::exclusions left_out, const int penalties) {
+        return {std::vector<std::string>{"Guts"}, true, true, 0, "", std::move(left_out), penalties, 100};
+    }
+
+    // percent once the units are known, the time left after 3 s and one unit
+    void progress_line_texts() {
+        using std::chrono::milliseconds;
+        CHECK(notices::progress_line(0, 0, milliseconds(12'400)) == "12 s");
+        CHECK(notices::progress_line(10, 40, milliseconds(2'000)) == "25% · 2 s");
+        CHECK(notices::progress_line(0, 40, milliseconds(5'000)) == "0% · 5 s");
+        CHECK(notices::progress_line(10, 40, milliseconds(12'000)) == "25% · 12 s · 36 s left");
+        CHECK(notices::progress_line(1, 2, milliseconds(65'000)) == "50% · 1 min 5 s · 1 min 5 s left");
+    }
+
+    void made_up_game_loads() {
+        const std::filesystem::path file = fresh_directory("made-up-game") / "game.sqlite3";
+        test_support::write_made_up_game(file);
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        CHECK(game.get_data().get_skills().size() == 11);
+        CHECK(game.get_data().get_decorations().size() == 2);
+        CHECK(game.piece_of_game_index(1, 0).has_value() && game.piece_of_game_index(5, 1).has_value());
+        CHECK(!game.piece_of_game_index(1, 2).has_value());
+        CHECK(game.get_weapons().find("Test Sword").has_value() && game.get_weapons().find("Test Bow").has_value());
+        CHECK(game.item_name(1) == std::optional<std::string>("Test Ore"));
+        // icons and colours the game has: Iron Ore, Attack Jewel and Guts Jewel
+        CHECK(game.item_look(1) == std::optional(std::pair(27, 0xA0A0A0)));
+        CHECK(game.item_look(2) == std::optional(std::pair(43, 0xFF5D5D)));
+        CHECK(game.item_look(3) == std::optional(std::pair(43, 0xED93A4)));
+        const std::vector<data_structures::decoration>& decorations = game.get_data().get_decorations();
+        CHECK(std::ranges::all_of(decorations, [&](const data_structures::decoration& jewel) {
+            return game.decoration_colour_of(jewel.get_id()) == std::optional(jewel.get_name() == "Attack Jewel" ? 0xFF5D5D : 0xED93A4);
+        }));
+        // as in the game, the Guts Jewel takes a point of MixSucRate (skill 11)
+        const std::map<int, int> guts_points = {{10, 1}, {11, -1}};
+        const auto guts = std::ranges::find(decorations, std::string("Guts Jewel"), &data_structures::decoration::get_name);
+        CHECK(guts != decorations.end() && guts->get_skills_with_points() == guts_points);
+    }
+
+    // no slots on the pieces and none on the weapon, so each skill has one set
+    void made_up_game_has_one_set_per_skill() {
+        const std::filesystem::path file = fresh_directory("made-up-search") / "game.sqlite3";
+        test_support::write_made_up_game(file);
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const auto sets_for = [&](const std::vector<std::string>& thresholds) {
+            const user_data::search_conditions conditions(thresholds, false, true, 0, "", data_structures::exclusions(), 1000, 100);
+            user_data::live_results live(100);
+            return user_data::run_search(conditions, game, live).get_sets();
+        };
+        const std::vector<data_structures::armor_set> attack = sets_for({"Attack Up (Small)"});
+        CHECK(attack.size() == 1);
+        CHECK(!attack.empty() && attack.at(0).get_helmet()->get_name() == "Attack Helm" && attack.at(0).get_leggings()->get_name() == "Attack Greaves");
+        const std::vector<data_structures::armor_set> guts = sets_for({"Guts"});
+        CHECK(guts.size() == 1);
+        CHECK(!guts.empty() && guts.at(0).get_plate()->get_name() == "Guts Mail");
+        CHECK(sets_for({"Attack Up (Small)", "Guts"}).empty());
+    }
+
+    // the line under No sets found names only the limits the player set
+    void limits_line_names_own_limits() {
+        const std::vector<std::string> defaults{"Training Helm", "Training Mail"};
+        const int any = user_data::ANY_PENALTIES;
+        CHECK(notices::limits_line(limited(excluded(defaults, {}, {}, 1, 10), any), defaults).empty());
+        CHECK(notices::limits_line(limited(excluded({"Training Helm", "Training Mail", "Leather Cap", "Bone Helm"}, {}, {}, 1, 1), 0), defaults) ==
+              "Rarity 1\u2013" "1 \u00b7 2 pieces left out \u00b7 Max penalties 0");
+        CHECK(notices::limits_line(limited(excluded({"Training Helm", "Training Mail", "Leather Cap"}, {}, {}, 1, 10), any), defaults) == "1 piece left out");
+        CHECK(notices::limits_line(limited(excluded(defaults, {"Attack Jewel"}, {}, 1, 10), any), defaults) == "1 decoration left out");
+        CHECK(notices::limits_line(limited(excluded(defaults, {}, {"Bone", "Iron Ore", "Earth Crystal"}, 1, 10), any), defaults) == "3 materials left out");
+        // a default piece taken back widens the search
+        CHECK(notices::limits_line(limited(excluded({"Training Helm"}, {}, {}, 1, 10), any), defaults).empty());
+        // names compare without case, as everywhere
+        CHECK(notices::limits_line(limited(excluded({"training helm", "TRAINING MAIL"}, {}, {}, 1, 10), any), defaults).empty());
+        CHECK(notices::limits_line(limited(excluded(defaults, {}, {}, 3, 10), 2), defaults) == "Rarity 3\u2013" "10 \u00b7 Max penalties 2");
+    }
+
+    void test_save_and_load_keep_everything() {
+        const std::filesystem::path file = fresh_directory("save-and-load") / "user-data.sqlite3";
+        user_data::saved_searches store = user_data::saved_searches::open(file);
+        const int id = store.save("2026-11-09T10:00:00Z", "Test", all_conditions(), two_sets());
+        const std::optional<user_data::saved_search> loaded = store.load(id);
+        CHECK(loaded.has_value());
+        if (!loaded.has_value()) {
+            return;
+        }
+        CHECK(loaded->get_id() == id);
+        CHECK(loaded->get_saved_at() == "2026-11-09T10:00:00Z");
+        CHECK(loaded->get_conditions() == all_conditions());
+        CHECK(loaded->get_sets() == two_sets());
+        CHECK(loaded->get_sets().at(1).get_plate_decorations().at(0).second == 2 && loaded->get_sets().at(1).get_equipped_decorations().at(0).second == 1);
+        // a search without a weapon name and without sets
+        const user_data::search_conditions plain({"Focus"}, true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        const int plain_id = store.save("2026-11-09T11:00:00Z", "Test", plain, {});
+        CHECK(store.load(plain_id)->get_conditions() == plain);
+        CHECK(store.load(plain_id)->get_sets().empty());
+        CHECK(!store.load(plain_id + 100).has_value());
+    }
+
+    void test_list_and_remove() {
+        const std::filesystem::path file = fresh_directory("list-and-remove") / "user-data.sqlite3";
+        user_data::saved_searches store = user_data::saved_searches::open(file);
+        const user_data::search_conditions gunner({"Guts", "Focus"}, false, true, 3, "", data_structures::exclusions(), 1000, 100);
+        const user_data::search_conditions named({"Guts"}, true, false, 1, "Iron Sword", data_structures::exclusions(), 1000, 100);
+        const int oldest = store.save("2026-11-08T09:00:00Z", "Test", named, two_sets());
+        const int newest = store.save("2026-11-09T09:00:00Z", "Test", gunner, {});
+        const int same_time = store.save("2026-11-08T09:00:00Z", "Test", gunner, {});
+        const std::vector<user_data::search_summary> listed = store.list();
+        CHECK(listed.size() == 3);
+        if (listed.size() == 3) {
+            CHECK(listed.at(0).get_id() == newest && listed.at(1).get_id() == same_time && listed.at(2).get_id() == oldest);
+            CHECK(listed.at(0).get_saved_at() == "2026-11-09T09:00:00Z");
+            CHECK(listed.at(0).get_description() == "Guts, Focus; gunner, male, 3 weapon slots");
+            CHECK(listed.at(2).get_description() == "Guts; blademaster, female, weapon Iron Sword");
+        }
+        store.remove(oldest);
+        CHECK(store.list().size() == 2);
+        CHECK(!store.load(oldest).has_value());
+        for (const std::string table : {"SAVED_SEARCHES WHERE ID", "SEARCH_NAMES WHERE SEARCH_ID", "SAVED_SETS WHERE SEARCH_ID", "SET_DECORATIONS WHERE SEARCH_ID",
+                                        "SET_THRESHOLDS WHERE SEARCH_ID"}) {
+            CHECK(count_rows(file, "SELECT COUNT(*) FROM " + table + " = ?", oldest) == 0);
+        }
+        CHECK(count_rows(file, "SELECT COUNT(*) FROM SAVED_SEARCHES WHERE ID = ?", newest) == 1);
+    }
+
+    void test_summary_has_conditions_and_count() {
+        user_data::saved_searches store = user_data::saved_searches::open(fresh_directory("summary-conditions") / "user-data.sqlite3");
+        const user_data::search_conditions named({"Guts"}, true, false, 1, "Iron Sword", data_structures::exclusions(), 1000, 100);
+        const user_data::search_conditions plain({"Focus"}, false, true, 3, "", data_structures::exclusions(), 1000, 100);
+        (void) store.save("2026-11-09T09:00:00Z", "With sets", named, two_sets());
+        (void) store.save("2026-11-08T09:00:00Z", "Without sets", plain, {});
+        const std::vector<user_data::search_summary> listed = store.list();
+        CHECK(listed.size() == 2);
+        if (listed.size() == 2) {
+            CHECK(listed.at(0).get_conditions() == named);
+            CHECK(listed.at(0).get_set_count() == two_sets().size());
+            CHECK(listed.at(1).get_conditions() == plain);
+            CHECK(listed.at(1).get_set_count() == 0);
+        }
+    }
+
+    void test_hunter_text_is_the_second_part() {
+        const user_data::search_conditions gunner({"Guts", "Focus"}, false, true, 3, "", data_structures::exclusions(), 1000, 100);
+        const user_data::search_conditions named({"Guts"}, true, false, 1, "Iron Sword", data_structures::exclusions(), 1000, 100);
+        CHECK(gunner.hunter_text() == "gunner, male, 3 weapon slots");
+        CHECK(named.hunter_text() == "blademaster, female, weapon Iron Sword");
+    }
+
+    void test_rename_search() {
+        user_data::saved_searches store = user_data::saved_searches::open(fresh_directory("rename-search") / "user-data.sqlite3");
+        const user_data::search_conditions plain({"Focus"}, true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        const int id = store.save("2026-11-09T11:00:00Z", "Old", plain, {});
+        store.rename(id, "New");
+        CHECK(store.list().at(0).get_name() == "New");
+        CHECK(store.load(id)->get_name() == "New");
+        CHECK(store.load(id)->get_saved_at() == "2026-11-09T11:00:00Z");
+    }
+
+    void test_user_file_versions() {
+        const std::filesystem::path directory = fresh_directory("versions");
+        {
+            (void) user_data::user_file::open(directory / "new.sqlite3");
+        }
+        CHECK(count_rows(directory / "new.sqlite3", "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
+        CHECK(user_data::user_file::VERSION == 6);
+        // opening again keeps what is there
+        {
+            user_data::saved_searches again = user_data::saved_searches::open(directory / "new.sqlite3");
+            (void) again.save("2026-11-09T12:00:00Z", "Test", all_conditions(), {});
+        }
+        CHECK(user_data::saved_searches::open(directory / "new.sqlite3").list().size() == 1);
+
+        const std::filesystem::path newer = directory / "newer.sqlite3";
+        {
+            common::sqlite_database database = common::sqlite_database::create_new(newer);
+            database.execute("CREATE TABLE FUTURE (ID INTEGER); PRAGMA user_version = 7");
+        }
+        const std::string before = bytes_of(newer);
+        int version = 0;
+        try {
+            (void) user_data::user_file::open(newer);
+        }
+        catch (const user_data::newer_file_error& error) {
+            version = error.get_version();
+        }
+        CHECK(version == 7);
+        CHECK(bytes_of(newer) == before);
+
+        const std::filesystem::path garbage = directory / "garbage.sqlite3";
+        std::ofstream(garbage) << "not a database";
+        CHECK(throws([&] { (void) user_data::user_file::open(garbage); }));
+        CHECK(bytes_of(garbage) == "not a database");
+    }
+    // each kind of records refuses a file of a newer program and leaves it as it is
+    void test_records_refuse_a_newer_file() {
+        const std::filesystem::path newer = fresh_directory("records_newer") / "newer.sqlite3";
+        {
+            common::sqlite_database database = common::sqlite_database::create_new(newer);
+            database.execute("CREATE TABLE FUTURE (ID INTEGER); PRAGMA user_version = " + std::to_string(user_data::user_file::VERSION + 1));
+        }
+        const std::string before = bytes_of(newer);
+        const auto refuses = [](const std::function<void()>& open) {
+            try {
+                open();
+            }
+            catch (const user_data::newer_file_error&) {
+                return true;
+            }
+            return false;
+        };
+        CHECK(refuses([&] { (void) user_data::saved_searches::open(newer); }));
+        CHECK(refuses([&] { (void) user_data::current_search::open(newer); }));
+        CHECK(refuses([&] { (void) user_data::owned_records::open(newer); }));
+        CHECK(refuses([&] { (void) user_data::goal_records::open(newer); }));
+        CHECK(bytes_of(newer) == before);
+    }
+
+    void test_saved_search_keeps_its_name() {
+        user_data::saved_searches store = user_data::saved_searches::open(fresh_directory("name") / "user-data.sqlite3");
+        const int id = store.save("2026-11-09T10:00:00Z", "Gunner status", all_conditions(), two_sets());
+        CHECK(store.load(id)->get_name() == "Gunner status");
+        CHECK(store.list().size() == 1 && store.list().at(0).get_name() == "Gunner status");
+    }
+
+    // names are not unique, the time tells two searches of one name apart
+    void test_same_name_keeps_both() {
+        user_data::saved_searches store = user_data::saved_searches::open(fresh_directory("same-name") / "user-data.sqlite3");
+        const int older = store.save("2026-11-09T10:00:00Z", "Same", all_conditions(), {});
+        const int newer = store.save("2026-11-09T11:00:00Z", "Same", all_conditions(), {});
+        const std::vector<user_data::search_summary> listed = store.list();
+        CHECK(listed.size() == 2);
+        if (listed.size() == 2) {
+            CHECK(listed.at(0).get_id() == newer && listed.at(1).get_id() == older);
+            CHECK(listed.at(0).get_name() == "Same" && listed.at(1).get_name() == "Same");
+        }
+    }
+
+    void test_suggested_name_lists_the_thresholds() {
+        const user_data::search_conditions conditions({"Guts", "Focus"}, false, true, 3, "", data_structures::exclusions(), 1000, 100);
+        CHECK(conditions.suggested_name() == "Guts, Focus");
+    }
+
+    // a file the first version of the window wrote, its searches get a name from their thresholds
+    void test_version_1_file_is_upgraded() {
+        const std::filesystem::path file = fresh_directory("upgrade") / "user-data.sqlite3";
+        {
+            std::ifstream schema(std::filesystem::path(MHFU_APP_DIR) / "user_schema.sql");
+            const std::string version_1((std::istreambuf_iterator<char>(schema)), std::istreambuf_iterator<char>());
+            CHECK(!version_1.empty());
+            common::sqlite_database database = common::sqlite_database::create_new(file);
+            database.execute(version_1);
+            database.execute("INSERT INTO SAVED_SEARCHES (ID, SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, "
+                             "MAX_SOLUTIONS) VALUES (7, '2026-11-09T09:00:00Z', 0, 1, 3, '', 1, 10, 1000, 100)");
+            database.execute("INSERT INTO SEARCH_NAMES (SEARCH_ID, KIND, POSITION, NAME) VALUES (7, 'threshold', 2, 'Guts'), (7, 'threshold', 0, 'Focus'), "
+                             "(7, 'threshold', 1, 'Attack Up (Small)')");
+            database.execute("INSERT INTO SAVED_SETS (SEARCH_ID, POSITION, HELMET, PLATE, GAUNTLETS, WAIST, LEGGINGS, WEAPON_DECORATION_SLOTS, FREE_1_SLOTS, FREE_2_SLOTS, "
+                             "FREE_3_SLOTS, FREE_PLATE_SLOTS) VALUES (7, 0, 'Helm A', 'Mail A', 'Vambraces A', 'Coil A', 'Greaves A', 3, 1, 0, 0, 0)");
+            database.execute("INSERT INTO SET_DECORATIONS (SEARCH_ID, SET_POSITION, ON_PLATE, NAME, COUNT) VALUES (7, 0, 0, 'Guts Jewel', 2)");
+            database.execute("INSERT INTO SET_THRESHOLDS (SEARCH_ID, SET_POSITION, POSITION, NAME) VALUES (7, 0, 0, 'Guts')");
+        }
+        const user_data::saved_searches store = user_data::saved_searches::open(file);
+        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
+        const std::vector<user_data::search_summary> listed = store.list();
+        CHECK(listed.size() == 1 && listed.at(0).get_name() == "Focus, Attack Up (Small), Guts");
+        const std::vector<user_data::saved_set> expected = {
+            user_data::saved_set({"Helm A", "Mail A", "Vambraces A", "Coil A", "Greaves A"}, 3, {{"Guts Jewel", 2}}, {}, 1, 0, 0, 0, {"Guts"}),
+        };
+        CHECK(store.load(7)->get_sets() == expected);
+        CHECK(store.load(7)->get_conditions().wanted_thresholds() == std::vector<std::string>({"Focus", "Attack Up (Small)", "Guts"}));
+    }
+
+    // after ANALYZE (or PRAGMA optimize) SQLite scans SEARCH_NAMES in insertion order, the name must still follow the positions
+    void test_version_1_name_follows_positions_after_analyze() {
+        const std::filesystem::path file = fresh_directory("upgrade-analyzed") / "user-data.sqlite3";
+        {
+            std::ifstream schema(std::filesystem::path(MHFU_APP_DIR) / "user_schema.sql");
+            const std::string version_1((std::istreambuf_iterator<char>(schema)), std::istreambuf_iterator<char>());
+            common::sqlite_database database = common::sqlite_database::create_new(file);
+            database.execute(version_1);
+            database.execute("INSERT INTO SAVED_SEARCHES (ID, SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, "
+                             "MAX_SOLUTIONS) VALUES (7, '2026-11-09T09:00:00Z', 0, 1, 3, '', 1, 10, 1000, 100)");
+            database.execute("INSERT INTO SEARCH_NAMES (SEARCH_ID, KIND, POSITION, NAME) VALUES (7, 'threshold', 2, 'Guts'), (7, 'threshold', 0, 'Focus'), "
+                             "(7, 'threshold', 1, 'Attack Up (Small)')");
+            database.execute("ANALYZE");
+        }
+        CHECK(count_rows(file, "SELECT COUNT(*) + 0 * ? FROM sqlite_stat1", 0) > 0);
+        const std::vector<user_data::search_summary> listed = user_data::saved_searches::open(file).list();
+        CHECK(listed.size() == 1 && listed.at(0).get_name() == "Focus, Attack Up (Small), Guts");
+    }
+
+    // the window keeps what the form holds without the player saving it
+    void test_current_search_round_trip() {
+        const std::filesystem::path file = fresh_directory("current") / "user-data.sqlite3";
+        const user_data::search_conditions other({"Focus"}, true, true, 0, "", data_structures::exclusions({"Kirin Piercing"}, {}, {}, 1, 10), 1000, 100);
+        {
+            user_data::current_search store = user_data::current_search::open(file);
+            CHECK(!store.load_current().has_value());
+            store.save_current(all_conditions());
+        }
+        user_data::current_search store = user_data::current_search::open(file);
+        CHECK(store.load_current() == all_conditions());
+        store.save_current(other);
+        CHECK(store.load_current() == other);
+        CHECK(count_rows(file, "SELECT COUNT(*) + 0 * ? FROM CURRENT_SEARCH", 0) == 1);
+    }
+
+    void test_current_search_is_not_listed() {
+        const std::filesystem::path store_file = fresh_directory("current-not-listed") / "user-data.sqlite3";
+        user_data::current_search current_rows = user_data::current_search::open(store_file);
+        user_data::saved_searches searches = user_data::saved_searches::open(store_file);
+        current_rows.save_current(all_conditions());
+        CHECK(searches.list().empty());
+    }
+
+    // a file of version 2 keeps its searches and has no current search yet
+    void test_version_2_file_upgrades_to_3() {
+        const std::filesystem::path file = fresh_directory("upgrade-2") / "user-data.sqlite3";
+        {
+            common::sqlite_database database = common::sqlite_database::create_new(file);
+            for (const std::string name : {"user_schema.sql", "user_schema_2.sql"}) {
+                std::ifstream schema(std::filesystem::path(MHFU_APP_DIR) / name);
+                const std::string step((std::istreambuf_iterator<char>(schema)), std::istreambuf_iterator<char>());
+                CHECK(!step.empty());
+                database.execute(step);
+            }
+            database.execute("INSERT INTO SAVED_SEARCHES (ID, SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, "
+                             "MAX_SOLUTIONS, NAME) VALUES (3, '2026-11-09T09:00:00Z', 1, 1, 2, '', 1, 10, 1000, 100, 'Kept')");
+            database.execute("INSERT INTO SEARCH_NAMES (SEARCH_ID, KIND, POSITION, NAME) VALUES (3, 'threshold', 0, 'Guts')");
+        }
+        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == 2);
+        const user_data::saved_searches searches = user_data::saved_searches::open(file);
+        const user_data::current_search current_rows = user_data::current_search::open(file);
+        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
+        CHECK(searches.list().size() == 1 && searches.list().at(0).get_name() == "Kept");
+        CHECK(searches.load(3)->get_conditions().wanted_thresholds() == std::vector<std::string>({"Guts"}));
+        CHECK(!current_rows.load_current().has_value());
+    }
+
+    // groups, names, counts and switches come back as they were saved
+    void test_tree_round_trip() {
+        const std::filesystem::path file = fresh_directory("tree") / "user-data.sqlite3";
+        const user_data::search_conditions conditions(sample_tree(), true, false, 1, "", data_structures::exclusions({"Kirin Piercing"}, {}, {}, 1, 10), 2, 50);
+        {
+            user_data::saved_searches searches = user_data::saved_searches::open(file);
+            user_data::current_search current_rows = user_data::current_search::open(file);
+            const int id = searches.save("2026-11-15T10:00:00Z", "Tree", conditions, two_sets());
+            CHECK(searches.load(id).has_value() && searches.load(id)->get_conditions() == conditions);
+            CHECK(searches.list().size() == 1 && searches.list().at(0).get_description().starts_with("Guts, Sharp; "));
+            current_rows.save_current(conditions);
+        }
+        CHECK(user_data::current_search::open(file).load_current() == conditions);
+        // a deeper tree, groups before and after leaves of the same parent
+        const user_data::condition_group deep("", std::nullopt, true, {{"Guts"}, {"Focus", false}},
+                                              {{"A", 2, true, {{"Earplug"}}, {{"", 1, false, {{"Evasion +1"}, {"Evasion +2"}}, {}}, {"B", std::nullopt, true, {}, {}}}}});
+        const user_data::search_conditions deeper(deep, false, true, 0, "", data_structures::exclusions(), 1000, 100);
+        user_data::current_search current_rows = user_data::current_search::open(file);
+        user_data::saved_searches searches = user_data::saved_searches::open(file);
+        current_rows.save_current(deeper);
+        CHECK(current_rows.load_current() == deeper);
+        CHECK(searches.load(searches.save("2026-11-15T11:00:00Z", "Deep", deeper, {}))->get_conditions() == deeper);
+    }
+
+    // the thresholds of version 3 become the leaves of the top in their order, the exclusions stay
+    void test_version_3_file_upgrades_to_4() {
+        const std::filesystem::path file = fresh_directory("upgrade-3") / "user-data.sqlite3";
+        {
+            common::sqlite_database database = common::sqlite_database::create_new(file);
+            for (const std::string name : {"user_schema.sql", "user_schema_2.sql", "user_schema_3.sql"}) {
+                std::ifstream schema(std::filesystem::path(MHFU_APP_DIR) / name);
+                const std::string step((std::istreambuf_iterator<char>(schema)), std::istreambuf_iterator<char>());
+                CHECK(!step.empty());
+                database.execute(step);
+            }
+            database.execute("INSERT INTO SAVED_SEARCHES (ID, SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, "
+                             "MAX_SOLUTIONS, NAME) VALUES (3, '2026-11-09T09:00:00Z', 1, 1, 2, '', 1, 10, 1000, 100, 'Kept')");
+            database.execute("INSERT INTO SEARCH_NAMES (SEARCH_ID, KIND, POSITION, NAME) VALUES (3, 'threshold', 1, 'Focus'), (3, 'threshold', 0, 'Guts'), "
+                             "(3, 'excluded_piece', 0, 'Kirin Piercing')");
+            database.execute("INSERT INTO CURRENT_SEARCH (ID, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, "
+                             "MAX_SOLUTIONS) VALUES (1, 1, 1, 0, '', 1, 10, 1000, 100)");
+            database.execute("INSERT INTO CURRENT_SEARCH_NAMES (KIND, POSITION, NAME) VALUES ('threshold', 0, 'Focus'), ('excluded_piece', 0, 'Kirin Piercing')");
+        }
+        const user_data::saved_searches searches = user_data::saved_searches::open(file);
+        const user_data::current_search current_rows = user_data::current_search::open(file);
+        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
+        const std::optional<user_data::saved_search> kept = searches.load(3);
+        CHECK(kept.has_value() && kept->get_conditions().get_condition() == user_data::condition_group::all_of({"Guts", "Focus"}));
+        CHECK(kept.has_value() && kept->get_conditions().get_excluded().get_piece_names() == std::vector<std::string>({"Kirin Piercing"}));
+        CHECK(count_rows(file, "SELECT COUNT(*) FROM SEARCH_NAMES WHERE KIND = 'threshold' AND SEARCH_ID = ?", 3) == 0);
+        const std::optional<user_data::search_conditions> current = current_rows.load_current();
+        CHECK(current.has_value() && current->get_condition() == user_data::condition_group::all_of({"Focus"}));
+        CHECK(current.has_value() && current->get_excluded().get_piece_names() == std::vector<std::string>({"Kirin Piercing"}));
+    }
+
+    void version_4_file_upgrades_to_5() {
+        const std::filesystem::path file = fresh_directory("upgrade-4") / "user-data.sqlite3";
+        {
+            common::sqlite_database database = common::sqlite_database::create_new(file);
+            for (const std::string name : {"user_schema.sql", "user_schema_2.sql", "user_schema_3.sql", "user_schema_4.sql"}) {
+                std::ifstream schema(std::filesystem::path(MHFU_APP_DIR) / name);
+                const std::string step((std::istreambuf_iterator<char>(schema)), std::istreambuf_iterator<char>());
+                CHECK(!step.empty());
+                database.execute(step);
+            }
+            database.execute("INSERT INTO SAVED_SEARCHES (ID, SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, "
+                             "MAX_SOLUTIONS, NAME) VALUES (3, '2026-11-15T09:00:00Z', 1, 1, 2, '', 1, 10, 1000, 100, 'Kept')");
+            database.execute("INSERT INTO SEARCH_CONDITION VALUES (3, 0, NULL, 0, 1, '', NULL, 1), (3, 1, 0, 0, 0, 'Guts', NULL, 1)");
+        }
+        const user_data::saved_searches searches = user_data::saved_searches::open(file);
+        const user_data::owned_records owned_rows = user_data::owned_records::open(file);
+        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
+        const std::optional<user_data::saved_search> kept = searches.load(3);
+        CHECK(kept.has_value() && kept->get_conditions().get_condition() == user_data::condition_group::all_of({"Guts"}));
+        const user_data::owned_list owned = owned_rows.load_owned();
+        CHECK(owned.get_materials().empty() && owned.get_decorations().empty() && owned.get_armor().empty() && owned.get_weapons().empty());
+        CHECK(!owned_rows.load_save_source().has_value());
+    }
+
+    void version_5_file_upgrades_to_6() {
+        const std::filesystem::path file = fresh_directory("upgrade-5") / "user-data.sqlite3";
+        {
+            common::sqlite_database database = common::sqlite_database::create_new(file);
+            for (const std::string name : {"user_schema.sql", "user_schema_2.sql", "user_schema_3.sql", "user_schema_4.sql", "user_schema_5.sql"}) {
+                std::ifstream schema(std::filesystem::path(MHFU_APP_DIR) / name);
+                const std::string step((std::istreambuf_iterator<char>(schema)), std::istreambuf_iterator<char>());
+                CHECK(!step.empty());
+                database.execute(step);
+            }
+            database.execute("INSERT INTO SAVED_SEARCHES (ID, SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, "
+                             "MAX_SOLUTIONS, NAME) VALUES (3, '2026-11-15T09:00:00Z', 1, 1, 2, '', 1, 10, 1000, 100, 'Kept')");
+            database.execute("INSERT INTO SEARCH_CONDITION VALUES (3, 0, NULL, 0, 1, '', NULL, 1), (3, 1, 0, 0, 0, 'Guts', NULL, 1)");
+            database.execute("INSERT INTO OWNED_MATERIALS VALUES ('Iron Ore', 4)");
+        }
+        const user_data::saved_searches searches = user_data::saved_searches::open(file);
+        const user_data::owned_records owned_rows = user_data::owned_records::open(file);
+        const user_data::goal_records goal_rows = user_data::goal_records::open(file);
+        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == 6);
+        CHECK(searches.load(3).has_value());
+        CHECK(owned_rows.load_owned().get_materials().size() == 1);
+        CHECK(goal_rows.load_goals().empty());
+    }
+
+    // the Torso Inc set of two_sets with every kind of choice
+    user_data::goal_content sample_goal() {
+        using data_structures::step_kind;
+        const user_data::named_choices choices(
+            {
+                user_data::named_row_way(user_data::cost_row_kind::piece, "Helm B", user_data::named_piece_way(step_kind::forge, 1)),
+                user_data::named_row_way(user_data::cost_row_kind::decoration, "Attack Jewel", 2),
+                user_data::named_row_way(user_data::cost_row_kind::weapon, "Wyvern's Bow", user_data::named_weapon_path({"Bow I", "Wyvern's Bow"}, 0, step_kind::ticket)),
+            },
+            {{"Wyvern's Bow", data_structures::bowgun_state(3, {data_structures::bowgun_attachment::silencer})}});
+        return {false, false, two_sets().at(1), "Wyvern's Bow", {"Guts", "Focus"}, choices};
+    }
+
+    void goal_round_trip_keeps_everything() {
+        user_data::goal_records store = user_data::goal_records::open(fresh_directory("goal-round-trip") / "user-data.sqlite3");
+        const int id = store.add_goal("2026-11-21T10:00:00Z", "Bow goal", sample_goal());
+        const std::vector<user_data::goal_set> goals = store.load_goals();
+        CHECK(goals.size() == 1);
+        CHECK(goals.front().get_id() == id);
+        CHECK(goals.front().get_saved_at() == "2026-11-21T10:00:00Z");
+        CHECK(goals.front().get_name() == "Bow goal");
+        CHECK(goals.front().get_content() == sample_goal());
+        // no weapon and no choices come back as they went
+        const user_data::goal_content bare(true, true, two_sets().at(0), "", {}, {});
+        (void) store.add_goal("2026-11-21T11:00:00Z", "Bare", bare);
+        CHECK(store.load_goals().front().get_content() == bare);
+    }
+
+    void goals_are_newest_first() {
+        user_data::goal_records store = user_data::goal_records::open(fresh_directory("goals-order") / "user-data.sqlite3");
+        const int first = store.add_goal("2026-11-21T10:00:00Z", "First", sample_goal());
+        const int second = store.add_goal("2026-11-21T12:00:00Z", "Second", sample_goal());
+        const int third = store.add_goal("2026-11-21T12:00:00Z", "Third", sample_goal());
+        std::vector<int> order;
+        for (const user_data::goal_set& goal : store.load_goals()) {
+            order.push_back(goal.get_id());
+        }
+        CHECK(order == (std::vector<int>{third, second, first}));
+    }
+
+    void goal_edits_write_one_row() {
+        using data_structures::step_kind;
+        user_data::goal_records store = user_data::goal_records::open(fresh_directory("goal-edits") / "user-data.sqlite3");
+        const int id = store.add_goal("2026-11-21T10:00:00Z", "Bow goal", sample_goal());
+        const int other = store.add_goal("2026-11-21T09:00:00Z", "Other", sample_goal());
+        store.rename_goal(id, "Renamed");
+        store.set_goal_weapon(id, "");
+        const user_data::named_row_way helm(user_data::cost_row_kind::piece, "Helm B", user_data::named_piece_way(step_kind::felyne, 0));
+        const user_data::named_row_way mail(user_data::cost_row_kind::piece, "Mail B", user_data::named_piece_way(step_kind::ticket, 0));
+        store.set_goal_way(id, helm);
+        store.set_goal_way(id, mail);
+        const data_structures::bowgun_state target(4, {});
+        store.set_goal_bowgun_target(id, "Wyvern's Bow", target);
+        const user_data::goal_content& before = sample_goal();
+        const user_data::named_choices expected = before.get_choices().with_way(helm).with_way(mail).with_bowgun_target("Wyvern's Bow", target);
+        const std::vector<user_data::goal_set> goals = store.load_goals();
+        CHECK(goals.size() == 2);
+        CHECK(goals.front().get_id() == id);
+        CHECK(goals.front().get_name() == "Renamed");
+        CHECK(goals.front().get_content().get_weapon_name().empty());
+        CHECK(goals.front().get_content().get_choices() == expected);
+        CHECK(goals.front().get_content().get_choices().get_ways().size() == 4);
+        // the other goal keeps everything
+        CHECK(goals.back().get_id() == other && goals.back().get_content() == sample_goal() && goals.back().get_name() == "Other");
+    }
+
+    void remove_goal_removes_its_rows() {
+        const std::filesystem::path file = fresh_directory("goal-remove") / "user-data.sqlite3";
+        user_data::goal_records store = user_data::goal_records::open(file);
+        const int id = store.add_goal("2026-11-21T10:00:00Z", "Gone", sample_goal());
+        const int kept = store.add_goal("2026-11-21T11:00:00Z", "Kept", sample_goal());
+        store.remove_goal(id);
+        for (const std::string table : {"GOALS WHERE ID", "GOAL_DECORATIONS WHERE GOAL_ID", "GOAL_THRESHOLDS WHERE GOAL_ID", "GOAL_WAYS WHERE GOAL_ID",
+                                        "GOAL_WAY_CHAINS WHERE GOAL_ID", "GOAL_BOWGUN_TARGETS WHERE GOAL_ID"}) {
+            CHECK(count_rows(file, "SELECT count(*) FROM " + table + " = ?", id) == 0);
+            CHECK(count_rows(file, "SELECT count(*) FROM " + table + " = ?", kept) > 0);
+        }
+        CHECK(store.load_goals().size() == 1 && store.load_goals().front().get_content() == sample_goal());
+    }
+
+    void same_set_tells_plate_apart() {
+        const user_data::goal_content goal = sample_goal();
+        const user_data::saved_set& set = goal.get_set();
+        const auto with_set = [&goal](const user_data::saved_set& other) {
+            return user_data::goal_content(goal.is_blademaster(), goal.is_male(), other, goal.get_weapon_name(), goal.get_desired_thresholds(), goal.get_choices());
+        };
+        CHECK(goal.is_same_set(goal));
+        // choices, desired skills, free slots, weapon slots and reached skills do not count
+        const user_data::saved_set loose(set.get_pieces(), 0, set.get_equipped_decorations(), set.get_plate_decorations(), 3, 3, 3, 3, {});
+        CHECK(goal.is_same_set(user_data::goal_content(false, false, loose, "wyvern's bow", {}, {})));
+        CHECK(!goal.is_same_set(user_data::goal_content(false, true, set, goal.get_weapon_name(), {}, {})));
+        CHECK(!goal.is_same_set(user_data::goal_content(true, false, set, goal.get_weapon_name(), {}, {})));
+        CHECK(!goal.is_same_set(user_data::goal_content(false, false, set, "", {}, {})));
+        std::array<std::string, 5> pieces = set.get_pieces();
+        pieces.at(4) = "Greaves A";
+        CHECK(!goal.is_same_set(with_set(user_data::saved_set(pieces, 3, set.get_equipped_decorations(), set.get_plate_decorations(), 0, 1, 0, 1, {}))));
+        // the same Attack Jewels, one moved from the plate to another piece
+        CHECK(!goal.is_same_set(with_set(user_data::saved_set(set.get_pieces(), 3, {{"Attack Jewel", 2}}, {{"Attack Jewel", 1}}, 0, 1, 0, 1, {}))));
+        CHECK(!goal.is_same_set(with_set(user_data::saved_set(set.get_pieces(), 3, {{"Attack Jewel", 1}}, {{"Attack Jewel", 3}}, 0, 1, 0, 1, {}))));
+    }
+
+    // every field of an owned list as text, so two lists compare at once
+    std::vector<std::string> owned_lines(const user_data::owned_list& owned) {
+        std::vector<std::string> out;
+        for (const user_data::owned_material& material : owned.get_materials()) {
+            out.push_back("material " + material.get_name() + " " + std::to_string(material.get_count()));
+        }
+        for (const user_data::owned_decoration& decoration : owned.get_decorations()) {
+            out.push_back("decoration " + decoration.get_name() + " " + std::to_string(decoration.get_in_box()) + " " + std::to_string(decoration.get_attached()));
+        }
+        for (const user_data::owned_armor& piece : owned.get_armor()) {
+            out.push_back("armor " + std::to_string(piece.get_type()) + " " + piece.get_name() + " " + std::to_string(piece.get_level()));
+        }
+        for (const user_data::owned_weapon& weapon : owned.get_weapons()) {
+            std::string line = "weapon " + std::to_string(weapon.is_ranged()) + " " + weapon.get_name();
+            if (weapon.get_bowgun()) {
+                line += " stage " + std::to_string(weapon.get_bowgun()->get_stage());
+                for (const data_structures::bowgun_attachment attachment : weapon.get_bowgun()->get_attachments()) {
+                    line += " " + std::to_string(std::to_underlying(attachment));
+                }
+            }
+            out.push_back(line);
+        }
+        return out;
+    }
+
+    user_data::owned_list sample_owned() {
+        using data_structures::bowgun_attachment;
+        return {{{"Iron Ore", 5}, {"Machalite Ore", 12}},
+                {{"Attack Jewel", 2, 1}},
+                {{2, "Bone Mail", 3}, {1, "Leather Helm", 0}},
+                {{false, "Buster Sword", std::nullopt},
+                 {true, "Shooter's Barrel", data_structures::bowgun_state(2, {bowgun_attachment::zoom_scope, bowgun_attachment::long_barrel, bowgun_attachment::shield})},
+                 {true, "Valkyrie Fire", data_structures::bowgun_state()}}};
+    }
+
+    void owned_round_trip() {
+        const std::filesystem::path file = fresh_directory("owned") / "user-data.sqlite3";
+        user_data::owned_records store = user_data::owned_records::open(file);
+        store.replace_owned(user_data::save_source("/saves/MHP2NDG.BIN", 1, "Papac", "2026-11-16T10:00:00Z"), sample_owned());
+        CHECK(owned_lines(store.load_owned()) == owned_lines(sample_owned()));
+        const std::optional<user_data::save_source> source = store.load_save_source();
+        CHECK(source.has_value() && source->get_path() == "/saves/MHP2NDG.BIN" && source->get_hunter() == 1 && source->get_hunter_name() == "Papac" &&
+              source->get_read_at() == "2026-11-16T10:00:00Z");
+        // another hunter of the same save keeps the last reading, another save forgets it
+        store.set_save_path("/saves/MHP2NDG.BIN", 2);
+        const std::optional<user_data::save_source> same = store.load_save_source();
+        CHECK(same.has_value() && same->get_hunter() == 2 && same->get_hunter_name() == "Papac" && same->get_read_at() == "2026-11-16T10:00:00Z");
+        store.set_save_path("/other/MHP2NDG.BIN", 2);
+        const std::optional<user_data::save_source> moved = store.load_save_source();
+        CHECK(moved.has_value() && moved->get_path() == "/other/MHP2NDG.BIN" && moved->get_hunter() == 2 && moved->get_hunter_name().empty() &&
+              moved->get_read_at().empty());
+        // the weapon without a stage stays one without a bowgun state
+        CHECK(count_rows(file, "SELECT COUNT(*) FROM OWNED_WEAPONS WHERE STAGE IS NULL AND RANGED = ?", 0) == 1);
+    }
+
+    void replace_owned_overwrites_edits() {
+        const std::filesystem::path file = fresh_directory("owned-replace") / "user-data.sqlite3";
+        user_data::owned_records store = user_data::owned_records::open(file);
+        store.set_material("Dragonite Ore", 9);
+        store.set_armor(3, "Rathalos Vambraces", 1);
+        store.replace_owned(user_data::save_source("/saves/MHP2NDG.BIN", 0, "Tafec", "2026-11-16T10:00:00Z"), sample_owned());
+        CHECK(owned_lines(store.load_owned()) == owned_lines(sample_owned()));
+    }
+
+    void restore_owned_without_source_forgets_it() {
+        const std::filesystem::path file = fresh_directory("owned-restore") / "user-data.sqlite3";
+        user_data::owned_records store = user_data::owned_records::open(file);
+        store.replace_owned(user_data::save_source("/saves/MHP2NDG.BIN", 0, "Tafec", "2026-11-16T10:00:00Z"), sample_owned());
+        store.restore_owned(std::nullopt, user_data::owned_list({}, {}, {}, {}));
+        CHECK(!store.load_save_source().has_value());
+        CHECK(owned_lines(store.load_owned()).empty());
+    }
+
+    void owned_edits_are_written_at_once() {
+        using data_structures::bowgun_attachment;
+        const std::filesystem::path file = fresh_directory("owned-edits") / "user-data.sqlite3";
+        user_data::owned_records first = user_data::owned_records::open(file);
+        first.replace_owned(user_data::save_source("/saves/MHP2NDG.BIN", 0, "Tafec", "2026-11-16T10:00:00Z"), sample_owned());
+        first.set_armor(2, "Bone Mail", 4);
+        first.set_armor(1, "Leather Helm", std::nullopt);
+        first.set_material("Iron Ore", 0);
+        first.set_material("Earth Crystal", 3);
+        first.set_decoration("Attack Jewel", 0, 0);
+        first.set_weapon(false, "Buster Sword", std::nullopt);
+        first.set_weapon(true, "Valkyrie Fire", std::optional<data_structures::bowgun_state>(data_structures::bowgun_state(1, {bowgun_attachment::silencer})));
+        first.set_weapon(false, "Iron Katana", std::optional<data_structures::bowgun_state>());
+        const user_data::owned_records second = user_data::owned_records::open(file);
+        CHECK(owned_lines(second.load_owned()) ==
+              (std::vector<std::string>{"material Earth Crystal 3", "material Machalite Ore 12", "armor 2 Bone Mail 4", "weapon 0 Iron Katana",
+                                        "weapon 1 Shooter's Barrel stage 2 1 3 4", "weapon 1 Valkyrie Fire stage 1 0"}));
+    }
+
+    // the window shows only the best sets while a weak cut finds them by the billion
+    void live_results_keeps_only_the_best() {
+        user_data::live_results live(1000000);
+        const auto rest = std::make_shared<data_structures::armor_piece>(1, 2, "rest", 0, 0, 0, 0, 0, 0, 0, std::map<int, int>());
+        for (int defence = 1; defence <= 10000; defence++) {
+            const auto helmet = std::make_shared<data_structures::armor_piece>(1000 + defence, 1, "helmet", defence, 0, 0, 0, 0, 0, 0, std::map<int, int>());
+            live.found(data_structures::armor_set(helmet, rest, rest, rest, rest, 0, 99), "");
+        }
+        const std::vector<data_structures::armor_set> best = live.snapshot();
+        CHECK(best.size() == 200);
+        if (best.size() == 200) {
+            CHECK(best.front().get_final_defence() == 10000 && best.back().get_final_defence() == 9801);
+        }
+        CHECK(std::ranges::is_sorted(best, std::ranges::greater(), &data_structures::armor_set::get_final_defence));
+        // fewer wanted solutions keep fewer
+        user_data::live_results few(3);
+        for (int defence = 1; defence <= 10; defence++) {
+            const auto helmet = std::make_shared<data_structures::armor_piece>(2000 + defence, 1, "helmet", defence, 0, 0, 0, 0, 0, 0, std::map<int, int>());
+            few.found(data_structures::armor_set(helmet, rest, rest, rest, rest, 0, 99), "");
+        }
+        CHECK(few.snapshot().size() == 3 && few.snapshot().front().get_final_defence() == 10);
+    }
+
+    void live_results_reports_progress_and_stop() {
+        user_data::live_results live(100);
+        CHECK((live.progress() == std::pair<std::size_t, std::size_t>(0, 0)));
+        live.unit_done(3, 7);
+        CHECK((live.progress() == std::pair<std::size_t, std::size_t>(3, 7)));
+        CHECK(!live.should_stop());
+        live.request_stop();
+        CHECK(live.should_stop());
+    }
+
+    void listeners_share_the_stop() {
+        user_data::live_results live(10);
+        user_data::extra_progress extra;
+        for (user_data::stoppable_listener* listener : std::array<user_data::stoppable_listener*, 2>{&live, &extra}) {
+            CHECK(!listener->should_stop());
+            CHECK(listener->branch_count_told() == 0);
+            listener->many_branches(5);
+            CHECK(listener->branch_count_told() == 5);
+            listener->request_stop();
+            CHECK(listener->should_stop());
+        }
+    }
+
+    void material_names_come_from_recipes() {
+        const data_structures::recipe_book recipes({{1, "Iron Ore"}, {2, "Moon Stone"}, {3, "Bone"}}, {{10, {{3, 1}}}}, {{20, {{1}}}});
+        CHECK(recipes.material_names() == std::vector<std::string>({"Bone", "Iron Ore"}));
+    }
+
+    const std::vector<std::string> reference_thresholds = {"Guts", "Abnormal Sts Atk Up", "Focus", "Bullet Limit"};
+
+    // the window runs the search the way setsmith-search does, so it finds the same sets in the same order
+    void run_search_matches_the_command_line(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::search_conditions conditions(reference_thresholds, false, true, 3, "", data_structures::exclusions(), 1000, 100);
+        user_data::live_results live(100);
+        const search_logic::search_result result = user_data::run_search(conditions, game, live);
+        search_logic::console_listener listener(std::cout);
+        const search_logic::search_result expected = search_logic::search::find_solutions(
+            search_logic::apply_exclusions(game.get_data(), game.get_recipes(), data_structures::exclusions()),
+            search_logic::search_request(search_logic::threshold_group::all_of(reference_thresholds), search_logic::hunter_class::gunner, search_logic::hunter_sex::male)
+                .with_weapon_decoration_slots(3),
+            0, listener);
+        CHECK(result.is_complete());
+        CHECK(result.get_sets().size() == 100 && expected.get_sets().size() == 100);
+        int same = 0;
+        for (size_t index = 0; index < result.get_sets().size() && index < expected.get_sets().size(); index++) {
+            same += result.get_sets().at(index).to_string(game.get_decoration_lookup()) == expected.get_sets().at(index).to_string(game.get_decoration_lookup()) ? 1 : 0;
+        }
+        CHECK(same == 100);
+        CHECK(live.progress().first == live.progress().second && live.progress().second > 0);
+    }
+
+    // every helmet of rarity 1 a male blademaster can wear is left out, setsmith-search prints "nothing to search" for these
+    user_data::search_conditions nothing_to_search() {
+        return {{"Guts"}, true, true, 0, "", data_structures::exclusions({"Chain Helm", "Hunter's Cap", "Hunter's Helm", "Leather Helm", "Mafumofu Hood"}, {}, {}, 1, 1),
+                1000, 100};
+    }
+
+    void nothing_to_search_is_complete(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        user_data::live_results live(100);
+        const search_logic::search_result result = user_data::run_search(nothing_to_search(), game, live);
+        CHECK(result.get_sets().empty());
+        CHECK(result.is_complete());
+    }
+
+    std::vector<std::string> sorted_unique(std::vector<std::string> names) {
+        std::ranges::sort(names);
+        names.erase(std::unique(names.begin(), names.end()), names.end());
+        return names;
+    }
+
+    // three thresholds of one skill and one of another, the way the form sees them
+    std::vector<data_structures::skill_threshold> made_up_levels() {
+        return {{1, 10, "Attack Up (Small)", 10}, {1, 11, "Attack Up (Medium)", 15}, {1, 12, "Attack Up (Large)", 20}, {2, 20, "Guts", 10}};
+    }
+
+    void threshold_choice_keeps_the_highest() {
+        const std::vector<data_structures::skill_threshold> levels = made_up_levels();
+        CHECK(user_data::highest_per_skill({"Attack Up (Small)", "Guts", "Attack Up (Large)"}, levels) == std::vector<std::string>({"Guts", "Attack Up (Large)"}));
+        CHECK(user_data::highest_per_skill({"Attack Up (Large)", "Attack Up (Small)"}, levels) == std::vector<std::string>({"Attack Up (Large)"}));
+        CHECK(user_data::highest_per_skill({"Foo", "Attack Up (Small)", "Attack Up (Medium)"}, levels) == std::vector<std::string>({"Foo", "Attack Up (Medium)"}));
+    }
+
+    void enabled_part_drops_what_is_off() {
+        const search_logic::threshold_group part = user_data::enabled_part(sample_tree());
+        CHECK(part.get_thresholds() == std::vector<std::string>({"Guts"}));
+        CHECK(part.get_groups().size() == 1);
+        if (part.get_groups().size() == 1) {
+            CHECK(part.get_groups().at(0).get_thresholds() == std::vector<std::string>({"Focus"}));
+            CHECK(part.get_groups().at(0).get_at_least() == std::optional<std::size_t>(1));
+        }
+        CHECK(!part.get_at_least().has_value());
+        CHECK(user_data::leaf_names(sample_tree()) == std::vector<std::string>({"Guts", "Focus", "Earplug", "Evasion +1"}));
+        CHECK(user_data::wanted_names(sample_tree()) == std::vector<std::string>({"Guts", "Focus"}));
+    }
+
+    void invalid_groups_skip_disabled_parts() {
+        // empty, 2 of 2 with one off, and a disabled group holding an empty one
+        const user_data::condition_group tree("", std::nullopt, true, {},
+                                              {{"", std::nullopt, true, {}, {}},
+                                               {"", 2, true, {{"Guts"}, {"Focus", false}}, {}},
+                                               {"", std::nullopt, false, {}, {{"", std::nullopt, true, {}, {}}}}});
+        CHECK(user_data::invalid_groups(tree) == std::vector<user_data::group_path>({{0}, {1}}));
+        CHECK(user_data::invalid_groups(sample_tree()).empty());
+        // the top is never invalid, an empty one only has nothing to search
+        CHECK(user_data::invalid_groups(user_data::condition_group::all_of({})).empty());
+    }
+
+    void condition_text_names_groups() {
+        CHECK(user_data::condition_text(sample_tree()) == "Guts, Sharp");
+        const user_data::condition_group plain("", std::nullopt, true, {{"Attack Up (Medium)"}},
+                                               {{"", 1, true, {{"Sharpness +1"}, {"Sharp Sword"}}, {}}, {"", std::nullopt, true, {{"Earplug"}, {"Guts"}}, {}}});
+        CHECK(user_data::condition_text(plain) == "Attack Up (Medium), 1 of (Sharpness +1, Sharp Sword), (Earplug, Guts)");
+        CHECK(user_data::condition_text(user_data::condition_group::all_of({"Guts", "Focus"})) == "Guts, Focus");
+    }
+
+    void highest_holds_within_one_group() {
+        const std::vector<data_structures::skill_threshold> levels = made_up_levels();
+        const user_data::condition_group both = user_data::condition_group::all_of({"Attack Up (Small)", "Attack Up (Medium)"});
+        CHECK(user_data::highest_in_each_group(both, levels) == user_data::condition_group::all_of({"Attack Up (Medium)"}));
+        const user_data::condition_group apart("", std::nullopt, true, {{"Attack Up (Medium)"}}, {{"", std::nullopt, true, {{"Attack Up (Small)"}}, {}}});
+        CHECK(user_data::highest_in_each_group(apart, levels) == apart);
+        const user_data::condition_group off("", std::nullopt, true, {{"Attack Up (Medium)", false}, {"Attack Up (Small)"}}, {});
+        CHECK(user_data::highest_in_each_group(off, levels) == off);
+    }
+
+    void edits_follow_the_path() {
+        using user_data::condition_group;
+        const condition_group tree = sample_tree();
+        CHECK(user_data::group_at(tree, {0}).get_name() == "Sharp");
+        CHECK(user_data::with_leaf(tree, {0}, "Guard +1", true) ==
+              condition_group("", std::nullopt, true, {{"Guts"}},
+                              {{"Sharp", 1, true, {{"Focus"}, {"Earplug", false}, {"Guard +1"}}, {}}, {"", std::nullopt, false, {{"Evasion +1"}}, {}}}));
+        CHECK(user_data::with_leaf(tree, {}, "Guts", false) ==
+              condition_group("", std::nullopt, true, {}, {{"Sharp", 1, true, {{"Focus"}, {"Earplug", false}}, {}}, {"", std::nullopt, false, {{"Evasion +1"}}, {}}}));
+        CHECK(user_data::with_leaf_enabled(tree, {0}, 1, true) ==
+              condition_group("", std::nullopt, true, {{"Guts"}}, {{"Sharp", 1, true, {{"Focus"}, {"Earplug"}}, {}}, {"", std::nullopt, false, {{"Evasion +1"}}, {}}}));
+        CHECK(user_data::with_group_added(tree, {0}) ==
+              condition_group("", std::nullopt, true, {{"Guts"}},
+                              {{"Sharp", 1, true, {{"Focus"}, {"Earplug", false}}, {{"", std::nullopt, true, {}, {}}}}, {"", std::nullopt, false, {{"Evasion +1"}}, {}}}));
+        CHECK(user_data::without_group(tree, {0}) == condition_group("", std::nullopt, true, {{"Guts"}}, {{"", std::nullopt, false, {{"Evasion +1"}}, {}}}));
+        CHECK(user_data::with_group_enabled(tree, {1}, true) ==
+              condition_group("", std::nullopt, true, {{"Guts"}}, {{"Sharp", 1, true, {{"Focus"}, {"Earplug", false}}, {}}, {"", std::nullopt, true, {{"Evasion +1"}}, {}}}));
+        CHECK(user_data::with_at_least(tree, {0}, std::nullopt) ==
+              condition_group("", std::nullopt, true, {{"Guts"}},
+                              {{"Sharp", std::nullopt, true, {{"Focus"}, {"Earplug", false}}, {}}, {"", std::nullopt, false, {{"Evasion +1"}}, {}}}));
+        CHECK(user_data::with_name(tree, {0}, "Edge") ==
+              condition_group("", std::nullopt, true, {{"Guts"}}, {{"Edge", 1, true, {{"Focus"}, {"Earplug", false}}, {}}, {"", std::nullopt, false, {{"Evasion +1"}}, {}}}));
+        CHECK(user_data::without_leaves_named(tree, {"Focus", "Evasion +1"}) ==
+              condition_group("", std::nullopt, true, {{"Guts"}}, {{"Sharp", 1, true, {{"Earplug", false}}, {}}, {"", std::nullopt, false, {}, {}}}));
+    }
+
+    void edits_refuse_the_root() {
+        const user_data::condition_group tree = sample_tree();
+        CHECK(throws([&] { (void) user_data::without_group(tree, {}); }));
+        CHECK(throws([&] { (void) user_data::with_group_enabled(tree, {}, false); }));
+        CHECK(throws([&] { (void) user_data::with_at_least(tree, {}, 1); }));
+        CHECK(throws([&] { (void) user_data::with_name(tree, {}, "Top"); }));
+    }
+
+    void edits_refuse_a_missing_path() {
+        const user_data::condition_group tree = sample_tree();
+        CHECK(throws([&] { (void) user_data::group_at(tree, {5}); }));
+        CHECK(throws([&] { (void) user_data::with_leaf(tree, {0, 3}, "Guts", true); }));
+        CHECK(throws([&] { (void) user_data::with_leaf_enabled(tree, {0}, 7, true); }));
+    }
+
+    void with_leaf_keeps_one_name() {
+        const user_data::condition_group once = user_data::with_leaf(user_data::condition_group::all_of({}), {}, "Guts", true);
+        CHECK(user_data::with_leaf(once, {}, "Guts", true) == user_data::condition_group::all_of({"Guts"}));
+    }
+
+    void threshold_choice_blocks_the_lower() {
+        const std::vector<data_structures::skill_threshold> levels = made_up_levels();
+        CHECK(user_data::blocked_by({"Attack Up (Medium)"}, levels) == std::vector<std::string>({"Attack Up (Small)"}));
+        CHECK(user_data::blocked_by({"Attack Up (Large)"}, levels) == std::vector<std::string>({"Attack Up (Small)", "Attack Up (Medium)"}));
+        CHECK(user_data::blocked_by({"guts"}, levels).empty());
+        CHECK(user_data::blocked_by({}, levels).empty());
+    }
+
+    // A1 and A2 share a skill, B and C have their own
+    user_data::combination_book made_up_book() {
+        user_data::combination_book book({{1, 1, "A1", 10}, {1, 2, "A2", 15}, {2, 3, "B", 10}, {3, 4, "C", 10}});
+        book.record({"A1"}, true);
+        book.record({"A2"}, false);
+        book.record({"B"}, true);
+        book.record({"C"}, true);
+        return book;
+    }
+
+    using combinations = std::vector<std::vector<std::string>>;
+
+    void book_needs_a_finished_first_round() {
+        user_data::combination_book book = made_up_book();
+        CHECK(!book.can_extend());
+        book.finish_first_round();
+        CHECK(book.can_extend());
+        CHECK(user_data::canonical({"b", "A", "a"}) == std::vector<std::string>({"A", "a", "b"}));
+    }
+
+    void book_pairs_only_reachable_singles_of_other_skills() {
+        user_data::combination_book book = made_up_book();
+        book.finish_first_round();
+        CHECK(book.next_round({"B"}) == combinations({{"A1", "B"}, {"B", "C"}}));
+        CHECK(book.next_round({"A1"}) == combinations({{"A1", "B"}, {"A1", "C"}}));
+        // a reachable A2 is still the skill of A1
+        book.record({"A2"}, true);
+        CHECK(book.next_round({"A1"}) == combinations({{"A1", "B"}, {"A1", "C"}}));
+    }
+
+    void book_skips_what_is_known() {
+        user_data::combination_book book = made_up_book();
+        book.finish_first_round();
+        book.record({"C", "B"}, false);
+        CHECK(book.next_round({"B"}) == combinations({{"A1", "B"}}));
+        book.record({"A1", "B"}, true);
+        CHECK(book.next_round({"B"}).empty());
+        CHECK(book.next_round({"A1", "B"}).empty());
+    }
+
+    // +1 of one row leaves the button for all with the rows of the largest size
+    void book_for_all_follows_a_row_round() {
+        user_data::combination_book book = made_up_book();
+        book.finish_first_round();
+        book.record({"A1", "B"}, true);
+        book.record({"A1", "C"}, false);
+        CHECK(book.next_round_for_all().empty());
+        book.remember_round_for_all();
+        CHECK(book.next_round_for_all().empty());
+    }
+
+    void book_for_all_uses_the_largest_and_no_twins() {
+        user_data::combination_book book = made_up_book();
+        book.finish_first_round();
+        CHECK(book.next_round_for_all() == combinations({{"A1", "B"}, {"A1", "C"}, {"B", "C"}}));
+        book.record({"A1", "B"}, true);
+        book.record({"A1", "C"}, true);
+        book.record({"B", "C"}, true);
+        CHECK(book.next_round_for_all() == combinations({{"A1", "B", "C"}}));
+    }
+
+    // a stopped round for all goes on with its pairs before any triple
+    void book_for_all_finishes_a_stopped_round() {
+        user_data::combination_book book = made_up_book();
+        book.finish_first_round();
+        book.remember_round_for_all();
+        book.record({"A1", "B"}, true);
+        CHECK(book.next_round_for_all() == combinations({{"A1", "C"}, {"B", "C"}}));
+        book.record({"A1", "C"}, false);
+        CHECK(book.next_round_for_all() == combinations({{"B", "C"}}));
+        book.record({"B", "C"}, true);
+        CHECK(book.next_round_for_all().empty());
+    }
+
+    // the set of the sketch, the expected values computed apart from this code over the database of 2026-11-19
+    // the set of the sketch as set_cost_of_the_sketch builds it
+    std::optional<data_structures::armor_set> sketch_set_of(const user_data::loaded_game& game) {
+        const user_data::search_conditions conditions(std::vector<std::string>{}, true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        const user_data::saved_set saved({"Fatalis Head Z", "Fatalis Hide Z", "Fatalis Claw Z", "Fatalis Spine Z", "Fatalis Feet Z"}, 0, {{"Fierce Jewel", 5}}, {}, 0, 0, 0,
+                                         0, {});
+        const user_data::resolved_search resolved =
+            user_data::resolve(user_data::saved_search(1, "2026-11-19T12:00:00Z", "Sketch", conditions, {saved}), game.get_data(), game.get_recipes(), game.get_weapons());
+        return resolved.get_sets().size() == 1 ? resolved.get_sets().front() : std::nullopt;
+    }
+
+    void goal_of_the_sketch_round_trip(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const std::optional<data_structures::armor_set> set = sketch_set_of(game);
+        const std::optional<data_structures::weapon> knockout = game.get_weapons().find("Knockout Dragonsword");
+        const std::optional<data_structures::weapon> bone = game.get_weapons().find("Bone Blade");
+        CHECK(set.has_value() && knockout.has_value() && bone.has_value());
+        if (!set || !knockout || !bone) {
+            return;
+        }
+        const std::optional<user_data::weapon_path> path = user_data::path_from(game.get_weapons(), knockout->get_id(), bone->get_id(), data_structures::step_kind::forge);
+        CHECK(path.has_value());
+        const user_data::cost_choices choices = user_data::cost_choices().with_way(user_data::cost_row_kind::weapon, knockout->get_id(), *path);
+        const user_data::goal_content content = user_data::goal_content_of(*set, true, true, "Knockout Dragonsword", {"Attack Up (Large)"}, choices, game.get_data(),
+                                                                           game.get_decoration_costs(), game.get_weapons());
+        CHECK(content.get_set().get_pieces().at(0) == "Fatalis Head Z" && content.get_desired_thresholds() == std::vector<std::string>{"Attack Up (Large)"});
+        user_data::goal_records store = user_data::goal_records::open(fresh_directory("goal-sketch") / "user-data.sqlite3");
+        (void) store.add_goal("2026-11-21T10:00:00Z", "Sketch", content);
+        const user_data::resolved_goal resolved =
+            user_data::resolve_goal(store.load_goals().front(), game.get_data(), game.get_weapons(), game.get_decoration_costs());
+        CHECK(resolved.get_missing().empty() && resolved.get_set().has_value() && resolved.get_weapon_id() == knockout->get_id());
+        if (!resolved.get_set()) {
+            return;
+        }
+        const user_data::set_cost cost = user_data::cost_of_set(*resolved.get_set(), resolved.get_weapon_id(), user_data::owned_list({}, {}, {}, {}),
+                                                                resolved.get_choices(), game.get_armor_costs(false), game.get_weapons(), game.get_decoration_costs()).value();
+        CHECK(cost.get_weapon_price() == 289700);
+        const user_data::cost_row& weapon = cost.get_rows().back();
+        CHECK(weapon.get_chosen() && weapon.get_options().at(*weapon.get_chosen()).get_label() == "from Bone Blade, forge, 8 steps");
+    }
+
+    void resolve_goal_reports_a_missing_weapon(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::saved_set saved({"Fatalis Head Z", "Fatalis Hide Z", "Fatalis Claw Z", "Fatalis Spine Z", "Fatalis Feet Z"}, 0, {{"Fierce Jewel", 5}}, {}, 0, 0, 0,
+                                         0, {});
+        const user_data::goal_set missing(1, "2026-11-21T10:00:00Z", "Gone", user_data::goal_content(true, true, saved, "No Such Blade", {}, {}));
+        const user_data::resolved_goal resolved = user_data::resolve_goal(missing, game.get_data(), game.get_weapons(), game.get_decoration_costs());
+        CHECK(!resolved.get_set().has_value());
+        CHECK(std::ranges::contains(resolved.get_missing(), user_data::missing_name("weapon", "No Such Blade")));
+        // without a weapon the set is built and has no weapon
+        const user_data::goal_set bare(2, "2026-11-21T10:00:00Z", "Bare", user_data::goal_content(true, true, saved, "", {}, {}));
+        const user_data::resolved_goal built = user_data::resolve_goal(bare, game.get_data(), game.get_weapons(), game.get_decoration_costs());
+        CHECK(built.get_set().has_value() && !built.get_weapon_id().has_value() && built.get_missing().empty());
+    }
+
+    void set_cost_of_the_sketch(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::search_conditions conditions(std::vector<std::string>{}, true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        const user_data::saved_set saved({"Fatalis Head Z", "Fatalis Hide Z", "Fatalis Claw Z", "Fatalis Spine Z", "Fatalis Feet Z"}, 0, {{"Fierce Jewel", 5}}, {}, 0, 0, 0,
+                                         0, {});
+        const user_data::resolved_search resolved =
+            user_data::resolve(user_data::saved_search(1, "2026-11-19T12:00:00Z", "Sketch", conditions, {saved}), game.get_data(), game.get_recipes(), game.get_weapons());
+        CHECK(resolved.get_missing().empty() && resolved.get_sets().size() == 1 && resolved.get_sets().at(0).has_value());
+        const std::optional<data_structures::weapon> knockout = game.get_weapons().find("Knockout Dragonsword");
+        CHECK(knockout.has_value());
+        if (!resolved.get_missing().empty() || resolved.get_sets().size() != 1 || !resolved.get_sets().at(0) || !knockout) {
+            return;
+        }
+        const data_structures::armor_set& set = *resolved.get_sets().at(0);
+        const user_data::owned_list owned({}, {{"Fierce Jewel", 2, 0}}, {user_data::owned_armor(1, "Fatalis Head Z", 0)}, {});
+        const user_data::set_cost cost =
+            user_data::cost_of_set(set, knockout->get_id(), owned, {}, game.get_armor_costs(false), game.get_weapons(), game.get_decoration_costs()).value();
+        CHECK(cost.get_pieces_price() == 222220);
+        CHECK(cost.get_weapon_price() == 281350);
+        const user_data::cost_row& weapon = cost.get_rows().back();
+        CHECK(weapon.get_chosen() && weapon.get_options().at(*weapon.get_chosen()).get_label() == "from Fire Dragonsword, forge, 3 steps");
+        CHECK(cost.get_upgrade_price() == 347715);
+        CHECK(cost.get_defence_before() == 515 && cost.get_defence_after() == 575);
+        const auto fierce = std::ranges::find(cost.get_rows(), std::string("Fierce Jewel"), &user_data::cost_row::get_name);
+        CHECK(fierce != cost.get_rows().end() && fierce->get_have() == 2 && fierce->get_need() == 5 && fierce->get_price() == 3 * 375);
+        CHECK(!cost.has_unknown(user_data::cost_row_kind::piece) && !cost.has_unknown(user_data::cost_row_kind::decoration));
+        const user_data::set_cost nothing_owned =
+            user_data::cost_of_set(set, knockout->get_id(), user_data::owned_list({}, {}, {}, {}), {}, game.get_armor_costs(false), game.get_weapons(),
+                                   game.get_decoration_costs()).value();
+        CHECK(nothing_owned.get_pieces_price() == 277775);
+    }
+
+    void skill_groups_keep_their_order() {
+        std::vector<std::string> names;
+        for (const user_data::skill_group& group : user_data::skill_groups()) {
+            names.push_back(group.get_name());
+        }
+        CHECK(names == std::vector<std::string>({"Attack", "Survival", "Resistances", "Blademaster", "Bowgun", "Bow", "Gathering", "Items", "Other"}));
+    }
+
+    // made-up names, the skill numbers are real: 35 Attack, 22 Attack Bowgun Bow, 52 Gathering, 1 in no group
+    void thresholds_fall_into_their_groups() {
+        const std::vector<data_structures::skill_threshold> thresholds = {{35, 1, "Alpha +2", 20}, {22, 2, "Beta", 10}, {35, 3, "Alpha +1", 10}, {1, 4, "Gamma", 10}, {52, 5, "Delta", 10}};
+        const std::vector<user_data::name_group> expected = {{"Attack", {"Alpha +1", "Alpha +2", "Beta"}}, {"Bowgun", {"Beta"}}, {"Bow", {"Beta"}}, {"Gathering", {"Delta"}}};
+        CHECK(user_data::threshold_groups(thresholds) == expected);
+        CHECK(user_data::form_choices(thresholds, {}, {}, {}, {}, {}).get_name_groups() == expected);
+        CHECK(user_data::form_choices({}, {}, {}, {}, {}, {}).get_name_groups().empty());
+    }
+
+    void skill_groups_cover_the_game(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::form_choices choices = user_data::choices_of(game);
+        std::set<int> in_game;
+        for (const data_structures::skill_threshold& threshold : choices.get_threshold_levels()) {
+            in_game.insert(threshold.get_skill_id());
+        }
+        std::set<int> grouped;
+        for (const user_data::skill_group& group : user_data::skill_groups()) {
+            grouped.insert(group.get_skill_ids().begin(), group.get_skill_ids().end());
+        }
+        CHECK(grouped == in_game);
+        CHECK(choices.get_name_groups().size() == 9);
+    }
+
+    void choices_cover_the_game(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::form_choices choices = user_data::choices_of(game);
+        std::vector<std::string> pieces;
+        for (const data_structures::armor_piece_record& record : game.get_data().get_armor_pieces()) {
+            pieces.push_back(record.get_piece()->get_name());
+        }
+        std::vector<std::string> decorations;
+        for (const data_structures::decoration& decoration : game.get_data().get_decorations()) {
+            decorations.push_back(decoration.get_name());
+        }
+        CHECK(choices.get_thresholds() == sorted_unique(game.get_data().positive_thresholds_except({})));
+        CHECK(choices.get_threshold_levels().size() == choices.get_thresholds().size());
+        CHECK(choices.get_pieces() == sorted_unique(pieces));
+        CHECK(choices.get_decorations() == sorted_unique(decorations));
+        CHECK(choices.get_materials() == game.get_recipes().material_names() && !choices.get_materials().empty());
+        CHECK(choices.get_weapons().size() == game.get_weapons().get_weapons().size());
+        CHECK(std::ranges::is_sorted(choices.get_weapons(), {}, &data_structures::weapon::get_name));
+        CHECK(choices.get_thresholds().size() > 100 && choices.get_pieces().size() > 1000);
+        CHECK(std::ranges::find(choices.get_thresholds(), std::string("Guts")) != choices.get_thresholds().end());
+    }
+
+    // skill 1 is Torso Inc, as in the searcher's tests
+    std::map<int, data_structures::skill_with_thresholds> card_skills() {
+        std::map<int, data_structures::skill_with_thresholds> skills;
+        skills.emplace(1, data_structures::skill_with_thresholds(1, data_structures::skill_names::TORSO_INC));
+        skills.emplace(2, data_structures::skill_with_thresholds(2, "Guts", {{2, 20, "Guts", 10}}));
+        skills.emplace(3, data_structures::skill_with_thresholds(3, "Attack", {{3, 30, "Attack Up (Small)", 10}}));
+        skills.emplace(4, data_structures::skill_with_thresholds(4, "Luck", {{4, 40, "Bad Luck", -10}}));
+        return skills;
+    }
+
+    std::shared_ptr<const data_structures::armor_piece> card_piece(const int id, const int type_id, const int slots, std::map<int, int> skills) {
+        return std::make_shared<data_structures::armor_piece>(id, type_id, "piece " + std::to_string(id), 10, 0, 0, 0, 0, 0, slots, std::move(skills));
+    }
+
+    // every jewel in a container of the set, none over its slots, the plate's own jewels only in the plate under Torso Inc
+    bool fits(const data_structures::armor_set& set, const std::map<int, data_structures::decoration>& lookup, const user_data::decoration_placement& placement) {
+        const std::array<int, 6> slots = {set.get_helmet()->get_decoration_slots(), set.get_plate()->get_decoration_slots(), set.get_gauntlets()->get_decoration_slots(),
+                                          set.get_waist()->get_decoration_slots(), set.get_leggings()->get_decoration_slots(), set.get_weapon_decoration_slots()};
+        std::map<int, int> placed;
+        std::map<int, int> in_plate;
+        for (size_t container = 0; container < 6; container++) {
+            int used = 0;
+            for (const int id : placement.get_containers().at(container)) {
+                used += lookup.at(id).get_slot_size();
+                placed[id]++;
+                in_plate[id] += container == 1 ? 1 : 0;
+            }
+            if (used > slots.at(container)) {
+                return false;
+            }
+        }
+        std::map<int, int> wanted = set.get_equipped_decorations();
+        for (const auto& [id, count] : set.get_plate_decorations()) {
+            wanted[id] += count;
+        }
+        std::erase_if(in_plate, [](const auto& entry) {
+            return entry.second == 0;
+        });
+        const bool plate_right = !set.has_torso_inc() || in_plate == set.get_plate_decorations();
+        return placement.is_complete() && placed == wanted && plate_right;
+    }
+
+    // two chains that meet like those of Knockout Dragonsword: One > Two > Five > Six and Three > Four > Five > Six
+    data_structures::weapon_tree merging_tree() {
+        using data_structures::step_kind;
+        const auto blade = [](const int id, const std::string& name, const std::uint32_t price) {
+            return data_structures::weapon(id, name, false, price, 0, data_structures::weapon_class::great_sword);
+        };
+        std::map<std::pair<int, step_kind>, std::vector<data_structures::material_amount>> materials;
+        for (const int id : {1, 3, 5}) {
+            materials[{id, step_kind::forge}] = {{100, "Ore", 1}};
+        }
+        materials[{3, step_kind::ticket}] = {{101, "Ticket", 1}};
+        // Seven is a light bowgun on no chain
+        materials[{7, step_kind::forge}] = {{100, "Ore", 1}};
+        return {{blade(1, "One", 1000), blade(2, "Two", 2000), blade(3, "Three", 1000), blade(4, "Four", 2000), blade(5, "Five", 6000), blade(6, "Six", 9000),
+                 data_structures::weapon(7, "Seven", true, 1000, 0, data_structures::weapon_class::light_bowgun)},
+                {{1, 2}, {2, 5}, {3, 4}, {4, 5}, {5, 6}}, std::move(materials), {3}};
+    }
+
+    std::vector<std::string> path_labels(const data_structures::weapon_tree& tree, const std::vector<user_data::weapon_path>& paths) {
+        std::vector<std::string> out;
+        for (const user_data::weapon_path& path : paths) {
+            out.push_back(user_data::weapon_path_label(tree, path));
+        }
+        return out;
+    }
+
+    void weapon_paths_in_order() {
+        const data_structures::weapon_tree tree = merging_tree();
+        const user_data::owned_list nothing({}, {}, {}, {});
+        // Five on the second chain is the same way as Five on the first and is left out
+        CHECK(path_labels(tree, user_data::weapon_paths(tree, 6, nothing))
+              == (std::vector<std::string>{"from Five, forge, 1 step", "from One, forge, 3 steps", "from Three, forge, 3 steps", "from Three, ticket, 3 steps",
+                                           "from Three, Felyne, 3 steps"}));
+        const std::vector<user_data::weapon_path> paths = user_data::weapon_paths(tree, 6, nothing);
+        CHECK(paths.at(1).get_chain() == std::vector<int>({1, 2, 5, 6}) && paths.at(1).get_start_index() == 0);
+        CHECK(paths.at(2).get_chain() == std::vector<int>({3, 4, 5, 6}) && paths.at(2).get_start() == data_structures::step_kind::forge);
+    }
+
+    void weapon_paths_start_at_owned() {
+        const data_structures::weapon_tree tree = merging_tree();
+        const user_data::owned_list owned({}, {}, {}, {user_data::owned_weapon(false, "two", std::nullopt), user_data::owned_weapon(true, "Five", std::nullopt)});
+        const std::vector<user_data::weapon_path> paths = user_data::weapon_paths(tree, 6, owned);
+        // Two is owned, the ranged Five is another weapon of the same name
+        CHECK(path_labels(tree, paths)
+              == (std::vector<std::string>{"from Five, forge, 1 step", "from Two, have, 2 steps", "from One, forge, 3 steps", "from Three, forge, 3 steps",
+                                           "from Three, ticket, 3 steps", "from Three, Felyne, 3 steps"}));
+        // an owned weapon where the chains meet is offered once
+        const user_data::owned_list five({}, {}, {}, {user_data::owned_weapon(false, "Five", std::nullopt)});
+        CHECK(path_labels(tree, user_data::weapon_paths(tree, 6, five)).front() == "from Five, have, 1 step");
+        CHECK(std::ranges::count(path_labels(tree, user_data::weapon_paths(tree, 6, five)), std::string("from Five, have, 1 step")) == 1);
+        const user_data::weapon_path& from_two = paths.at(1);
+        CHECK(from_two.get_start() == data_structures::step_kind::owned && from_two.get_start_index() == 1);
+        CHECK(tree.cost(from_two.get_chain(), from_two.get_start_index(), from_two.get_start()).get_total_price() == 3000 + 4500);
+    }
+
+    void weapon_path_labels() {
+        const data_structures::weapon_tree tree = merging_tree();
+        CHECK(user_data::weapon_path_label(tree, user_data::weapon_path({1, 2, 5, 6}, 3, data_structures::step_kind::forge)) == "from Six, forge, 0 steps");
+        CHECK(user_data::weapon_path_label(tree, user_data::weapon_path({1, 2}, 0, data_structures::step_kind::owned)) == "from One, have, 1 step");
+        CHECK(user_data::weapon_path({1, 2}, 0, data_structures::step_kind::owned) == user_data::weapon_path({1, 2}, 0, data_structures::step_kind::owned));
+        CHECK(!(user_data::weapon_path({1, 2}, 0, data_structures::step_kind::owned) == user_data::weapon_path({1, 2}, 0, data_structures::step_kind::forge)));
+    }
+
+    // pieces 1 to 5 by type, piece 6 has no way; the smithy halves the price, upgrades 1 to 3 plus an extended 4
+    data_structures::armor_costs cost_armor() {
+        using data_structures::step_kind;
+        std::vector<data_structures::armor_price> prices;
+        std::map<int, std::vector<data_structures::armor_upgrade_step>> upgrades;
+        for (int id = 1; id <= 6; id++) {
+            prices.emplace_back(id, "piece " + std::to_string(id), 1000 * id, 10);
+            upgrades[id] = {{1, 100, {300, "Armor Sphere", 1}, false}, {2, 200, {300, "Armor Sphere", 1}, false},
+                            {3, 300, {301, "Armor Sphere+", 1}, false}, {4, 400, {301, "Armor Sphere+", 1}, true}};
+        }
+        std::map<std::tuple<int, step_kind, int>, std::vector<data_structures::material_amount>> recipes;
+        recipes[{1, step_kind::forge, 0}] = {{100, "Ore", 2}};
+        recipes[{1, step_kind::ticket, 0}] = {{201, "Ticket", 1}};
+        recipes[{2, step_kind::forge, 0}] = {{100, "Ore", 1}};
+        recipes[{2, step_kind::forge, 1}] = {{202, "Bone", 3}};
+        recipes[{3, step_kind::forge, 0}] = {{100, "Ore", 4}};
+        recipes[{4, step_kind::forge, 0}] = {{203, "Scale", 1}};
+        recipes[{5, step_kind::forge, 0}] = {{100, "Ore", 1}};
+        return {std::move(prices), std::move(recipes), std::move(upgrades), {1}};
+    }
+
+    // Fierce Jewel has two recipes, Guard Jewel no price, Old Jewel no recipe
+    data_structures::decoration_costs cost_decorations() {
+        return {{{7, "Fierce Jewel"}, {8, "Guard Jewel"}, {9, "Old Jewel"}},
+                {{7, 750}, {9, 400}},
+                {{{7, 0}, {{100, "Ore", 1}, {204, "Dragon Bone", 1}}}, {{7, 1}, {{205, "Gem", 1}}}, {{8, 0}, {{206, "Shell", 2}}}}};
+    }
+
+    data_structures::armor_set cost_set(const int leggings = 5) {
+        return {card_piece(1, 1, 3, {}), card_piece(2, 2, 3, {}), card_piece(3, 3, 3, {}), card_piece(4, 4, 3, {}), card_piece(leggings, 5, 3, {}), 0, 1};
+    }
+
+    user_data::set_cost set_cost_with(const data_structures::armor_set& set, const std::optional<int> weapon_id, const user_data::owned_list& owned,
+                                      const user_data::cost_choices& choices = {}) {
+        return user_data::cost_of_set(set, weapon_id, owned, choices, cost_armor(), merging_tree(), cost_decorations()).value();
+    }
+
+    std::vector<std::string> option_labels(const user_data::cost_row& row) {
+        std::vector<std::string> out;
+        for (const user_data::cost_option& option : row.get_options()) {
+            out.push_back(option.get_label());
+        }
+        return out;
+    }
+
+    // item id, have, need of each entry
+    using need_list = std::vector<std::tuple<int, int, int>>;
+
+    need_list needs(const std::vector<user_data::material_need>& materials) {
+        need_list out;
+        for (const user_data::material_need& material : materials) {
+            out.emplace_back(material.get_item_id(), material.get_have(), material.get_need());
+        }
+        return out;
+    }
+
+    const user_data::owned_list nobody_owns({}, {}, {}, {});
+
+    std::expected<user_data::set_cost, user_data::cost_gap> cost_or_gap(const data_structures::armor_set& set, const std::optional<int> weapon_id) {
+        return user_data::cost_of_set(set, weapon_id, nobody_owns, {}, cost_armor(), merging_tree(), cost_decorations());
+    }
+
+    void cost_of_unknown_piece_is_a_gap() {
+        const data_structures::armor_set set(card_piece(1, 1, 3, {}), card_piece(999999, 2, 3, {}), card_piece(3, 3, 3, {}), card_piece(4, 4, 3, {}), card_piece(5, 5, 3, {}), 0, 1);
+        const auto cost = cost_or_gap(set, std::nullopt);
+        CHECK(!cost.has_value() && cost.error().get_kind() == user_data::cost_row_kind::piece && cost.error().get_id() == 999999);
+    }
+
+    void cost_of_unknown_decoration_is_a_gap() {
+        data_structures::armor_set set = cost_set();
+        set.set_equipped_decorations({{7, 1}, {999999, 1}});
+        const auto cost = cost_or_gap(set, std::nullopt);
+        CHECK(!cost.has_value() && cost.error().get_kind() == user_data::cost_row_kind::decoration && cost.error().get_id() == 999999);
+    }
+
+    void cost_of_unknown_weapon_is_a_gap() {
+        const auto cost = cost_or_gap(cost_set(), 999999);
+        CHECK(!cost.has_value() && cost.error().get_kind() == user_data::cost_row_kind::weapon && cost.error().get_id() == 999999);
+        CHECK(cost_or_gap(cost_set(), 6).has_value());
+    }
+
+    // a save editor can set an attachment of the other class, the card shows Cost unknown instead of ending the program
+    void cost_of_bowgun_with_foreign_attachment_is_a_gap() {
+        using data_structures::bowgun_state;
+        using enum data_structures::bowgun_attachment;
+        const user_data::owned_list owned({}, {}, {}, {user_data::owned_weapon(true, "Seven", bowgun_state(1, {shield}))});
+        const auto cost = user_data::cost_of_set(cost_set(), 7, owned, {}, cost_armor(), merging_tree(), cost_decorations());
+        CHECK(!cost.has_value() && cost.error().get_kind() == user_data::cost_row_kind::weapon && cost.error().get_id() == 7);
+    }
+
+    // a hand-edited user file can hold a level below zero
+    void cost_of_piece_below_level_zero_is_a_gap() {
+        const user_data::owned_list owned({}, {}, {user_data::owned_armor(1, "piece 1", -1)}, {});
+        const auto cost = user_data::cost_of_set(cost_set(), std::nullopt, owned, {}, cost_armor(), merging_tree(), cost_decorations());
+        CHECK(!cost.has_value() && cost.error().get_kind() == user_data::cost_row_kind::piece && cost.error().get_id() == 1);
+    }
+
+    void cost_tables_know_their_ids() {
+        CHECK(cost_armor().knows(1) && !cost_armor().knows(999999));
+        CHECK(cost_decorations().knows(7) && !cost_decorations().knows(999999));
+        CHECK(merging_tree().has_weapon(6) && !merging_tree().has_weapon(999999));
+    }
+
+    void cheapest_way_is_chosen() {
+        const user_data::set_cost cost = set_cost_with(cost_set(), std::nullopt, nobody_owns);
+        const user_data::cost_row& first = cost.get_rows().at(0);
+        CHECK(first.get_kind() == user_data::cost_row_kind::piece && first.get_id() == 1 && first.get_name() == "piece 1");
+        CHECK(option_labels(first) == std::vector<std::string>({"Forge", "Ticket", "Felyne"}));
+        CHECK(first.get_options().at(2).get_price() == 1000);
+        // forge and ticket both cost 500, forge comes first
+        CHECK(first.get_chosen() == 0 && first.get_price() == 500);
+        const user_data::cost_row& second = cost.get_rows().at(1);
+        CHECK(option_labels(second) == std::vector<std::string>({"Forge", "Forge 2"}));
+        CHECK(second.get_chosen() == 0 && second.get_price() == 1000);
+        CHECK(needs(second.get_materials()) == need_list({{100, 0, 1}}));
+        CHECK(cost.get_pieces_price() == 500 + 1000 + 1500 + 2000 + 2500);
+        CHECK(!cost.get_rows().at(0).is_owned() && first.get_have() == 0 && first.get_need() == 1);
+    }
+
+    void owned_piece_costs_nothing_but_upgrades() {
+        // a plate named piece 1 is another piece
+        const user_data::owned_list owned({}, {}, {user_data::owned_armor(2, "piece 1", 3), user_data::owned_armor(1, "Piece 1", 2)}, {});
+        const user_data::set_cost cost = set_cost_with(cost_set(), std::nullopt, owned);
+        const user_data::cost_row& first = cost.get_rows().at(0);
+        CHECK(first.is_owned() && first.get_have() == 1);
+        CHECK(first.get_price() == 0 && first.get_materials().empty() && first.get_options().empty() && !first.get_chosen());
+        CHECK(first.get_level() == 2);
+        CHECK(first.get_upgrade() && first.get_upgrade()->get_total_price() == 300 && first.get_upgrade()->get_defence() == 14);
+        CHECK(!cost.get_rows().at(1).is_owned() && cost.get_rows().at(1).get_level() == 0);
+        CHECK(cost.get_pieces_price() == 1000 + 1500 + 2000 + 2500);
+        CHECK(cost.get_defence_before() == 14 + 4 * 10 && cost.get_defence_after() == 5 * 16);
+        CHECK(cost.get_upgrade_price() == 300 + 4 * 600);
+    }
+
+    void owned_piece_above_the_top_needs_no_upgrade() {
+        const user_data::owned_list owned({}, {}, {user_data::owned_armor(1, "piece 1", 4), user_data::owned_armor(2, "piece 2", 3)}, {});
+        const user_data::set_cost cost = set_cost_with(cost_set(), std::nullopt, owned);
+        CHECK(cost.get_rows().at(0).get_level() == 4 && !cost.get_rows().at(0).get_upgrade());
+        CHECK(cost.get_rows().at(1).get_level() == 3 && !cost.get_rows().at(1).get_upgrade());
+        CHECK(cost.get_defence_before() == 18 + 16 + 3 * 10 && cost.get_defence_after() == 18 + 4 * 16);
+        CHECK(cost.get_upgrade_price() == 3 * 600);
+    }
+
+    void decorations_count_box_and_attached() {
+        data_structures::armor_set set = cost_set();
+        set.set_equipped_decorations({{7, 3}});
+        set.set_plate_decorations({{7, 2}});
+        const user_data::set_cost short_of_three = set_cost_with(set, std::nullopt, user_data::owned_list({}, {{"fierce jewel", 1, 1}}, {}, {}));
+        const user_data::cost_row& row = short_of_three.get_rows().at(5);
+        CHECK(row.get_kind() == user_data::cost_row_kind::decoration && row.get_id() == 7 && row.get_name() == "Fierce Jewel");
+        CHECK(row.get_have() == 2 && row.get_need() == 5);
+        CHECK(option_labels(row) == std::vector<std::string>({"Recipe 1", "Recipe 2"}));
+        CHECK(row.get_chosen() == 0 && row.get_price() == 3 * 375);
+        CHECK(needs(row.get_materials()) == need_list({{100, 0, 3}, {204, 0, 3}}));
+        CHECK(short_of_three.get_decorations_price() == 3 * 375);
+        const user_data::set_cost enough = set_cost_with(set, std::nullopt, user_data::owned_list({}, {{"Fierce Jewel", 4, 1}}, {}, {}));
+        const user_data::cost_row& full = enough.get_rows().at(5);
+        CHECK(full.get_have() == 5 && full.get_price() == 0 && full.get_materials().empty() && full.get_options().empty());
+        CHECK(enough.get_decorations_price() == 0);
+    }
+
+    void materials_add_up_with_have() {
+        data_structures::armor_set set = cost_set();
+        set.set_equipped_decorations({{7, 1}});
+        const user_data::owned_list owned({{"ore", 12}, {"Scale", 0}}, {}, {}, {});
+        const user_data::set_cost cost = set_cost_with(set, 6, owned);
+        // Ore: piece 1 2, piece 2 1, piece 3 4, piece 5 1, the jewel 1, Five 1
+        CHECK(needs(cost.get_materials()) == need_list({{100, 12, 10}, {203, 0, 1}, {204, 0, 1}}));
+        CHECK(cost.get_materials().at(0).is_covered() && !cost.get_materials().at(1).is_covered());
+        CHECK(cost.get_materials().at(0).get_name() == "Ore");
+        CHECK(needs(cost.get_rows().at(0).get_materials()) == need_list({{100, 12, 2}}));
+        CHECK(cost.get_total_price() == 7500 + 375 + 7500);
+    }
+
+    void upgrade_sums_every_piece() {
+        const user_data::set_cost cost = set_cost_with(cost_set(), std::nullopt, user_data::owned_list({{"Armor Sphere", 3}}, {}, {}, {}));
+        CHECK(cost.get_upgrade_price() == 5 * 600);
+        CHECK(needs(cost.get_upgrade_materials()) == need_list({{300, 3, 10}, {301, 0, 5}}));
+        CHECK(cost.get_defence_before() == 50 && cost.get_defence_after() == 80);
+        CHECK(cost.get_rows().at(4).get_upgrade()->get_steps().size() == 3);
+    }
+
+    void piece_without_way_is_unknown() {
+        data_structures::armor_set set = cost_set(6);
+        set.set_equipped_decorations({{7, 1}});
+        const user_data::set_cost cost = set_cost_with(set, 6, nobody_owns);
+        const user_data::cost_row& legs = cost.get_rows().at(4);
+        CHECK(legs.get_id() == 6 && !legs.get_price() && legs.get_options().empty() && legs.get_materials().empty());
+        CHECK(cost.has_unknown(user_data::cost_row_kind::piece));
+        CHECK(!cost.has_unknown(user_data::cost_row_kind::decoration) && !cost.has_unknown(user_data::cost_row_kind::weapon));
+        CHECK(cost.get_pieces_price() == 500 + 1000 + 1500 + 2000);
+        CHECK(cost.get_decorations_price() == 375 && cost.get_weapon_price() == 7500);
+        CHECK(cost.get_upgrade_price() == 5 * 600);
+    }
+
+    void decoration_without_price_is_unknown() {
+        data_structures::armor_set set = cost_set();
+        set.set_equipped_decorations({{9, 1}, {8, 2}, {7, 1}});
+        const user_data::set_cost cost = set_cost_with(set, std::nullopt, nobody_owns);
+        CHECK(cost.get_rows().size() == 8);
+        const user_data::cost_row& guard = cost.get_rows().at(6);
+        CHECK(guard.get_name() == "Guard Jewel" && !guard.get_price());
+        CHECK(option_labels(guard) == std::vector<std::string>({"Recipe"}));
+        CHECK(needs(guard.get_materials()) == need_list({{206, 0, 4}}));
+        const user_data::cost_row& old = cost.get_rows().at(7);
+        CHECK(old.get_name() == "Old Jewel" && !old.get_price() && old.get_options().empty());
+        CHECK(cost.has_unknown(user_data::cost_row_kind::decoration) && !cost.has_unknown(user_data::cost_row_kind::piece));
+        CHECK(cost.get_decorations_price() == 375);
+    }
+
+    // cost_set with one Fierce Jewel, a choice of every kind and a target for Seven
+    user_data::cost_choices every_kind_of_choice() {
+        using data_structures::step_kind;
+        using user_data::cost_row_kind;
+        return user_data::cost_choices()
+            .with_way(cost_row_kind::piece, 1, data_structures::piece_choice(1, step_kind::felyne, 0))
+            .with_way(cost_row_kind::piece, 2, data_structures::piece_choice(2, step_kind::forge, 1))
+            .with_way(cost_row_kind::decoration, 7, 1)
+            .with_way(cost_row_kind::weapon, 6, user_data::weapon_path({3, 4, 5, 6}, 1, step_kind::owned))
+            .with_bowgun_target(7, data_structures::bowgun_state(4, {data_structures::bowgun_attachment::silencer}));
+    }
+
+    void named_choices_round_trip() {
+        using data_structures::step_kind;
+        using user_data::cost_row_kind;
+        data_structures::armor_set set = cost_set();
+        set.set_equipped_decorations({{7, 1}});
+        const user_data::cost_choices choices = every_kind_of_choice();
+        const user_data::named_choices named = user_data::named_choices_of(choices, set, cost_decorations(), merging_tree());
+        CHECK(named.get_ways().size() == 4 && named.get_bowgun_targets().size() == 1);
+        CHECK(std::ranges::contains(named.get_ways(), user_data::named_row_way(cost_row_kind::weapon, "Six",
+                                                                               user_data::named_weapon_path({"Three", "Four", "Five", "Six"}, 1, step_kind::owned))));
+        CHECK(std::ranges::contains(named.get_ways(), user_data::named_row_way(cost_row_kind::decoration, "Fierce Jewel", 1)));
+        CHECK(std::ranges::contains(named.get_ways(), user_data::named_row_way(cost_row_kind::piece, "piece 2", user_data::named_piece_way(step_kind::forge, 1))));
+        CHECK(named.get_bowgun_targets().contains("Seven"));
+        const user_data::cost_choices back = user_data::choices_of(named, set, cost_decorations(), merging_tree());
+        CHECK(back.get_ways() == choices.get_ways());
+        CHECK(back.get_bowgun_targets() == choices.get_bowgun_targets());
+    }
+
+    void choices_of_drops_what_is_missing() {
+        using data_structures::step_kind;
+        using user_data::cost_row_kind;
+        data_structures::armor_set set = cost_set();
+        set.set_equipped_decorations({{7, 1}});
+        const user_data::named_choices named(
+            {
+                user_data::named_row_way(cost_row_kind::weapon, "Six", user_data::named_weapon_path({"Three", "No Such Blade", "Five", "Six"}, 0, step_kind::forge)),
+                // a chain that does not lead to the weapon of its row
+                user_data::named_row_way(cost_row_kind::weapon, "Five", user_data::named_weapon_path({"One", "Two"}, 0, step_kind::forge)),
+                user_data::named_row_way(cost_row_kind::piece, "piece 9", user_data::named_piece_way(step_kind::forge, 0)),
+                // a jewel the set does not have
+                user_data::named_row_way(cost_row_kind::decoration, "Old Jewel", 0),
+            },
+            {{"No Such Bowgun", data_structures::bowgun_state(1, {})}});
+        const user_data::cost_choices back = user_data::choices_of(named, set, cost_decorations(), merging_tree());
+        CHECK(back.get_ways().empty());
+        CHECK(back.get_bowgun_targets().empty());
+    }
+
+    void goal_name_from_skills() {
+        const std::vector<data_structures::skill_threshold> reached = {
+            {1, 1, "Guts", 10}, {2, 2, "Hunger Up (Small)", -10}, {3, 3, "Focus", 10}};
+        CHECK(user_data::goal_name({"Attack Up (Large)", "Evasion +1"}, reached) == "Attack Up (Large), Evasion +1");
+        CHECK(user_data::goal_name({}, reached) == "Guts, Focus");
+        CHECK(user_data::goal_name({}, {{2, 2, "Hunger Up (Small)", -10}}) == "Set");
+    }
+
+    void progress_counts_the_goal() {
+        data_structures::armor_set set = cost_set();
+        set.set_equipped_decorations({{7, 2}});
+        std::vector<user_data::owned_armor> all;
+        for (int type = 1; type <= 5; type++) {
+            all.emplace_back(type, "piece " + std::to_string(type), 0);
+        }
+        const user_data::owned_list two({}, {{"Fierce Jewel", 1, 0}}, {all.at(0), all.at(1)}, {});
+        const user_data::set_cost partly = set_cost_with(set, std::nullopt, two);
+        const user_data::goal_progress progress = user_data::progress_of(partly);
+        CHECK(progress.get_owned_count() == 2);
+        CHECK(progress.get_pieces_owned() == (std::array<bool, 5>{true, true, false, false, false}));
+        CHECK(!progress.get_weapon_owned().has_value());
+        CHECK(!progress.is_done() && !progress.has_unknown());
+        CHECK(progress.get_price() == partly.get_total_price() && progress.get_price() > 0);
+        const user_data::owned_list everything({}, {{"Fierce Jewel", 1, 1}}, all, {});
+        CHECK(user_data::progress_of(set_cost_with(set, std::nullopt, everything)).is_done());
+        // the hunter has everything but Six
+        const user_data::goal_progress without_six = user_data::progress_of(set_cost_with(set, 6, everything));
+        CHECK(without_six.get_weapon_owned() == false && !without_six.is_done());
+        const user_data::owned_list with_six({}, {{"Fierce Jewel", 1, 1}}, all, {user_data::owned_weapon(false, "Six", std::nullopt)});
+        CHECK(user_data::progress_of(set_cost_with(set, 6, with_six)).is_done());
+        // one jewel short
+        const user_data::owned_list short_one({}, {{"Fierce Jewel", 1, 0}}, all, {});
+        CHECK(!user_data::progress_of(set_cost_with(set, std::nullopt, short_one)).is_done());
+        // piece 6 has no way
+        CHECK(user_data::progress_of(set_cost_with(cost_set(6), std::nullopt, nobody_owns)).has_unknown());
+    }
+
+    void player_choice_wins() {
+        using data_structures::step_kind;
+        using user_data::cost_row_kind;
+        data_structures::armor_set set = cost_set();
+        set.set_equipped_decorations({{7, 1}});
+        const user_data::cost_choices choices = user_data::cost_choices()
+                                                    .with_way(cost_row_kind::piece, 1, data_structures::piece_choice(1, step_kind::felyne, 0))
+                                                    .with_way(cost_row_kind::piece, 2, data_structures::piece_choice(2, step_kind::ticket, 0))
+                                                    .with_way(cost_row_kind::decoration, 7, 1)
+                                                    .with_way(cost_row_kind::weapon, 6, user_data::weapon_path({1, 2, 5, 6}, 0, step_kind::forge));
+        const user_data::set_cost cost = set_cost_with(set, 6, nobody_owns, choices);
+        CHECK(cost.get_rows().at(0).get_chosen() == 2 && cost.get_rows().at(0).get_price() == 1000);
+        // piece 2 has no ticket recipe, the choice is ignored
+        CHECK(cost.get_rows().at(1).get_chosen() == 0 && cost.get_rows().at(1).get_price() == 1000);
+        CHECK(needs(cost.get_rows().at(5).get_materials()) == need_list({{205, 0, 1}}));
+        CHECK(cost.get_rows().at(6).get_chosen() == 1 && cost.get_weapon_price() == 9000);
+        CHECK(choices.find(cost_row_kind::piece, 1) == user_data::cost_way(data_structures::piece_choice(1, step_kind::felyne, 0)));
+        CHECK(!choices.find(cost_row_kind::piece, 3) && !choices.find(cost_row_kind::decoration, 1));
+        // the first choice is replaced
+        CHECK(choices.with_way(cost_row_kind::decoration, 7, 0).find(cost_row_kind::decoration, 7) == user_data::cost_way(0));
+    }
+
+    void choice_survives_owning() {
+        const user_data::cost_choices choices =
+            user_data::cost_choices().with_way(user_data::cost_row_kind::piece, 1, data_structures::piece_choice(1, data_structures::step_kind::felyne, 0));
+        const user_data::owned_list owned({}, {}, {user_data::owned_armor(1, "piece 1", 0)}, {});
+        const user_data::set_cost owning = set_cost_with(cost_set(), std::nullopt, owned, choices);
+        CHECK(owning.get_rows().at(0).is_owned() && owning.get_rows().at(0).get_price() == 0);
+        const user_data::set_cost again = set_cost_with(cost_set(), std::nullopt, nobody_owns, choices);
+        CHECK(again.get_rows().at(0).get_chosen() == 2 && again.get_rows().at(0).get_price() == 1000);
+    }
+
+    // having Two and upgrading costs as much as forging Five, the hunter's own weapon is used
+    void owned_weapon_wins_a_tie() {
+        const user_data::set_cost cost = set_cost_with(cost_set(), 6, user_data::owned_list({}, {}, {}, {user_data::owned_weapon(false, "Two", std::nullopt)}));
+        const user_data::cost_row& weapon = cost.get_rows().back();
+        CHECK(weapon.get_options().at(0).get_price() == weapon.get_options().at(1).get_price());
+        CHECK(weapon.get_chosen() == 1 && weapon.get_options().at(1).get_label() == "from Two, have, 2 steps");
+        CHECK(weapon.get_price() == 7500 && weapon.get_materials().empty());
+    }
+
+    void no_weapon_no_weapon_row() {
+        const user_data::set_cost none = set_cost_with(cost_set(), std::nullopt, nobody_owns);
+        CHECK(none.get_rows().size() == 5 && none.get_weapon_price() == 0 && !none.has_unknown(user_data::cost_row_kind::weapon));
+        const user_data::set_cost six = set_cost_with(cost_set(), 6, nobody_owns);
+        const user_data::cost_row& weapon = six.get_rows().back();
+        CHECK(weapon.get_kind() == user_data::cost_row_kind::weapon && weapon.get_id() == 6 && weapon.get_name() == "Six");
+        CHECK(weapon.get_options().size() == 5 && weapon.get_chosen() == 0 && weapon.get_options().at(0).get_label() == "from Five, forge, 1 step");
+        CHECK(weapon.get_price() == 7500 && six.get_weapon_price() == 7500 && !weapon.get_upgrade());
+        CHECK(needs(weapon.get_materials()) == need_list({{100, 0, 1}}));
+        const user_data::set_cost have = set_cost_with(cost_set(), 6, user_data::owned_list({}, {}, {}, {user_data::owned_weapon(false, "six", std::nullopt)}));
+        const user_data::cost_row& owned = have.get_rows().back();
+        CHECK(owned.is_owned() && owned.get_price() == 0 && owned.get_options().empty() && owned.get_materials().empty());
+        CHECK(owned.get_have() == 1 && owned.get_need() == 1);
+    }
+
+    // weapon id, level and column of each node
+    std::vector<std::tuple<int, int, int>> node_places(const user_data::weapon_tree_layout& layout) {
+        std::vector<std::tuple<int, int, int>> out;
+        for (const user_data::weapon_tree_node& node : layout.get_nodes()) {
+            out.emplace_back(node.get_weapon_id(), node.get_level(), node.get_column());
+        }
+        return out;
+    }
+
+    void layout_of_merging_chains() {
+        const user_data::weapon_tree_layout layout = user_data::layout_chains(merging_tree().chains_to(6));
+        CHECK(layout.get_levels() == 4 && layout.get_widest() == 2);
+        CHECK(node_places(layout) == (std::vector<std::tuple<int, int, int>>{{1, 0, 0}, {3, 0, 1}, {2, 1, 0}, {4, 1, 1}, {5, 2, 0}, {6, 3, 0}}));
+        CHECK(layout.get_edges() == (std::vector<std::pair<int, int>>{{1, 2}, {2, 5}, {5, 6}, {3, 4}, {4, 5}}));
+        CHECK(layout.find(4) != nullptr && layout.find(4)->get_level() == 1 && layout.find(7) == nullptr);
+    }
+
+    void layout_of_uneven_chains() {
+        const user_data::weapon_tree_layout layout = user_data::layout_chains({{1, 2, 3}, {4, 3}});
+        CHECK(node_places(layout) == (std::vector<std::tuple<int, int, int>>{{1, 0, 0}, {2, 1, 0}, {4, 1, 1}, {3, 2, 0}}));
+        CHECK(layout.get_edges() == (std::vector<std::pair<int, int>>{{1, 2}, {2, 3}, {4, 3}}));
+    }
+
+    void layout_of_a_lone_weapon() {
+        const user_data::weapon_tree_layout layout = user_data::layout_chains({{7}});
+        CHECK(node_places(layout) == (std::vector<std::tuple<int, int, int>>{{7, 0, 0}}));
+        CHECK(layout.get_edges().empty() && layout.get_levels() == 1 && layout.get_widest() == 1);
+    }
+
+    void swap_list_by_kind_and_slots() {
+        const auto weapon = [](const int id, const std::string& name, const bool ranged, const int slots) {
+            return data_structures::weapon(id, name, ranged, 1000, slots, ranged ? data_structures::weapon_class::bow : data_structures::weapon_class::hammer);
+        };
+        const data_structures::weapon_tree tree({weapon(1, "Bravo", false, 1), weapon(2, "Alpha", false, 3), weapon(3, "Charlie", false, 0), weapon(4, "Delta", true, 2)},
+                                                {}, {}, {});
+        std::vector<std::string> names;
+        for (const data_structures::weapon& found : user_data::swap_weapons(tree, false, 1)) {
+            names.push_back(found.get_name());
+        }
+        CHECK(names == std::vector<std::string>({"Alpha", "Bravo"}));
+        CHECK(user_data::swap_weapons(tree, true, 2).size() == 1 && user_data::swap_weapons(tree, true, 3).empty());
+    }
+
+    void path_from_takes_the_first_chain() {
+        using data_structures::step_kind;
+        const data_structures::weapon_tree tree = merging_tree();
+        CHECK(user_data::path_from(tree, 6, 5, step_kind::forge) == user_data::weapon_path({1, 2, 5, 6}, 2, step_kind::forge));
+        CHECK(!user_data::path_from(tree, 6, 4, step_kind::forge));
+        CHECK(user_data::path_from(tree, 6, 4, step_kind::owned) == user_data::weapon_path({3, 4, 5, 6}, 1, step_kind::owned));
+        CHECK(user_data::path_from(tree, 6, 3, step_kind::ticket) == user_data::weapon_path({3, 4, 5, 6}, 0, step_kind::ticket));
+        CHECK(!user_data::path_from(tree, 6, 7, step_kind::owned));
+    }
+
+    void knockout_tree_on_real_data(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const data_structures::weapon_tree& weapons = game.get_weapons();
+        const auto id_of = [&](const std::string& name) { return weapons.find(name) ? weapons.find(name)->get_id() : -1; };
+        const user_data::weapon_tree_layout layout = user_data::layout_chains(weapons.chains_to(id_of("Knockout Dragonsword")));
+        CHECK(layout.get_levels() == 9);
+        const auto level = [&](const std::string& name) { return layout.find(id_of(name)) ? layout.find(id_of(name))->get_level() : -1; };
+        CHECK(level("Bone Blade") == 0 && level("Bone") == 0 && level("Knockout Dragonsword") == 8);
+        CHECK(level("Fire Dragonsword") >= 0 && level("Fire Dragonsword") < level("Red Dragonsword"));
+        const std::vector<data_structures::weapon> swaps = user_data::swap_weapons(weapons, false, 1);
+        CHECK(std::ranges::contains(swaps, std::string("Knockout Dragonsword"), &data_structures::weapon::get_name));
+        CHECK(std::ranges::none_of(swaps, [](const data_structures::weapon& weapon) { return weapon.is_ranged() || weapon.get_decoration_slots() < 1; }));
+    }
+
+    // every weapon of the chains once, every edge downwards; prints the highest and the widest tree
+    void every_weapon_tree_lays_out(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const data_structures::weapon_tree& weapons = game.get_weapons();
+        std::pair<int, std::string> highest = {0, ""};
+        std::pair<int, std::string> widest = {0, ""};
+        int bad = 0;
+        for (const data_structures::weapon& weapon : weapons.get_weapons()) {
+            const std::vector<std::vector<int>> chains = weapons.chains_to(weapon.get_id());
+            const user_data::weapon_tree_layout layout = user_data::layout_chains(chains);
+            std::set<int> ids;
+            for (const std::vector<int>& chain : chains) {
+                ids.insert(chain.begin(), chain.end());
+            }
+            bool good = layout.get_nodes().size() == ids.size();
+            for (const int id : ids) {
+                good = good && std::ranges::count(layout.get_nodes(), id, &user_data::weapon_tree_node::get_weapon_id) == 1;
+            }
+            for (const auto& [from, to] : layout.get_edges()) {
+                good = good && layout.find(from) && layout.find(to) && layout.find(from)->get_level() < layout.find(to)->get_level();
+            }
+            bad += good ? 0 : 1;
+            highest = std::max(highest, std::pair(layout.get_levels(), weapon.get_name()));
+            widest = std::max(widest, std::pair(layout.get_widest(), weapon.get_name()));
+        }
+        CHECK(bad == 0);
+        std::cout << "highest weapon tree: " << highest.second << ", " << highest.first << " levels; widest: " << widest.second << ", " << widest.first << " nodes\n";
+    }
+
+    // Seven costs 1000, a tenth is 100: level ups 200, 300, 800, 1500, silencer 300, zoom scope 100
+    void bowgun_refit_counts_in_upgrade() {
+        using data_structures::bowgun_state;
+        const user_data::set_cost cost = set_cost_with(cost_set(), 7, nobody_owns);
+        const user_data::cost_row& weapon = cost.get_rows().back();
+        CHECK(weapon.get_refit().has_value());
+        if (!weapon.get_refit()) {
+            return;
+        }
+        CHECK(weapon.get_refit()->get_from() == bowgun_state() && weapon.get_refit()->get_to() == bowgun_state(4, {}));
+        CHECK(weapon.get_refit()->get_price() == 2800);
+        CHECK(cost.get_upgrade_price() == set_cost_with(cost_set(), std::nullopt, nobody_owns).get_upgrade_price() + 2800);
+    }
+
+    void owned_bowgun_upgrades_from_its_state() {
+        using data_structures::bowgun_state;
+        using enum data_structures::bowgun_attachment;
+        const user_data::owned_list owned({}, {}, {}, {user_data::owned_weapon(true, "Seven", bowgun_state(1, {silencer}))});
+        const user_data::cost_row weapon = set_cost_with(cost_set(), 7, owned).get_rows().back();
+        CHECK(weapon.get_price() == 0 && weapon.get_refit().has_value());
+        CHECK(weapon.get_refit() && weapon.get_refit()->get_from() == bowgun_state(1, {silencer}) && weapon.get_refit()->get_to() == bowgun_state(4, {silencer}));
+        CHECK(weapon.get_refit() && weapon.get_refit()->get_price() == 2600);
+    }
+
+    void bowgun_target_is_the_players() {
+        using data_structures::bowgun_state;
+        using enum data_structures::bowgun_attachment;
+        const user_data::cost_choices choices = user_data::cost_choices().with_bowgun_target(7, bowgun_state(4, {silencer, zoom_scope}));
+        const user_data::cost_row weapon = set_cost_with(cost_set(), 7, nobody_owns, choices).get_rows().back();
+        CHECK(weapon.get_refit() && weapon.get_refit()->get_to() == bowgun_state(4, {silencer, zoom_scope}) && weapon.get_refit()->get_price() == 3200);
+    }
+
+    // the Owned list changed after the choice: the stage is above the target, the default holds
+    void bowgun_target_below_owned_falls_back() {
+        using data_structures::bowgun_state;
+        const user_data::cost_choices choices = user_data::cost_choices().with_bowgun_target(7, bowgun_state(2, {}));
+        const user_data::owned_list owned({}, {}, {}, {user_data::owned_weapon(true, "Seven", bowgun_state(3, {}))});
+        const user_data::cost_row weapon = set_cost_with(cost_set(), 7, owned, choices).get_rows().back();
+        CHECK(weapon.get_refit() && weapon.get_refit()->get_to() == bowgun_state(4, {}) && weapon.get_refit()->get_price() == 1500);
+    }
+
+    void without_weapon_forgets_way_and_target() {
+        using data_structures::bowgun_state;
+        const user_data::cost_choices choices = user_data::cost_choices()
+                                                    .with_way(user_data::cost_row_kind::weapon, 7, user_data::weapon_path({7}, 0, data_structures::step_kind::forge))
+                                                    .with_bowgun_target(7, bowgun_state(1, {}))
+                                                    .with_way(user_data::cost_row_kind::weapon, 6, user_data::weapon_path({1, 2, 5, 6}, 0, data_structures::step_kind::forge));
+        const user_data::cost_choices without = choices.without_weapon(7);
+        CHECK(!without.find(user_data::cost_row_kind::weapon, 7) && !without.find_bowgun_target(7));
+        CHECK(without.find(user_data::cost_row_kind::weapon, 6).has_value());
+        CHECK(choices.find_bowgun_target(7) == bowgun_state(1, {}));
+    }
+
+    void no_refit_for_other_weapons() {
+        CHECK(!set_cost_with(cost_set(), 6, nobody_owns).get_rows().back().get_refit());
+        CHECK(!set_cost_with(cost_set(), 6, nobody_owns).get_rows().front().get_refit());
+    }
+
+    // the prices of the game's Improve Weapon menu, set-search/tests/known_sets.cpp
+    void bowgun_refit_on_real_data(const std::filesystem::path& file) {
+        using data_structures::bowgun_state;
+        using enum data_structures::bowgun_attachment;
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const std::optional<data_structures::weapon> bone = game.get_weapons().find("Bone Shooter");
+        const std::optional<data_structures::weapon> barrel = game.get_weapons().find("Shooter's Barrel");
+        CHECK(bone.has_value() && barrel.has_value());
+        if (!bone || !barrel) {
+            return;
+        }
+        const auto row = [&](const int id, const user_data::owned_list& owned) {
+            return user_data::cost_of_set(cost_set(), id, owned, {}, game.get_armor_costs(false), game.get_weapons(), game.get_decoration_costs()).value().get_rows().back();
+        };
+        const user_data::cost_row bone_row = row(bone->get_id(), nobody_owns);
+        CHECK(bone_row.get_refit() && bone_row.get_refit()->get_price() == 3920);
+        const user_data::cost_row barrel_row =
+            row(barrel->get_id(), user_data::owned_list({}, {}, {}, {user_data::owned_weapon(true, "Shooter's Barrel", bowgun_state(1, {long_barrel}))}));
+        CHECK(barrel_row.get_refit() && barrel_row.get_refit()->get_to() == bowgun_state(4, {long_barrel}) && barrel_row.get_refit()->get_price() == 2340);
+    }
+
+    void overview_names_penalties_and_extras() {
+        const auto skills = card_skills();
+        data_structures::armor_set set(card_piece(1, 1, 0, {{2, 10}}), card_piece(2, 2, 0, {{3, 10}}), card_piece(3, 3, 0, {{4, -10}}), card_piece(4, 4, 0, {}),
+                                       card_piece(5, 5, 0, {}), 0, 1);
+        set.finalize(skills, {});
+        const user_data::set_overview overview = user_data::overview_of(set, {"Guts"});
+        CHECK(overview.get_defence() == set.get_final_defence());
+        CHECK(overview.get_penalties() == std::vector<std::string>({"Bad Luck"}));
+        CHECK(overview.get_extras() == std::vector<std::string>({"Attack Up (Small)"}));
+        CHECK(!overview.has_torso_inc());
+        CHECK(overview.get_decoration_count() == 0);
+    }
+
+    void free_slots_by_size() {
+        const std::array<int, 6> left = {0, 1, 2, 3, 4, 0};
+        CHECK((user_data::free_by_size(left, user_data::decoration_placement::EVERY_CONTAINER) == std::array<int, 4>{2, 1, 1, 2}));
+        const std::array<std::size_t, 2> some = {1, 4};
+        CHECK((user_data::free_by_size(left, some) == std::array<int, 4>{0, 1, 0, 1}));
+    }
+
+    user_data::search_conditions session_conditions() {
+        return {std::vector<std::string>{"Guts"}, true, true, 0, "", data_structures::exclusions(), 1000, 100};
+    }
+
+    data_structures::armor_set session_set(const int helmet) {
+        return {card_piece(helmet, 1, 3, {}), card_piece(2, 2, 1, {}), card_piece(3, 3, 0, {}), card_piece(4, 4, 0, {}), card_piece(5, 5, 0, {}), 0, 1};
+    }
+
+    std::shared_ptr<const search_logic::search_result> session_result(const bool complete) {
+        return std::make_shared<const search_logic::search_result>(std::vector<data_structures::armor_set>{session_set(1)}, 1, complete);
+    }
+
+    void session_starts_idle() {
+        const user_data::search_session session;
+        CHECK(session.idle());
+        CHECK(!session.busy());
+        CHECK(!session.can_save());
+        CHECK(session.can_start(true));
+        CHECK(!session.can_start(false));
+        CHECK(session.get_book() == nullptr);
+        CHECK(!session.get_shown_conditions().has_value());
+    }
+
+    void import_blocks_and_defers_close() {
+        user_data::search_session session;
+        session.begin_import();
+        CHECK(session.is_importing());
+        CHECK(!session.can_start(true));
+        CHECK(!session.request_close());
+        CHECK(session.closes_after_import());
+        session.finish_import();
+        CHECK(session.idle());
+        CHECK(session.request_close());
+    }
+
+    void complete_search_can_be_saved_once() {
+        user_data::search_session session;
+        session.begin_search(session_conditions());
+        CHECK(session.busy());
+        CHECK(session.is_searching());
+        CHECK(!session.can_save());
+        CHECK(session.get_shown_conditions() == session_conditions());
+        session.finish_search(session_result(true));
+        CHECK(!session.busy());
+        CHECK(session.can_save());
+        CHECK(session.get_shown_result() != nullptr);
+        session.saved();
+        CHECK(!session.can_save());
+    }
+
+    void stopped_or_failed_search_cannot_be_saved() {
+        user_data::search_session stopped;
+        stopped.begin_search(session_conditions());
+        stopped.finish_search(session_result(false));
+        CHECK(!stopped.can_save());
+        user_data::search_session failed;
+        failed.begin_search(session_conditions());
+        failed.finish_search(nullptr);
+        CHECK(!failed.can_save());
+        CHECK(!failed.is_searching());
+    }
+
+    void failed_search_keeps_live_sets() {
+        user_data::search_session session;
+        session.begin_search(session_conditions());
+        const std::vector<data_structures::armor_set> live = {session_set(1), session_set(6)};
+        CHECK(session.take_live(live));
+        CHECK(!session.take_live(live));
+        CHECK(session.take_live({session_set(6)}));
+        CHECK(session.take_live(live));
+        session.finish_search(nullptr);
+        CHECK(session.get_shown_result() == nullptr);
+        CHECK(session.get_shown_sets().size() == 2);
+        session.finish_search(session_result(true));
+        CHECK(session.get_shown_sets().empty());
+    }
+
+    void extra_run_keeps_can_save() {
+        user_data::search_session session;
+        session.begin_search(session_conditions());
+        session.finish_search(session_result(true));
+        session.begin_extra(session_conditions(), made_up_book());
+        CHECK(session.is_extra_searching());
+        CHECK(!session.can_save());
+        session.finish_extra(nullptr, nullptr);
+        CHECK(session.can_save());
+    }
+
+    void first_round_finishes_only_complete_with_base_sets() {
+        const auto after_first_round = [](const user_data::extra_result* result) {
+            user_data::search_session session;
+            session.begin_extra(session_conditions(), made_up_book());
+            user_data::extra_progress done;
+            session.finish_extra(&done, result);
+            return session.can_extend(true);
+        };
+        const user_data::extra_result complete({}, {}, true, true);
+        const user_data::extra_result stopped({}, {}, true, false);
+        const user_data::extra_result no_base({}, {}, false, true);
+        CHECK(after_first_round(&complete));
+        CHECK(!after_first_round(&stopped));
+        CHECK(!after_first_round(&no_base));
+        CHECK(!after_first_round(nullptr));
+        user_data::search_session session;
+        session.begin_extra(session_conditions(), made_up_book());
+        user_data::extra_progress done;
+        done.candidate_done({"A1", "B"}, std::nullopt);
+        session.finish_extra(&done, &stopped);
+        // a stopped round still records what it searched
+        CHECK(!made_up_book().next_round({"A1"}).empty());
+        CHECK(session.get_book()->next_round({"A1"}).size() + 1 == made_up_book().next_round({"A1"}).size());
+        CHECK(!session.can_extend(true));
+        CHECK(!session.can_extend(false));
+    }
+
+    void failed_round_still_records() {
+        user_data::search_session session;
+        session.begin_extra(session_conditions(), made_up_book());
+        user_data::extra_progress done;
+        done.candidate_done({"A1", "B"}, std::nullopt);
+        session.finish_extra(&done, nullptr);
+        CHECK(session.get_book()->next_round({"A1"}).size() + 1 == made_up_book().next_round({"A1"}).size());
+        CHECK(!session.is_extra_searching());
+    }
+
+    void round_for_all_waits() {
+        user_data::search_session without_book;
+        CHECK(!without_book.begin_round_for_all().has_value());
+        user_data::search_session session;
+        session.begin_extra(session_conditions(), made_up_book());
+        CHECK(!session.begin_round_for_all().has_value());
+        const user_data::extra_result complete({}, {}, true, true);
+        user_data::extra_progress done;
+        session.finish_extra(&done, &complete);
+        const std::vector<std::vector<std::string>> expected = session.get_book()->next_round_for_all();
+        CHECK(session.begin_round_for_all() == expected);
+    }
+
+    void branches_told_once_per_run() {
+        user_data::search_session session;
+        session.begin_search(session_conditions());
+        CHECK(!session.tell_branches(0));
+        CHECK(session.tell_branches(5));
+        CHECK(!session.tell_branches(5));
+        CHECK(session.tell_branches(7));
+        session.finish_search(nullptr);
+        session.begin_search(session_conditions());
+        CHECK(session.tell_branches(7));
+    }
+
+    void opened_form_is_remembered() {
+        user_data::search_session session;
+        CHECK(!session.is_opened_form(session_conditions()));
+        session.remember_opened(session_conditions());
+        CHECK(session.is_opened_form(session_conditions()));
+        session.forget_opened();
+        CHECK(!session.is_opened_form(session_conditions()));
+    }
+
+    void placement_fills_the_big_slots_first_when_needed() {
+        const std::map<int, data_structures::decoration> lookup = {{7, data_structures::decoration(7, "Two", 2)}, {8, data_structures::decoration(8, "One", 1)}};
+        data_structures::armor_set set(card_piece(1, 1, 3, {}), card_piece(2, 2, 1, {}), card_piece(3, 3, 0, {}), card_piece(4, 4, 0, {}), card_piece(5, 5, 0, {}), 0, 1);
+        set.set_equipped_decorations({{7, 1}, {8, 2}});
+        const user_data::decoration_placement placement = user_data::place_decorations(set, lookup);
+        CHECK(fits(set, lookup, placement));
+        CHECK(placement.get_containers().at(1) == std::vector<int>({8}));
+    }
+
+    // after a data update a set can hold more jewels than slots, nineteen different jewels in eighteen slots have about 10^11 orders to try
+    void placement_gives_up_when_the_jewels_do_not_fit() {
+        std::map<int, data_structures::decoration> lookup;
+        std::map<int, int> jewels;
+        for (int id = 10; id < 29; id++) {
+            lookup.emplace(id, data_structures::decoration(id, "Jewel " + std::to_string(id), 1));
+            jewels.emplace(id, 1);
+        }
+        data_structures::armor_set set(card_piece(1, 1, 3, {}), card_piece(2, 2, 3, {}), card_piece(3, 3, 3, {}), card_piece(4, 4, 3, {}), card_piece(5, 5, 3, {}), 3, 1);
+        set.set_equipped_decorations(jewels);
+        const auto start = std::chrono::steady_clock::now();
+        const user_data::decoration_placement placement = user_data::place_decorations(set, lookup);
+        const auto took = std::chrono::steady_clock::now() - start;
+        CHECK(!placement.is_complete());
+        CHECK(took < std::chrono::milliseconds(100));
+    }
+
+    // a saved set keeps its free slots, after a data update they can be out of reach, and every order of seventeen jewels would be tried for them
+    void placement_gives_up_on_free_slots_out_of_reach() {
+        std::map<int, data_structures::decoration> lookup;
+        std::map<int, int> jewels;
+        for (int id = 10; id < 27; id++) {
+            lookup.emplace(id, data_structures::decoration(id, "Jewel " + std::to_string(id), 1));
+            jewels.emplace(id, 1);
+        }
+        data_structures::armor_set set(card_piece(1, 1, 3, {}), card_piece(2, 2, 3, {}), card_piece(3, 3, 3, {}), card_piece(4, 4, 3, {}), card_piece(5, 5, 3, {}), 3, 1);
+        set.set_equipped_decorations(jewels);
+        set.set_free_1_slots(5);
+        const auto start = std::chrono::steady_clock::now();
+        const user_data::decoration_placement placement = user_data::place_decorations(set, lookup);
+        const auto took = std::chrono::steady_clock::now() - start;
+        CHECK(placement.is_complete());
+        CHECK(took < std::chrono::milliseconds(100));
+    }
+
+    // Torso Inc on the gauntlets: the plate's slots hold only the plate's own jewels, the rest goes elsewhere
+    data_structures::armor_set torso_inc_set() {
+        data_structures::armor_set set(card_piece(1, 1, 1, {}), card_piece(2, 2, 2, {}), card_piece(3, 3, 0, {{1, 1}}), card_piece(4, 4, 0, {}), card_piece(5, 5, 0, {}), 1, 1);
+        set.set_equipped_decorations({{8, 2}});
+        set.set_plate_decorations({{8, 2}});
+        return set;
+    }
+
+    void plate_jewels_stay_in_the_plate() {
+        const std::map<int, data_structures::decoration> lookup = {{8, data_structures::decoration(8, "One", 1)}};
+        const data_structures::armor_set set = torso_inc_set();
+        CHECK(set.has_torso_inc() && set.get_torso_inc_factor() == 2);
+        const user_data::decoration_placement placement = user_data::place_decorations(set, lookup);
+        CHECK(fits(set, lookup, placement));
+        CHECK(placement.get_containers().at(1) == std::vector<int>({8, 8}));
+        CHECK(placement.get_containers().at(0) == std::vector<int>({8}) && placement.get_containers().at(5) == std::vector<int>({8}));
+    }
+
+    void torso_inc_counts_each_jewel_once() {
+        const data_structures::armor_set set = torso_inc_set();
+        const user_data::set_overview overview = user_data::overview_of(set, {});
+        CHECK(overview.has_torso_inc());
+        CHECK(overview.get_decoration_count() == 4);
+    }
+
+    // half of the reference sets have Torso Inc with jewels in the plate
+    // the piercings of the training quests have no recipe and a price of 0, the four given as rewards have a price
+    void default_excluded_pieces_are_the_training_piercings(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        CHECK(user_data::choices_of(game).get_default_excluded_pieces() ==
+              std::vector<std::string>({"Blast Piercing", "Demon Edge Piercing", "Echo Piercing", "Kirin Piercing", "Piercing of Fate", "Piercing of Mastery", "Piercing of Might",
+                                        "Piercing of Pursuit", "Piercing of Rage", "Silence Piercing"}));
+    }
+
+    void every_reference_set_is_placed(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::search_conditions conditions(reference_thresholds, false, true, 3, "", data_structures::exclusions(), 1000, 100);
+        user_data::live_results live(100);
+        const search_logic::search_result result = user_data::run_search(conditions, game, live);
+        int placed = 0;
+        int with_plate_jewels = 0;
+        for (const data_structures::armor_set& set : result.get_sets()) {
+            placed += fits(set, game.get_decoration_lookup(), user_data::place_decorations(set, game.get_decoration_lookup())) ? 1 : 0;
+            with_plate_jewels += set.has_torso_inc() && !set.get_plate_decorations().empty() ? 1 : 0;
+        }
+        CHECK(placed == 100);
+        CHECK(with_plate_jewels > 0);
+    }
+
+    // three searches of 200 sets each, blademaster and gunner, every weapon slot count
+    std::vector<user_data::search_conditions> placement_searches() {
+        return {{reference_thresholds, false, true, 3, "", data_structures::exclusions(), 1000, 200},
+                {{"Attack Up (Large)", "Guts"}, true, true, 1, "", data_structures::exclusions(), 1000, 200},
+                {{"Evasion +2", "Sharpness +1"}, true, true, 2, "", data_structures::exclusions(), 1000, 200}};
+    }
+
+    // the card shows the room the placement leaves, it must be the room the searcher counted (to_string prints it)
+    void placement_leaves_the_searchers_free_slots(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        int sets = 0;
+        int same = 0;
+        for (const user_data::search_conditions& conditions : placement_searches()) {
+            user_data::live_results live(200);
+            for (const data_structures::armor_set& set : user_data::run_search(conditions, game, live).get_sets()) {
+                const user_data::decoration_placement placement = user_data::place_decorations(set, game.get_decoration_lookup());
+                std::array<int, 4> by_size = {0, 0, 0, 0};
+                for (std::size_t container = 0; container < 6; container++) {
+                    const bool plate_apart = set.has_torso_inc() && container == 1;
+                    by_size.at(std::clamp(placement.get_free_room().at(container), 0, 3)) += plate_apart ? 0 : 1;
+                }
+                const int plate_room = set.has_torso_inc() ? placement.get_free_room().at(1) : 0;
+                sets++;
+                same += fits(set, game.get_decoration_lookup(), placement) && by_size.at(1) == set.get_free_1_slots() && by_size.at(2) == set.get_free_2_slots() &&
+                    by_size.at(3) == set.get_free_3_slots() && plate_room == (set.has_torso_inc() ? set.get_free_plate_slots() : 0) ? 1 : 0;
+            }
+        }
+        CHECK(sets == 600);
+        CHECK(same == sets);
+    }
+
+    // PASS_STEPS must never decide a real set: the as_searched pass places each one far below the bound
+    void placement_stays_far_below_its_step_bound(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        int sets = 0;
+        int as_searched = 0;
+        std::size_t most_steps = 0;
+        for (const user_data::search_conditions& conditions : placement_searches()) {
+            user_data::live_results live(200);
+            for (const data_structures::armor_set& set : user_data::run_search(conditions, game, live).get_sets()) {
+                const user_data::decoration_placement placement = user_data::place_decorations(set, game.get_decoration_lookup());
+                sets++;
+                as_searched += placement.is_as_searched() ? 1 : 0;
+                most_steps = std::max(most_steps, placement.get_steps_used());
+            }
+        }
+        std::cout << "most placement steps: " << most_steps << " of " << user_data::decoration_placement::PASS_STEPS << "\n";
+        CHECK(sets == 600);
+        CHECK(as_searched == sets);
+        CHECK(most_steps <= user_data::decoration_placement::PASS_STEPS / 10);
+    }
+
+    // the same names under other ids: the second import of a newer game version numbers everything anew
+    data_structures::game_data make_named_data(const int offset, const bool reversed) {
+        const int torso_inc = 1 + offset;
+        const int attack = 2 + offset;
+        const int guard = 3 + offset;
+        std::map<int, data_structures::skill_with_thresholds> skills;
+        skills.emplace(torso_inc, data_structures::skill_with_thresholds(torso_inc, data_structures::skill_names::TORSO_INC));
+        skills.emplace(attack, data_structures::skill_with_thresholds(attack, "Attack", {data_structures::skill_threshold(attack, 10 + offset, "Attack Up (Small)", 10)}));
+        skills.emplace(guard, data_structures::skill_with_thresholds(guard, "Guard", {data_structures::skill_threshold(guard, 11 + offset, "Guard +15", 10)}));
+        // the second import also turns the order of the decoration ids around
+        std::vector<data_structures::decoration> decorations = {
+            data_structures::decoration((reversed ? 21 : 20) + offset, "Attack Jewel", 1, {{attack, 2}}),
+            data_structures::decoration((reversed ? 20 : 21) + offset, "Guard Jewel", 1, {{guard, 1}}),
+        };
+        const std::vector<std::tuple<int, std::string, int, std::map<int, int>>> pieces = {
+            {1, "Helm A", 1, {{attack, 3}}}, {2, "Mail A", 2, {{attack, 2}}}, {3, "Vambraces A", 0, {{torso_inc, 1}}}, {4, "Coil A", 1, {}}, {5, "Greaves A", 0, {{guard, 5}}},
+        };
+        std::vector<data_structures::armor_piece_record> records;
+        for (const auto& [type, name, slots, piece_skills] : pieces) {
+            const auto piece = std::make_shared<data_structures::armor_piece>(30 + type + offset, type, name, 10, 0, 0, 0, 0, 0, slots, piece_skills);
+            records.emplace_back(piece, true, true, true, true, 1);
+        }
+        if (reversed) {
+            std::ranges::reverse(records);
+            std::ranges::reverse(decorations);
+        }
+        return {records, decorations, skills};
+    }
+
+    std::map<int, data_structures::decoration> lookup_of(const data_structures::game_data& data) {
+        std::map<int, data_structures::decoration> lookup;
+        for (const data_structures::decoration& one : data.get_decorations()) {
+            lookup.emplace(one.get_id(), one);
+        }
+        return lookup;
+    }
+
+    std::shared_ptr<const data_structures::armor_piece> named_piece(const data_structures::game_data& data, const std::string& name) {
+        for (const data_structures::armor_piece_record& record : data.get_armor_pieces()) {
+            if (record.get_piece()->get_name() == name) {
+                return record.get_piece();
+            }
+        }
+        return nullptr;
+    }
+
+    int named_decoration(const data_structures::game_data& data, const std::string& name) {
+        for (const data_structures::decoration& one : data.get_decorations()) {
+            if (one.get_name() == name) {
+                return one.get_id();
+            }
+        }
+        return -1;
+    }
+
+    // Attack Jewels in the helmet and the waist, two more on the plate that Torso Inc doubles
+    data_structures::armor_set make_named_set(const data_structures::game_data& data, const int offset) {
+        data_structures::armor_set set(named_piece(data, "Helm A"), named_piece(data, "Mail A"), named_piece(data, "Vambraces A"), named_piece(data, "Coil A"),
+                                       named_piece(data, "Greaves A"), 0, 1 + offset);
+        set.set_equipped_decorations({{named_decoration(data, "Attack Jewel"), 2}});
+        set.set_plate_decorations({{named_decoration(data, "Attack Jewel"), 2}});
+        set.set_free_1_slots(0);
+        set.set_free_2_slots(0);
+        set.set_free_3_slots(0);
+        set.set_free_plate_slots(0);
+        set.finalize(data.get_skills(), lookup_of(data));
+        return set;
+    }
+
+    const data_structures::recipe_book no_items({}, {}, {});
+    const data_structures::weapon_tree no_weapons({}, {}, {}, {});
+
+    void test_names_survive_new_ids() {
+        const data_structures::game_data first = make_named_data(0, false);
+        const data_structures::game_data second = make_named_data(100, true);
+        const data_structures::armor_set original = make_named_set(first, 0);
+        CHECK(!original.get_reached_thresholds().empty());
+
+        const user_data::saved_set saved = user_data::saved_set_of(original, first);
+        CHECK(saved.get_pieces() == (std::array<std::string, 5>{"Helm A", "Mail A", "Vambraces A", "Coil A", "Greaves A"}));
+        CHECK(saved.get_equipped_decorations() == (std::vector<user_data::saved_set::decoration_count>{{"Attack Jewel", 2}}));
+        CHECK(saved.get_plate_decorations() == (std::vector<user_data::saved_set::decoration_count>{{"Attack Jewel", 2}}));
+
+        user_data::saved_searches store = user_data::saved_searches::open(fresh_directory("new-ids") / "user-data.sqlite3");
+        const user_data::search_conditions conditions({"Attack Up (Small)"}, true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        const user_data::saved_search loaded = store.load(store.save("2026-11-09T13:00:00Z", "Test", conditions, {saved})).value();
+        const user_data::resolved_search resolved = user_data::resolve(loaded, second, no_items, no_weapons);
+        CHECK(resolved.get_missing().empty());
+        CHECK(resolved.get_sets().size() == 1 && resolved.get_sets().at(0).has_value());
+        if (resolved.get_sets().size() == 1 && resolved.get_sets().at(0).has_value()) {
+            const data_structures::armor_set& again = resolved.get_sets().at(0).value();
+            CHECK(again.get_helmet()->get_id() == 131 && again.get_plate()->get_name() == "Mail A");
+            CHECK(again.get_plate_decorations() == (std::map<int, int>{{121, 2}}));
+            CHECK(again.get_equipped_decorations() == (std::map<int, int>{{121, 2}}));
+            CHECK(again.to_string(lookup_of(second)) == original.to_string(lookup_of(first)));
+        }
+    }
+
+    // the decorations of a saved set follow their names, so the same set saved from both imports is the same
+    void test_saved_decorations_follow_the_names() {
+        const data_structures::game_data first = make_named_data(0, false);
+        const data_structures::game_data second = make_named_data(100, true);
+        std::vector<user_data::saved_set> saved;
+        for (const auto& [data, offset] : {std::pair{&first, 0}, std::pair{&second, 100}}) {
+            data_structures::armor_set set = make_named_set(*data, offset);
+            set.set_equipped_decorations({{named_decoration(*data, "Guard Jewel"), 1}, {named_decoration(*data, "Attack Jewel"), 1}});
+            saved.push_back(user_data::saved_set_of(set, *data));
+        }
+        const std::vector<user_data::saved_set::decoration_count> expected = {{"Attack Jewel", 1}, {"Guard Jewel", 1}};
+        CHECK(saved.at(0).get_equipped_decorations() == expected);
+        CHECK(saved.at(1).get_equipped_decorations() == expected);
+    }
+
+    void test_missing_names_are_reported() {
+        const data_structures::game_data data = make_named_data(0, false);
+        const user_data::saved_set known = user_data::saved_set_of(make_named_set(data, 0), data);
+        std::array<std::string, 5> other_pieces = known.get_pieces();
+        other_pieces.at(0) = "Missing Helm";
+        const user_data::saved_set unknown(other_pieces, 0, known.get_equipped_decorations(), known.get_plate_decorations(), 0, 0, 0, 0, known.get_reached_thresholds());
+        const user_data::search_conditions conditions({"Attack Up (Small)", "Unknown Skill +1"}, true, true, 0, "Ghost Sword",
+                                                      data_structures::exclusions({}, {}, {"Unobtainium"}, 1, 10), 1000, 100);
+        const user_data::saved_search search(1, "2026-11-09T14:00:00Z", "Test", conditions, {known, unknown});
+        std::optional<user_data::resolved_search> resolved;
+        CHECK(!throws([&] { resolved = user_data::resolve(search, data, no_items, no_weapons); }));
+        if (!resolved.has_value()) {
+            return;
+        }
+        const std::vector<user_data::missing_name> expected = {
+            {"skill threshold", "Unknown Skill +1"}, {"item", "Unobtainium"}, {"weapon", "Ghost Sword"}, {"armor piece", "Missing Helm"},
+        };
+        CHECK(resolved->get_missing() == expected);
+        CHECK(resolved->get_sets().size() == 2 && resolved->get_sets().at(0).has_value() && !resolved->get_sets().at(1).has_value());
+    }
+
+    void branches_are_named_by_their_groups(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::condition_group tree("", std::nullopt, true, {{"Attack Up (Medium)"}},
+                                              {{"Sharpening", 1, true, {{"Sharpness +1"}, {"Sharp Sword"}, {"Sharpening Skl Inc"}}, {}}});
+        const std::vector<std::vector<std::string>> thresholds = user_data::branch_thresholds(tree, game.get_data());
+        CHECK(thresholds.size() == 3);
+        for (const std::vector<std::string>& branch : thresholds) {
+            CHECK(branch.size() == 2 && std::ranges::contains(branch, std::string("Attack Up (Medium)")));
+        }
+        CHECK(user_data::branch_names(tree, game.get_data()) ==
+              std::vector<std::string>({"Sharpening: Sharpness +1", "Sharpening: Sharp Sword", "Sharpening: Sharpening Skl Inc"}));
+        CHECK(user_data::branch_names(user_data::condition_group::all_of({"Guts"}), game.get_data()) == std::vector<std::string>({""}));
+    }
+
+    void conditions_keep_the_tree() {
+        const user_data::search_conditions tree(sample_tree(), true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        const user_data::search_conditions flat({"Guts", "Focus"}, true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        CHECK(tree.get_condition() == sample_tree());
+        CHECK(!(tree == flat));
+        CHECK(flat.get_condition() == user_data::condition_group::all_of({"Guts", "Focus"}));
+        CHECK(tree.suggested_name() == user_data::condition_text(sample_tree()));
+        CHECK(tree.wanted_thresholds() == std::vector<std::string>({"Guts", "Focus"}));
+    }
+
+    void resolve_reports_a_missing_leaf_of_a_group() {
+        const data_structures::game_data data = make_named_data(0, false);
+        const user_data::condition_group tree("", std::nullopt, true, {{"Attack Up (Small)"}}, {{"", 1, false, {{"No Such Skill"}}, {}}});
+        const user_data::search_conditions conditions(tree, true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        const user_data::saved_search search(1, "2026-11-15T14:00:00Z", "Test", conditions, {});
+        const user_data::resolved_search resolved = user_data::resolve(search, data, no_items, no_weapons);
+        CHECK(resolved.get_missing() == std::vector<user_data::missing_name>({{"skill threshold", "No Such Skill"}}));
+    }
+
+    // a four skill gunner search, saved and loaded against the real game data
+    void test_reference_search_round_trip(const std::filesystem::path& file) {
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        const data_structures::game_data data = db::controller::load_game_data(database);
+        const data_structures::recipe_book recipes = db::controller::load_recipe_book(database);
+        const data_structures::weapon_tree weapons = db::controller::load_weapon_tree(database, db::controller::highest_felyne_stage);
+        const std::vector<std::string> thresholds = {"Guts", "Abnormal Sts Atk Up", "Focus", "Bullet Limit"};
+        search_logic::console_listener listener(std::cout);
+        const search_logic::search_result result = search_logic::search::find_solutions(
+            data,
+            search_logic::search_request(search_logic::threshold_group::all_of(thresholds), search_logic::hunter_class::gunner, search_logic::hunter_sex::male)
+                .with_weapon_decoration_slots(3),
+            0, listener);
+        CHECK(result.get_sets().size() == 100);
+        std::vector<user_data::saved_set> sets;
+        for (const data_structures::armor_set& set : result.get_sets()) {
+            sets.push_back(user_data::saved_set_of(set, data));
+        }
+        user_data::saved_searches store = user_data::saved_searches::open(fresh_directory("reference") / "user-data.sqlite3");
+        const user_data::search_conditions conditions(thresholds, false, true, 3, "", data_structures::exclusions(), 1000, 100);
+        const user_data::resolved_search resolved = user_data::resolve(store.load(store.save("2026-11-09T15:00:00Z", "Test", conditions, sets)).value(), data, recipes, weapons);
+        CHECK(resolved.get_missing().empty());
+        CHECK(resolved.get_sets().size() == result.get_sets().size());
+        const std::map<int, data_structures::decoration> lookup = lookup_of(data);
+        int same = 0;
+        for (size_t index = 0; index < resolved.get_sets().size() && index < result.get_sets().size(); index++) {
+            same += resolved.get_sets().at(index).has_value() && resolved.get_sets().at(index)->to_string(lookup) == result.get_sets().at(index).to_string(lookup) ? 1 : 0;
+        }
+        CHECK(same == static_cast<int>(result.get_sets().size()));
+    }
+    // the structure setsmith-import writes, without rows
+    void write_empty_game_data(const std::filesystem::path& file, const int version) {
+        common::sqlite_database database = common::sqlite_database::create_new(file);
+        for (const std::string& statement : output::create_statements()) {
+            database.execute(statement);
+        }
+        database.execute("PRAGMA user_version = " + std::to_string(version));
+    }
+
+    void test_inspect_states() {
+        const std::filesystem::path directory = fresh_directory("inspect");
+        CHECK(game_data_status::inspect(directory / "none.sqlite3").get_state() == game_data_status::game_data_state::missing);
+
+        std::ofstream(directory / "garbage.sqlite3") << "not a database";
+        const game_data_status::game_data_summary garbage = game_data_status::inspect(directory / "garbage.sqlite3");
+        CHECK(garbage.get_state() == game_data_status::game_data_state::unreadable);
+        CHECK(!garbage.get_error().get_sentence().empty());
+
+        // a file cut to nothing opens as an empty SQLite database, it is unreadable all the same
+        std::ofstream(directory / "zero.sqlite3").close();
+        const game_data_status::game_data_summary zero = game_data_status::inspect(directory / "zero.sqlite3");
+        CHECK(zero.get_state() == game_data_status::game_data_state::unreadable);
+        CHECK(!zero.get_error().get_sentence().empty());
+
+        write_empty_game_data(directory / "other.sqlite3", 2);
+        const game_data_status::game_data_summary other = game_data_status::inspect(directory / "other.sqlite3");
+        CHECK(other.get_state() == game_data_status::game_data_state::other_schema);
+        CHECK(other.get_schema_version() == 2);
+
+        // version 4 has no save keys, the window asks for a new import
+        write_empty_game_data(directory / "four.sqlite3", 4);
+        CHECK(game_data_status::inspect(directory / "four.sqlite3").get_state() == game_data_status::game_data_state::other_schema);
+
+        write_empty_game_data(directory / "empty.sqlite3", common::SCHEMA_VERSION);
+        const game_data_status::game_data_summary empty = game_data_status::inspect(directory / "empty.sqlite3");
+        CHECK(empty.get_state() == game_data_status::game_data_state::ready);
+        CHECK(empty.get_schema_version() == common::SCHEMA_VERSION);
+        CHECK(empty.get_armor_pieces() == 0 && empty.get_decorations() == 0 && empty.get_weapons() == 0 && empty.get_skills() == 0);
+        // the file is closed again, so an import may replace it at once
+        std::filesystem::rename(directory / "empty.sqlite3", directory / "moved.sqlite3");
+        CHECK(std::filesystem::exists(directory / "moved.sqlite3"));
+    }
+
+    int count_all(const std::filesystem::path& file, const std::string& table) {
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        common::sqlite_statement query = database.prepare("SELECT COUNT(*) FROM " + table);
+        return query.step() ? query.column_int(0) : -1;
+    }
+
+    void test_inspect_real_game_data(const std::filesystem::path& file) {
+        const game_data_status::game_data_summary real = game_data_status::inspect(file);
+        CHECK(real.get_state() == game_data_status::game_data_state::ready);
+        CHECK(real.get_armor_pieces() == count_all(file, "ARMOR_PIECES") && real.get_armor_pieces() > 0);
+        CHECK(real.get_decorations() == count_all(file, "DECORATIONS") && real.get_decorations() > 0);
+        CHECK(real.get_weapons() == count_all(file, "WEAPON") && real.get_weapons() > 0);
+        CHECK(real.get_skills() == count_all(file, "SKILLS") && real.get_skills() > 0);
+    }
+
+    std::vector<std::string> extra_names(const user_data::extra_result& result) {
+        std::vector<std::string> names;
+        for (const user_data::extra_combination& found : result.get_found()) {
+            names.push_back(found.get_skills().front());
+        }
+        return names;
+    }
+
+    user_data::search_conditions one_threshold(const data_structures::exclusions& excluded = data_structures::exclusions()) {
+        return {{"Attack Up (Large)"}, true, true, 0, "", excluded, 1000, 100};
+    }
+
+    // with the threshold added at the end, the way setsmith-search --extra-skills does it
+    user_data::search_conditions with_threshold(const user_data::search_conditions& conditions, const std::string& threshold) {
+        std::vector<std::string> thresholds = conditions.wanted_thresholds();
+        thresholds.push_back(threshold);
+        return {thresholds, conditions.is_blademaster(), conditions.is_male(), conditions.get_weapon_decoration_slots(), conditions.get_weapon_name(),
+                conditions.get_excluded(), conditions.get_max_negative_thresholds(), conditions.get_max_solutions()};
+    }
+
+    // stops at the first unit or at the count of branches, the tests need only what comes before the work
+    class stopping_results : public user_data::live_results {
+    public:
+        stopping_results() : live_results(1) {
+        }
+
+        void many_branches(const std::size_t count) override {
+            live_results::many_branches(count);
+            request_stop();
+        }
+
+        void unit_done(const std::size_t done_units, const std::size_t units) override {
+            live_results::unit_done(done_units, units);
+            request_stop();
+        }
+    };
+
+    // groups of one of three thresholds, every threshold of its own skill
+    user_data::search_conditions one_of_three_groups(const data_structures::game_data& data, const std::size_t groups) {
+        std::vector<std::string> names;
+        std::set<int> skills;
+        for (const data_structures::skill_threshold& threshold : data.thresholds_of_names(data.positive_thresholds_except({}))) {
+            if (names.size() < 3 * groups && skills.insert(threshold.get_skill_id()).second) {
+                names.push_back(threshold.get_name());
+            }
+        }
+        std::vector<user_data::condition_group> subgroups;
+        for (std::size_t group = 0; group < groups; group++) {
+            subgroups.emplace_back("", 1, true, std::vector<user_data::condition_leaf>{{names.at(3 * group)}, {names.at(3 * group + 1)}, {names.at(3 * group + 2)}},
+                                   std::vector<user_data::condition_group>());
+        }
+        return {user_data::condition_group("", std::nullopt, true, {}, std::move(subgroups)), true, true, 0, "", data_structures::exclusions(), 1000, 1};
+    }
+
+    void live_results_hear_many_branches(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        stopping_results below;
+        (void) user_data::run_search(one_of_three_groups(game.get_data(), 6), game, below);
+        CHECK(below.branch_count_told() == 0);
+        stopping_results above;
+        (void) user_data::run_search(one_of_three_groups(game.get_data(), 7), game, above);
+        CHECK(above.branch_count_told() == 2187);
+    }
+
+    // the player's case: Attack Up (Medium) and one of three sharpness skills, three branches
+    user_data::search_conditions sharpening_conditions() {
+        const user_data::condition_group tree("", std::nullopt, true, {{"Attack Up (Medium)"}},
+                                              {{"Sharpening", 1, true, {{"Sharpness +1"}, {"Sharp Sword"}, {"Sharpening Skl Inc"}}, {}}});
+        return {tree, true, true, 0, "", data_structures::exclusions(), 1000, 100};
+    }
+
+    void extra_on_a_tree_reports_branches(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::search_conditions conditions = sharpening_conditions();
+        user_data::extra_progress progress;
+        const auto started = std::chrono::steady_clock::now();
+        const user_data::extra_result result = user_data::find_extra_thresholds(conditions, game, progress);
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        std::cout << "extra_on_a_tree_reports_branches: " << result.get_found().size() << " rows, " << seconds << " s\n";
+        CHECK(result.is_complete() && result.has_base_sets());
+        CHECK(result.get_branch_names() == user_data::branch_names(conditions.get_condition(), game.get_data()));
+        CHECK(result.get_branch_names().size() == 3);
+        CHECK(progress.branch_names() == result.get_branch_names());
+        CHECK(!result.get_found().empty());
+        for (const user_data::extra_combination& row : result.get_found()) {
+            CHECK(row.get_branch_defences().size() == 3);
+            int best = -1;
+            for (const std::optional<int>& defence : row.get_branch_defences()) {
+                best = std::max(best, defence.value_or(-1));
+            }
+            CHECK(best == row.get_best_defence());
+        }
+        const std::vector<std::vector<std::string>> branches = user_data::branch_thresholds(conditions.get_condition(), game.get_data());
+        for (const std::string extra : {"Guts", "Earplug"}) {
+            const auto found = std::ranges::find_if(result.get_found(), [&](const user_data::extra_combination& row) { return row.get_skills().front() == extra; });
+            if (found == result.get_found().end()) {
+                continue;
+            }
+            for (std::size_t branch = 0; branch < branches.size(); branch++) {
+                std::vector<std::string> wanted = branches.at(branch);
+                wanted.push_back(extra);
+                user_data::live_results live(1);
+                const user_data::search_conditions alone(wanted, true, true, 0, "", data_structures::exclusions(), 1000, 1);
+                const search_logic::search_result sets = user_data::run_search(alone, game, live);
+                const std::optional<int> expected = sets.get_sets().empty() ? std::nullopt : std::optional<int>(sets.get_sets().front().get_final_defence());
+                CHECK(found->get_branch_defences().at(branch) == expected);
+            }
+        }
+    }
+
+    // a threshold of a group is no reason to leave it out, on the top it becomes required
+    void extra_candidate_from_a_group_is_offered(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::search_conditions conditions = sharpening_conditions();
+        user_data::extra_progress progress;
+        const user_data::extra_result result = user_data::find_extra_thresholds(conditions, game, progress);
+        const auto offered = [&](const std::vector<std::string>& combination) {
+            return std::ranges::contains(result.get_unreachable(), combination) ||
+                   std::ranges::any_of(result.get_found(), [&](const user_data::extra_combination& row) { return row.get_skills() == combination; });
+        };
+        CHECK(offered({"Sharp Sword"}));
+        CHECK(!offered({"Attack Up (Small)"}));
+        const auto row = std::ranges::find_if(result.get_found(), [](const user_data::extra_combination& one) { return one.get_skills() == std::vector<std::string>{"Sharp Sword"}; });
+        CHECK(row != result.get_found().end());
+        if (row != result.get_found().end()) {
+            // the branch of Sharp Sword alone has its best set of 506, the row adds nothing to it
+            CHECK(row->get_branch_defences().at(1) == std::optional<int>(506));
+        }
+    }
+
+    // every search sends one message, so the messages count the searches
+    class counting_progress : public user_data::extra_progress {
+    private:
+        std::atomic<std::size_t> searches = 0;
+
+    public:
+        void message(const std::string& line) override {
+            extra_progress::message(line);
+            searches.fetch_add(1);
+        }
+
+        [[nodiscard]] std::size_t search_count() const {
+            return searches.load();
+        }
+    };
+
+    // on a tree of three branches a candidate costs the three branches and no search of the whole tree
+    void extra_on_a_tree_searches_only_branches(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        counting_progress progress;
+        const user_data::extra_result result = user_data::find_extra_thresholds(sharpening_conditions(), game, progress);
+        CHECK(result.is_complete());
+        CHECK(progress.search_count() == 1 + 3 * progress.progress().second);
+    }
+
+    void extra_without_groups_has_no_branches(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        user_data::extra_progress progress;
+        const user_data::extra_result result = user_data::find_extra_thresholds(one_threshold(), game, progress);
+        CHECK(result.get_branch_names().empty());
+        CHECK(progress.branch_names().empty());
+        CHECK(std::ranges::all_of(result.get_found(), [](const user_data::extra_combination& row) { return row.get_branch_defences().empty(); }));
+    }
+
+    // the files setsmith-search --extra-skills wrote on 2026-11-10 for the reference search
+    void test_extra_matches_the_command_line_for_the_reference(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::search_conditions conditions(reference_thresholds, false, true, 3, "", data_structures::exclusions(), 1000, 100);
+        user_data::extra_progress progress;
+        const user_data::extra_result result = user_data::find_extra_thresholds(conditions, game, progress);
+        CHECK(extra_names(result) == std::vector<std::string>({"TerrainDamageHalf", "TerrainDamageNegate"}));
+        CHECK(result.has_base_sets());
+        CHECK(result.is_complete());
+        CHECK((progress.progress() == std::pair<std::size_t, std::size_t>(144, 144)));
+    }
+
+    void test_extra_for_one_threshold(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        user_data::extra_progress progress;
+        const user_data::extra_result result = user_data::find_extra_thresholds(one_threshold(), game, progress);
+        const std::vector<std::string> names = extra_names(result);
+        CHECK(names.size() == 136);
+        CHECK((progress.progress() == std::pair<std::size_t, std::size_t>(145, 145)));
+        for (const std::string unreachable : {"Emboldened", "Fiery Protection", "Frosty Protection", "Metallic Protection", "Recoil Reduction +2", "Reloading Speed +3",
+                                              "Self-Defense", "Stellar Hunter", "Straight & True"}) {
+            CHECK(std::ranges::find(names, unreachable) == names.end());
+        }
+        CHECK(std::ranges::find(names, std::string("Comrade Attack Up")) != names.end());
+        // lower thresholds of the chosen skill are no candidates
+        CHECK(std::ranges::find(names, std::string("Attack Up (Small)")) == names.end());
+        CHECK(std::ranges::find(names, std::string("Attack Up (Medium)")) == names.end());
+        for (const std::string threshold : {"Earplug", "Evade +2"}) {
+            const auto found = std::ranges::find_if(result.get_found(), [&](const user_data::extra_combination& extra) { return extra.get_skills().front() == threshold; });
+            CHECK(found != result.get_found().end());
+            user_data::live_results live(100);
+            const search_logic::search_result sets = user_data::run_search(with_threshold(one_threshold(), threshold), game, live);
+            CHECK(!sets.get_sets().empty());
+            if (found != result.get_found().end() && !sets.get_sets().empty()) {
+                CHECK(found->get_best_defence() == sets.get_sets().front().get_final_defence());
+            }
+        }
+    }
+
+    void test_extra_without_base_sets(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        user_data::live_results live(100);
+        CHECK(user_data::run_search(nothing_to_search(), game, live).get_sets().empty());
+        user_data::extra_progress progress;
+        const user_data::extra_result result = user_data::find_extra_thresholds(nothing_to_search(), game, progress);
+        CHECK(!result.has_base_sets());
+        CHECK(result.get_found().empty());
+        CHECK(result.is_complete());
+        CHECK((progress.progress() == std::pair<std::size_t, std::size_t>(0, 0)));
+    }
+
+    // asks to stop while the fourth candidate is searched
+    class stop_after_three : public user_data::extra_progress {
+    public:
+        std::size_t reachable = 0;
+
+        void candidate_done(std::vector<std::string> combination, std::optional<user_data::extra_combination> found) override {
+            reachable += found.has_value() ? 1 : 0;
+            extra_progress::candidate_done(std::move(combination), std::move(found));
+        }
+
+        void unit_done(std::size_t, std::size_t) override {
+            if (progress().first == 3) {
+                request_stop();
+            }
+        }
+    };
+
+    void stop_during_a_candidate_is_not_counted(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        stop_after_three progress;
+        const user_data::extra_result result = user_data::find_extra_thresholds(one_threshold(), game, progress);
+        CHECK(!result.is_complete());
+        CHECK(progress.progress().first == 3);
+        CHECK(result.get_found().size() == progress.reachable);
+        CHECK(extra_names(result).size() == progress.snapshot().size());
+        user_data::extra_progress stopped;
+        stopped.request_stop();
+        const user_data::extra_result none = user_data::find_extra_thresholds(one_threshold(), game, stopped);
+        CHECK(!none.is_complete());
+        CHECK(none.get_found().empty());
+    }
+
+    // Attack Up (Large) with few pieces: every pair of reachable extra skills is searched once and agrees with the search of the set
+    void combinations_match_every_pair(const std::filesystem::path& file) {
+        const auto started = std::chrono::steady_clock::now();
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::search_conditions conditions({"Attack Up (Large)"}, true, true, 0, "", data_structures::exclusions({}, {}, {}, 1, 4), 0, 100);
+        user_data::extra_progress first_progress;
+        const user_data::extra_result first = user_data::find_extra_thresholds(conditions, game, first_progress);
+        CHECK(first.is_complete() && first.has_base_sets());
+        user_data::combination_book book = user_data::book_for(conditions, game);
+        for (const user_data::extra_combination& found : first.get_found()) {
+            book.record(found.get_skills(), true);
+        }
+        for (const std::vector<std::string>& unreachable : first.get_unreachable()) {
+            book.record(unreachable, false);
+        }
+        CHECK(first.get_found().size() + first.get_unreachable().size() == game.get_data().extra_candidates(conditions.wanted_thresholds()).size());
+        book.finish_first_round();
+        user_data::extra_progress second_progress;
+        const user_data::extra_result second = user_data::find_combinations(conditions, game, book.next_round_for_all(), second_progress);
+        CHECK(second.is_complete());
+        std::map<std::vector<std::string>, const user_data::extra_combination*> found_pairs;
+        for (const user_data::extra_combination& found : second.get_found()) {
+            found_pairs.emplace(found.get_skills(), &found);
+        }
+        std::set<std::vector<std::string>> unreachable_pairs(second.get_unreachable().begin(), second.get_unreachable().end());
+        const std::vector<data_structures::skill_threshold> singles = game.get_data().thresholds_of_names(extra_names(first));
+        const user_data::search_conditions one_set(conditions.wanted_thresholds(), true, true, 0, "", conditions.get_excluded(), 0, 1);
+        std::size_t pairs = 0;
+        for (std::size_t i = 0; i < singles.size(); i++) {
+            for (std::size_t j = i + 1; j < singles.size(); j++) {
+                if (singles.at(i).get_skill_id() == singles.at(j).get_skill_id()) {
+                    continue;
+                }
+                pairs++;
+                const std::vector<std::string> pair = user_data::canonical({singles.at(i).get_name(), singles.at(j).get_name()});
+                user_data::search_conditions wanted = with_threshold(with_threshold(one_set, pair.at(0)), pair.at(1));
+                user_data::live_results live(1);
+                const search_logic::search_result sets = user_data::run_search(wanted, game, live);
+                const auto found = found_pairs.find(pair);
+                CHECK((found != found_pairs.end()) == !sets.get_sets().empty());
+                CHECK((found == found_pairs.end()) == unreachable_pairs.contains(pair));
+                if (found != found_pairs.end() && !sets.get_sets().empty()) {
+                    const data_structures::armor_set& best = sets.get_sets().front();
+                    CHECK(found->second->get_best_defence() == best.get_final_defence());
+                    CHECK(found->second->get_also_on_set() == user_data::canonical(user_data::overview_of(best, wanted.wanted_thresholds()).get_extras()));
+                }
+            }
+        }
+        CHECK(found_pairs.size() + unreachable_pairs.size() == pairs);
+        CHECK(second.get_found().size() + second.get_unreachable().size() == pairs);
+        CHECK(pairs > 0 && !found_pairs.empty() && !unreachable_pairs.empty());
+        const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        std::cout << "combinations_match_every_pair: " << singles.size() << " singles, " << pairs << " pairs, " << found_pairs.size() << " reachable, " << seconds
+                  << " s\n";
+    }
+
+    // Cat Attack Jewel is the only source of Comrade Attack
+    void exclusions_apply_to_the_candidates(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::search_conditions without_jewel = one_threshold(data_structures::exclusions({}, {"Cat Attack Jewel"}, {}, 1, 10));
+        user_data::live_results live(100);
+        CHECK(user_data::run_search(with_threshold(without_jewel, "Comrade Attack Up"), game, live).get_sets().empty());
+        user_data::extra_progress progress;
+        const std::vector<std::string> names = extra_names(user_data::find_extra_thresholds(without_jewel, game, progress));
+        CHECK(std::ranges::find(names, std::string("Comrade Attack Up")) == names.end());
+        CHECK(names.size() == 135);
+    }
+}
+
+namespace {
+    std::string from_hex(const std::string& hex) {
+        std::string out;
+        for (size_t i = 0; i < hex.size(); i += 2) {
+            out.push_back(static_cast<char>(std::stoi(hex.substr(i, 2), nullptr, 16)));
+        }
+        return out;
+    }
+
+    std::string to_hex(const std::string& bytes) {
+        static constexpr char digits[] = "0123456789abcdef";
+        std::string out;
+        for (const unsigned char c : bytes) {
+            out.push_back(digits[c >> 4]);
+            out.push_back(digits[c & 15]);
+        }
+        return out;
+    }
+
+    void aes128_fips197() {
+        const save_game::aes128 c1(from_hex("000102030405060708090a0b0c0d0e0f"));
+        CHECK(to_hex(c1.decrypt_block(from_hex("69c4e0d86a7b0430d8cdb78070b4c55a"))) == "00112233445566778899aabbccddeeff");
+        const save_game::aes128 b(from_hex("2b7e151628aed2a6abf7158809cf4f3c"));
+        CHECK(to_hex(b.decrypt_block(from_hex("3925841d02dc09fbdc118597196a0b32"))) == "3243f6a8885a308d313198a2e0370734");
+    }
+
+    void aes128_cbc_chains() {
+        const std::string block = from_hex("69c4e0d86a7b0430d8cdb78070b4c55a");
+        const std::string plain = save_game::aes128_cbc_decrypt(from_hex("000102030405060708090a0b0c0d0e0f"), block + block);
+        std::string second = from_hex("00112233445566778899aabbccddeeff");
+        for (size_t i = 0; i < 16; i++) {
+            second[i] = static_cast<char>(second[i] ^ block[i]);
+        }
+        CHECK(plain.size() == 32);
+        CHECK(to_hex(plain.substr(0, 16)) == "00112233445566778899aabbccddeeff");
+        CHECK(plain.substr(16) == second);
+    }
+
+    void aes128_rejects_bad_lengths() {
+        CHECK(throws([] { (void) save_game::aes128(std::string(15, 'k')); }));
+        CHECK(throws([] { (void) save_game::aes128_cbc_decrypt(std::string(16, 'k'), std::string(17, 'd')); }));
+        CHECK(throws([] { (void) save_game::aes128(std::string(16, 'k')).decrypt_block(std::string(15, 'd')); }));
+    }
+
+    void sha1_fips180() {
+        CHECK(to_hex(save_game::sha1("")) == "da39a3ee5e6b4b0d3255bfef95601890afd80709");
+        CHECK(to_hex(save_game::sha1("abc")) == "a9993e364706816aba3e25717850c26c9cd0d89d");
+        CHECK(to_hex(save_game::sha1("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")) == "84983e441c3bd26ebaae4aa1f95129e5e54670f1");
+        CHECK(to_hex(save_game::sha1(std::string(1000000, 'a'))) == "34aa973cd4c4daa4f61eeb2bdbad27316534016f");
+    }
+
+    std::optional<save_game::save_error::reason> reason_of(const std::function<void()>& action) {
+        try {
+            action();
+        }
+        catch (const save_game::save_error& error) {
+            return error.get_reason();
+        }
+        return std::nullopt;
+    }
+
+    void write_bytes(const std::filesystem::path& file, const std::string& bytes) {
+        std::ofstream out(file, std::ios::binary);
+        out << bytes;
+    }
+
+    void unlock_reports_reasons(const std::filesystem::path& database) {
+        const user_data::loaded_game game = user_data::loaded_game::load(database);
+        const std::string bytes = save_game_test::made_up_save(save_game_test::sample_hunters(game), game.get_save_cipher());
+        const std::filesystem::path directory = fresh_directory("unlock reasons");
+        std::string changed = bytes;
+        changed.at(changed.size() / 2) = static_cast<char>(changed.at(changed.size() / 2) ^ 1);
+        write_bytes(directory / "changed.BIN", changed);
+        write_bytes(directory / "short.BIN", bytes.substr(0, bytes.size() - 1));
+        write_bytes(directory / "tiny.BIN", bytes.substr(0, 100));
+        const auto unlock_file = [&](const std::string& name) {
+            return reason_of([&] { (void) save_game::unlock(save_game::read_file(directory / name), game.get_save_cipher()); });
+        };
+        CHECK(unlock_file("changed.BIN") == save_game::save_error::reason::damaged);
+        CHECK(unlock_file("short.BIN") == save_game::save_error::reason::not_a_save);
+        CHECK(unlock_file("tiny.BIN") == save_game::save_error::reason::not_a_save);
+        CHECK(reason_of([&] { (void) save_game::read_file(directory / "none.BIN"); }) == save_game::save_error::reason::unreadable);
+        CHECK(reason_of([&] { (void) save_game::read_file(directory); }) == save_game::save_error::reason::unreadable);
+        const save_game::save_error damaged(save_game::save_error::reason::damaged);
+        CHECK(std::string(damaged.what()) == "Damaged save or another game.");
+        CHECK(std::string(save_game::save_error(save_game::save_error::reason::unreadable).what()) == "Cannot read the file.");
+        CHECK(std::string(save_game::save_error(save_game::save_error::reason::not_a_save).what()) == "Not a save file.");
+        CHECK(std::string(save_game::save_error(save_game::save_error::reason::unknown_equipment).what()) == "The save holds equipment the game data does not know.");
+    }
+
+    // a file far larger than a save, the ISO for one, is refused before it is read
+    void read_file_refuses_a_huge_file() {
+        const std::filesystem::path file = fresh_directory("huge save") / "huge.BIN";
+        write_bytes(file, std::string(4 * 1024 * 1024 + 16, '\0'));
+        CHECK(reason_of([&] { (void) save_game::read_file(file); }) == save_game::save_error::reason::not_a_save);
+    }
+
+    // a save locked with made up Japanese keys the other way round than the game unlocks it
+    void unlock_tries_japan_second() {
+        std::string table;
+        for (int i = 0; i < 256; i++) {
+            table += static_cast<char>((i * 5 + 1) & 0xFF);
+        }
+        const user_data::save_cipher_data cipher(table, 0x215F, 0xDFA3, 0x215F, 0xFF8F, 0xDFA3, 0xFFEF, std::string(16, 'J'), "japanese salt 012345", std::string(16, 'W'),
+                                                 "western salt 0123456");
+        // 16 header bytes and 0x142280 bytes of data, SHA1 and seed, just above the shortest save
+        std::string data;
+        for (std::size_t i = 0; i < 0x142280 - 20 - 4; i++) {
+            data += static_cast<char>((i * 31 + i / 7) & 0xFF);
+        }
+        const std::string file = save_game_test::lock_save(data, cipher, true, 0x12345678);
+        // game data with broken constants gives a damaged save, not a division by 0 or an out of range text
+        const user_data::save_cipher_data no_modulus(table, 0x215F, 0xDFA3, 0x215F, 0, 0xDFA3, 0xFFEF, cipher.get_japan_key(), cipher.get_japan_salt(),
+                                                     std::string(16, 'W'), "western salt 0123456");
+        CHECK(reason_of([&] { (void) save_game::unlock(file, no_modulus); }) == save_game::save_error::reason::damaged);
+        const user_data::save_cipher_data short_table(table.substr(0, 100), 0x215F, 0xDFA3, 0x215F, 0xFF8F, 0xDFA3, 0xFFEF, cipher.get_japan_key(),
+                                                      cipher.get_japan_salt(), std::string(16, 'W'), "western salt 0123456");
+        CHECK(reason_of([&] { (void) save_game::unlock(file, short_table); }) == save_game::save_error::reason::damaged);
+        const std::optional<save_game::save_error::reason> refused = reason_of([&] { (void) save_game::unlock(file, cipher); });
+        CHECK(refused == std::nullopt);
+        if (refused) {
+            return;
+        }
+        const save_game::unlocked_save unlocked = save_game::unlock(file, cipher);
+        CHECK(unlocked.get_region() == save_game::region::japan);
+        CHECK(unlocked.get_data() == data);
+        const user_data::save_cipher_data other(table, 0x215F, 0xDFA3, 0x215F, 0xFF8F, 0xDFA3, 0xFFEF, std::string(16, 'K'), "japanese salt 012345", std::string(16, 'W'),
+                                                "western salt 0123456");
+        CHECK(reason_of([&] { (void) save_game::unlock(file, other); }) == save_game::save_error::reason::damaged);
+    }
+
+    // the unlocked data of a save with three empty hunter blocks, to write single fields into
+    class fake_unlocked {
+    public:
+        static constexpr std::array<std::size_t, 3> BLOCKS = {0xB60, 0x6BC60, 0xD6D60};
+        std::string data = std::string(0xD6D60 + 0x6B100, '\0');
+
+        void u8(const int hunter, const std::size_t at, const unsigned value) {
+            data.at(BLOCKS.at(static_cast<std::size_t>(hunter)) + at) = static_cast<char>(value & 0xFF);
+        }
+
+        void u16(const int hunter, const std::size_t at, const unsigned value) {
+            u8(hunter, at, value);
+            u8(hunter, at + 1, value >> 8);
+        }
+
+        // the bit of an item obtained, two of them add a page of 100 to the boxes
+        void obtained(const int hunter, const unsigned item) {
+            const std::size_t at = 0x6AC54 + (item >> 5) * 4 + ((item & 31) >> 3);
+            u8(hunter, at, static_cast<unsigned char>(data.at(BLOCKS.at(static_cast<std::size_t>(hunter)) + at)) | (1u << (item & 7)));
+        }
+
+        void box_item(const int hunter, const std::size_t entry, const unsigned item, const unsigned count) {
+            u16(hunter, 0x3428 + 4 * entry, item);
+            u16(hunter, 0x3428 + 4 * entry + 2, count);
+        }
+
+        void equipment(const int hunter, const std::size_t entry, const unsigned kind, const unsigned id, const unsigned field, const std::array<unsigned, 3>& decorations = {}) {
+            const std::size_t at = 0x548 + 12 * entry;
+            u8(hunter, at, 1);
+            u8(hunter, at + 1, kind);
+            u16(hunter, at + 2, id);
+            u16(hunter, at + 4, field);
+            for (std::size_t i = 0; i < 3; i++) {
+                u16(hunter, at + 6 + 2 * i, decorations.at(i));
+            }
+        }
+
+        [[nodiscard]] save_game::unlocked_save save() const {
+            return {save_game::region::western, data};
+        }
+    };
+
+    void hunter_block_reads_entries() {
+        fake_unlocked save;
+        // the name "A" and e acute, one of the two page items, so the boxes hold 900 entries
+        save.u16(0, 0x4A0, 'A');
+        save.u16(0, 0x4A2, 0x00E9);
+        save.obtained(0, 0x33D);
+        save.box_item(0, 850, 12, 3);
+        save.box_item(1, 850, 12, 3);
+        save.u16(0, 0x43C8 + 4 * 23, 7);
+        save.u16(0, 0x43C8 + 4 * 23 + 2, 2);
+        save.equipment(0, 850, 6, 293, 0x21, {0, 960, 0});
+        const std::vector<save_game::hunter_block> hunters = save_game::hunters_of(save.save());
+        CHECK(hunters.size() == 3);
+        if (hunters.size() != 3) {
+            return;
+        }
+        CHECK(hunters.at(0).get_slot() == 0 && hunters.at(2).get_slot() == 2);
+        CHECK(hunters.at(0).get_name() == "A\xC3\xA9");
+        CHECK(hunters.at(1).get_name().empty());
+        CHECK(hunters.at(0).get_item_box() == (std::vector<std::pair<int, int>>{{12, 3}}));
+        CHECK(hunters.at(0).get_pouch() == (std::vector<std::pair<int, int>>{{7, 2}}));
+        CHECK(hunters.at(0).get_equipment().size() == 1);
+        if (!hunters.at(0).get_equipment().empty()) {
+            const save_game::box_entry& entry = hunters.at(0).get_equipment().at(0);
+            CHECK(entry.get_kind() == 6 && entry.get_id() == 293 && entry.get_field4() == 0x21);
+            CHECK(entry.get_decorations() == std::vector<int>{960});
+        }
+        // without the page item the box has 800 entries and entry 850 is outside
+        CHECK(hunters.at(1).get_item_box().empty());
+        fake_unlocked cut;
+        cut.data.resize(cut.data.size() - 1);
+        CHECK(reason_of([&] { (void) save_game::hunters_of(cut.save()); }) == save_game::save_error::reason::not_a_save);
+    }
+
+    void owned_from_rejects_unknown_piece(const std::filesystem::path& database) {
+        const user_data::loaded_game game = user_data::loaded_game::load(database);
+        fake_unlocked save;
+        save.equipment(0, 0, 1, 60000, 0);
+        const save_game::hunter_block hunter = save_game::hunters_of(save.save()).at(0);
+        CHECK(reason_of([&] { (void) save_game::owned_from(hunter, game); }) == save_game::save_error::reason::unknown_equipment);
+        fake_unlocked weapon;
+        weapon.equipment(0, 0, 5, 60000, 0);
+        CHECK(reason_of([&] { (void) save_game::owned_from(save_game::hunters_of(weapon.save()).at(0), game); }) == save_game::save_error::reason::unknown_equipment);
+        fake_unlocked kind;
+        kind.equipment(0, 0, 7, 1, 0);
+        CHECK(reason_of([&] { (void) save_game::owned_from(save_game::hunters_of(kind.save()).at(0), game); }) == save_game::save_error::reason::unknown_equipment);
+    }
+
+    bool same_hunter(const save_game::hunter_block& left, const save_game::hunter_block& right) {
+        const auto entry_fields = [](const save_game::box_entry& entry) {
+            return std::make_tuple(entry.get_kind(), entry.get_id(), entry.get_field4(), entry.get_decorations());
+        };
+        return left.get_slot() == right.get_slot() && left.get_name() == right.get_name() && left.get_item_box() == right.get_item_box() &&
+               left.get_pouch() == right.get_pouch() && std::ranges::equal(left.get_equipment(), right.get_equipment(), {}, entry_fields, entry_fields);
+    }
+
+    // the made up save unlocks to its hunters, and the owned lists name what they hold
+    void made_up_save_round_trips(const std::filesystem::path& database) {
+        const user_data::loaded_game game = user_data::loaded_game::load(database);
+        const std::vector<save_game::hunter_block> sample = save_game_test::sample_hunters(game);
+        const std::string file = save_game_test::made_up_save(sample, game.get_save_cipher());
+        const std::optional<save_game::save_error::reason> refused = reason_of([&] { (void) save_game::unlock(file, game.get_save_cipher()); });
+        CHECK(refused == std::nullopt);
+        if (refused) {
+            return;
+        }
+        const save_game::unlocked_save unlocked = save_game::unlock(file, game.get_save_cipher());
+        CHECK(unlocked.get_region() == save_game::region::western);
+        const std::vector<save_game::hunter_block> hunters = save_game::hunters_of(unlocked);
+        CHECK(sample.size() == 3 && hunters.size() == 3);
+        if (sample.size() != 3 || hunters.size() != 3) {
+            return;
+        }
+        for (std::size_t slot = 0; slot < 3; slot++) {
+            CHECK(same_hunter(hunters.at(slot), sample.at(slot)));
+        }
+        CHECK(std::ranges::any_of(hunters.at(0).get_name(), [](const char c) { return static_cast<unsigned char>(c) >= 0x80; }));
+        CHECK(!hunters.at(1).get_name().empty() && hunters.at(2).get_name().empty());
+
+        // the first hunter has a material in the pouch only
+        const user_data::owned_list first = save_game::owned_from(hunters.at(0), game);
+        CHECK(first.get_materials().size() == 1 && first.get_armor().empty() && first.get_weapons().empty() && first.get_decorations().empty());
+
+        // the second has a piece of each type, a decoration in the box and on a piece, a material in the box and the pouch, the first weapon of each class
+        const user_data::owned_list second = save_game::owned_from(hunters.at(1), game);
+        std::set<int> types;
+        for (const user_data::owned_armor& piece : second.get_armor()) {
+            types.insert(piece.get_type());
+            CHECK(piece.get_level() == 0);
+        }
+        CHECK(second.get_armor().size() == 5 && types == (std::set<int>{1, 2, 3, 4, 5}));
+        CHECK(hunters.at(1).get_item_box().size() == 2 && hunters.at(1).get_pouch().size() == 1);
+        if (hunters.at(1).get_item_box().size() != 2 || hunters.at(1).get_pouch().size() != 1) {
+            return;
+        }
+        const auto [material, in_box] = hunters.at(1).get_item_box().at(0);
+        const auto [decoration, decorations_in_box] = hunters.at(1).get_item_box().at(1);
+        CHECK(second.get_materials().size() == 1 && second.get_materials().at(0).get_name() == game.item_name(material) &&
+              second.get_materials().at(0).get_count() == in_box + hunters.at(1).get_pouch().at(0).second);
+        CHECK(second.get_decorations().size() == 1 && second.get_decorations().at(0).get_name() == game.item_name(decoration) &&
+              second.get_decorations().at(0).get_in_box() == decorations_in_box && second.get_decorations().at(0).get_attached() == 1);
+        std::set<data_structures::weapon_class> classes;
+        for (const data_structures::weapon& weapon : game.get_weapons().get_weapons()) {
+            if (game.weapon_game_index(weapon.get_id())) {
+                classes.insert(weapon.get_class());
+            }
+        }
+        CHECK(second.get_weapons().size() == classes.size() && classes.size() == 11);
+        // the first light bowgun at stage 1 with a long barrel
+        const auto barrel = std::ranges::count_if(second.get_weapons(), [](const user_data::owned_weapon& weapon) {
+            return weapon.get_bowgun() && weapon.get_bowgun()->get_stage() == 1 && weapon.get_bowgun()->has(data_structures::bowgun_attachment::long_barrel);
+        });
+        CHECK(barrel == 1);
+
+        const user_data::owned_list third = save_game::owned_from(hunters.at(2), game);
+        CHECK(third.get_armor().empty() && third.get_weapons().empty() && third.get_materials().empty() && third.get_decorations().empty());
+    }
+
+    void bowgun_state_from_field() {
+        using data_structures::bowgun_attachment;
+        using data_structures::weapon_class;
+        const data_structures::bowgun_state light = save_game::bowgun_state_of(0x21, weapon_class::light_bowgun);
+        CHECK(light.get_stage() == 1 && light.get_attachments() == std::set<bowgun_attachment>{bowgun_attachment::long_barrel});
+        const data_structures::bowgun_state scoped = save_game::bowgun_state_of(0x54, weapon_class::light_bowgun);
+        CHECK(scoped.get_stage() == 4 && scoped.get_attachments() == (std::set<bowgun_attachment>{bowgun_attachment::zoom_scope, bowgun_attachment::silencer}));
+        const data_structures::bowgun_state heavy = save_game::bowgun_state_of(0x21, weapon_class::heavy_bowgun);
+        CHECK(heavy.get_stage() == 1 && heavy.get_attachments() == std::set<bowgun_attachment>{bowgun_attachment::power_barrel});
+        const data_structures::bowgun_state shield = save_game::bowgun_state_of(0xC2, weapon_class::heavy_bowgun);
+        CHECK(shield.get_stage() == 2 && shield.get_attachments() == (std::set<bowgun_attachment>{bowgun_attachment::zoom_scope, bowgun_attachment::shield}));
+        // stage 5 and the silencer with the long barrel are no state of the game
+        CHECK(reason_of([] { (void) save_game::bowgun_state_of(0x05, weapon_class::light_bowgun); }) == save_game::save_error::reason::damaged);
+        CHECK(reason_of([] { (void) save_game::bowgun_state_of(0x31, weapon_class::light_bowgun); }) == save_game::save_error::reason::damaged);
+    }
+
+    void save_cipher_from_iso(const std::filesystem::path& iso_path) {
+        const iso::iso_image image(iso_path);
+        const game::save_cipher cipher = game::read_save_cipher(image.file("/PSP_GAME/SYSDIR/EBOOT.BIN"), image.file("/FUC/PRELOAD.BIN"));
+        for (const game::region_keys* keys : {&cipher.japan, &cipher.western}) {
+            CHECK(keys->psp_key.size() == 16);
+            CHECK(keys->salt.size() == 20);
+            CHECK(std::ranges::all_of(keys->salt, [](const char c) { return c >= 0x20 && c < 0x7F; }));
+        }
+        CHECK(cipher.japan.psp_key != cipher.western.psp_key);
+        std::set<char> table(cipher.decode_table.begin(), cipher.decode_table.end());
+        CHECK(cipher.decode_table.size() == 256 && table.size() == 256);
+        CHECK(cipher.seed_default_low == 0x215F && cipher.seed_default_high == 0xDFA3);
+        CHECK(cipher.multiplier_low == 0x215F && cipher.multiplier_high == 0xDFA3);
+        CHECK(cipher.modulus_low == 0xFF8F && cipher.modulus_high == 0xFFEF);
+    }
+}
+
+// removes the files of the run and reports, 1 when a check failed
+int finish() {
+    std::filesystem::remove_all(run_directory);
+    std::cout << checks - failures << "/" << checks << " checks passed\n";
+    if (failures > 0) {
+        std::cerr << failures << " check(s) failed\n";
+        return 1;
+    }
+    return 0;
+}
+
+// ctest reads this exit code as a skipped test
+constexpr int SKIPPED = 77;
+
+// the checks against the game data and the ISO, the ctest entry mhfu_app_game_tests
+int game_part() {
+    const char* database = std::getenv(common::database_location::variable().c_str());
+    const char* iso_path = std::getenv("SETSMITH_ISO");
+    if (database == nullptr || *database == '\0' || !std::filesystem::is_regular_file(database) || iso_path == nullptr || *iso_path == '\0' ||
+        !std::filesystem::is_regular_file(iso_path)) {
+        std::cout << "SKIPPED: the checks against the game data need SETSMITH_ISO and the game data ctest builds from it\n";
+        return SKIPPED;
+    }
+    {
+        RUN(test_reference_search_round_trip, database);
+        RUN(branches_are_named_by_their_groups, database);
+        RUN(test_inspect_real_game_data, database);
+        RUN(run_search_matches_the_command_line, database);
+        RUN(nothing_to_search_is_complete, database);
+        RUN(choices_cover_the_game, database);
+        RUN(skill_groups_cover_the_game, database);
+        RUN(set_cost_of_the_sketch, database);
+        RUN(goal_of_the_sketch_round_trip, database);
+        RUN(resolve_goal_reports_a_missing_weapon, database);
+        RUN(bowgun_refit_on_real_data, database);
+        RUN(knockout_tree_on_real_data, database);
+        RUN(every_weapon_tree_lays_out, database);
+        RUN(every_reference_set_is_placed, database);
+        RUN(default_excluded_pieces_are_the_training_piercings, database);
+        RUN(placement_leaves_the_searchers_free_slots, database);
+        RUN(placement_stays_far_below_its_step_bound, database);
+        RUN(test_extra_matches_the_command_line_for_the_reference, database);
+        RUN(test_extra_for_one_threshold, database);
+        RUN(test_extra_without_base_sets, database);
+        RUN(stop_during_a_candidate_is_not_counted, database);
+        RUN(exclusions_apply_to_the_candidates, database);
+        RUN(live_results_hear_many_branches, database);
+        RUN(extra_on_a_tree_reports_branches, database);
+        RUN(extra_candidate_from_a_group_is_offered, database);
+        RUN(extra_on_a_tree_searches_only_branches, database);
+        RUN(game_data_has_icons, database);
+        RUN(game_data_schema_6, database);
+        RUN(loaded_game_has_icons_and_colours, database);
+        RUN(loaded_game_has_save_data, database);
+        RUN(loaded_game_has_game_order, database);
+        RUN(decorations_have_game_colours, database);
+        RUN(extra_without_groups_has_no_branches, database);
+        RUN(combinations_match_every_pair, database);
+        RUN(owned_from_rejects_unknown_piece, database);
+        RUN(made_up_save_round_trips, database);
+    }
+
+    RUN(save_cipher_from_iso, iso_path);
+    RUN(unlock_reports_reasons, database);
+
+    return finish();
+}
+
+int main(const int argc, char** argv) {
+    if (argc > 1 && std::string_view(argv[1]) == "--game") {
+        return game_part();
+    }
+    RUN(run_one_reports_an_exception_and_goes_on);
+    RUN(run_counts_a_thrown_test_as_one_failure);
+    RUN(aes128_fips197);
+    RUN(aes128_cbc_chains);
+    RUN(aes128_rejects_bad_lengths);
+    RUN(sha1_fips180);
+    RUN(unlock_tries_japan_second);
+    RUN(read_file_refuses_a_huge_file);
+    RUN(hunter_block_reads_entries);
+    RUN(bowgun_state_from_field);
+    RUN(import_errors_have_reasons);
+    RUN(text_of_import_does_not_ask_again);
+    RUN(text_of_maps_codes);
+    RUN(limits_line_names_own_limits);
+    RUN(progress_line_texts);
+    RUN(made_up_game_loads);
+    RUN(made_up_game_has_one_set_per_skill);
+    RUN(test_save_and_load_keep_everything);
+    RUN(test_list_and_remove);
+    RUN(test_summary_has_conditions_and_count);
+    RUN(test_hunter_text_is_the_second_part);
+    RUN(test_rename_search);
+    RUN(test_user_file_versions);
+    RUN(test_records_refuse_a_newer_file);
+    RUN(test_saved_search_keeps_its_name);
+    RUN(test_same_name_keeps_both);
+    RUN(test_suggested_name_lists_the_thresholds);
+    RUN(test_version_1_file_is_upgraded);
+    RUN(test_version_1_name_follows_positions_after_analyze);
+    RUN(test_current_search_round_trip);
+    RUN(test_current_search_is_not_listed);
+    RUN(test_version_2_file_upgrades_to_3);
+    RUN(test_tree_round_trip);
+    RUN(test_version_3_file_upgrades_to_4);
+    RUN(version_4_file_upgrades_to_5);
+    RUN(version_5_file_upgrades_to_6);
+    RUN(goal_round_trip_keeps_everything);
+    RUN(goals_are_newest_first);
+    RUN(goal_edits_write_one_row);
+    RUN(remove_goal_removes_its_rows);
+    RUN(same_set_tells_plate_apart);
+    RUN(owned_round_trip);
+    RUN(replace_owned_overwrites_edits);
+    RUN(restore_owned_without_source_forgets_it);
+    RUN(owned_edits_are_written_at_once);
+    RUN(live_results_keeps_only_the_best);
+    RUN(live_results_reports_progress_and_stop);
+    RUN(listeners_share_the_stop);
+    RUN(material_names_come_from_recipes);
+    RUN(overview_names_penalties_and_extras);
+    RUN(weapon_paths_in_order);
+    RUN(weapon_paths_start_at_owned);
+    RUN(weapon_path_labels);
+    RUN(cost_of_unknown_piece_is_a_gap);
+    RUN(cost_of_unknown_decoration_is_a_gap);
+    RUN(cost_of_unknown_weapon_is_a_gap);
+    RUN(cost_of_bowgun_with_foreign_attachment_is_a_gap);
+    RUN(cost_of_piece_below_level_zero_is_a_gap);
+    RUN(cost_tables_know_their_ids);
+    RUN(cheapest_way_is_chosen);
+    RUN(owned_piece_costs_nothing_but_upgrades);
+    RUN(owned_piece_above_the_top_needs_no_upgrade);
+    RUN(decorations_count_box_and_attached);
+    RUN(materials_add_up_with_have);
+    RUN(upgrade_sums_every_piece);
+    RUN(piece_without_way_is_unknown);
+    RUN(decoration_without_price_is_unknown);
+    RUN(named_choices_round_trip);
+    RUN(choices_of_drops_what_is_missing);
+    RUN(goal_name_from_skills);
+    RUN(progress_counts_the_goal);
+    RUN(player_choice_wins);
+    RUN(choice_survives_owning);
+    RUN(no_weapon_no_weapon_row);
+    RUN(owned_weapon_wins_a_tie);
+    RUN(bowgun_refit_counts_in_upgrade);
+    RUN(owned_bowgun_upgrades_from_its_state);
+    RUN(bowgun_target_is_the_players);
+    RUN(bowgun_target_below_owned_falls_back);
+    RUN(without_weapon_forgets_way_and_target);
+    RUN(no_refit_for_other_weapons);
+    RUN(layout_of_merging_chains);
+    RUN(layout_of_uneven_chains);
+    RUN(layout_of_a_lone_weapon);
+    RUN(swap_list_by_kind_and_slots);
+    RUN(path_from_takes_the_first_chain);
+    RUN(placement_fills_the_big_slots_first_when_needed);
+    RUN(free_slots_by_size);
+    RUN(session_starts_idle);
+    RUN(import_blocks_and_defers_close);
+    RUN(complete_search_can_be_saved_once);
+    RUN(stopped_or_failed_search_cannot_be_saved);
+    RUN(failed_search_keeps_live_sets);
+    RUN(extra_run_keeps_can_save);
+    RUN(first_round_finishes_only_complete_with_base_sets);
+    RUN(failed_round_still_records);
+    RUN(round_for_all_waits);
+    RUN(branches_told_once_per_run);
+    RUN(opened_form_is_remembered);
+    RUN(placement_gives_up_when_the_jewels_do_not_fit);
+    RUN(placement_gives_up_on_free_slots_out_of_reach);
+    RUN(plate_jewels_stay_in_the_plate);
+    RUN(torso_inc_counts_each_jewel_once);
+    RUN(test_names_survive_new_ids);
+    RUN(test_saved_decorations_follow_the_names);
+    RUN(test_missing_names_are_reported);
+    RUN(conditions_keep_the_tree);
+    RUN(resolve_reports_a_missing_leaf_of_a_group);
+    RUN(test_inspect_states);
+    RUN(threshold_choice_keeps_the_highest);
+    RUN(threshold_choice_blocks_the_lower);
+    RUN(enabled_part_drops_what_is_off);
+    RUN(invalid_groups_skip_disabled_parts);
+    RUN(condition_text_names_groups);
+    RUN(highest_holds_within_one_group);
+    RUN(edits_follow_the_path);
+    RUN(edits_refuse_the_root);
+    RUN(edits_refuse_a_missing_path);
+    RUN(with_leaf_keeps_one_name);
+    RUN(book_needs_a_finished_first_round);
+    RUN(book_pairs_only_reachable_singles_of_other_skills);
+    RUN(book_skips_what_is_known);
+    RUN(book_for_all_uses_the_largest_and_no_twins);
+    RUN(book_for_all_finishes_a_stopped_round);
+    RUN(book_for_all_follows_a_row_round);
+    RUN(skill_groups_keep_their_order);
+    RUN(thresholds_fall_into_their_groups);
+
+    return finish();
+}

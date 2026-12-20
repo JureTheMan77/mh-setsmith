@@ -1,0 +1,179 @@
+# the window program, built only when CMake finds Qt 6 Widgets
+set(CMAKE_AUTOMOC ON)
+
+# everything but the entry point, so that the tests drive the same window
+add_library(setsmith_window STATIC
+        app_files.cpp
+        app_files.h
+        background_run.h
+        bowgun_attachment_boxes.cpp
+        bowgun_attachment_boxes.h
+        checked_list.cpp
+        checked_list.h
+        colour_refresh.cpp
+        colour_refresh.h
+        condition_diagram.cpp
+        group_label.cpp
+        group_label.h
+        condition_diagram.h
+        contrast_style.cpp
+        contrast_style.h
+        count_box.cpp
+        count_box.h
+        details_text.cpp
+        details_text.h
+        elided_label.cpp
+        elided_label.h
+        diagram_layout.cpp
+        diagram_layout.h
+        diagram_place.h
+        empty_state.cpp
+        empty_state.h
+        flow_layout.cpp
+        flow_layout.h
+        history_button.cpp
+        history_button.h
+        history_buttons.cpp
+        history_buttons.h
+        history_direction.h
+        icons.cpp
+        game_icons.cpp
+        slot_row.cpp
+        icons.h
+        game_icons.h
+        skills_state.h
+        slot_row.h
+        snapshot_command.h
+        tinted_label.cpp
+        tinted_label.h
+        import_runner.cpp
+        import_runner.h
+        main_window.cpp
+        main_window.h
+        notice_bar.cpp
+        notice_bar.h
+        notice_colours.cpp
+        notice_colours.h
+        notice_kind.h
+        program_icon.cpp
+        program_icon.h
+        reason_line.cpp
+        reason_line.h
+        recolourable.h
+        name_picker.cpp
+        name_picker.h
+        weapon_section.cpp
+        weapon_section.h
+        weapon_tree_view.cpp
+        weapon_tree_view.h
+        exclusion_kind.h
+        exclusion_list.cpp
+        exclusion_list.h
+        exclusion_picker.cpp
+        exclusion_picker.h
+        extra_row.cpp
+        extra_row.h
+        extra_runner.cpp
+        extra_runner.h
+        extra_skills_page.cpp
+        extra_skills_page.h
+        leave_out_page.cpp
+        leave_out_page.h
+        owned_delegate.cpp
+        owned_delegate.h
+        owned_item.h
+        owned_kind.h
+        owned_list_view.cpp
+        owned_list_view.h
+        owned_model.cpp
+        owned_model.h
+        card_colours.cpp
+        card_column.cpp
+        card_column.h
+        card_colours.h
+        card_parts.cpp
+        card_parts.h
+        card_set.h
+        cost_section.cpp
+        cost_section.h
+        cost_table.cpp
+        cost_table.h
+        cost_text.cpp
+        cost_text.h
+        fitted_scroll_area.cpp
+        fitted_scroll_area.h
+        material_item.cpp
+        material_item.h
+        owned_page.cpp
+        owned_page.h
+        owned_state.cpp
+        owned_state.h
+        goal_state.cpp
+        goal_state.h
+        saved_search_state.cpp
+        saved_search_state.h
+        saved_searches_page.cpp
+        saved_searches_page.h
+        saved_page.cpp
+        saved_page.h
+        saved_sets_page.cpp
+        saved_sets_page.h
+        rarity_colors.cpp
+        ratio_label.cpp
+        rarity_colors.h
+        ratio_label.h
+        results_view.cpp
+        results_view.h
+        search_card.cpp
+        search_card.h
+        search_form.cpp
+        search_form.h
+        search_runner.cpp
+        search_runner.h
+        set_card.cpp
+        set_card.h
+        set_body.cpp
+        set_body.h
+        missing_body.cpp
+        missing_body.h
+        missing_parts.cpp
+        missing_parts.h
+        goal_name_row.cpp
+        goal_name_row.h
+        found_card.cpp
+        found_card.h
+        missing_card.cpp
+        missing_card.h
+        goal_card.cpp
+        goal_card.h)
+target_include_directories(setsmith_window PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# the window code writes Q_SIGNALS, Q_SLOTS and Q_EMIT, the plain names stay free for other code
+target_compile_definitions(setsmith_window PUBLIC QT_NO_KEYWORDS)
+target_compile_options(setsmith_window PRIVATE -Wall -Wextra)
+target_compile_features(setsmith_window PUBLIC cxx_std_26)
+# only import_runner.cpp runs the importer
+target_link_libraries(setsmith_window PUBLIC mhfu_app Qt6::Widgets Qt6::Concurrent PRIVATE mhfu_import)
+
+add_executable(setsmith main.cpp)
+target_compile_options(setsmith PRIVATE -Wall -Wextra)
+target_link_libraries(setsmith PRIVATE setsmith_window)
+
+# the window tests without game data
+add_executable(setsmith_gui_tests tests/gui_tests.cpp tests/test_support.h)
+target_compile_options(setsmith_gui_tests PRIVATE -Wall -Wextra)
+target_link_libraries(setsmith_gui_tests PRIVATE setsmith_window mhfu_test_support Qt6::Test)
+add_test(NAME setsmith_gui_tests COMMAND setsmith_gui_tests)
+set_tests_properties(setsmith_gui_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen ENVIRONMENT_MODIFICATION SETSMITH_DB=unset:)
+
+# the window tests on the game data ctest builds from the ISO, skipped with 77 without it
+add_executable(setsmith_gui_game_tests tests/gui_game_tests.cpp tests/test_support.h)
+target_compile_options(setsmith_gui_game_tests PRIVATE -Wall -Wextra)
+target_link_libraries(setsmith_gui_game_tests PRIVATE setsmith_window mhfu_test_support Qt6::Test)
+add_test(NAME setsmith_gui_game_tests COMMAND setsmith_gui_game_tests)
+set_tests_properties(setsmith_gui_game_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SETSMITH_DB=${GAME_DATA_FOR_TESTS}" FIXTURES_REQUIRED game_data
+                     SKIP_RETURN_CODE 77)
+
+# pictures to look at, run by hand with SETSMITH_DB and SETSMITH_PICTURES, not a ctest entry
+add_executable(setsmith_pictures tests/pictures.cpp tests/test_support.h)
+target_compile_options(setsmith_pictures PRIVATE -Wall -Wextra)
+target_link_libraries(setsmith_pictures PRIVATE setsmith_window mhfu_test_support Qt6::Test)

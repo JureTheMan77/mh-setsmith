@@ -1,0 +1,30 @@
+# Builds the game data for the tests from the ISO in SETSMITH_ISO, cmake -DPROGRAM=<setsmith-import> -DOUT=<file> -P import_game_data.cmake
+# Without an ISO the file is removed, so the tests that need it report themselves as skipped.
+# A real ISO the import fails on stops the run, so a broken importer cannot pass as skipped tests.
+file(REMOVE "${OUT}")
+set(iso "$ENV{SETSMITH_ISO}")
+if(iso STREQUAL "")
+    message("SETSMITH_ISO is not set, the tests that need the game data are skipped")
+    return()
+endif()
+# ctest runs this in the build folder, a relative path is meant from where ctest started
+if(NOT IS_ABSOLUTE "${iso}" AND NOT "$ENV{PWD}" STREQUAL "")
+    set(iso "$ENV{PWD}/${iso}")
+endif()
+if(IS_DIRECTORY "${iso}" OR NOT EXISTS "${iso}")
+    message("SETSMITH_ISO=$ENV{SETSMITH_ISO} names no file (${iso}), the tests that need the game data are skipped")
+    return()
+endif()
+# an ISO 9660 image has its first volume descriptor at sector 16, "CD001" after the type byte
+file(READ "${iso}" magic OFFSET 32769 LIMIT 5 HEX)
+if(NOT magic STREQUAL "4344303031")
+    message("SETSMITH_ISO=$ENV{SETSMITH_ISO} is no ISO image, the tests that need the game data are skipped")
+    return()
+endif()
+get_filename_component(folder "${OUT}" DIRECTORY)
+file(MAKE_DIRECTORY "${folder}")
+execute_process(COMMAND "${PROGRAM}" "--iso=${iso}" "--db=${OUT}" RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+if(NOT result EQUAL 0)
+    message(FATAL_ERROR "the import of ${iso} failed with ${result}\n${output}${error}")
+endif()
+message("game data for the tests: ${OUT}")

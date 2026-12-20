@@ -1,0 +1,17 @@
+# setsmith-search ends with 1 and names the skill when both signs of one skill are chosen, cmake -DPROGRAM=<setsmith-search> -P both_signs.cmake
+if("$ENV{SETSMITH_DB}" STREQUAL "" OR NOT EXISTS "$ENV{SETSMITH_DB}")
+    message("SKIPPED: both_signs needs the game data, set SETSMITH_DB to the file setsmith-import writes")
+    return()
+endif()
+execute_process(COMMAND "${PROGRAM}" "--desired-skill-thresholds=Health +20,Health -10" --threads=1 RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+if(NOT result EQUAL 1)
+    message(FATAL_ERROR "exit ${result}, expected 1\n${output}${error}")
+endif()
+if(NOT error MATCHES "Both a positive and a negative threshold of:\n  Health\n")
+    message(FATAL_ERROR "no list of the skills\n${error}")
+endif()
+# the core throws the same message, main checks before it prints the description of the run
+if(output MATCHES "database ")
+    message(FATAL_ERROR "the run was described before the check\n${output}")
+endif()
+message("exit 1\n${error}")

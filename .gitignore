@@ -1,0 +1,18 @@
+# build
+cmake-build-*/
+build/
+*.o
+
+# output of the programs
+solutions.txt
+*.sqlite3
+*.sqlite3.new
+*.sqlite3-journal
+*.sqlite3.new-journal
+extra/
+
+# IDE
+.idea/
+
+# the game itself, never in the repository
+*.iso

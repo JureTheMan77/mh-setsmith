@@ -1,0 +1,160 @@
+# what the window program needs and can be checked without a window
+add_library(mhfu_app STATIC
+        game_data_status/game_data_state.h
+        game_data_status/game_data_summary.h
+        game_data_status/inspect.cpp
+        game_data_status/inspect.h
+        notices/limits_line.cpp
+        notices/limits_line.h
+        notices/progress_line.cpp
+        notices/progress_line.h
+        notices/notice_subject.h
+        notices/notice_text.h
+        notices/text_of.cpp
+        notices/text_of.h
+        save_game/aes128.cpp
+        save_game/aes128.h
+        save_game/box_entry.h
+        save_game/hunter_block.cpp
+        save_game/hunter_block.h
+        save_game/owned_from_save.cpp
+        save_game/owned_from_save.h
+        save_game/psp_keys.h
+        save_game/save_error.h
+        save_game/save_unlock.cpp
+        save_game/save_unlock.h
+        save_game/sha1.cpp
+        save_game/sha1.h
+        save_game/unlocked_save.h
+        search_session/combination_book.cpp
+        search_session/bowgun_upgrade.h
+        search_session/cost_option.h
+        search_session/cost_row.h
+        search_session/material_need.h
+        search_session/cost_gap.h
+        search_session/set_cost.h
+        search_session/set_costing.cpp
+        search_session/set_costing.h
+        search_session/weapon_choice.cpp
+        search_session/weapon_choice.h
+        search_session/weapon_tree_layout.cpp
+        search_session/weapon_tree_layout.h
+        search_session/weapon_tree_node.h
+        search_session/combination_book.h
+        search_session/decoration_placement.cpp
+        search_session/decoration_placement.h
+        search_session/extra_combination.h
+        search_session/extra_progress.cpp
+        search_session/extra_progress.h
+        search_session/extra_result.h
+        search_session/find_extra.cpp
+        search_session/find_extra.h
+        search_session/form_choices.cpp
+        search_session/goal_progress.cpp
+        search_session/goal_progress.h
+        search_session/form_choices.h
+        search_session/live_results.cpp
+        search_session/live_results.h
+        search_session/loaded_game.cpp
+        search_session/loaded_game.h
+        search_session/material_entry.h
+        search_session/name_group.h
+        search_session/run_search.cpp
+        search_session/run_search.h
+        search_session/save_cipher_data.h
+        search_session/search_session.cpp
+        search_session/search_session.h
+        search_session/set_overview.cpp
+        search_session/set_overview.h
+        search_session/skill_group.h
+        search_session/skill_groups.cpp
+        search_session/skill_groups.h
+        search_session/stoppable_listener.cpp
+        search_session/stoppable_listener.h
+        user_data/condition_edit.cpp
+        user_data/condition_edit.h
+        user_data/condition_group.h
+        user_data/condition_leaf.h
+        user_data/condition_tree.cpp
+        user_data/condition_tree.h
+        user_data/conversion.cpp
+        user_data/conversion.h
+        user_data/cost_choices.cpp
+        user_data/cost_choices.h
+        user_data/cost_row_kind.h
+        user_data/cost_way.h
+        user_data/goal_content.cpp
+        user_data/goal_conversion.cpp
+        user_data/goal_conversion.h
+        user_data/goal_content.h
+        user_data/goal_records.cpp
+        user_data/goal_records.h
+        user_data/goal_set.h
+        user_data/missing_name.h
+        user_data/named_choices.cpp
+        user_data/named_choices.h
+        user_data/named_piece_way.h
+        user_data/named_row_way.h
+        user_data/named_weapon_path.h
+        user_data/resolved_goal.h
+        user_data/resolved_search.h
+        user_data/current_search.cpp
+        user_data/current_search.h
+        user_data/save_source.h
+        user_data/newer_file_error.h
+        user_data/owned_armor.h
+        user_data/owned_decoration.h
+        user_data/owned_list.h
+        user_data/owned_material.h
+        user_data/owned_records.cpp
+        user_data/owned_records.h
+        user_data/owned_weapon.h
+        user_data/saved_search.h
+        user_data/saved_searches.cpp
+        user_data/saved_searches.h
+        user_data/saved_set.h
+        user_data/search_conditions.cpp
+        user_data/search_conditions.h
+        user_data/search_summary.h
+        user_data/store_rows.cpp
+        user_data/store_rows.h
+        user_data/user_file.cpp
+        user_data/user_file.h
+        user_data/threshold_choice.cpp
+        user_data/threshold_choice.h
+        user_data/weapon_path.h
+        user_data/weapon_paths.cpp
+        user_data/weapon_paths.h)
+target_include_directories(mhfu_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(mhfu_app PRIVATE -Wall -Wextra)
+# only notices/text_of.cpp reads the error types of the ISO and of SQLite
+target_link_libraries(mhfu_app PUBLIC mhfu_core PRIVATE mhfu_import SQLite3::SQLite3)
+target_compile_features(mhfu_app PUBLIC cxx_std_26)
+
+# a made up save, ISO and game for the tests of the app and the window
+add_library(mhfu_test_support STATIC
+        tests/support/made_up_game.cpp
+        tests/support/made_up_game.h
+        tests/support/made_up_iso.cpp
+        tests/support/made_up_iso.h
+        tests/support/made_up_save.cpp
+        tests/support/made_up_save.h)
+target_include_directories(mhfu_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+target_compile_options(mhfu_test_support PRIVATE -Wall -Wextra)
+target_link_libraries(mhfu_test_support PUBLIC mhfu_app PRIVATE mhfu_import)
+target_compile_features(mhfu_test_support PUBLIC cxx_std_26)
+
+# a real save against what fucl read from it, run by hand, not a ctest entry
+add_executable(mhfu_save_check tests/save_check.cpp)
+target_compile_options(mhfu_save_check PRIVATE -Wall -Wextra)
+target_link_libraries(mhfu_save_check PRIVATE mhfu_app)
+
+add_executable(mhfu_app_tests tests/app_tests.cpp)
+target_compile_options(mhfu_app_tests PRIVATE -Wall -Wextra)
+target_link_libraries(mhfu_app_tests PRIVATE mhfu_app mhfu_test_support mhfu_import SQLite3::SQLite3)
+# the test writes a file of the first version from its schema
+target_compile_definitions(mhfu_app_tests PRIVATE MHFU_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME mhfu_app_tests COMMAND mhfu_app_tests)
+# the checks against the game data, skipped with 77 when there is no ISO
+add_test(NAME mhfu_app_game_tests COMMAND mhfu_app_tests --game)
+set_tests_properties(mhfu_app_game_tests PROPERTIES FIXTURES_REQUIRED game_data ENVIRONMENT SETSMITH_DB=${GAME_DATA_FOR_TESTS} SKIP_RETURN_CODE 77)

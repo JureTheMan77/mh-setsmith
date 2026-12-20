@@ -1,0 +1,50 @@
+//
+// What one hunter of a save has, each list sorted by name.
+//
+
+#ifndef MHFU_APP_OWNED_LIST_H
+#define MHFU_APP_OWNED_LIST_H
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "owned_armor.h"
+#include "owned_decoration.h"
+#include "owned_material.h"
+#include "owned_weapon.h"
+
+namespace user_data {
+    class owned_list {
+    private:
+        //// these fields cannot be changed
+        std::vector<owned_material> materials;
+        std::vector<owned_decoration> decorations;
+        std::vector<owned_armor> armor;
+        std::vector<owned_weapon> weapons;
+        ////
+
+    public:
+        owned_list(std::vector<owned_material> materials, std::vector<owned_decoration> decorations, std::vector<owned_armor> armor, std::vector<owned_weapon> weapons)
+            : materials(std::move(materials)), decorations(std::move(decorations)), armor(std::move(armor)), weapons(std::move(weapons)) {
+        }
+
+        [[nodiscard]] const std::vector<owned_material>& get_materials() const {
+            return materials;
+        }
+
+        [[nodiscard]] const std::vector<owned_decoration>& get_decorations() const {
+            return decorations;
+        }
+
+        [[nodiscard]] const std::vector<owned_armor>& get_armor() const {
+            return armor;
+        }
+
+        [[nodiscard]] const std::vector<owned_weapon>& get_weapons() const {
+            return weapons;
+        }
+    };
+} // user_data
+
+#endif //MHFU_APP_OWNED_LIST_H

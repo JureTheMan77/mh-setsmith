@@ -1,0 +1,332 @@
+-- The whole structure of the mhfu database, in the order the tables have to be created.
+--
+-- This file is the source of truth for the structure and the program runs it itself, which is why
+-- every statement is written with IF NOT EXISTS. The program writes a fresh SQLite file on every run,
+-- so the file always holds exactly what the game holds.
+--
+-- The dialect is SQLite since 2026-11-07, before that it was MariaDB. Every text column compares
+-- without regard to case (COLLATE NOCASE), as the MariaDB collation utf8mb4_uca1400_ai_ci did, so
+-- that Guts and guts are the same name. NOCASE folds only ASCII, so the searcher compares names in
+-- C++ with string_tools::fold_case, and the program stops on a skill or threshold name that is not
+-- valid UTF-8.
+--
+-- Three deviations from the structure as it stood before 2026-08-04, all of them deliberate:
+--
+--   * WEAPON gained RARITY, PRICE, ATTACK and DECORATION_SLOTS. The values were found in the
+--     game on 2026-08-03 and the decoration slots of the weapon are what a set search needs.
+--   * ARMOR_PIECES.NAME and DECORATIONS.NAME are NOT NULL. Both always have a name.
+--   * the unique constraint on SKILL_THRESHOLDS.NAME was called XAK_SKILLS_NAME, which was a
+--     copied name. It is called XAK_SKILL_THRESHOLDS_NAME here.
+--
+-- The foreign key of ARMOR_PIECES.TYPE points at ARMOR_PIECE_TYPES. In the old live database it was
+-- recorded as pointing at SKILLS, which its own name contradicts and which only went unnoticed
+-- because the five type ids also exist as skill ids.
+
+-- The structure version the searcher requires, common/schema_version.h holds the same number.
+-- Version 3 added WEAPON.CLASS and QUESTS, version 4 ICONS and DECORATIONS.COLOR, version 5 ARMOR_GAME_INDEXES,
+-- ITEM.ICON, ITEM.COLOR, the item icons in ICONS, SAVE_KEYS and SAVE_CIPHER, version 6 DECORATIONS.PRICE.
+PRAGMA user_version = 6;
+
+
+-- Armor piece types.
+CREATE TABLE IF NOT EXISTS ARMOR_PIECE_TYPES
+(
+    ID   INTEGER NOT NULL,                -- Armor piece type id.
+    TYPE TEXT    NOT NULL COLLATE NOCASE, -- Piece type name.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_ARMOR_PIECE_TYPES_TYPE UNIQUE (TYPE)
+);
+
+
+-- Skills.
+CREATE TABLE IF NOT EXISTS SKILLS
+(
+    ID   INTEGER NOT NULL,                -- Skill id, which is the skill number of the game.
+    NAME TEXT    NOT NULL COLLATE NOCASE, -- Name of skill, as the game prints it.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_SKILLS_NAME UNIQUE (NAME)
+);
+
+
+-- Skill thresholds. Torso Inc is the only made up row, the game has no threshold for it.
+CREATE TABLE IF NOT EXISTS SKILL_THRESHOLDS
+(
+    ID       INTEGER NOT NULL,                -- Threshold id.
+    SKILL_ID INTEGER NOT NULL,                -- Skill of threshold.
+    VALUE    INTEGER NOT NULL,                -- Activation threshold. Negative ones are reached from the other side.
+    NAME     TEXT    NOT NULL COLLATE NOCASE, -- Skill effect name at threshold.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_SKILL_THRESHOLDS_NAME UNIQUE (NAME),
+    CONSTRAINT XFK_SKILL_THRESHOLDS_SID__SKILLS FOREIGN KEY (SKILL_ID) REFERENCES SKILLS (ID)
+);
+
+
+-- All armor pieces.
+CREATE TABLE IF NOT EXISTS ARMOR_PIECES
+(
+    ID                 INTEGER NOT NULL,                -- Armor piece id.
+    TYPE               INTEGER NOT NULL,                -- Armor piece type id.
+    NAME               TEXT    NOT NULL COLLATE NOCASE, -- Armor piece name, as the game prints it.
+    DEFENCE            INTEGER NOT NULL,                -- Defence value.
+    FIRE_RESISTANCE    INTEGER NOT NULL,                -- Fire resistance value.
+    THUNDER_RESISTANCE INTEGER NOT NULL,                -- Thunder resistance value.
+    DRAGON_RESISTANCE  INTEGER NOT NULL,                -- Dragon resistance value.
+    WATER_RESISTANCE   INTEGER NOT NULL,                -- Water resistance value.
+    ICE_RESISTANCE     INTEGER NOT NULL,                -- Ice resistance value.
+    MALE_EQUIP         BOOLEAN NOT NULL,                -- Can male equip this?
+    FEMALE_EQUIP       BOOLEAN NOT NULL,                -- Can female equip this?
+    BLADEMASTER        BOOLEAN NOT NULL,                -- Can blademasters equip this?
+    GUNNER             BOOLEAN NOT NULL,                -- Can gunners equip this?
+    RARITY             INTEGER NOT NULL,                -- Rarity value.
+    DECORATION_SLOTS   INTEGER NOT NULL,                -- Number of decoration slots.
+    PRICE              INTEGER NOT NULL,                -- Price in zenny as stored, the smithy charges half of it.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_ARMOR_PIECES_TYPE_NAME UNIQUE (TYPE, NAME),
+    CONSTRAINT XFK_ARMOR_PIECES_TYPE__ARMOR_PIECE_TYPES FOREIGN KEY (TYPE) REFERENCES ARMOR_PIECE_TYPES (ID)
+);
+
+
+-- Links armor pieces to skills. Contains skill points.
+CREATE TABLE IF NOT EXISTS ARMOR_PIECE_SKILLS
+(
+    ID             INTEGER NOT NULL, -- Armor piece skill id.
+    ARMOR_PIECE_ID INTEGER NOT NULL, -- Armor piece id.
+    SKILL_ID       INTEGER NOT NULL, -- Skill id.
+    SKILL_POINTS   INTEGER NOT NULL, -- Amount of skill points.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_ARMOR_PIECE_SKILLS_PIECE_SKILL UNIQUE (ARMOR_PIECE_ID, SKILL_ID),
+    CONSTRAINT XFK_ARMOR_PIECE_SKILLS_PIECE__ARMOR_PIECES FOREIGN KEY (ARMOR_PIECE_ID) REFERENCES ARMOR_PIECES (ID),
+    CONSTRAINT XFK_ARMOR_PIECE_SKILLS_SKILL__SKILLS FOREIGN KEY (SKILL_ID) REFERENCES SKILLS (ID)
+);
+
+CREATE INDEX IF NOT EXISTS XIE_ARMOR_PIECE_SKILLS_SKILL ON ARMOR_PIECE_SKILLS (SKILL_ID);
+
+
+-- The number of every armor record of the game, which is how a save names a piece. The pieces merged
+-- from two records, the Guild Guard ones for example, have two rows.
+CREATE TABLE IF NOT EXISTS ARMOR_GAME_INDEXES
+(
+    TYPE           INTEGER NOT NULL, -- Armor piece type id.
+    GAME_INDEX     INTEGER NOT NULL, -- Position in the name list of the type, a box entry of a save holds it plus one.
+    ARMOR_PIECE_ID INTEGER NOT NULL, -- Armor piece id.
+    PRIMARY KEY (TYPE, GAME_INDEX),
+    CONSTRAINT XFK_ARMOR_GAME_INDEXES_PIECE__ARMOR_PIECES FOREIGN KEY (ARMOR_PIECE_ID) REFERENCES ARMOR_PIECES (ID)
+);
+
+
+-- All decorations.
+CREATE TABLE IF NOT EXISTS DECORATIONS
+(
+    ID          INTEGER NOT NULL,                -- Decoration id.
+    NAME        TEXT    NOT NULL COLLATE NOCASE, -- Decoration name, as the game prints it.
+    SLOT_SIZE   INTEGER NOT NULL,                -- Number of decoration slots it takes.
+    COLOR       INTEGER NOT NULL,                -- Colour of its icon in the game, 0xRRGGBB.
+    PRICE       INTEGER NOT NULL,                -- Price of its item, the smithy charges half of it to make one.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_DECORATIONS_NAME UNIQUE (NAME)
+);
+
+
+-- Links decorations to skills. Contains skill points.
+CREATE TABLE IF NOT EXISTS DECORATION_SKILLS
+(
+    ID            INTEGER NOT NULL, -- Decoration skill id.
+    DECORATION_ID INTEGER NOT NULL, -- Decoration id.
+    SKILL_ID      INTEGER NOT NULL, -- Skill id.
+    SKILL_POINTS  INTEGER NOT NULL, -- Amount of skill points.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_DECORATION_SKILLS_SKILL UNIQUE (DECORATION_ID, SKILL_ID),
+    CONSTRAINT CKC_DECORATION_SKILLS_POINTS CHECK (SKILL_POINTS <> 0),
+    CONSTRAINT XFK_DECORATION_SKILLS_DECORATION__DECORATIONS FOREIGN KEY (DECORATION_ID) REFERENCES DECORATIONS (ID),
+    CONSTRAINT XFK_DECORATION_SKILLS_SKILL__SKILLS FOREIGN KEY (SKILL_ID) REFERENCES SKILLS (ID)
+);
+
+CREATE INDEX IF NOT EXISTS XIE_DECORATION_SKILLS_SKILL ON DECORATION_SKILLS (SKILL_ID);
+
+
+-- Every item in the game, materials included.
+CREATE TABLE IF NOT EXISTS ITEM
+(
+    ID    INTEGER NOT NULL,                -- Item id, which is the position in the item list of the game.
+    NAME  TEXT    NOT NULL COLLATE NOCASE,
+    ICON  INTEGER NOT NULL,                -- Icon number of the game, drawn from ICONS row item_<ICON>.
+    COLOR INTEGER NOT NULL,                -- Icon colour 0xRRGGBB.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_ITEM_NAME UNIQUE (NAME)
+);
+
+
+-- Materials of one armor piece.
+CREATE TABLE IF NOT EXISTS ARMOR_PIECE_MATERIALS
+(
+    ID             INTEGER NOT NULL,
+    ARMOR_PIECE_ID INTEGER NOT NULL,
+    ITEM_ID        INTEGER NOT NULL,
+    AMOUNT         INTEGER NOT NULL,
+    UPGRADE        BOOLEAN NOT NULL, -- False to forge the piece, true to upgrade it with a ticket.
+    VARIANT        INTEGER NOT NULL, -- The recipe of the piece, from 0 in the order of the game's table.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_ARMOR_PIECE_MATERIALS_PIECE_ITEM_VARIANT UNIQUE (ARMOR_PIECE_ID, ITEM_ID, VARIANT),
+    CONSTRAINT XFK_ARMOR_PIECE_MATERIALS_PIECE__ARMOR_PIECES FOREIGN KEY (ARMOR_PIECE_ID) REFERENCES ARMOR_PIECES (ID),
+    CONSTRAINT XFK_ARMOR_PIECE_MATERIALS_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID)
+);
+
+CREATE INDEX IF NOT EXISTS XIE_ARMOR_PIECE_MATERIALS_ITEM ON ARMOR_PIECE_MATERIALS (ITEM_ID);
+
+
+-- Materials of one decoration.
+CREATE TABLE IF NOT EXISTS DECORATION_MATERIALS
+(
+    ID            INTEGER NOT NULL,
+    DECORATION_ID INTEGER NOT NULL,
+    ITEM_ID       INTEGER NOT NULL,
+    AMOUNT        INTEGER NOT NULL,
+    VARIANT       INTEGER NOT NULL, -- Zero for the first recipe, one for the second one the game also accepts.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_DECORATION_MATERIALS_DECORATION_ITEM_VARIANT UNIQUE (DECORATION_ID, ITEM_ID, VARIANT),
+    CONSTRAINT XFK_DECORATION_MATERIALS_DECORATION__DECORATIONS FOREIGN KEY (DECORATION_ID) REFERENCES DECORATIONS (ID),
+    CONSTRAINT XFK_DECORATION_MATERIALS_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID)
+);
+
+CREATE INDEX IF NOT EXISTS XIE_DECORATION_MATERIALS_ITEM ON DECORATION_MATERIALS (ITEM_ID);
+
+
+-- Every weapon in the game. Names repeat across classes, so RANGED and GAME_INDEX are the key.
+CREATE TABLE IF NOT EXISTS WEAPON
+(
+    ID               INTEGER NOT NULL,
+    GAME_INDEX       INTEGER NOT NULL,                -- Position in the weapon list of the game.
+    RANGED           BOOLEAN NOT NULL,                -- False for blade weapons, true for bows and bowguns.
+    NAME             TEXT    NOT NULL COLLATE NOCASE,
+    RARITY           INTEGER NOT NULL,                -- Rarity value.
+    PRICE            INTEGER NOT NULL,                -- Price in zenny.
+    ATTACK           INTEGER NOT NULL,                -- Raw attack. The game shows it multiplied by a factor of the weapon class.
+    DECORATION_SLOTS INTEGER NOT NULL,                -- Number of decoration slots. A set search has to add these to the slots of the armor.
+    CLASS            INTEGER NOT NULL CHECK (CLASS BETWEEN 0 AND 10), -- 0 great sword, 1 heavy bowgun, 2 hammer, 3 lance, 4 sword and shield, 5 light bowgun, 6 dual blades, 7 long sword, 8 hunting horn, 9 gunlance, 10 bow.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_WEAPON_RANGED_GAME_INDEX UNIQUE (RANGED, GAME_INDEX)
+);
+
+CREATE INDEX IF NOT EXISTS XIE_WEAPON_NAME ON WEAPON (NAME);
+
+
+-- One weapon upgrades into another. A weapon can have several parents.
+CREATE TABLE IF NOT EXISTS WEAPON_UPGRADE
+(
+    ID      INTEGER NOT NULL,
+    FROM_ID INTEGER NOT NULL,
+    TO_ID   INTEGER NOT NULL,
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_WEAPON_UPGRADE_FROM_TO UNIQUE (FROM_ID, TO_ID),
+    CONSTRAINT XFK_WEAPON_UPGRADE_FROM__WEAPON FOREIGN KEY (FROM_ID) REFERENCES WEAPON (ID),
+    CONSTRAINT XFK_WEAPON_UPGRADE_TO__WEAPON FOREIGN KEY (TO_ID) REFERENCES WEAPON (ID)
+);
+
+CREATE INDEX IF NOT EXISTS XIE_WEAPON_UPGRADE_TO ON WEAPON_UPGRADE (TO_ID);
+
+
+-- Materials of one weapon.
+CREATE TABLE IF NOT EXISTS WEAPON_MATERIALS
+(
+    ID        INTEGER NOT NULL,
+    WEAPON_ID INTEGER NOT NULL,
+    ITEM_ID   INTEGER NOT NULL,
+    AMOUNT    INTEGER NOT NULL,
+    KIND      TEXT    NOT NULL COLLATE NOCASE, -- forge to make it from nothing, ticket for the ticket variant of that, upgrade to reach it from a weapon it upgrades from.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_WEAPON_MATERIALS_WEAPON_ITEM_KIND UNIQUE (WEAPON_ID, ITEM_ID, KIND),
+    CONSTRAINT XFK_WEAPON_MATERIALS_WEAPON__WEAPON FOREIGN KEY (WEAPON_ID) REFERENCES WEAPON (ID),
+    CONSTRAINT XFK_WEAPON_MATERIALS_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID)
+);
+
+CREATE INDEX IF NOT EXISTS XIE_WEAPON_MATERIALS_ITEM ON WEAPON_MATERIALS (ITEM_ID);
+
+
+-- One upgrade step of an armor piece, computed from the thresholds and price classes of the game.
+CREATE TABLE IF NOT EXISTS ARMOR_UPGRADES
+(
+    ID             INTEGER NOT NULL,
+    ARMOR_PIECE_ID INTEGER NOT NULL,
+    LEVEL          INTEGER NOT NULL, -- The level the step reaches, from 1. Each level adds 2 defence.
+    PRICE          INTEGER NOT NULL, -- Price of the step in zenny.
+    ITEM_ID        INTEGER NOT NULL, -- The armor sphere the step needs.
+    AMOUNT         INTEGER NOT NULL,
+    EXTENDED       BOOLEAN NOT NULL, -- Only with save game flag 0xE, whose meaning is not known.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_ARMOR_UPGRADES_PIECE_LEVEL UNIQUE (ARMOR_PIECE_ID, LEVEL),
+    CONSTRAINT XFK_ARMOR_UPGRADES_PIECE__ARMOR_PIECES FOREIGN KEY (ARMOR_PIECE_ID) REFERENCES ARMOR_PIECES (ID),
+    CONSTRAINT XFK_ARMOR_UPGRADES_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID)
+);
+
+
+-- Armor the Felyne beside the smithy sells for the full price. Stages 1, 2 and 3 open with quests 10104, 10302 and 10501.
+CREATE TABLE IF NOT EXISTS FELYNE_ARMOR
+(
+    ID             INTEGER NOT NULL,
+    ARMOR_PIECE_ID INTEGER NOT NULL,
+    STAGE          INTEGER NOT NULL, -- The offer of the game, 0 to 3, each one a separate list.
+    FEMALE         BOOLEAN NOT NULL, -- False for the list a male hunter sees, true for the female one.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_FELYNE_ARMOR_PIECE_STAGE_FEMALE UNIQUE (ARMOR_PIECE_ID, STAGE, FEMALE),
+    CONSTRAINT XFK_FELYNE_ARMOR_PIECE__ARMOR_PIECES FOREIGN KEY (ARMOR_PIECE_ID) REFERENCES ARMOR_PIECES (ID)
+);
+
+
+-- Weapons the Felyne beside the smithy sells for the full price.
+CREATE TABLE IF NOT EXISTS FELYNE_WEAPONS
+(
+    ID        INTEGER NOT NULL,
+    WEAPON_ID INTEGER NOT NULL,
+    STAGE     INTEGER NOT NULL, -- The offer of the game, 0 to 3, each one a separate list.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_FELYNE_WEAPONS_WEAPON_STAGE UNIQUE (WEAPON_ID, STAGE),
+    CONSTRAINT XFK_FELYNE_WEAPONS_WEAPON__WEAPON FOREIGN KEY (WEAPON_ID) REFERENCES WEAPON (ID)
+);
+
+
+-- Every quest of the game by its number, from the quest subfiles of DATA.BIN. 10104 is the fourth quest
+-- of the village elder at 2 stars, common/felyne_quests.h names the three that open the Felyne stages.
+CREATE TABLE IF NOT EXISTS QUESTS
+(
+    ID   INTEGER NOT NULL,                -- Quest number of the game.
+    NAME TEXT    NOT NULL COLLATE NOCASE,
+    PRIMARY KEY (ID)
+);
+
+
+-- The icons of the game the window draws, cut from the game's texture by setsmith-import. They come
+-- from the player's own copy of the game and never go into the repository.
+CREATE TABLE IF NOT EXISTS ICONS
+(
+    NAME   TEXT    NOT NULL,                       -- helmet to leggings, no_weapon, weapon_0 to weapon_10 by WEAPON.CLASS, decoration, item_<ITEM.ICON>.
+    SIZE   INTEGER NOT NULL CHECK (SIZE IN (16, 24)), -- The game draws 24 by 24 and, below 21 pixels, 16 by 16.
+    WIDTH  INTEGER NOT NULL,
+    HEIGHT INTEGER NOT NULL,
+    PIXELS BLOB    NOT NULL,                       -- RGBA, row after row, white and grey, the window gives the colour.
+    PRIMARY KEY (NAME, SIZE)
+);
+
+
+-- What unlocks a save of the game: the keys of the PSP save layer and the salt of the game, one row per
+-- region, read from the EBOOT (japan) and FUComplete's PRELOAD.BIN (western). They come from the player's
+-- own copy of the game and never go into the repository.
+CREATE TABLE IF NOT EXISTS SAVE_KEYS
+(
+    REGION  TEXT NOT NULL CHECK (REGION IN ('japan', 'western')),
+    PSP_KEY BLOB NOT NULL, -- 16 bytes.
+    SALT    BLOB NOT NULL, -- 20 bytes.
+    PRIMARY KEY (REGION)
+);
+
+
+-- The inner cipher of a save, one row, read from the EBOOT. Like SAVE_KEYS it never goes into the repository.
+CREATE TABLE IF NOT EXISTS SAVE_CIPHER
+(
+    DECODE_TABLE      BLOB    NOT NULL, -- 256 bytes, a permutation.
+    SEED_DEFAULT_LOW  INTEGER NOT NULL,
+    SEED_DEFAULT_HIGH INTEGER NOT NULL,
+    MULTIPLIER_LOW    INTEGER NOT NULL,
+    MODULUS_LOW       INTEGER NOT NULL,
+    MULTIPLIER_HIGH   INTEGER NOT NULL,
+    MODULUS_HIGH      INTEGER NOT NULL
+);

@@ -1393,7 +1393,7 @@ private Q_SLOTS:
         window.show();
         plain.show();
         QApplication::processEvents();
-        QCOMPARE(child<QSplitter>(window, "main_splitter")->sizes().at(0), 600);
+        QCOMPARE(child<QSplitter>(window, "main_splitter")->sizes(), child<QSplitter>(plain, "main_splitter")->sizes());
         QCOMPARE(child<QSplitter>(window, "skills_splitter")->sizes(), child<QSplitter>(plain, "skills_splitter")->sizes());
         QVERIFY(window.findChild<search_form*>()->skills_layout().isEmpty());
     }
@@ -2347,6 +2347,41 @@ private Q_SLOTS:
         QVERIFY(child<search_form>(window, "search_form")->set_conditions(players_conditions()).empty());
         QApplication::processEvents();
         const auto* scroll = child<QScrollArea>(window, "diagram_scroll");
+        QVERIFY(scroll->widget()->width() <= scroll->viewport()->width());
+    }
+
+    // at a first start the left part fits a tree of one group with the widest skill name, in the font the window has
+    void form_shows_the_widest_group_whole() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        main_window window(files, settings);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto* scroll = child<QScrollArea>(window, "diagram_scroll");
+        QVERIFY(child<search_form>(window, "search_form")->set_conditions(widest_group_conditions(files, scroll->widget()->font())).empty());
+        QApplication::processEvents();
+        QCOMPARE(scroll->widget()->findChildren<QFrame*>("diagram_leaf").size(), 5);
+        QVERIFY(scroll->verticalScrollBar()->isVisible());
+        QVERIFY(scroll->widget()->width() <= scroll->viewport()->width());
+    }
+
+    // game data imported after the window opened fits the left part too
+    void imported_game_shows_the_widest_group_whole() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = app_files::in(directory.filePath("data"));
+        main_window window(files, settings);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QCOMPARE(window.current_page(), QString("welcome"));
+        window.start_import(qEnvironmentVariable("SETSMITH_ISO"));
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        const auto* scroll = child<QScrollArea>(window, "diagram_scroll");
+        QVERIFY(child<search_form>(window, "search_form")->set_conditions(widest_group_conditions(files, scroll->widget()->font())).empty());
+        QApplication::processEvents();
+        QCOMPARE(scroll->widget()->findChildren<QFrame*>("diagram_leaf").size(), 5);
+        QVERIFY(scroll->verticalScrollBar()->isVisible());
         QVERIFY(scroll->widget()->width() <= scroll->viewport()->width());
     }
 

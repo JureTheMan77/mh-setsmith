@@ -121,6 +121,8 @@ private:
     // percent and time beside the bar
     QLabel* progress_text = nullptr;
     QSplitter* main_splitter = nullptr;
+    // the left part has the remembered width or was fitted to a tree of one group, it is not fitted again
+    bool left_part_set = false;
     // why Save Search is disabled after a stopped or failed search
     reason_line* save_reason = nullptr;
     QPushButton* stop_button = nullptr;
@@ -176,9 +178,12 @@ private:
     // every shown set that could be built, in order
     void for_each_shown(std::function_ref<void(const data_structures::armor_set&)> use) const;
     void show_about();
+    // once the search page with game data is in view, the left part becomes as wide as a tree of one group needs
+    void fit_left_part();
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void showEvent(QShowEvent* event) override;
     // back in the window, a newer save is told
     void changeEvent(QEvent* event) override;
     bool event(QEvent* event) override;

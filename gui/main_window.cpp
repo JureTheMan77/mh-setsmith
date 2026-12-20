@@ -118,7 +118,7 @@ main_window::main_window(app_files files, QSettings& settings, QWidget* parent) 
     show_state();
     // a state that does not restore leaves the defaults
     (void) restoreGeometry(settings.value(WINDOW_GEOMETRY).toByteArray());
-    (void) main_splitter->restoreState(settings.value(WINDOW_SPLITTER).toByteArray());
+    left_part_set = main_splitter->restoreState(settings.value(WINDOW_SPLITTER).toByteArray());
     form->restore_skills_layout(settings.value(SKILLS_SPLITTER).toByteArray());
 }
 
@@ -328,7 +328,7 @@ void main_window::build_search_page() {
     splitter->addWidget(right);
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
-    // wide enough for a tree of one group without scrolling sideways
+    // fit_left_part makes it as wide as a tree of one group needs in the font of the window
     splitter->setSizes({600, 680});
     layout->addWidget(splitter, 1);
     pages->addWidget(search_page);
@@ -453,6 +453,22 @@ void main_window::show_state(const bool reload) {
     }
     pages->setCurrentWidget(search_page);
     update_actions();
+    fit_left_part();
+}
+
+void main_window::fit_left_part() {
+    if (left_part_set || game == nullptr || !search_page->isVisible()) {
+        return;
+    }
+    left_part_set = true;
+    const QList<int> sizes = main_splitter->sizes();
+    const int left = sizes.at(0) + form->width_short_of_one_group();
+    main_splitter->setSizes({left, std::max(sizes.at(0) + sizes.at(1) - left, 0)});
+}
+
+void main_window::showEvent(QShowEvent* event) {
+    QMainWindow::showEvent(event);
+    fit_left_part();
 }
 
 void main_window::forget_extra() {

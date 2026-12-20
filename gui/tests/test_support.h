@@ -424,6 +424,20 @@ namespace gui_test {
         return {tree, true, true, 0, "", data_structures::exclusions(), 1000, 100};
     }
 
+    // the player's tree with the skill name of the game data that is widest in font first on the top and in the group, high enough to scroll
+    inline user_data::search_conditions widest_group_conditions(const app_files& files, const QFont& font) {
+        const QFontMetrics metrics(font);
+        std::string widest;
+        for (const std::string& name : user_data::choices_of(user_data::loaded_game::load(files.get_game_data())).get_thresholds()) {
+            if (metrics.horizontalAdvance(QString::fromStdString(name)) > metrics.horizontalAdvance(QString::fromStdString(widest))) {
+                widest = name;
+            }
+        }
+        const user_data::condition_group tree("", std::nullopt, true, {{widest}, {"Guts", false}},
+                                              {{"Sharpening", 1, true, {{widest}, {"Sharp Sword"}, {"Sharpening Skl Inc"}}, {}}});
+        return {tree, true, true, 0, "", data_structures::exclusions(), 1000, 100};
+    }
+
     // the +1 button of a row
     inline QPushButton* next_button(const QTreeWidget* list, const int row) {
         return qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(row), 5));

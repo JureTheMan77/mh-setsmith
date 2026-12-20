@@ -13,7 +13,9 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QFontMetrics>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QUndoStack>
@@ -407,6 +409,25 @@ void search_form::fit_diagram() {
 QByteArray search_form::skills_layout() const {
     // a size the player never chose is fitted again next time
     return sized_by_player ? skills_splitter->saveState() : QByteArray();
+}
+
+int search_form::width_short_of_one_group() const {
+    const QFontMetrics metrics(diagram->font());
+    QString widest;
+    for (const data_structures::skill_threshold& threshold : threshold_levels) {
+        const QString name = QString::fromStdString(threshold.get_name());
+        if (metrics.horizontalAdvance(name) > metrics.horizontalAdvance(widest)) {
+            widest = name;
+        }
+    }
+    // the name on the top and in a group of nine, whose count box has every number of one digit, measured on a diagram made and thrown away
+    const std::string name = widest.toStdString();
+    condition_diagram probe;
+    probe.setFont(diagram->font());
+    probe.show_tree(user_data::condition_group("", std::nullopt, true, {{name}}, {{"", std::nullopt, true, std::vector<user_data::condition_leaf>(9, {name}), {}}}), {}, {});
+    const auto* scroll = diagram_part->findChild<QScrollArea*>("diagram_scroll");
+    // a group of many skills is higher than the area and scrolls, its scroll bar takes from the width
+    return probe.sizeHint().width() + scroll->verticalScrollBar()->sizeHint().width() - scroll->contentsRect().width();
 }
 
 void search_form::restore_skills_layout(const QByteArray& state) {

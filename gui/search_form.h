@@ -90,6 +90,8 @@ public:
     // the splitter between the diagram and the skill list, for the settings; empty while the player never moved it
     [[nodiscard]] QByteArray skills_layout() const;
     void restore_skills_layout(const QByteArray& state);
+    // how much wider the diagram area must be for a tree of one group of up to nine skills with the widest skill name, below zero when it is wider
+    [[nodiscard]] int width_short_of_one_group() const;
 
     // the highest the diagram area grows above the skill list by itself
     static constexpr int DIAGRAM_HEIGHT = 180;

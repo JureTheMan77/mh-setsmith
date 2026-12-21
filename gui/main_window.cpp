@@ -357,6 +357,10 @@ void main_window::build_menus() {
 
 void main_window::check_user_data() {
     const QString folder = to_qstring(files.get_user_data().parent_path());
+#ifdef Q_OS_WIN
+    // without it Qt does not look at the rights of a folder
+    const QNtfsPermissionCheckGuard rights;
+#endif
     if (!QFileInfo(folder).isWritable()) {
         user_data_problem = notices::notice_text("The data folder cannot be written. Move the program to a folder you can write to.", folder.toStdString());
         return;

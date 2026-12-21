@@ -2,19 +2,22 @@ Third-party software in the MH Setsmith releases
 
 MH Setsmith is under the MIT license (LICENSE). Its releases also hold the
 software below. The license texts named here are in the same folder as this
-file; in the AppImage that is usr/share/licenses/setsmith/.
+file; in the AppImage that is usr/share/licenses/setsmith/, in the Windows zip
+licenses/.
 
 
-Qt 6.12.1 (qtbase, qtsvg, qtwayland)
+Qt 6.12.1 (qtbase, qtsvg and, in the AppImage, qtwayland)
   License: GNU Lesser General Public License version 3 (LGPL-3.0.txt, which
   builds on GPL-3.0.txt).
   The window links Qt dynamically. The AppImage keeps the Qt libraries and
   plugins as separate files in usr/lib and usr/plugins, so another build of
   Qt 6.12 can take their place. The AppImage unpacks with
-  "./setsmith-<version>-x86_64.AppImage --appimage-extract".
+  "./setsmith-<version>-x86_64.AppImage --appimage-extract". In the Windows
+  zip they are the Qt6*.dll beside the programs and the folders platforms,
+  styles, iconengines and imageformats.
   Source: https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/
   (qtbase-, qtsvg- and qtwayland-everywhere-src-6.12.1.tar.xz), built with
-  the options in packaging/linux/Dockerfile of
+  the options in packaging/linux/Dockerfile and packaging/windows/Dockerfile of
   https://github.com/JureTheMan77/mh-setsmith.
   The licenses of the code of others inside Qt are in qt/<module>/.
 
@@ -28,8 +31,18 @@ GCC 16.2.1 runtime
   Exception version 3.1 (GPL-3.0.txt, GCC-exception-3.1.txt).
   The start-up files of GCC and the part of libstdc++ that gcc-toolset-16
   links statically are in the Linux programs, which use the libstdc++.so.6 of
-  the system for the rest.
+  the system for the rest. The Windows zip holds libstdc++-6.dll and
+  libgcc_s_seh-1.dll of Fedora 44 (mingw64-gcc 16.2.1).
   Source: https://gcc.gnu.org/
+
+MinGW-w64 13.0.0
+  License: Zope Public License 2.1 and public domain for the runtime
+  (mingw-w64/crt/), MIT, BSD 3-clause and public domain for winpthreads
+  (mingw-w64/winpthreads/).
+  The start-up files of the Windows programs and libraries come from its
+  runtime, and libwinpthread-1.dll is in the Windows zip.
+  Source: https://www.mingw-w64.org/, as Fedora 44 packs it (mingw64-crt,
+  mingw64-winpthreads).
 
 Libraries of AlmaLinux 9.9 in the AppImage
   The AppImage takes these libraries from AlmaLinux 9.9. Their licenses are in

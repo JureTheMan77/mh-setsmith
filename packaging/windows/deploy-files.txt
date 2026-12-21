@@ -1,0 +1,14 @@
+# What the Windows zip holds beside the programs, one file a line: from Qt (/opt/qt-mingw) or from MinGW's bin.
+# DLLs of bin/ lie beside the programs, plugins in the folder Qt looks for them in.
+qt:bin/Qt6Core.dll
+qt:bin/Qt6Gui.dll
+qt:bin/Qt6Widgets.dll
+qt:bin/Qt6Concurrent.dll
+qt:bin/Qt6Svg.dll
+qt:plugins/platforms/qwindows.dll
+qt:plugins/styles/qmodernwindowsstyle.dll
+qt:plugins/iconengines/qsvgicon.dll
+qt:plugins/imageformats/qsvg.dll
+mingw:libgcc_s_seh-1.dll
+mingw:libstdc++-6.dll
+mingw:libwinpthread-1.dll

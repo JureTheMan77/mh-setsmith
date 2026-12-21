@@ -25,9 +25,13 @@ esac
 
 mkdir -p "$root/dist"
 
+# image <system>
+image() {
+    docker build -t "setsmith-build-$1" --build-arg SETSMITH_LTO="$lto" --build-arg SETSMITH_NATIVE="$native" \
+        "$root/packaging/$1"
+}
+
 build_linux() {
-    docker build -t setsmith-build-linux --build-arg SETSMITH_LTO="$lto" --build-arg SETSMITH_NATIVE="$native" \
-        "$root/packaging/linux"
     local game=()
     if [[ -n "${SETSMITH_ISO:-}" ]]; then
         game=(-v "$SETSMITH_ISO:/game/game.iso:ro" -e SETSMITH_ISO=/game/game.iso)
@@ -37,10 +41,13 @@ build_linux() {
 }
 
 build_windows() {
-    echo "build-release.sh: the Windows build is not written yet" >&2
-    exit 1
+    image windows
+    git -C "$root" archive HEAD | docker run --rm -i --user "$(id -u):$(id -g)" \
+        -v "$root/dist:/dist" setsmith-build-windows setsmith-build
 }
 
+# the Windows image takes the tools of Qt that run on the build machine from the Linux image
+image linux
 if [[ $target == linux || $target == all ]]; then
     build_linux
 fi

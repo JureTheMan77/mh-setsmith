@@ -85,7 +85,7 @@ RUN mkdir -p /tmp/qt && cd /tmp/qt \
         if [ "$SETSMITH_LTO" = ON ]; then grep -q -- ' -flto' "build-$module/build.ninja" \
             || { echo "Qt $module is not built with LTO" >&2; exit 1; }; fi; \
     done \
-    && grep -Eq '^ *ICU \.+ no$' build-qtbase/config.summary || { echo "Qt is built with ICU" >&2; exit 1; } \
+    && { grep -Eq '^ *ICU \.+ no$' build-qtbase/config.summary || { echo "Qt is built with ICU" >&2; exit 1; }; } \
     && for plugin in platforms/libqxcb.so platforms/libqwayland.so wayland-shell-integration/libxdg-shell.so \
         wayland-decoration-client/libadwaita.so xcbglintegrations/libqxcb-glx-integration.so \
         platformthemes/libqxdgdesktopportal.so iconengines/libqsvgicon.so imageformats/libqsvg.so \

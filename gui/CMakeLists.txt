@@ -184,6 +184,12 @@ add_test(NAME setsmith_gui_game_tests COMMAND setsmith_gui_game_tests)
 set_tests_properties(setsmith_gui_game_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SETSMITH_DB=${GAME_DATA_FOR_TESTS}" FIXTURES_REQUIRED game_data
                      SKIP_RETURN_CODE 77)
 
+# with LTO, MinGW's ld takes the implicit destructor of a class with two bases for defined twice when a test and the
+# class's moc file both have it
+if (MINGW)
+    set_target_properties(setsmith_gui_tests setsmith_gui_game_tests PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+endif ()
+
 # pictures to look at, run by hand with SETSMITH_DB and SETSMITH_PICTURES, not a ctest entry
 add_executable(setsmith_pictures tests/pictures.cpp tests/test_support.h)
 target_compile_options(setsmith_pictures PRIVATE -Wall -Wextra)

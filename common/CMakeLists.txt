@@ -13,6 +13,10 @@ add_library(mhfu_common STATIC
         string_tools.h
 )
 target_link_libraries(mhfu_common PRIVATE SQLite3::SQLite3)
+# on Windows, std::print writes to a console through functions libstdc++ keeps in a library of its own
+if (MINGW)
+    target_link_libraries(mhfu_common INTERFACE stdc++exp)
+endif ()
 target_compile_features(mhfu_common PUBLIC cxx_std_26)
 
 # the include path is the repository root, so the headers are included as common/<name>.h

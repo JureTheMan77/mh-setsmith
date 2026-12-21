@@ -86,8 +86,8 @@ RUN mkdir -p /tmp/qt && cd /tmp/qt \
         || { echo "Qt $module is not built with -O3" >&2; exit 1; }; \
     done \
     && { grep -Eq '^ *ICU \.+ no$' build-qtbase/config.summary || { echo "Qt is built with ICU" >&2; exit 1; }; } \
-    && for plugin in platforms/qwindows.dll platforms/qoffscreen.dll styles/qmodernwindowsstyle.dll \
-        iconengines/qsvgicon.dll imageformats/qsvg.dll; do \
+    && for plugin in platforms/qwindows.dll styles/qmodernwindowsstyle.dll iconengines/qsvgicon.dll \
+        imageformats/qsvg.dll; do \
         test -f "/opt/qt-mingw/plugins/$plugin" || { echo "Qt has no plugin $plugin" >&2; exit 1; }; \
     done \
     && cp build-qtbase/config.summary /opt/qt-mingw/config-qtbase.summary \

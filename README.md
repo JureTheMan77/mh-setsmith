@@ -36,7 +36,7 @@ On a system without FUSE, start it with `--appimage-extract-and-run`. The comman
 
 **Windows** (64-bit, tested on Windows 11): unpack `setsmith-<version>-windows-x64.zip` and start `setsmith.exe`. The programs are not signed, so SmartScreen may stop the first start, `More info` and then `Run anyway` continue it. The command line programs are in the same folder.
 
-The window writes only to the `data` folder, which it makes beside the AppImage or beside `setsmith.exe`.
+The window keeps its files in the `data` folder, which it makes beside the AppImage or beside `setsmith.exe`.
 
 ## Getting started
 

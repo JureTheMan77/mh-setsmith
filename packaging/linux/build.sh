@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs inside the Linux build container: unpacks the source from stdin, builds the release with the image's
-# SETSMITH_LTO and SETSMITH_NATIVE, as Qt and SQLite were built, runs the tests when SETSMITH_ISO names the game's ISO,
-# and writes the AppImage and the archive of the command line programs to /dist.
+# SETSMITH_LTO and SETSMITH_NATIVE, runs the tests when SETSMITH_ISO names the game's ISO, and writes the AppImage and
+# the archive of the command line programs to /dist.
 set -euo pipefail
 
 tar -x -C /src
@@ -71,12 +71,18 @@ mkdir -p "$licenses/system"
 cp /src/LICENSE "$licenses/"
 cp -r /src/packaging/licenses/. "$licenses/"
 cp -r /opt/qt/licenses "$licenses/qt"
+cp -r /opt/licenses/qt/. "$licenses/qt/"
 for lib in "$appdir"/usr/lib/*; do
     name=$(basename "$lib")
     if [[ -e /opt/qt/lib/$name ]]; then
         continue
     fi
     package=$(rpm -qf --qf '%{NAME}' "/lib64/$name")
+    version_of_package=$(rpm -q --qf '%{VERSION}' "$package")
+    if ! grep -qE "(^|[ ,])$package ${version_of_package//./\\.}([ ,]|\$)" /src/packaging/licenses/THIRD-PARTY.txt; then
+        echo "setsmith-build: THIRD-PARTY.txt does not name $package $version_of_package, which gives $name" >&2
+        exit 1
+    fi
     mkdir -p "$licenses/system/$package"
     while IFS= read -r file; do
         if [[ -f $file ]]; then

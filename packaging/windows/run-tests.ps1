@@ -97,6 +97,35 @@ function Save-Screen([string]$file) {
     $picture.Dispose()
 }
 
+# every library and plugin of the zip loads with the libraries beside setsmith.exe, also those the window needs later
+function Test-Libraries {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class Library {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool SetDllDirectoryW(string folder);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr LoadLibraryW(string file);
+    public static int Load(string file) {
+        return LoadLibraryW(file) == IntPtr.Zero ? Marshal.GetLastWin32Error() : 0;
+    }
+}
+'@
+    $null = [Library]::SetDllDirectoryW($release)
+    $files = @(Get-ChildItem -LiteralPath $release -Recurse -Filter '*.dll')
+    foreach ($file in $files) {
+        $code = [Library]::Load($file.FullName)
+        if ($code -ne 0) {
+            return "$($file.Name) does not load, error $code"
+        }
+    }
+    if ($files.Count -eq 0) {
+        return 'no libraries'
+    }
+    return ''
+}
+
 # the window as a player starts it: setsmith.exe of the zip, with nothing in the environment that helps it
 function Test-Window {
     $env:QT_DEBUG_PLUGINS = '1'
@@ -166,6 +195,7 @@ try {
 
     $env:PATH = $path
     Remove-Item Env:QT_PLUGIN_PATH, Env:SETSMITH_ISO, Env:SETSMITH_DB
+    Write-Result 'libraries' (Test-Libraries)
     Write-Result 'window' (Test-Window)
 } catch {
     Write-Result 'run-tests.ps1' "$_ $($_.InvocationInfo.PositionMessage)"

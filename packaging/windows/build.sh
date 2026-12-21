@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs inside the Windows build container: unpacks the source from stdin, crosses the release with the image's
-# SETSMITH_LTO and SETSMITH_NATIVE, as Qt and SQLite were built, and writes the zip to /dist and what the tests in
-# Windows need to /dist/windows-tests.
+# SETSMITH_LTO and SETSMITH_NATIVE, and writes the zip to /dist and what the tests in Windows need to
+# /dist/windows-tests.
 set -euo pipefail
 
 qt=/opt/qt-mingw
@@ -74,6 +74,8 @@ done < <(find "$release" -type f \( -name '*.exe' -o -name '*.dll' \) -print0)
 cp /src/LICENSE "$release/"
 cp /src/packaging/licenses/*.txt "$release/licenses/"
 cp -r $qt/licenses "$release/licenses/qt"
+cp /opt/licenses/qt/qtbase/NOTICES.txt "$release/licenses/qt/qtbase/"
+cp /opt/licenses/qt/qtsvg/NOTICES.txt "$release/licenses/qt/qtsvg/"
 for package in crt winpthreads; do
     mkdir -p "$release/licenses/mingw-w64/$package"
     cp /usr/share/licenses/mingw64-$package/* "$release/licenses/mingw-w64/$package/"

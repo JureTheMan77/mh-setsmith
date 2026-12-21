@@ -19,7 +19,10 @@ Qt 6.12.1 (qtbase, qtsvg and, in the AppImage, qtwayland)
   (qtbase-, qtsvg- and qtwayland-everywhere-src-6.12.1.tar.xz), built with
   the options in packaging/linux/Dockerfile and packaging/windows/Dockerfile of
   https://github.com/JureTheMan77/mh-setsmith.
-  The licenses of the code of others inside Qt are in qt/<module>/.
+  The code of others inside Qt, with its copyright and licenses, is listed in
+  qt/<module>/NOTICES.txt, the general license texts are beside it. In the
+  Windows zip it includes FreeType: portions of this software are copyright
+  (C) 2026 The FreeType Project (www.freetype.org). All rights reserved.
 
 SQLite 3.55.0
   License: public domain.
@@ -86,4 +89,6 @@ AppImage runtime 20251108
   appimage-runtime/.
   Another runtime, built from the source, can take its place in front of the
   unpacked AppImage with appimagetool --runtime-file.
-  Source: https://github.com/AppImage/type2-runtime/releases/tag/20251108
+  Source: https://github.com/AppImage/type2-runtime/releases/tag/20251108,
+  https://github.com/libfuse/libfuse/releases/tag/fuse-3.15.0 and
+  https://github.com/vasi/squashfuse/releases/tag/0.5.2

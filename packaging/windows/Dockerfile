@@ -86,8 +86,8 @@ RUN mkdir -p /tmp/qt && cd /tmp/qt \
         || { echo "Qt $module is not built with -O3" >&2; exit 1; }; \
     done \
     && { grep -Eq '^ *ICU \.+ no$' build-qtbase/config.summary || { echo "Qt is built with ICU" >&2; exit 1; }; } \
-    && for plugin in platforms/qwindows.dll styles/qmodernwindowsstyle.dll iconengines/qsvgicon.dll \
-        imageformats/qsvg.dll; do \
+    && for plugin in platforms/qwindows.dll platforms/qoffscreen.dll styles/qmodernwindowsstyle.dll \
+        iconengines/qsvgicon.dll imageformats/qsvg.dll; do \
         test -f "/opt/qt-mingw/plugins/$plugin" || { echo "Qt has no plugin $plugin" >&2; exit 1; }; \
     done \
     && cp build-qtbase/config.summary /opt/qt-mingw/config-qtbase.summary \
@@ -101,6 +101,9 @@ RUN curl -fsSL -o /tmp/cmake-windows.zip https://github.com/Kitware/CMake/releas
     && echo "146cb18047db605762c0ac1297fc52236d6d03ac0b866a40bbd680534d96d01d  /tmp/cmake-windows.zip" | sha256sum -c - \
     && cd /opt && cmake -E tar xf /tmp/cmake-windows.zip && mv cmake-4.5.2-windows-x86_64 cmake-windows \
     && rm -r cmake-windows/doc cmake-windows/man /tmp/cmake-windows.zip
+
+# the notices of the code of others in Qt, which the Linux image gathers from the same sources
+COPY --from=setsmith-build-linux /opt/licenses/qt /opt/licenses/qt
 
 # the source comes in on stdin and the build tree stays in the container; both are written by the host's uid
 RUN mkdir -m 1777 /src /build

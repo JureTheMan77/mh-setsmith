@@ -140,6 +140,23 @@ RUN dnf -y --setopt=tsflags= reinstall lz4-libs-1.9.3-5.el9 libXau-1.0.9-8.el9 l
     && cp /usr/share/licenses/libxkbcommon/LICENSE libxkbcommon-x11/
 ENV APPIMAGE_EXTRACT_AND_RUN=1
 
+# the notices of the code of others in Qt, from the same sources but apart from Qt's own layer, which takes minutes
+COPY qt-notices.py /opt/licenses/qt-notices.py
+RUN mkdir -p /tmp/qt && cd /tmp/qt \
+    && base=https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules \
+    && for module in qtbase qtsvg qtwayland; do curl -fsSL -O "$base/$module-everywhere-src-6.12.1.tar.xz"; done \
+    && printf '%s\n' \
+        "cd837bb9fd631e20439a04eaa0c2f252f19ad92fdf5adf10229d0fbc2fab2d53  qtbase-everywhere-src-6.12.1.tar.xz" \
+        "6a7157a9a0556a129ae6582c7fbe57a0d6c0b83083cfcbd38d5d4a93b30c46e1  qtsvg-everywhere-src-6.12.1.tar.xz" \
+        "226cafcfd3b8c009f178d157d0772f902f6ee693ee39d219aba50eef0473c143  qtwayland-everywhere-src-6.12.1.tar.xz" \
+        | sha256sum -c - \
+    && for module in qtbase qtsvg qtwayland; do \
+        mkdir -p "/opt/licenses/qt/$module" \
+        && python3 /opt/licenses/qt-notices.py "$module-everywhere-src-6.12.1.tar.xz" "/opt/licenses/qt/$module/NOTICES.txt" \
+        || exit 1; \
+    done \
+    && cd / && rm -r /tmp/qt
+
 # the source comes in on stdin and the build tree stays in the container; both are written by the host's uid
 RUN mkdir -m 1777 /src /build
 ENV SETSMITH_LTO=$SETSMITH_LTO \

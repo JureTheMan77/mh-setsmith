@@ -7,8 +7,8 @@
 #include <utility>
 
 #include "common/string_tools.h"
+#include "find_extra.h"
 #include "loaded_game.h"
-#include "user_data/condition_tree.h"
 #include "user_data/search_conditions.h"
 
 namespace user_data {
@@ -124,7 +124,6 @@ namespace user_data {
     }
 
     combination_book book_for(const search_conditions& conditions, const loaded_game& game) {
-        const data_structures::game_data& data = game.get_data();
-        return combination_book(data.thresholds_of_names(data.extra_candidates(enabled_part(conditions.get_condition()).get_thresholds())));
+        return combination_book(game.get_data().thresholds_of_names(extra_candidates(conditions, game)));
     }
 } // user_data

@@ -99,20 +99,27 @@ namespace data_structures {
         return out;
     }
 
-    std::vector<std::string> game_data::extra_candidates(const std::vector<std::string>& chosen) const {
-        // the highest chosen value of each skill
-        std::map<int, int> chosen_value;
-        for (const skill_threshold& threshold : thresholds_of_names(chosen)) {
-            const auto [it, inserted] = chosen_value.try_emplace(threshold.get_skill_id(), threshold.get_value());
-            if (!inserted) {
-                it->second = std::max(it->second, threshold.get_value());
+    std::vector<std::string> game_data::extra_candidates(const std::vector<std::string>& chosen, const std::vector<std::string>& in_groups) const {
+        // the highest value of each skill
+        const auto highest = [this](const std::vector<std::string>& names) {
+            std::map<int, int> values;
+            for (const skill_threshold& threshold : thresholds_of_names(names)) {
+                const auto [it, inserted] = values.try_emplace(threshold.get_skill_id(), threshold.get_value());
+                if (!inserted) {
+                    it->second = std::max(it->second, threshold.get_value());
+                }
             }
-        }
+            return values;
+        };
+        const std::map<int, int> chosen_value = highest(chosen);
+        const std::map<int, int> group_value = highest(in_groups);
         std::vector<std::string> out;
         for (const skill_threshold& threshold : thresholds) {
             const auto it = chosen_value.find(threshold.get_skill_id());
+            const auto in_group = group_value.find(threshold.get_skill_id());
             // a chosen negative threshold of the skill rules out its positive ones
-            if (threshold.get_value() > 0 && (it == chosen_value.end() || (it->second > 0 && threshold.get_value() > it->second))) {
+            if (threshold.get_value() > 0 && (it == chosen_value.end() || (it->second > 0 && threshold.get_value() > it->second))
+                && (in_group == group_value.end() || threshold.get_value() >= in_group->second)) {
                 out.push_back(threshold.get_name());
             }
         }

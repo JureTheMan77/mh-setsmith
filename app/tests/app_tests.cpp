@@ -2896,6 +2896,26 @@ namespace {
         }
     }
 
+    // the player's case: Reckless Abandon+3 in a group, a set cannot have +1 beside it
+    void extra_leaves_out_lower_ones_of_a_group(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const auto candidates = [&game](const bool enabled) {
+            const user_data::condition_group inner("", std::nullopt, true, {{"Reckless Abandon+3", enabled}}, {});
+            const user_data::condition_group tree("", std::nullopt, true, {{"Guts"}}, {{"", 1, true, {{"Attack Up (Medium)"}}, {inner}}});
+            return user_data::extra_candidates({tree, true, true, 0, "", data_structures::exclusions(), 1000, 100}, game);
+        };
+        const std::vector<std::string> offered = candidates(true);
+        for (const std::string lower : {"Reckless Abandon+1", "Reckless Abandon+2", "Attack Up (Small)", "Guts"}) {
+            CHECK(!std::ranges::contains(offered, lower));
+        }
+        // the ones of the group may become required, and more than the group asks for is worth adding
+        for (const std::string other : {"Reckless Abandon+3", "Attack Up (Medium)", "Attack Up (Large)"}) {
+            CHECK(std::ranges::contains(offered, other));
+        }
+        // what is switched off counts for nothing
+        CHECK(std::ranges::contains(candidates(false), std::string("Reckless Abandon+1")));
+    }
+
     // every search sends one message, so the messages count the searches
     class counting_progress : public user_data::extra_progress {
     private:
@@ -3455,6 +3475,7 @@ int game_part() {
         RUN(live_results_hear_many_branches, database);
         RUN(extra_on_a_tree_reports_branches, database);
         RUN(extra_candidate_from_a_group_is_offered, database);
+        RUN(extra_leaves_out_lower_ones_of_a_group, database);
         RUN(extra_on_a_tree_searches_only_branches, database);
         RUN(game_data_has_icons, database);
         RUN(game_data_schema_6, database);

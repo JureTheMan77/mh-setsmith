@@ -100,14 +100,22 @@ namespace user_data {
         }
     }
 
+    std::vector<std::string> extra_candidates(const search_conditions& conditions, const loaded_game& game) {
+        const search_logic::threshold_group tree = enabled_part(conditions.get_condition());
+        std::vector<std::string> in_groups;
+        for (const search_logic::threshold_group& group : tree.get_groups()) {
+            in_groups.append_range(group.all_names());
+        }
+        return game.get_data().extra_candidates(tree.get_thresholds(), in_groups);
+    }
+
     extra_result find_extra_thresholds(const search_conditions& conditions, const loaded_game& game, extra_progress& progress) {
         const data_structures::game_data data = search_logic::apply_exclusions(game.get_data(), game.get_recipes(), conditions.get_excluded());
         if (best_set(data, conditions, enabled_part(conditions.get_condition()), progress).get_sets().empty()) {
             return {{}, {}, false, !progress.should_stop()};
         }
-        // a threshold of a group is a candidate, on the top it becomes required
         std::vector<std::vector<std::string>> candidates;
-        for (std::string& candidate : game.get_data().extra_candidates(enabled_part(conditions.get_condition()).get_thresholds())) {
+        for (std::string& candidate : extra_candidates(conditions, game)) {
             candidates.push_back({std::move(candidate)});
         }
         return combinations_in(data, conditions, candidates, progress);

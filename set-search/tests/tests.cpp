@@ -1433,6 +1433,17 @@ namespace {
         const std::vector<std::string> beside_guts_minus = data.extra_candidates({"Guts -1"});
         CHECK(std::ranges::find(beside_guts_minus, std::string("Guts")) == beside_guts_minus.end());
         CHECK(std::ranges::find(beside_guts_minus, std::string("Focus")) != beside_guts_minus.end());
+        // a threshold of a group may become required, a lower one of its skill beside it says nothing new
+        const std::vector<std::string> beside_a_group = data.extra_candidates({"Focus"}, {"defense +30"});
+        CHECK(std::ranges::find(beside_a_group, std::string("Defense +30")) != beside_a_group.end());
+        CHECK(std::ranges::find(beside_a_group, std::string("Defense +20")) == beside_a_group.end());
+        CHECK(std::ranges::find(beside_a_group, std::string("Focus")) == beside_a_group.end());
+        const std::vector<std::string> beside_the_lower = data.extra_candidates({}, {"Defense +20"});
+        CHECK(std::ranges::find(beside_the_lower, std::string("Defense +20")) != beside_the_lower.end());
+        CHECK(std::ranges::find(beside_the_lower, std::string("Defense +30")) != beside_the_lower.end());
+        // a negative one of a group rules out nothing, other members of the group may hold instead
+        const std::vector<std::string> beside_a_minus = data.extra_candidates({}, {"Guts -1"});
+        CHECK(std::ranges::find(beside_a_minus, std::string("Guts")) != beside_a_minus.end());
     }
 
     // both signs of one skill cannot be reached at once, the names are the skills', ordered by skill id

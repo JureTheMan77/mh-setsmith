@@ -8,12 +8,16 @@
 
 #include "app_files.h"
 #include "contrast_style.h"
+#include "desktop_palette.h"
 #include "main_window.h"
 #include "program_icon.h"
 
 int main(int argc, char** argv) {
     QApplication application(argc, argv);
     QApplication::setStyle(new contrast_style);
+#ifdef Q_OS_LINUX
+    const desktop_palette palette;
+#endif
     QCoreApplication::setApplicationName("setsmith");
     // the name of setsmith.desktop, where Wayland desktops look for the icon of the window
     QGuiApplication::setDesktopFileName("setsmith");

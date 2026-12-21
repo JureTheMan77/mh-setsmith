@@ -2,6 +2,7 @@
 // The window tests that need no game data.
 //
 
+#include "desktop_palette.h"
 #include "program_icon.h"
 #include "test_support.h"
 
@@ -145,6 +146,36 @@ private Q_SLOTS:
         const QColor muted = muted_colour(picture_palette(true));
         QCOMPARE(child<QLabel>(window, "result_summary")->palette().color(QPalette::WindowText), muted);
         QCOMPARE(child<QLabel>(window, "progress_text")->palette().color(QPalette::WindowText), muted);
+    }
+
+    // the desktop turns to the other scheme and back, the theme of Qt keeps its palette
+    void palette_follows_the_scheme_of_the_desktop() {
+        const QPalette of_theme = QApplication::palette();
+        const auto restore = qScopeGuard([] { QApplication::setPalette(QPalette()); });
+        const bool dark = of_theme.color(QPalette::Window).lightness() < of_theme.color(QPalette::WindowText).lightness();
+        desktop_palette palette;
+        palette.match(dark ? Qt::ColorScheme::Light : Qt::ColorScheme::Dark, picture_palette(!dark));
+        QCOMPARE(QApplication::palette().color(QPalette::Window), picture_palette(!dark).color(QPalette::Window));
+        QCOMPARE(QApplication::palette().color(QPalette::Text), picture_palette(!dark).color(QPalette::Text));
+        // the palette of the theme again, not another one of the style
+        palette.match(dark ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light, picture_palette(dark));
+        QCOMPARE(QApplication::palette(), of_theme);
+    }
+
+    void palette_of_the_theme_stays_without_a_better_one() {
+        const QPalette of_theme = QApplication::palette();
+        const auto restore = qScopeGuard([] { QApplication::setPalette(QPalette()); });
+        const bool dark = of_theme.color(QPalette::Window).lightness() < of_theme.color(QPalette::WindowText).lightness();
+        desktop_palette palette;
+        // the style has no palette in the scheme
+        palette.match(dark ? Qt::ColorScheme::Light : Qt::ColorScheme::Dark, picture_palette(dark));
+        QCOMPARE(QApplication::palette(), of_theme);
+        // the desktop names no scheme
+        for (const bool theme_dark : {false, true}) {
+            QApplication::setPalette(picture_palette(theme_dark));
+            palette.match(Qt::ColorScheme::Unknown, picture_palette(!theme_dark));
+            QCOMPARE(QApplication::palette().color(QPalette::Window), picture_palette(theme_dark).color(QPalette::Window));
+        }
     }
 
     void empty_state_and_reason_follow_a_palette_change() {

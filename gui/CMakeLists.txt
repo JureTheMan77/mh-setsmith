@@ -20,6 +20,8 @@ add_library(setsmith_window STATIC
         contrast_style.h
         count_box.cpp
         count_box.h
+        desktop_palette.cpp
+        desktop_palette.h
         details_text.cpp
         details_text.h
         elided_label.cpp

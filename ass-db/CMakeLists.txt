@@ -41,6 +41,10 @@ target_link_libraries(mhfu_import PUBLIC mhfu_common mhfu_ass_db_model mhfu_ass_
 target_compile_features(mhfu_import PUBLIC cxx_std_26)
 
 add_executable(setsmith-import main.cpp)
+if (WIN32)
+    # paths with any letters in the arguments and the environment
+    target_sources(setsmith-import PRIVATE ${PROJECT_SOURCE_DIR}/common/utf8.rc)
+endif ()
 
 # the ISO is looked for beside the project, so the path must not depend on the working directory
 target_compile_definitions(setsmith-import PRIVATE

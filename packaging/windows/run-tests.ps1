@@ -187,6 +187,11 @@ try {
     Invoke-Test 'mhfu_app_tests' (Join-Path $tests 'mhfu_app_tests.exe') @()
     Invoke-Test 'setsmith_gui_tests' (Join-Path $tests 'setsmith_gui_tests.exe') @()
     Invoke-Test 'game_data' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$database", '-P', "$tests\import_game_data.cmake")
+    # the command line programs with a path that the code page of Windows does not hold
+    $env:SETSMITH_DB = Join-Path $work 'čšž\game.sqlite3'
+    $null = New-Item -ItemType Directory -Path (Split-Path $env:SETSMITH_DB)
+    Invoke-Test 'import_other_letters' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$env:SETSMITH_DB", '-P', "$tests\import_game_data.cmake")
+    Invoke-Test 'search_other_letters' $cmake @("-DPROGRAM=$release\setsmith-search.exe", '-P', "$tests\both_signs.cmake")
     $env:SETSMITH_DB = $database
     Invoke-Test 'mhfu_known_sets' (Join-Path $tests 'mhfu_known_sets.exe') @()
     Invoke-Test 'setsmith_search_both_signs' $cmake @("-DPROGRAM=$release\setsmith-search.exe", '-P', "$tests\both_signs.cmake")

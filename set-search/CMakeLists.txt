@@ -99,6 +99,10 @@ target_compile_features(mhfu_core PUBLIC cxx_std_26)
 target_link_libraries(mhfu_core PUBLIC mhfu_common PRIVATE Threads::Threads)
 
 add_executable(setsmith-search main.cpp)
+if (WIN32)
+    # paths with any letters in the arguments and the environment
+    target_sources(setsmith-search PRIVATE ${PROJECT_SOURCE_DIR}/common/utf8.rc)
+endif ()
 target_compile_options(setsmith-search PRIVATE -Wall -Wextra)
 target_link_libraries(setsmith-search PRIVATE mhfu_core)
 

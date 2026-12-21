@@ -1,0 +1,2 @@
+// without it Windows gives arguments and variables in its old code page, which does not hold every letter of a path
+1 24 "utf8.manifest"

@@ -21,6 +21,23 @@ MH Setsmith finds the best armor sets for the skills you want in Monster Hunter 
 
 ![Saved sets with the pieces collected so far](docs/images/saved-sets.png)
 
+## Download
+
+The releases are on the [releases page](https://github.com/JureTheMan77/mh-setsmith/releases).
+
+**Linux** (64-bit, glibc 2.34 or newer, for example Ubuntu 22.04 or Debian 12): put `setsmith-<version>-x86_64.AppImage` into a folder of its own, make it executable and start it.
+
+```
+chmod +x setsmith-*-x86_64.AppImage
+./setsmith-*-x86_64.AppImage
+```
+
+On a system without FUSE, start it with `--appimage-extract-and-run`. The command line programs are in `setsmith-cli-<version>-linux-x86_64.tar.gz`.
+
+**Windows** (64-bit, tested on Windows 11): unpack `setsmith-<version>-windows-x64.zip` and start `setsmith.exe`. The programs are not signed, so SmartScreen may stop the first start, `More info` and then `Run anyway` continue it. The command line programs are in the same folder.
+
+The window writes only to the `data` folder, which it makes beside the AppImage or beside `setsmith.exe`.
+
 ## Getting started
 
 `setsmith` is the window, and it is all you need. It keeps its files in a `data` folder beside itself and offers to import your ISO on the first start.
@@ -58,7 +75,20 @@ SETSMITH_ISO=<ISO> ctest --test-dir build -j
 
 Without `SETSMITH_ISO` the tests that need game data are skipped and the others still run.
 
-Instructions for Windows will come with the first release.
+## Building a release
+
+The releases are built in containers, so all it needs is Docker on 64-bit Linux:
+
+```
+SETSMITH_ISO=<ISO> packaging/build-release.sh
+```
+
+It builds the program from the last commit, together with Qt and SQLite from their official sources, and writes the AppImage, the archive of the command line programs and the Windows zip to `dist/`. With `linux` or `windows` after it, it builds only that release. Only with `SETSMITH_ISO` does it also run the tests, on Linux.
+
+Two more scripts check the finished files:
+
+- `packaging/check-appimage.sh` starts the AppImage on Ubuntu 22.04 and Debian 12, under X11 and Wayland.
+- `packaging/test-windows.sh <folder for Windows> <ISO>` runs the tests and the window in Windows 11 in a container ([dockur/windows](https://github.com/dockur/windows)). It needs KVM and about 30 GB of free space in the folder, and the first run downloads Windows from Microsoft. The license for that Windows is up to you.
 
 ## License
 

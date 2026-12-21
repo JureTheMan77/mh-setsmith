@@ -18,6 +18,7 @@
 #include <QCloseEvent>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCursor>
 #include <QFrame>
 #include <QGridLayout>
 #include <QLineEdit>
@@ -46,6 +47,7 @@
 #include <QScreen>
 #include <QTimer>
 #include <QPointer>
+#include <QProcess>
 #include <QProgressBar>
 #include <QStatusBar>
 #include <QFileInfo>
@@ -477,6 +479,19 @@ namespace gui_test {
             qFatal("cannot copy the game data");
         }
         return files;
+    }
+
+    // on Windows QFile::setPermissions does not reach the rights of a folder
+    inline bool set_folder_writable(const QString& folder, const bool writable) {
+#ifdef Q_OS_WIN
+        const QString everyone = "*S-1-1-0";
+        QStringList arguments = {QDir::toNativeSeparators(folder)};
+        arguments += writable ? QStringList{"/remove:d", everyone} : QStringList{"/deny", everyone + ":(OI)(CI)(WD,AD)"};
+        return QProcess::execute("icacls", arguments) == 0;
+#else
+        const QFileDevice::Permissions read = QFileDevice::ReadOwner | QFileDevice::ExeOwner;
+        return QFile::setPermissions(folder, writable ? read | QFileDevice::WriteOwner : read);
+#endif
     }
 
     // a light and a dark desktop for the pictures

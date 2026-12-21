@@ -152,8 +152,6 @@ target_link_libraries(mhfu_save_check PRIVATE mhfu_app)
 add_executable(mhfu_app_tests tests/app_tests.cpp)
 target_compile_options(mhfu_app_tests PRIVATE -Wall -Wextra)
 target_link_libraries(mhfu_app_tests PRIVATE mhfu_app mhfu_test_support mhfu_import SQLite3::SQLite3)
-# the test writes a file of the first version from its schema
-target_compile_definitions(mhfu_app_tests PRIVATE MHFU_APP_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 add_test(NAME mhfu_app_tests COMMAND mhfu_app_tests)
 # the checks against the game data, skipped with 77 when there is no ISO
 add_test(NAME mhfu_app_game_tests COMMAND mhfu_app_tests --game)

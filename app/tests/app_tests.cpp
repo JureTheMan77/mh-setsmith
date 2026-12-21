@@ -185,6 +185,36 @@ namespace {
     // one directory per run, so that two runs at the same time do not share files
     const std::filesystem::path run_directory = std::filesystem::temp_directory_path() / ("mhfu-app-tests-" + std::to_string(std::random_device()()));
 
+    constexpr char user_schema_sql[] = {
+#embed "../user_schema.sql"
+    };
+    constexpr char user_schema_2_sql[] = {
+#embed "../user_schema_2.sql"
+    };
+    constexpr char user_schema_3_sql[] = {
+#embed "../user_schema_3.sql"
+    };
+    constexpr char user_schema_4_sql[] = {
+#embed "../user_schema_4.sql"
+    };
+    constexpr char user_schema_5_sql[] = {
+#embed "../user_schema_5.sql"
+    };
+
+    // gives an empty user file the structure of an older version
+    void write_version(common::sqlite_database& database, const int version) {
+        const std::array<std::string, 5> steps = {
+            std::string(user_schema_sql, sizeof user_schema_sql),
+            std::string(user_schema_2_sql, sizeof user_schema_2_sql),
+            std::string(user_schema_3_sql, sizeof user_schema_3_sql),
+            std::string(user_schema_4_sql, sizeof user_schema_4_sql),
+            std::string(user_schema_5_sql, sizeof user_schema_5_sql),
+        };
+        for (int step = 0; step < version; step++) {
+            database.execute(steps.at(step));
+        }
+    }
+
     std::filesystem::path fresh_directory(const std::string& name) {
         const std::filesystem::path directory = run_directory / name;
         std::filesystem::remove_all(directory);
@@ -742,11 +772,8 @@ namespace {
     void test_version_1_file_is_upgraded() {
         const std::filesystem::path file = fresh_directory("upgrade") / "user-data.sqlite3";
         {
-            std::ifstream schema(std::filesystem::path(MHFU_APP_DIR) / "user_schema.sql");
-            const std::string version_1((std::istreambuf_iterator<char>(schema)), std::istreambuf_iterator<char>());
-            CHECK(!version_1.empty());
             common::sqlite_database database = common::sqlite_database::create_new(file);
-            database.execute(version_1);
+            write_version(database, 1);
             database.execute("INSERT INTO SAVED_SEARCHES (ID, SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, "
                              "MAX_SOLUTIONS) VALUES (7, '2026-11-09T09:00:00Z', 0, 1, 3, '', 1, 10, 1000, 100)");
             database.execute("INSERT INTO SEARCH_NAMES (SEARCH_ID, KIND, POSITION, NAME) VALUES (7, 'threshold', 2, 'Guts'), (7, 'threshold', 0, 'Focus'), "
@@ -771,10 +798,8 @@ namespace {
     void test_version_1_name_follows_positions_after_analyze() {
         const std::filesystem::path file = fresh_directory("upgrade-analyzed") / "user-data.sqlite3";
         {
-            std::ifstream schema(std::filesystem::path(MHFU_APP_DIR) / "user_schema.sql");
-            const std::string version_1((std::istreambuf_iterator<char>(schema)), std::istreambuf_iterator<char>());
             common::sqlite_database database = common::sqlite_database::create_new(file);
-            database.execute(version_1);
+            write_version(database, 1);
             database.execute("INSERT INTO SAVED_SEARCHES (ID, SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, "
                              "MAX_SOLUTIONS) VALUES (7, '2026-11-09T09:00:00Z', 0, 1, 3, '', 1, 10, 1000, 100)");
             database.execute("INSERT INTO SEARCH_NAMES (SEARCH_ID, KIND, POSITION, NAME) VALUES (7, 'threshold', 2, 'Guts'), (7, 'threshold', 0, 'Focus'), "
@@ -815,12 +840,7 @@ namespace {
         const std::filesystem::path file = fresh_directory("upgrade-2") / "user-data.sqlite3";
         {
             common::sqlite_database database = common::sqlite_database::create_new(file);
-            for (const std::string name : {"user_schema.sql", "user_schema_2.sql"}) {
-                std::ifstream schema(std::filesystem::path(MHFU_APP_DIR) / name);
-                const std::string step((std::istreambuf_iterator<char>(schema)), std::istreambuf_iterator<char>());
-                CHECK(!step.empty());
-                database.execute(step);
-            }
+            write_version(database, 2);
             database.execute("INSERT INTO SAVED_SEARCHES (ID, SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, "
                              "MAX_SOLUTIONS, NAME) VALUES (3, '2026-11-09T09:00:00Z', 1, 1, 2, '', 1, 10, 1000, 100, 'Kept')");
             database.execute("INSERT INTO SEARCH_NAMES (SEARCH_ID, KIND, POSITION, NAME) VALUES (3, 'threshold', 0, 'Guts')");
@@ -863,12 +883,7 @@ namespace {
         const std::filesystem::path file = fresh_directory("upgrade-3") / "user-data.sqlite3";
         {
             common::sqlite_database database = common::sqlite_database::create_new(file);
-            for (const std::string name : {"user_schema.sql", "user_schema_2.sql", "user_schema_3.sql"}) {
-                std::ifstream schema(std::filesystem::path(MHFU_APP_DIR) / name);
-                const std::string step((std::istreambuf_iterator<char>(schema)), std::istreambuf_iterator<char>());
-                CHECK(!step.empty());
-                database.execute(step);
-            }
+            write_version(database, 3);
             database.execute("INSERT INTO SAVED_SEARCHES (ID, SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, "
                              "MAX_SOLUTIONS, NAME) VALUES (3, '2026-11-09T09:00:00Z', 1, 1, 2, '', 1, 10, 1000, 100, 'Kept')");
             database.execute("INSERT INTO SEARCH_NAMES (SEARCH_ID, KIND, POSITION, NAME) VALUES (3, 'threshold', 1, 'Focus'), (3, 'threshold', 0, 'Guts'), "
@@ -893,12 +908,7 @@ namespace {
         const std::filesystem::path file = fresh_directory("upgrade-4") / "user-data.sqlite3";
         {
             common::sqlite_database database = common::sqlite_database::create_new(file);
-            for (const std::string name : {"user_schema.sql", "user_schema_2.sql", "user_schema_3.sql", "user_schema_4.sql"}) {
-                std::ifstream schema(std::filesystem::path(MHFU_APP_DIR) / name);
-                const std::string step((std::istreambuf_iterator<char>(schema)), std::istreambuf_iterator<char>());
-                CHECK(!step.empty());
-                database.execute(step);
-            }
+            write_version(database, 4);
             database.execute("INSERT INTO SAVED_SEARCHES (ID, SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, "
                              "MAX_SOLUTIONS, NAME) VALUES (3, '2026-11-15T09:00:00Z', 1, 1, 2, '', 1, 10, 1000, 100, 'Kept')");
             database.execute("INSERT INTO SEARCH_CONDITION VALUES (3, 0, NULL, 0, 1, '', NULL, 1), (3, 1, 0, 0, 0, 'Guts', NULL, 1)");
@@ -917,12 +927,7 @@ namespace {
         const std::filesystem::path file = fresh_directory("upgrade-5") / "user-data.sqlite3";
         {
             common::sqlite_database database = common::sqlite_database::create_new(file);
-            for (const std::string name : {"user_schema.sql", "user_schema_2.sql", "user_schema_3.sql", "user_schema_4.sql", "user_schema_5.sql"}) {
-                std::ifstream schema(std::filesystem::path(MHFU_APP_DIR) / name);
-                const std::string step((std::istreambuf_iterator<char>(schema)), std::istreambuf_iterator<char>());
-                CHECK(!step.empty());
-                database.execute(step);
-            }
+            write_version(database, 5);
             database.execute("INSERT INTO SAVED_SEARCHES (ID, SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, "
                              "MAX_SOLUTIONS, NAME) VALUES (3, '2026-11-15T09:00:00Z', 1, 1, 2, '', 1, 10, 1000, 100, 'Kept')");
             database.execute("INSERT INTO SEARCH_CONDITION VALUES (3, 0, NULL, 0, 1, '', NULL, 1), (3, 1, 0, 0, 0, 'Guts', NULL, 1)");

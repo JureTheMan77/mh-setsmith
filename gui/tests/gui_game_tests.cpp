@@ -516,6 +516,8 @@ private Q_SLOTS:
 
     // the window refreshes itself; result_summary shows the search time, so the sets and the form are compared
     void window_matches_after_a_palette_change() {
+        // a card under the pointer has another border
+        QCursor::setPos(0, 0);
         const QPalette before = QApplication::palette();
         const auto restore = qScopeGuard([&before] { QApplication::setPalette(before); });
         const auto searched = [](main_window& window) {
@@ -546,6 +548,8 @@ private Q_SLOTS:
         main_window switched(copied_game_data(switched_directory), switched_settings);
         searched(switched);
         QApplication::setPalette(picture_palette(true));
+        // a new theme of the desktop renews the theme icons too, a palette alone does not
+        QIcon::setFallbackThemeName(QIcon::fallbackThemeName());
         QCoreApplication::processEvents();
         QCOMPARE(child<results_view>(switched, "results")->grab().toImage(), fresh_sets);
         QCOMPARE(child<search_form>(switched, "search_form")->grab().toImage(), fresh_form);
@@ -3065,11 +3069,11 @@ private Q_SLOTS:
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
         const app_files files = copied_game_data(directory);
         const QString data = to_qstring(files.get_game_data().parent_path());
-        QVERIFY(QFile::setPermissions(data, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        QVERIFY(set_folder_writable(data, false));
         main_window window(files, settings);
         child<QSpinBox>(window, "max_solutions")->setValue(40);
         child<exclusion_list>(window, "exclusions")->toggle(exclusion_kind::piece, "Kirin Piercing");
-        QFile::setPermissions(data, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        QVERIFY(set_folder_writable(data, true));
         QCOMPARE(window.current_page(), QString("search"));
         QVERIFY(notice_sentence(window, "data_notice").contains("cannot be written"));
         QCOMPARE(child<search_form>(window, "search_form")->conditions().get_max_solutions(), std::uint32_t(40));
@@ -4415,9 +4419,9 @@ private Q_SLOTS:
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
         const app_files files = copied_game_data(directory);
         const QString data = to_qstring(files.get_game_data().parent_path());
-        QVERIFY(QFile::setPermissions(data, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        QVERIFY(set_folder_writable(data, false));
         const main_window window(files, settings);
-        QFile::setPermissions(data, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        QVERIFY(set_folder_writable(data, true));
         const auto [page, text] = saved_tab(window);
         QVERIFY(page != nullptr);
         QTabWidget* tabs = tabs_of(window, page);

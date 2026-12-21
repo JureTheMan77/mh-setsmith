@@ -2049,7 +2049,9 @@ private Q_SLOTS:
             const auto restore = qScopeGuard([&before] { QApplication::setPalette(before); });
             QApplication::setPalette(palette);
             const QString style = set_card::style_sheet();
-            for (const QColor& colour : {muted_colour(palette), good_colour(palette), bad_colour(palette), warn_colour(palette), link_colour(palette)}) {
+            // the desktop gives the roles that the palette leaves open
+            const QPalette shown = QApplication::palette();
+            for (const QColor& colour : {muted_colour(shown), good_colour(shown), bad_colour(shown), warn_colour(shown), link_colour(shown)}) {
                 QVERIFY2(style.contains(colour.name()), qPrintable(colour.name()));
             }
             for (const char* fixed : {"rgb(46, 160, 90)", "rgb(217, 83, 79)", "rgb(214, 137, 16)", "rgba(132, 132, 138, 0.7)"}) {
@@ -2512,11 +2514,11 @@ private Q_SLOTS:
         QTemporaryDir directory;
         const QString data = directory.filePath("data");
         QVERIFY(QDir().mkpath(data));
-        QVERIFY(QFile::setPermissions(data, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        QVERIFY(set_folder_writable(data, false));
         const app_files files = app_files::in(data);
         QSettings settings(to_qstring(files.get_settings()), QSettings::IniFormat);
         const main_window window(files, settings);
-        QFile::setPermissions(data, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        QVERIFY(set_folder_writable(data, true));
         QCOMPARE(window.current_page(), QString("welcome"));
         QCOMPARE(notice_sentence(window, "welcome_data_notice"), QString("The data folder cannot be written. Move the program to a folder you can write to."));
         // a long path goes to the details, which wrap

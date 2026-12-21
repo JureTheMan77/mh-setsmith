@@ -950,7 +950,10 @@ void main_window::closeEvent(QCloseEvent* event) {
         extras.stop();
     }
     settings.setValue(WINDOW_GEOMETRY, saveGeometry());
-    settings.setValue(WINDOW_SPLITTER, main_splitter->saveState());
+    // not before the left part has its width, or the next start would take the default for the player's
+    if (left_part_set) {
+        settings.setValue(WINDOW_SPLITTER, main_splitter->saveState());
+    }
     settings.setValue(SKILLS_SPLITTER, form->skills_layout());
     settings.sync();
     event->accept();

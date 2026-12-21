@@ -2370,6 +2370,38 @@ private Q_SLOTS:
         QVERIFY(scroll->widget()->width() <= scroll->viewport()->width());
     }
 
+    // a window closed before the import has not fitted its left part, so the next one still does
+    void left_part_fits_after_a_start_on_the_welcome_page() {
+        const QFont before = QApplication::font();
+        const auto restore = qScopeGuard([&before] { QApplication::setFont(before); });
+        QFont wide = before;
+        wide.setPointSize(12);
+        QApplication::setFont(wide);
+        const auto sizes_of_first_start = [](const app_files& files, QSettings& settings) {
+            main_window window(files, settings);
+            window.show();
+            (void) QTest::qWaitForWindowExposed(&window);
+            QCoreApplication::processEvents();
+            return child<QSplitter>(window, "main_splitter")->sizes();
+        };
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        {
+            main_window window(app_files::in(directory.filePath("empty")), settings);
+            window.show();
+            QCOMPARE(window.current_page(), QString("welcome"));
+            QVERIFY(window.close());
+        }
+        // the stored window is only as wide as the screen of the tests
+        settings.remove("window/geometry");
+        const app_files files = copied_game_data(directory);
+        QTemporaryDir fresh_directory;
+        QSettings fresh(fresh_directory.filePath("settings.ini"), QSettings::IniFormat);
+        const QList<int> fitted = sizes_of_first_start(files, fresh);
+        QVERIFY2(fitted.at(0) > 600, qPrintable(QString::number(fitted.at(0))));
+        QCOMPARE(sizes_of_first_start(files, settings), fitted);
+    }
+
     // game data imported after the window opened fits the left part too
     void imported_game_shows_the_widest_group_whole() {
         QTemporaryDir directory;

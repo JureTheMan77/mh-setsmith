@@ -66,7 +66,7 @@ RUN mkdir -p /tmp/qt && cd /tmp/qt \
         -DCMAKE_C_FLAGS="$native" -DCMAKE_CXX_FLAGS="$native" \
         -DFEATURE_optimize_full=ON -DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE="$SETSMITH_LTO" \
         -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF \
-        -DFEATURE_icu=OFF -DFEATURE_libudev=OFF -DFEATURE_xcb=ON -DFEATURE_system_xcb_xinput=OFF \
+        -DFEATURE_icu=OFF -DFEATURE_sql=OFF -DFEATURE_libudev=OFF -DFEATURE_xcb=ON -DFEATURE_system_xcb_xinput=OFF \
         -DFEATURE_system_jpeg=OFF -DFEATURE_system_png=OFF -DFEATURE_system_pcre2=OFF \
         -DFEATURE_system_harfbuzz=OFF -DFEATURE_system_doubleconversion=OFF \
     && cmake --build build-qtbase \
@@ -85,7 +85,17 @@ RUN mkdir -p /tmp/qt && cd /tmp/qt \
         if [ "$SETSMITH_LTO" = ON ]; then grep -q -- ' -flto' "build-$module/build.ninja" \
             || { echo "Qt $module is not built with LTO" >&2; exit 1; }; fi; \
     done \
+    && grep -Eq '^ *ICU \.+ no$' build-qtbase/config.summary || { echo "Qt is built with ICU" >&2; exit 1; } \
+    && for plugin in platforms/libqxcb.so platforms/libqwayland.so wayland-shell-integration/libxdg-shell.so \
+        wayland-decoration-client/libadwaita.so xcbglintegrations/libqxcb-glx-integration.so \
+        platformthemes/libqxdgdesktopportal.so iconengines/libqsvgicon.so imageformats/libqsvg.so \
+        platforminputcontexts/libcomposeplatforminputcontextplugin.so; do \
+        test -f "/opt/qt/plugins/$plugin" || { echo "Qt has no plugin $plugin" >&2; exit 1; }; \
+    done \
     && cp build-qtbase/config.summary /opt/qt/config-qtbase.summary \
+    && for module in qtbase qtsvg qtwayland; do \
+        mkdir -p "/opt/qt/licenses/$module" && cp "$module-everywhere-src-6.12.1/LICENSES/"* "/opt/qt/licenses/$module/"; \
+    done \
     && cd / && rm -r /tmp/qt
 
 # SQLite 3.55.0 from the official amalgamation, as a static library, with -O3 and SETSMITH_NATIVE but without LTO:
@@ -100,6 +110,35 @@ RUN mkdir -p /tmp/sqlite /opt/sqlite/include /opt/sqlite/lib && cd /tmp/sqlite \
     && gcc $flags -c sqlite-amalgamation-3550000/sqlite3.c -o sqlite3.o \
     && ar rcs /opt/sqlite/lib/libsqlite3.a sqlite3.o \
     && cd / && rm -r /tmp/sqlite
+
+# linuxdeploy gathers the libraries of the window and its Qt plugins, appimagetool packs them with a fixed type 2 runtime;
+# both are AppImages, without FUSE they unpack themselves to run; appimagetool needs file
+RUN dnf -y install file-5.39-19.el9 && dnf clean all \
+    && mkdir /opt/appimage && cd /opt/appimage \
+    && curl -fsSL -o linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage \
+    && curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage \
+    && curl -fsSL -o runtime-x86_64 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 \
+    && printf '%s\n' \
+        "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy" \
+        "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool" \
+        "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime-x86_64" \
+        | sha256sum -c - \
+    && chmod +x linuxdeploy appimagetool
+
+# the licenses of the libraries the AppImage takes from the system: three packages keep theirs among the documents,
+# which the image leaves out, and three have none, so it comes from their sources (libxkbcommon-x11 shares libxkbcommon's)
+RUN dnf -y --setopt=tsflags= reinstall lz4-libs-1.9.3-5.el9 libXau-1.0.9-8.el9 libXext-1.3.4-8.el9 && dnf clean all \
+    && mkdir -p /opt/licenses/system/libxcb /opt/licenses/system/xcb-util-keysyms /opt/licenses/system/libxkbcommon-x11 \
+    && cd /opt/licenses/system \
+    && curl -fsSL -o libxcb/COPYING https://gitlab.freedesktop.org/xorg/lib/libxcb/-/raw/1.13.1/COPYING \
+    && curl -fsSL -o keysyms.c https://gitlab.freedesktop.org/xorg/lib/libxcb-keysyms/-/raw/0.4.0/keysyms/keysyms.c \
+    && printf '%s\n' \
+        "c5ffbfeaa501071ceeb97b7de2c0d703fdaa35de01c0fb6cbac1c28453a3e9fd  libxcb/COPYING" \
+        "669bf7579f844223d492f35008905ff1fd7b3fbb71a96ad3b1f5556e7fc1632f  keysyms.c" \
+        | sha256sum -c - \
+    && sed -n '1,/\*\//p' keysyms.c > xcb-util-keysyms/COPYING && rm keysyms.c \
+    && cp /usr/share/licenses/libxkbcommon/LICENSE libxkbcommon-x11/
+ENV APPIMAGE_EXTRACT_AND_RUN=1
 
 # the source comes in on stdin and the build tree stays in the container; both are written by the host's uid
 RUN mkdir -m 1777 /src /build

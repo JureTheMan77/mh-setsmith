@@ -14,8 +14,8 @@
 [[nodiscard]] std::filesystem::path to_path(const QString& text);
 [[nodiscard]] QString to_qstring(const std::filesystem::path& path);
 
-// the folder data lies beside: the AppImage file's when the program runs from one, else the program's own
-[[nodiscard]] QString program_directory(const QString& appimage, const QString& application_directory);
+// the folder data lies beside: the AppImage file's when the program lies in appdir, where that one is unpacked, else the program's own
+[[nodiscard]] QString program_directory(const QString& appimage, const QString& appdir, const QString& application_directory);
 
 class app_files {
 private:

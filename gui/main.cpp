@@ -3,6 +3,7 @@
 //
 
 #include <QApplication>
+#include <QFileInfo>
 #include <QSettings>
 
 #include "app_files.h"
@@ -19,7 +20,8 @@ int main(int argc, char** argv) {
     QApplication::setWindowIcon(program_icon());
     QCoreApplication::setApplicationVersion(SETSMITH_VERSION);
     // portable: the game data, the saved searches and the settings stay beside the program, or beside the AppImage it runs from
-    const app_files files = app_files::beside(program_directory(qEnvironmentVariable("APPIMAGE"), QCoreApplication::applicationDirPath()));
+    const QString appdir = QFileInfo(qEnvironmentVariable("APPDIR")).canonicalFilePath();
+    const app_files files = app_files::beside(program_directory(qEnvironmentVariable("APPIMAGE"), appdir, QCoreApplication::applicationDirPath()));
     QSettings settings(to_qstring(files.get_settings()), QSettings::IniFormat);
     main_window window(files, settings);
     window.show();

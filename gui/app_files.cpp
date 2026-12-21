@@ -11,8 +11,9 @@ QString to_qstring(const std::filesystem::path& path) {
     return QString::fromStdU16String(path.u16string());
 }
 
-QString program_directory(const QString& appimage, const QString& application_directory) {
-    if (appimage.isEmpty()) {
+QString program_directory(const QString& appimage, const QString& appdir, const QString& application_directory) {
+    // a program that starts from an AppImage hands its variables on, so the names alone do not tell
+    if (appimage.isEmpty() || appdir.isEmpty() || !application_directory.startsWith(appdir + "/")) {
         return application_directory;
     }
     // path, not absolutePath: the AppImage runtime gives an absolute path, and absolutePath would add a drive on Windows

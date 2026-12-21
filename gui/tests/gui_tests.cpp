@@ -2504,10 +2504,19 @@ private Q_SLOTS:
     }
 
     void program_folder_is_beside_the_appimage() {
-        QCOMPARE(program_directory("/home/player/Apps/setsmith-0.1.0-x86_64.AppImage", "/tmp/.mount_setsmi1/usr/bin"), QString("/home/player/Apps"));
-        QCOMPARE(program_directory("/home/player/Igre in orodja/MH čšž/setsmith.AppImage", "/tmp/.mount_setsmi1/usr/bin"),
-                 QString("/home/player/Igre in orodja/MH čšž"));
-        QCOMPARE(program_directory("", "/opt/setsmith"), QString("/opt/setsmith"));
+        const QString unpacked = "/tmp/.mount_setsmi1";
+        QCOMPARE(program_directory("/home/player/Apps/setsmith-0.1.0-x86_64.AppImage", unpacked, unpacked + "/usr/bin"), QString("/home/player/Apps"));
+        QCOMPARE(program_directory("/home/player/Games and tools/MH čšž/setsmith.AppImage", unpacked, unpacked + "/usr/bin"),
+                 QString("/home/player/Games and tools/MH čšž"));
+        QCOMPARE(program_directory("", "", "/opt/setsmith"), QString("/opt/setsmith"));
+    }
+
+    // a terminal or an editor that runs from an AppImage hands its variables on to the programs it starts
+    void data_stays_beside_a_program_outside_the_appimage() {
+        QCOMPARE(program_directory("/home/player/Apps/editor.AppImage", "/tmp/.mount_editor", "/opt/setsmith"), QString("/opt/setsmith"));
+        QCOMPARE(program_directory("/home/player/Apps/editor.AppImage", "/tmp/.mount_editor", "/tmp/.mount_editor2/usr/bin"),
+                 QString("/tmp/.mount_editor2/usr/bin"));
+        QCOMPARE(program_directory("/home/player/Apps/editor.AppImage", "", "/opt/setsmith"), QString("/opt/setsmith"));
     }
 
     void unwritable_folder_is_reported() {

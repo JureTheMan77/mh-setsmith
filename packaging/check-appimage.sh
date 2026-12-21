@@ -1,6 +1,7 @@
 #!/bin/bash
 # Checks the Linux release in dist/ on Ubuntu 22.04 and Debian 12, in containers and side by side: the window under X11
-# and Wayland, its data folder, where its libraries come from, and the command line programs.
+# and Wayland, its data folder, where its libraries come from, the light and dark scheme of the desktop, and the command
+# line programs.
 #   packaging/check-appimage.sh
 # Logs and a picture of the window from each system go to dist/check/.
 set -euo pipefail

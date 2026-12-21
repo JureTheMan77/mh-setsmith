@@ -1,0 +1,4 @@
+#!/bin/sh
+# Starts the window in the AppImage. Its one theme plugin is Qt's for the desktop portal, which tells the light or dark
+# scheme of the desktop, and Qt takes it by itself only in Flatpak and Snap.
+exec "$(dirname "$(readlink -f "$0")")/usr/bin/setsmith" -platformtheme xdgdesktopportal "$@"

@@ -61,7 +61,8 @@ for plugin in "${plugins[@]}"; do
 done
 cp /src/gui/icons/setsmith-256.png /tmp/setsmith.png
 LD_LIBRARY_PATH=/opt/qt/lib /opt/appimage/linuxdeploy --appdir "$appdir" --executable /build/gui/setsmith \
-    --desktop-file /src/packaging/linux/setsmith.desktop --icon-file /tmp/setsmith.png "${deps[@]}"
+    --desktop-file /src/packaging/linux/setsmith.desktop --icon-file /tmp/setsmith.png \
+    --custom-apprun /src/packaging/linux/AppRun "${deps[@]}"
 # linuxdeploy's patchelf 0.15.0 breaks the plugins when it lengthens their RUNPATH, which already finds usr/lib
 copy_plugins
 printf '[Paths]\nPrefix = ../\nPlugins = plugins\n' > "$appdir/usr/bin/qt.conf"

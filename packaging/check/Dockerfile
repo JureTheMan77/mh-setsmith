@@ -28,6 +28,14 @@ RUN curl -fsSL -o /usr/local/share/excludelist \
         https://raw.githubusercontent.com/AppImageCommunity/pkg2appimage/15a64c20dc23a0154622ba25829364323903b6b5/excludelist \
     && echo "50db0f894f34b169c47a5cbc0c17dbab61e9edebca5bc8269a1e6ac1bf4bdad9  /usr/local/share/excludelist" | sha256sum -c -
 
+# a session bus and Python for portal.py
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends dbus python3-gi \
+    && rm -r /var/lib/apt/lists
+# the bus starts only for a user with a name, which check.sh gives the uid of the host
+RUN chmod a+w /etc/passwd
+
 ENV LANG=C.UTF-8
+COPY portal.py /usr/local/bin/portal.py
 COPY check.sh /usr/local/bin/setsmith-check
 CMD ["setsmith-check"]

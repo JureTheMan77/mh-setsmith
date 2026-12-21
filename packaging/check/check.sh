@@ -1,6 +1,7 @@
 #!/bin/bash
-# Runs inside a check container: starts the AppImage of /dist under X11 and under Wayland and the command line programs,
-# and fails when a window, its data folder or a library is not where it belongs. Writes to /check/$SYSTEM-*.
+# Runs inside a check container: starts the AppImage of /dist under X11, under Wayland and on a dark desktop, and the
+# command line programs, and fails when a window, its data folder or a library is not where it belongs or the window is
+# not as light or dark as the desktop. Writes to /check/$SYSTEM-*.
 set -euo pipefail
 
 fail() {
@@ -50,16 +51,28 @@ window_process() {
     return 1
 }
 
-# start <platform>: without FUSE in the container, the AppImage unpacks itself to run
+# start <platform> [Qt's platform]: without FUSE in the container, the AppImage unpacks itself to run
 start() {
     platform=$1
     rm -rf "$folder/data"
-    QT_QPA_PLATFORM=$platform "$folder/setsmith.AppImage" --appimage-extract-and-run \
+    QT_QPA_PLATFORM=${2:-$platform} "$folder/setsmith.AppImage" --appimage-extract-and-run \
         > "/check/$SYSTEM-$platform.log" 2>&1 &
     runtime=$!
 }
 
-# the checks both platforms share, then the end of the program
+# window_is <light|dark>, by a point of the window that has nothing but its background
+window_is() {
+    local picture=/check/$SYSTEM-$platform-$1.png percent
+    import -window root "$picture"
+    percent=$(convert "$picture" -crop 1x1+400+300 -colorspace Gray -format '%[fx:round(100*mean)]' info:)
+    if [[ $1 == dark ]]; then
+        ((percent > 0 && percent < 50))
+    else
+        ((percent >= 50))
+    fi
+}
+
+# the checks all starts share, then the end of the program
 check_running() {
     local pid=$1 root foreign system
     [[ -d $folder/data ]] || fail "$platform: no data folder beside the AppImage"
@@ -87,6 +100,27 @@ wait_for "window" sh -c 'xwininfo -root -tree | grep -F "\"MH Setsmith\""'
 sleep 1
 import -window root "/check/$SYSTEM-x11.png"
 check_running "$(window_process)"
+
+# a dark desktop that turns light and dark again while the window is open
+getent passwd "$(id -u)" > /dev/null || echo "player:x:$(id -u):$(id -g)::$HOME:/bin/sh" >> /etc/passwd
+DBUS_SESSION_BUS_ADDRESS=$(dbus-daemon --session --fork --print-address)
+export DBUS_SESSION_BUS_ADDRESS
+python3 /usr/local/bin/portal.py > "/check/$SYSTEM-portal.log" 2>&1 &
+portal=$!
+platform=portal
+wait_for "desktop portal" dbus-send --session --print-reply --dest=org.freedesktop.portal.Desktop \
+    /org/freedesktop/portal/desktop org.freedesktop.portal.Settings.ReadAll array:string:org.freedesktop.appearance
+XDG_CURRENT_DESKTOP=X-Cinnamon start scheme xcb
+wait_for "dark window on a dark desktop" window_is dark
+pid=$(window_process)
+grep -q '/usr/plugins/platformthemes/libqxdgdesktopportal.so' "/proc/$pid/maps" || fail "scheme: no portal plugin of the AppImage"
+kill -USR1 "$portal"
+wait_for "light window after the desktop turned light" window_is light
+kill -USR1 "$portal"
+wait_for "dark window after the desktop turned dark again" window_is dark
+check_running "$pid"
+kill "$portal"
+unset DBUS_SESSION_BUS_ADDRESS
 
 weston --backend=headless-backend.so --socket=setsmith-check --width=1600 --height=1000 > "/check/$SYSTEM-weston.log" 2>&1 &
 export WAYLAND_DISPLAY=setsmith-check WAYLAND_DEBUG=1

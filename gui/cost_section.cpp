@@ -105,12 +105,18 @@ void cost_section::refresh() {
     money->addWidget(total);
     const QString detail = u"(%1)"_s.arg(parts.join(" · "));
     money->addWidget(plain(detail, fresh, true));
-    // known only from a save
+    // read from a save or typed, bold in the tone of what it pays for
     QString held;
     if (owned != nullptr && owned->get().get_money().has_value()) {
-        held = "Money " + money_text(static_cast<std::uint64_t>(*owned->get().get_money()));
-        QLabel* hunter_money = plain(held, fresh, true);
+        const auto amount = static_cast<std::uint64_t>(*owned->get().get_money());
+        held = "· Money " + money_text(amount);
+        money->addWidget(plain("· Money", fresh, true));
+        QLabel* hunter_money = plain(money_text(amount), fresh);
         hunter_money->setObjectName("hunter_money");
+        const bool unknown = cost.has_unknown(cost_row_kind::piece) || cost.has_unknown(cost_row_kind::decoration) ||
+                             (weapon_id.has_value() && cost.has_unknown(cost_row_kind::weapon));
+        hunter_money->setProperty("tone", money_tone(amount, cost.get_total_price(), unknown));
+        hunter_money->setFont(bold);
         money->addWidget(hunter_money);
     }
     money->addStretch(1);

@@ -1004,13 +1004,17 @@ private Q_SLOTS:
         settle();
         QVERIFY(card->findChild<QLabel*>("hunter_money") == nullptr);
         QVERIFY2(!card->cost_text().contains("Money"), qPrintable(card->cost_text()));
-        for (const int held : {242842, 4834}) {
-            QVERIFY(owned.write([held](user_data::owned_records& store) {
-                store.replace_owned(user_data::save_source("/saves/MHP2NDG.BIN", 1, "Hunter", "2026-12-22T10:00:00Z"), user_data::owned_list({}, {}, {}, {}, held));
-            }));
+        const auto* section = child<cost_section>(*card, "cost_section");
+        QVERIFY(section->get_cost().has_value());
+        const auto total = static_cast<int>(section->get_cost()->get_total_price());
+        // as much as the set costs pays for it, one zenny less does not
+        for (const auto& [held, tone] : {std::pair(total, "good"), std::pair(total - 1, "bad")}) {
+            QVERIFY(owned.write([held](user_data::owned_records& store) { store.set_money(held); }));
             settle();
-            QCOMPARE(child<QLabel>(*card, "hunter_money")->text(), "Money " + money(static_cast<qulonglong>(held)));
-            QVERIFY2(card->cost_text().contains("Money " + money(static_cast<qulonglong>(held))), qPrintable(card->cost_text()));
+            const auto* label = child<QLabel>(*card, "hunter_money");
+            QCOMPARE(label->text(), money(static_cast<qulonglong>(held)));
+            QCOMPARE(label->property("tone").toString(), QString(tone));
+            QVERIFY2(card->cost_text().contains("· Money " + money(static_cast<qulonglong>(held))), qPrintable(card->cost_text()));
         }
     }
 

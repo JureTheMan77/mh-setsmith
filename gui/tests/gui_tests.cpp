@@ -2,6 +2,7 @@
 // The window tests that need no game data.
 //
 
+#include "cost_text.h"
 #include "desktop_palette.h"
 #include "program_icon.h"
 #include "test_support.h"
@@ -85,6 +86,14 @@ private Q_SLOTS:
     }
 
     // a dotted line under the count says it can be changed, the rest reads as plain text
+    // the money is green when it pays for the set, red when it does not, without a tone when it pays only the known part of the price
+    void money_tone_compares_with_the_cost() {
+        QCOMPARE(money_tone(1000, 1000, false), QString("good"));
+        QCOMPARE(money_tone(999, 1000, false), QString("bad"));
+        QCOMPARE(money_tone(9999999, 1000, true), QString());
+        QCOMPARE(money_tone(999, 1000, true), QString("bad"));
+    }
+
     void have_label_marks_only_the_count() {
         for (const auto& [prefix, text] : {std::pair<QString, QString>("Firestone ", "Firestone 12/18"), {"", "12/18"}}) {
             have_label count(text, prefix, 12, 18, 0);

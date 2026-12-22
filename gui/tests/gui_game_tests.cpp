@@ -1014,6 +1014,8 @@ private Q_SLOTS:
             QVERIFY(beside != nullptr);
             const QRect covered = place(open_count_box(*count));
             QVERIFY2(covered.contains(place(count).topLeft()), qPrintable(item));
+            // within the room of the count itself, so that no style or font makes it reach the next item
+            QVERIFY2(covered.right() <= place(count).right(), qPrintable(QString("%1: %2 past %3").arg(item).arg(covered.right()).arg(place(count).right())));
             QVERIFY2(covered.right() < place(beside).left(), qPrintable(QString("%1: %2 to %3").arg(item).arg(covered.right()).arg(place(beside).left())));
             QTest::keyClick(card->findChild<QSpinBox*>("have_box"), Qt::Key_Escape);
             settle();

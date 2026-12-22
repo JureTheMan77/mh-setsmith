@@ -23,6 +23,8 @@ have_label::have_label(const QString& text, QString prefix, const int have, cons
     setFocusPolicy(Qt::StrongFocus);
     setCursor(Qt::PointingHandCursor);
     setToolTip("Change how many you have");
+    // the box over the count covers no neighbour, however wide the style draws it
+    setMinimumWidth(box_width());
 }
 
 QSpinBox* have_label::new_box(QWidget* parent) const {

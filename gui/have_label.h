@@ -21,6 +21,8 @@ private:
     QPointer<QSpinBox> box;
 
     [[nodiscard]] QSpinBox* new_box(QWidget* parent) const;
+    // the width of the box, which the label keeps as its own
+    [[nodiscard]] int box_width();
     void edit();
     // closes the box, with keep the count in it is the new one
     void finish(bool keep);
@@ -37,9 +39,6 @@ protected:
 public:
     // the box shows the prefix, the count and /need as the text does, the count cannot go below lowest
     have_label(const QString& text, QString prefix, int have, int need, int lowest, QWidget* parent = nullptr);
-
-    // the width of the box, for a layout that keeps room for it
-    [[nodiscard]] int box_width();
 
 Q_SIGNALS:
     // the last thing the label does, the card may delete it

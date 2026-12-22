@@ -77,8 +77,6 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
                 auto* count = new have_label(have, QString(), row.get_have(), row.get_need(), row.get_attached(), this);
                 count->setAccessibleName("Have " + QString::fromStdString(row.get_name()) + " " + have);
                 connect(count, &have_label::have_changed, this, [on_decoration, name = row.get_name()](const int changed) { on_decoration(name, changed); });
-                // the box over the count stays in the column
-                grid->setColumnMinimumWidth(0, std::max(grid->columnMinimumWidth(0), count->box_width()));
                 grid->addWidget(count, line, 0, Qt::AlignTop);
             }
             else {

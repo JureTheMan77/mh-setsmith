@@ -9,6 +9,7 @@ class QCheckBox;
 class QComboBox;
 class QLineEdit;
 class QListView;
+class QPushButton;
 class QScrollArea;
 class QStackedWidget;
 class empty_state;
@@ -25,6 +26,8 @@ private:
     QLineEdit* find = nullptr;
     QComboBox* sort = nullptr;
     QCheckBox* only_owned = nullptr;
+    // armor and weapons
+    QPushButton* add = nullptr;
     QScrollArea* scroll = nullptr;
     QListView* list = nullptr;
     owned_delegate* delegate = nullptr;
@@ -38,6 +41,8 @@ private:
     void lay_out();
     // Nothing owned in place of the list when only owned leaves no row
     void show_empty();
+    // the dialog of the items not owned, the ticked ones become owned
+    void open_add();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

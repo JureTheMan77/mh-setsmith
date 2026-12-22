@@ -82,7 +82,8 @@ owned_page::owned_page(owned_state* shared, QWidget* parent) : QWidget(parent), 
         auto* list = new owned_list_view(kind, kinds);
         lists.at(static_cast<std::size_t>(kind)) = list;
         kinds->addTab(list, QString());
-        connect(list->model(), &owned_model::edited, this, &owned_page::write);
+        connect(list->model(), &owned_model::edited, this, [this](const owned_item& item) { write({item}); });
+        connect(list->model(), &owned_model::added, this, &owned_page::write);
     }
     layout->addWidget(kinds, 1);
 
@@ -373,26 +374,28 @@ void owned_page::show_error(const std::optional<notices::notice_text>& text) {
     }
 }
 
-void owned_page::write(const owned_item& item) {
+void owned_page::write(const std::vector<owned_item>& changed) {
     show_counts();
     // a write that fails says so again
     show_error(std::nullopt);
     writing = true;
     (void) state->write([&](user_data::owned_records& store) {
-        switch (item.get_kind()) {
-            case owned_kind::material:
-                store.set_material(item.get_name(), item.get_count());
-                break;
-            case owned_kind::decoration:
-                store.set_decoration(item.get_name(), item.get_count(), item.get_attached());
-                break;
-            case owned_kind::armor:
-                store.set_armor(item.get_number(), item.get_name(), item.is_owned() ? std::optional<int>(item.get_level()) : std::nullopt);
-                break;
-            case owned_kind::weapon:
-                store.set_weapon(item.get_number() != 0, item.get_name(),
-                                 item.is_owned() ? std::optional<std::optional<data_structures::bowgun_state>>(item.get_bowgun()) : std::nullopt);
-                break;
+        for (const owned_item& item : changed) {
+            switch (item.get_kind()) {
+                case owned_kind::material:
+                    store.set_material(item.get_name(), item.get_count());
+                    break;
+                case owned_kind::decoration:
+                    store.set_decoration(item.get_name(), item.get_count(), item.get_attached());
+                    break;
+                case owned_kind::armor:
+                    store.set_armor(item.get_number(), item.get_name(), item.is_owned() ? std::optional<int>(item.get_level()) : std::nullopt);
+                    break;
+                case owned_kind::weapon:
+                    store.set_weapon(item.get_number() != 0, item.get_name(),
+                                     item.is_owned() ? std::optional<std::optional<data_structures::bowgun_state>>(item.get_bowgun()) : std::nullopt);
+                    break;
+            }
         }
     });
     writing = false;

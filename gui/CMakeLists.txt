@@ -83,6 +83,8 @@ add_library(setsmith_window STATIC
         extra_skills_page.h
         leave_out_page.cpp
         leave_out_page.h
+        owned_add_dialog.cpp
+        owned_add_dialog.h
         owned_delegate.cpp
         owned_delegate.h
         owned_item.h

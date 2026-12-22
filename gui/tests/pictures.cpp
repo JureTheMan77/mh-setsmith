@@ -521,6 +521,19 @@ private Q_SLOTS:
             child<QTabWidget>(window, "owned_kinds")->setCurrentIndex(2);
             QCoreApplication::processEvents();
             saved = window.grab().save(path("owned-empty")) && saved;
+            // Add… of armor, then found with a filter and two pieces ticked
+            child<QPushButton>(*child<QTabWidget>(window, "owned_kinds")->widget(2), "owned_add")->click();
+            auto* adding = child<QDialog>(window, "owned_add_dialog");
+            QVERIFY(QTest::qWaitForWindowExposed(adding));
+            QTest::qWait(300);
+            saved = adding->grab().save(path("owned-add")) && saved;
+            QTest::keyClicks(child<QLineEdit>(*adding, "filter"), "Rathalos");
+            tick_to_add(*adding, {"Rathalos Helm", "Rathalos Mail"});
+            QCoreApplication::processEvents();
+            saved = adding->grab().save(path("owned-add-found")) && saved;
+            child<QPushButton>(*adding, "add_chosen")->click();
+            settle();
+            saved = window.grab().save(path("owned-added")) && saved;
             child<QTabWidget>(window, "owned_kinds")->setCurrentIndex(0);
             tabs->setCurrentIndex(0);
             tabs->setCurrentWidget(child<leave_out_page>(window, "leave_out_page"));

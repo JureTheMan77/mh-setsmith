@@ -63,6 +63,12 @@ public:
     // of all items, shown or not
     [[nodiscard]] int owned_count() const;
 
+    // the items not owned in game order, each with its icon, none without icons
+    [[nodiscard]] std::vector<std::pair<std::string, QIcon>> missing() const;
+
+    // owns the items of these names and shows the rows anew, returns the first of them in the list
+    QModelIndex add_owned(const std::vector<std::string>& names);
+
     // all items, shown or not, none without game data
     [[nodiscard]] std::size_t item_count() const {
         return items.size();
@@ -81,6 +87,8 @@ public:
 Q_SIGNALS:
     // a change of the player, to be written at once
     void edited(const owned_item& item);
+    // items the player added, to be written at once in one write
+    void added(const std::vector<owned_item>& items);
 };
 
 #endif //SETSMITH_OWNED_MODEL_H

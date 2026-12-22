@@ -3726,10 +3726,24 @@ private Q_SLOTS:
         const auto* kinds = child<QTabWidget>(page, "owned_kinds");
         QWidget* armor = kinds->widget(2);
         QCOMPARE(empty_title(*armor, "owned_empty"), QString("Nothing owned"));
-        QCOMPARE(empty_line(*armor, "owned_empty"), QString("Read a save file or tick Have."));
+        QCOMPARE(empty_line(*armor, "owned_empty"), QString("Read a save file or add a piece."));
         QVERIFY(empty_icon_shown(*armor, "owned_empty"));
+        auto* action = child<QPushButton>(*child<empty_state>(*armor, "owned_empty"), "empty_action");
+        QVERIFY(action->isVisibleTo(armor));
+        QCOMPARE(action->text(), QString("Add…"));
+        action->click();
+        QPointer<QDialog> dialog = child<QDialog>(page, "owned_add_dialog");
+        QCOMPARE(dialog->windowTitle(), QString("Add Armor"));
+        dialog->reject();
+        settle();
+        QVERIFY(dialog.isNull());
+        QCOMPARE(empty_line(*kinds->widget(3), "owned_empty"), QString("Read a save file or add a weapon."));
         // materials list every item, only owned is off
         QVERIFY(empty_title(*kinds->widget(0), "owned_empty").isEmpty());
+        auto* only_materials = child<QCheckBox>(*kinds->widget(0), "owned_only");
+        only_materials->setChecked(true);
+        QCOMPARE(empty_line(*kinds->widget(0), "owned_empty"), QString("Read a save file or untick Only owned."));
+        QVERIFY(!child<QPushButton>(*child<empty_state>(*kinds->widget(0), "owned_empty"), "empty_action")->isVisibleTo(kinds->widget(0)));
         auto* only_owned = child<QCheckBox>(*armor, "owned_only");
         only_owned->setChecked(false);
         QVERIFY(empty_title(*armor, "owned_empty").isEmpty());
@@ -3737,6 +3751,118 @@ private Q_SLOTS:
         QCOMPARE(empty_title(*armor, "owned_empty"), QString("Nothing owned"));
         state.set_armor(1, helmet->get_piece()->get_name(), true);
         QVERIFY(empty_title(*armor, "owned_empty").isEmpty());
+    }
+
+    // Add… of armor offers the pieces the hunter lacks in the order and with the icons of the list, materials and decorations have none
+    void owned_add_offers_the_missing_pieces() {
+        QTemporaryDir directory;
+        owned_state state;
+        owned_page page(&state);
+        open_owned_page(page, directory);
+        state.set_armor(1, "Fatalis Head Z", true);
+        const auto* kinds = child<QTabWidget>(page, "owned_kinds");
+        QVERIFY(kinds->widget(0)->findChild<QPushButton*>("owned_add") == nullptr);
+        QVERIFY(kinds->widget(1)->findChild<QPushButton*>("owned_add") == nullptr);
+        QCOMPARE(child<QPushButton>(*kinds->widget(2), "owned_add")->text(), QString("Add…"));
+        QDialog* dialog = open_add_dialog(page, 2);
+        QVERIFY(dialog->isVisible());
+        QCOMPARE(dialog->windowTitle(), QString("Add Armor"));
+        QCOMPARE(child<QLineEdit>(*dialog, "filter")->placeholderText(), QString("Find a piece"));
+        child<QCheckBox>(*kinds->widget(2), "owned_only")->setChecked(false);
+        QStringList missing = owned_names(page, 2);
+        missing.removeOne("Fatalis Head Z");
+        const auto* names = child<QListWidget>(*dialog, "names");
+        QCOMPARE(shown_names(names), missing);
+        const auto image = [](const QIcon& icon) { return icon.pixmap(QSize(16, 16), 1.0).toImage().convertToFormat(QImage::Format_ARGB32); };
+        const QImage expected = image(owned_row(page, 2, "Fatalis Hide Z").data(Qt::DecorationRole).value<QIcon>());
+        QVERIFY(has_drawn_pixels(expected));
+        QVERIFY(image(row_named(names, "Fatalis Hide Z")->icon()) == expected);
+        dialog->reject();
+        settle();
+        const QDialog* weapons = open_add_dialog(page, 3);
+        QCOMPARE(weapons->windowTitle(), QString("Add Weapons"));
+        QCOMPARE(child<QLineEdit>(*weapons, "filter")->placeholderText(), QString("Find a weapon"));
+    }
+
+    // Add writes the ticked pieces at their lowest level in one write, the list shows them and the first is current
+    void owned_add_writes_the_ticked_pieces() {
+        QTemporaryDir directory;
+        owned_state state;
+        owned_page page(&state);
+        open_owned_page(page, directory);
+        // a level kept from an earlier tick of this run is not added
+        auto* only_owned = child<QCheckBox>(*child<QTabWidget>(page, "owned_kinds")->widget(2), "owned_only");
+        only_owned->setChecked(false);
+        QAbstractItemModel* model = owned_view(page, 2)->model();
+        QVERIFY(model->setData(owned_row(page, 2, "Fatalis Head Z"), Qt::Checked, Qt::CheckStateRole));
+        QVERIFY(model->setData(owned_row(page, 2, "Fatalis Head Z"), 3, owned_model::level_role));
+        QVERIFY(model->setData(owned_row(page, 2, "Fatalis Head Z"), Qt::Unchecked, Qt::CheckStateRole));
+        only_owned->setChecked(true);
+        QSignalSpy changed(&state, &owned_state::changed);
+        QPointer<QDialog> dialog = open_add_dialog(page, 2);
+        auto* add = child<QPushButton>(*dialog, "add_chosen");
+        QCOMPARE(add->text(), QString("Add"));
+        QVERIFY(!add->isEnabled());
+        tick_to_add(*dialog, {"Fatalis Feet Z", "Fatalis Head Z"});
+        QVERIFY(add->isEnabled());
+        add->click();
+        settle();
+        QVERIFY(dialog.isNull());
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(owned_lines(state.get()), (std::vector<std::string>{"armor 1 Fatalis Head Z 0", "armor 5 Fatalis Feet Z 0"}));
+        // in game order the feet come first
+        QCOMPARE(owned_names(page, 2), (QStringList{"Fatalis Feet Z", "Fatalis Head Z"}));
+        QCOMPARE(child<QTabWidget>(page, "owned_kinds")->tabText(2), QString("Armor (2)"));
+        QCOMPARE(owned_view(page, 2)->currentIndex().data().toString(), QString("Fatalis Feet Z"));
+        // a piece ticked and unticked again is not added
+        dialog = open_add_dialog(page, 2);
+        tick_to_add(*dialog, {"Fatalis Hide Z"});
+        row_named(child<QListWidget>(*dialog, "names"), "Fatalis Hide Z")->setCheckState(Qt::Unchecked);
+        QVERIFY(!child<QPushButton>(*dialog, "add_chosen")->isEnabled());
+    }
+
+    // Cancel and Escape write nothing
+    void owned_add_cancel_keeps_the_list() {
+        QTemporaryDir directory;
+        owned_state state;
+        owned_page page(&state);
+        open_owned_page(page, directory);
+        QSignalSpy changed(&state, &owned_state::changed);
+        QPointer<QDialog> dialog = open_add_dialog(page, 2);
+        tick_to_add(*dialog, {"Fatalis Head Z"});
+        child<QDialogButtonBox>(*dialog, "add_buttons")->button(QDialogButtonBox::Cancel)->click();
+        settle();
+        QVERIFY(dialog.isNull());
+        dialog = open_add_dialog(page, 2);
+        tick_to_add(*dialog, {"Fatalis Head Z"});
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        settle();
+        QVERIFY(dialog.isNull());
+        QCOMPARE(changed.count(), 0);
+        QVERIFY(state.get().get_armor().empty());
+    }
+
+    // a weapon is added as it comes from the smithy, a bowgun at its first stage without mods
+    void owned_add_writes_weapons() {
+        QTemporaryDir directory;
+        owned_state state;
+        owned_page page(&state);
+        open_owned_page(page, directory);
+        const std::vector<data_structures::weapon>& all = reference()->game->get_weapons().get_weapons();
+        const auto melee = std::ranges::find_if(all, [](const data_structures::weapon& weapon) { return !weapon.is_ranged(); });
+        const auto bowgun = std::ranges::find_if(all, [](const data_structures::weapon& weapon) { return data_structures::is_bowgun(weapon.get_class()); });
+        // a stage kept from an earlier tick of this run is not added
+        child<QCheckBox>(*child<QTabWidget>(page, "owned_kinds")->widget(3), "owned_only")->setChecked(false);
+        QAbstractItemModel* model = owned_view(page, 3)->model();
+        const QString bowgun_name = QString::fromStdString(bowgun->get_name());
+        QVERIFY(model->setData(owned_row(page, 3, bowgun_name), Qt::Checked, Qt::CheckStateRole));
+        QVERIFY(model->setData(owned_row(page, 3, bowgun_name), 2, owned_model::stage_role));
+        QVERIFY(model->setData(owned_row(page, 3, bowgun_name), Qt::Unchecked, Qt::CheckStateRole));
+        QDialog* dialog = open_add_dialog(page, 3);
+        tick_to_add(*dialog, {QString::fromStdString(melee->get_name()), QString::fromStdString(bowgun->get_name())});
+        child<QPushButton>(*dialog, "add_chosen")->click();
+        settle();
+        QCOMPARE(owned_lines(state.get()), (std::vector<std::string>{"weapon 0 " + melee->get_name(), "weapon 1 " + bowgun->get_name() + " stage 0"}));
     }
 
     // an error of a write has no close button, the next write that works ends it

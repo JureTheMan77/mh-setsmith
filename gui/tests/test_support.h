@@ -19,6 +19,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCursor>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QFrame>
 #include <QGridLayout>
 #include <QLineEdit>
@@ -616,6 +618,24 @@ namespace gui_test {
         const QAbstractItemModel* model = owned_view(page, kind)->model();
         const QModelIndexList found = model->match(model->index(0, 0), Qt::DisplayRole, name, 1, Qt::MatchExactly);
         return found.isEmpty() ? QModelIndex() : found.front();
+    }
+
+    // clicks Add… of a list on the owned page, 2 armor or 3 weapons, and returns the dialog it opens
+    inline QDialog* open_add_dialog(const owned_page& page, const int kind) {
+        child<QPushButton>(*child<QTabWidget>(page, "owned_kinds")->widget(kind), "owned_add")->click();
+        return child<QDialog>(page, "owned_add_dialog");
+    }
+
+    // ticks these rows of the dialog as a click would
+    inline void tick_to_add(const QDialog& dialog, const QStringList& names) {
+        const auto* list = child<QListWidget>(dialog, "names");
+        for (const QString& name : names) {
+            QListWidgetItem* row = row_named(list, name);
+            if (row == nullptr) {
+                qFatal("no row %s", qPrintable(name));
+            }
+            row->setCheckState(Qt::Checked);
+        }
     }
 
     // false for a blank icon, whose pixels are all transparent

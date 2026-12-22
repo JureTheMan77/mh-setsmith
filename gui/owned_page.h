@@ -77,7 +77,8 @@ private:
     void put_hunters(const std::vector<save_game::hunter_block>& hunters, int slot);
     // the hunter of the last reading, else the first
     [[nodiscard]] int stored_hunter() const;
-    void write(const owned_item& item);
+    // in one write
+    void write(const std::vector<owned_item>& changed);
     void remember_save();
     void undo_read();
     void forget_undo();

@@ -8,14 +8,17 @@
 #include <QEvent>
 #include <QKeyEvent>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLineEdit>
 #include <QListView>
+#include <QPushButton>
 #include <QScrollArea>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 
 #include "empty_state.h"
 #include "game_icons.h"
+#include "owned_add_dialog.h"
 #include "owned_delegate.h"
 #include "owned_model.h"
 
@@ -37,8 +40,16 @@ owned_list_view::owned_list_view(const owned_kind kind, QWidget* parent) : QWidg
     bar->addWidget(sort);
     only_owned = new QCheckBox("Only owned", this);
     only_owned->setObjectName("owned_only");
-    only_owned->setChecked(kind == owned_kind::armor || kind == owned_kind::weapon);
+    const bool addable = kind == owned_kind::armor || kind == owned_kind::weapon;
+    only_owned->setChecked(addable);
     bar->addWidget(only_owned);
+    if (addable) {
+        add = new QPushButton("Add…", this);
+        add->setObjectName("owned_add");
+        add->setIcon(QIcon::fromTheme("list-add"));
+        bar->addWidget(add);
+        connect(add, &QPushButton::clicked, this, &owned_list_view::open_add);
+    }
     layout->addLayout(bar);
 
     // the list is as high as its columns, the area around it scrolls
@@ -70,6 +81,7 @@ owned_list_view::owned_list_view(const owned_kind kind, QWidget* parent) : QWidg
     scroll->viewport()->installEventFilter(this);
     list->installEventFilter(this);
 
+    connect(empty, &empty_state::action_clicked, this, &owned_list_view::open_add);
     connect(find, &QLineEdit::textChanged, this, &owned_list_view::refilter);
     connect(sort, &QComboBox::currentIndexChanged, this, &owned_list_view::refilter);
     connect(only_owned, &QCheckBox::toggled, this, &owned_list_view::refilter);
@@ -115,8 +127,24 @@ void owned_list_view::show_empty() {
             case owned_kind::weapon: icon = std::bind_front(&game_icons::weapon, icons, data_structures::weapon_class::great_sword); break;
         }
     }
-    empty->show_state(icon, "Nothing owned", "Read a save file or tick Have.");
+    switch (kind) {
+        case owned_kind::armor: empty->show_state(icon, "Nothing owned", "Read a save file or add a piece.", "Add…"); break;
+        case owned_kind::weapon: empty->show_state(icon, "Nothing owned", "Read a save file or add a weapon.", "Add…"); break;
+        default: empty->show_state(icon, "Nothing owned", "Read a save file or untick Only owned."); break;
+    }
     pages->setCurrentWidget(empty);
+}
+
+void owned_list_view::open_add() {
+    auto* dialog = new owned_add_dialog(kind, items->missing(), this);
+    dialog->setObjectName("owned_add_dialog");
+    connect(dialog, &QDialog::accepted, this, [this, dialog] {
+        const QModelIndex first = items->add_owned(dialog->chosen());
+        if (first.isValid()) {
+            list->setCurrentIndex(first);
+        }
+    });
+    dialog->open();
 }
 
 bool owned_list_view::eventFilter(QObject* watched, QEvent* event) {

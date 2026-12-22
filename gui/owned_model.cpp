@@ -116,6 +116,48 @@ int owned_model::owned_count() const {
     return static_cast<int>(std::ranges::count_if(items, &owned_item::is_owned));
 }
 
+std::vector<std::pair<std::string, QIcon>> owned_model::missing() const {
+    std::vector<std::size_t> lacking;
+    for (std::size_t item = 0; item < items.size(); item++) {
+        if (!items[item].is_owned()) {
+            lacking.push_back(item);
+        }
+    }
+    std::ranges::stable_sort(lacking, {}, [this](const std::size_t item) { return items[item].get_order(); });
+    std::vector<std::pair<std::string, QIcon>> out;
+    out.reserve(lacking.size());
+    for (const std::size_t item : lacking) {
+        out.emplace_back(items[item].get_name(), icons != nullptr ? icon_of(item) : QIcon());
+    }
+    return out;
+}
+
+QModelIndex owned_model::add_owned(const std::vector<std::string>& names) {
+    const std::set<std::string> wanted(names.begin(), names.end());
+    std::vector<owned_item> changed;
+    beginResetModel();
+    for (owned_item& item : items) {
+        if (!item.is_owned() && wanted.contains(item.get_name())) {
+            // as the smithy makes it, also when an earlier level or stage of this run is still kept
+            item.set_level(0);
+            item.set_bowgun(item.is_bowgun() ? std::optional(data_structures::bowgun_state()) : std::nullopt);
+            item.set_owned(true);
+            changed.push_back(item);
+        }
+    }
+    refilter();
+    endResetModel();
+    if (!changed.empty()) {
+        Q_EMIT added(changed);
+    }
+    for (std::size_t row = 0; row < shown.size(); row++) {
+        if (wanted.contains(items[shown[row]].get_name())) {
+            return index(static_cast<int>(row), 0);
+        }
+    }
+    return {};
+}
+
 int owned_model::rowCount(const QModelIndex& parent) const {
     return parent.isValid() ? 0 : static_cast<int>(shown.size());
 }

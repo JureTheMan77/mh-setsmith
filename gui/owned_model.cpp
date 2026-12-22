@@ -246,7 +246,11 @@ Qt::ItemFlags owned_model::flags(const QModelIndex& index) const {
     if (!index.isValid()) {
         return Qt::NoItemFlags;
     }
-    Qt::ItemFlags flags = Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable;
+    Qt::ItemFlags flags = Qt::ItemIsEnabled | Qt::ItemIsSelectable;
+    // a weapon other than a bowgun has nothing to change but its box
+    if (kind != owned_kind::weapon || items[shown[static_cast<std::size_t>(index.row())]].is_bowgun()) {
+        flags |= Qt::ItemIsEditable;
+    }
     if (kind == owned_kind::armor || kind == owned_kind::weapon) {
         flags |= Qt::ItemIsUserCheckable;
     }

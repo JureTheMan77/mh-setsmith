@@ -95,12 +95,7 @@ QWidget* owned_delegate::createEditor(QWidget* parent, const QStyleOptionViewIte
         layout->addWidget(box);
         return box;
     };
-    const auto add_mark = [&] {
-        auto* mark = new QCheckBox(editor);
-        mark->setObjectName("owned_mark");
-        layout->addWidget(mark);
-        return mark;
-    };
+    // the box of the row says whether the hunter owns a piece or weapon
     switch (kind_of(index)) {
         case owned_kind::material:
             editor->setFocusProxy(add_count("owned_count", 0, HIGHEST_COUNT, QString()));
@@ -110,16 +105,15 @@ QWidget* owned_delegate::createEditor(QWidget* parent, const QStyleOptionViewIte
             (void) add_count("owned_attached", 0, HIGHEST_COUNT, "Gear ");
             break;
         case owned_kind::armor:
-            editor->setFocusProxy(add_mark());
-            (void) add_count("owned_level", 1, index.data(owned_model::highest_level_role).toInt() + 1, "Lv ");
+            editor->setFocusProxy(add_count("owned_level", 1, index.data(owned_model::highest_level_role).toInt() + 1, "Lv "));
             break;
         case owned_kind::weapon: {
-            editor->setFocusProxy(add_mark());
+            // the model lets only a bowgun be edited
             const QVariant weapon_class = index.data(owned_model::weapon_class_role);
             if (!weapon_class.isValid()) {
                 break;
             }
-            (void) add_count("owned_stage", 1, data_structures::bowgun_state::highest_stage + 1, "Mod ");
+            editor->setFocusProxy(add_count("owned_stage", 1, data_structures::bowgun_state::highest_stage + 1, "Mod "));
             std::vector<QCheckBox*> boxes;
             for (const auto& [text, attachment] : bowgun_attachment_boxes(static_cast<data_structures::weapon_class>(weapon_class.toInt()))) {
                 auto* box = new QCheckBox(text, editor);
@@ -155,9 +149,6 @@ void owned_delegate::setEditorData(QWidget* editor, const QModelIndex& index) co
             box->setValue(value);
         }
     };
-    if (auto* mark = editor->findChild<QCheckBox*>("owned_mark"); mark != nullptr) {
-        mark->setChecked(index.data(owned_model::owned_role).toBool());
-    }
     set_count("owned_count", index.data(owned_model::count_role).toInt());
     set_count("owned_attached", index.data(owned_model::attached_role).toInt());
     set_count("owned_level", index.data(owned_model::level_role).toInt() + 1);
@@ -176,8 +167,6 @@ void owned_delegate::setModelData(QWidget* editor, QAbstractItemModel* model, co
         const auto* box = editor->findChild<QSpinBox*>(name);
         return box != nullptr ? std::optional<int>(box->value() - shift) : std::nullopt;
     };
-    const auto* mark_box = editor->findChild<QCheckBox*>("owned_mark");
-    const std::optional<bool> mark = mark_box != nullptr ? std::optional<bool>(mark_box->isChecked()) : std::nullopt;
     const std::vector<std::pair<int, std::optional<int>>> values = {{owned_model::count_role, value_of("owned_count", 0)},
                                                                     {owned_model::attached_role, value_of("owned_attached", 0)},
                                                                     {owned_model::level_role, value_of("owned_level", 1)},
@@ -188,11 +177,15 @@ void owned_delegate::setModelData(QWidget* editor, QAbstractItemModel* model, co
             bits |= 1 << box->objectName().mid(17).toInt();
         }
     }
-    if (mark.has_value() && *mark != index.data(owned_model::owned_role).toBool()) {
-        (void) model->setData(index, *mark ? Qt::Checked : Qt::Unchecked, Qt::CheckStateRole);
+    // a level, stage or attachment is of an owned piece or bowgun, so a change makes it owned
+    const bool changed = bits != index.data(owned_model::attachments_role).toInt()
+        || std::ranges::any_of(values, [&index](const auto& entry) { return entry.second.has_value() && *entry.second != index.data(entry.first).toInt(); });
+    const owned_kind kind = kind_of(index);
+    if (changed && (kind == owned_kind::armor || kind == owned_kind::weapon) && !index.data(owned_model::owned_role).toBool()) {
+        (void) model->setData(index, Qt::Checked, Qt::CheckStateRole);
     }
     for (const auto& [role, value] : values) {
-        // a bowgun without its mark keeps no state
+        // a bowgun without its box keeps no state
         if (value.has_value() && index.data(role).isValid() && *value != index.data(role).toInt()) {
             (void) model->setData(index, *value, role);
         }

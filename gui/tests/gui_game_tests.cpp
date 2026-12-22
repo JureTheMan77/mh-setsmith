@@ -3806,9 +3806,11 @@ private Q_SLOTS:
             return record.get_piece()->get_type() == data_structures::armor_piece_type::HELMET;
         });
         const QString piece = QString::fromStdString(helmet->get_piece()->get_name());
+        // the row has its own box, a level or a stage makes the piece owned
         editor = open_owned_editor(page, 2, piece);
-        child<QCheckBox>(*editor, "owned_mark")->setChecked(true);
+        QVERIFY(editor->findChild<QCheckBox*>() == nullptr);
         child<QSpinBox>(*editor, "owned_level")->setValue(4);
+        QVERIFY(owned_row(page, 2, piece).data(owned_model::owned_role).toBool());
         QCOMPARE(owned_row(page, 2, piece).data(owned_model::level_role).toInt(), 3);
         QCOMPARE(stored().get_armor().size(), std::size_t(1));
         QCOMPARE(stored().get_armor().front().get_level(), 3);
@@ -3816,8 +3818,9 @@ private Q_SLOTS:
         const auto light = std::ranges::find(game.get_weapons().get_weapons(), data_structures::weapon_class::light_bowgun, &data_structures::weapon::get_class);
         const QString bowgun = QString::fromStdString(light->get_name());
         editor = open_owned_editor(page, 3, bowgun);
-        child<QCheckBox>(*editor, "owned_mark")->setChecked(true);
+        QVERIFY(editor->findChild<QCheckBox*>("owned_mark") == nullptr);
         child<QSpinBox>(*editor, "owned_stage")->setValue(3);
+        QVERIFY(owned_row(page, 3, bowgun).data(owned_model::owned_role).toBool());
         child<QCheckBox>(*editor, "owned_attachment_0")->setChecked(true);
         QCOMPARE(owned_row(page, 3, bowgun).data(owned_model::stage_role).toInt(), 2);
         QCOMPARE(owned_row(page, 3, bowgun).data(owned_model::attachments_role).toInt(), 1 << std::to_underlying(data_structures::bowgun_attachment::silencer));
@@ -3828,6 +3831,30 @@ private Q_SLOTS:
         QVERIFY(stored().get_weapons().front().get_bowgun().has_value());
         QCOMPARE(stored().get_weapons().front().get_bowgun()->get_stage(), 2);
         QVERIFY(stored().get_weapons().front().get_bowgun()->has(data_structures::bowgun_attachment::long_barrel));
+    }
+
+    // a weapon that is not a bowgun has nothing to change but its box
+    void owned_plain_weapon_has_no_editor() {
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.resize(1000, 700);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        const user_data::loaded_game& game = *reference()->game;
+        const auto sword = std::ranges::find_if(game.get_weapons().get_weapons(), [](const data_structures::weapon& weapon) { return !data_structures::is_bowgun(weapon.get_class()); });
+        const QString name = QString::fromStdString(sword->get_name());
+        auto* kinds = child<QTabWidget>(page, "owned_kinds");
+        kinds->setCurrentIndex(3);
+        child<QCheckBox>(*kinds->widget(3), "owned_only")->setChecked(false);
+        const QModelIndex row = owned_row(page, 3, name);
+        QVERIFY(row.isValid());
+        QVERIFY(!(row.flags() & Qt::ItemIsEditable));
+        QVERIFY(row.flags() & Qt::ItemIsUserCheckable);
+        QListView* view = owned_view(page, 3);
+        view->setCurrentIndex(row);
+        view->edit(row);
+        QVERIFY(view->viewport()->findChild<QWidget*>("owned_editor") == nullptr);
     }
 
     // a count typed and left for the find field stays

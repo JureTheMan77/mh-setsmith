@@ -35,6 +35,8 @@ add_library(setsmith_window STATIC
         flow_layout.h
         have_label.cpp
         have_label.h
+        money_label.cpp
+        money_label.h
         history_button.cpp
         history_button.h
         history_buttons.cpp

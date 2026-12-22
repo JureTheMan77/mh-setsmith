@@ -22,10 +22,10 @@
 #include "app_files.h"
 #include "card_colours.h"
 #include "common/sqlite_error.h"
-#include "cost_text.h"
 #include "common/string_tools.h"
 #include "notice_bar.h"
 #include "notices/text_of.h"
+#include "money_label.h"
 #include "owned_item.h"
 #include "owned_list_view.h"
 #include "owned_model.h"
@@ -74,10 +74,20 @@ owned_page::owned_page(owned_state* shared, QWidget* parent) : QWidget(parent), 
     read_at = new tinted_label(muted_colour, this);
     read_at->setObjectName("read_at");
     top->addWidget(read_at);
-    money = new tinted_label(muted_colour, this);
-    money->setObjectName("owned_money");
-    top->addWidget(money);
     layout->addLayout(top);
+    auto* hunter_row = new QHBoxLayout();
+    hunter_row->addWidget(new tinted_label("Money", muted_colour, this));
+    money = new money_label(this);
+    money->setObjectName("owned_money");
+    hunter_row->addWidget(money);
+    hunter_row->addSpacing(24);
+    sex_caption = new tinted_label("Sex", muted_colour, this);
+    hunter_row->addWidget(sex_caption);
+    sex_value = new QLabel(this);
+    sex_value->setObjectName("owned_sex");
+    hunter_row->addWidget(sex_value);
+    hunter_row->addStretch(1);
+    layout->addLayout(hunter_row);
     error = new notice_bar(this);
     error->setObjectName("owned_notice");
     layout->addWidget(error);
@@ -105,6 +115,16 @@ owned_page::owned_page(owned_state* shared, QWidget* parent) : QWidget(parent), 
         }
     });
     connect(read_button, &QPushButton::clicked, this, &owned_page::read_save);
+    // written at once like the counts, the lists stay as they are
+    connect(money, &money_label::money_changed, this, [this](const int amount) {
+        show_error(std::nullopt);
+        writing = true;
+        const bool written = state->set_money(amount);
+        writing = false;
+        if (written) {
+            money->set_money(state->get().get_money());
+        }
+    });
     connect(reset_button, &QPushButton::clicked, this, &owned_page::reset);
     connect(hunter, &QComboBox::activated, this, &owned_page::remember_save);
     connect(state, &owned_state::changed, this, [this] {
@@ -366,7 +386,11 @@ void owned_page::fill(const user_data::owned_list& owned) {
     lists[1]->model()->set_items(std::move(decorations), icons);
     lists[2]->model()->set_items(std::move(armor), icons);
     lists[3]->model()->set_items(std::move(weapons), icons);
-    money->setText(game != nullptr && owned.get_money().has_value() ? "Money " + money_text(static_cast<std::uint64_t>(*owned.get_money())) : QString());
+    money->set_money(game != nullptr ? owned.get_money() : std::nullopt);
+    const bool sex_known = game != nullptr && owned.get_sex().has_value();
+    sex_value->setText(sex_known && *owned.get_sex() == search_logic::hunter_sex::female ? "Female" : "Male");
+    sex_caption->setVisible(sex_known);
+    sex_value->setVisible(sex_known);
     show_counts();
 }
 

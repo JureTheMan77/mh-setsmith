@@ -31,6 +31,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTabWidget;
+class money_label;
 class owned_item;
 class owned_list_view;
 class owned_state;
@@ -71,8 +72,10 @@ private:
     QComboBox* hunter = nullptr;
     QPushButton* read_button = nullptr;
     QLabel* read_at = nullptr;
-    // empty while no reading told it
-    QLabel* money = nullptr;
+    money_label* money = nullptr;
+    // shown while a save told the sex
+    QLabel* sex_caption = nullptr;
+    QLabel* sex_value = nullptr;
     notice_bar* error = nullptr;
     QTabWidget* kinds = nullptr;
     // materials, decorations, armor and weapons

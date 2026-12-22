@@ -3453,11 +3453,11 @@ private Q_SLOTS:
             QCOMPARE(hunter->itemData(static_cast<int>(row)).toInt(), named.at(row)->get_slot());
         }
         // the money is known only from a reading
-        QCOMPARE(child<QLabel>(page, "owned_money")->text(), QString());
+        QCOMPARE(child<QLabel>(page, "owned_money")->text(), QString("—"));
         hunter->setCurrentIndex(1);
         page.read_save();
         QCOMPARE(notice_sentence(page, "owned_notice"), QString("Read %1").arg(QString::fromStdString(named.at(1)->get_name())));
-        QCOMPARE(child<QLabel>(page, "owned_money")->text(), "Money " + money(static_cast<qulonglong>(named.at(1)->get_money())));
+        QCOMPARE(child<QLabel>(page, "owned_money")->text(), money(static_cast<qulonglong>(named.at(1)->get_money())));
         const user_data::owned_list want = sample_owned(1);
         const auto* kinds = child<QTabWidget>(page, "owned_kinds");
         QCOMPARE(kinds->tabText(0), QString("Materials (%1)").arg(want.get_materials().size()));
@@ -3499,7 +3499,7 @@ private Q_SLOTS:
         user_data::owned_records::open(file).replace_owned(user_data::save_source(save.toStdString(), 0, "Old", "2026-11-01T10:00:00Z"), before);
         owned_page page;
         open_owned_page(page, directory);
-        QCOMPARE(child<QLabel>(page, "owned_money")->text(), "Money " + money(1000));
+        QCOMPARE(child<QLabel>(page, "owned_money")->text(), money(1000));
         page.choose_save(save);
         const QString read_before = child<QLabel>(page, "read_at")->text();
         QVERIFY(!read_before.isEmpty());
@@ -3508,7 +3508,7 @@ private Q_SLOTS:
         const save_game::hunter_block read = save_game_test::sample_hunters(*reference()->game).at(1);
         const std::string hunter_name = read.get_name();
         QCOMPARE(notice_sentence(page, "owned_notice"), QString("Read %1").arg(QString::fromStdString(hunter_name)));
-        QCOMPARE(child<QLabel>(page, "owned_money")->text(), "Money " + money(static_cast<qulonglong>(read.get_money())));
+        QCOMPARE(child<QLabel>(page, "owned_money")->text(), money(static_cast<qulonglong>(read.get_money())));
         QCOMPARE(notice_action(page, "owned_notice"), QString("Undo"));
         QVERIFY(owned_lines(user_data::owned_records::open(file).load_owned()) != owned_lines(before));
         child<QPushButton>(*child<notice_bar>(page, "owned_notice"), "notice_action")->click();
@@ -3521,7 +3521,7 @@ private Q_SLOTS:
         QCOMPARE(source->get_read_at(), std::string("2026-11-01T10:00:00Z"));
         QCOMPARE(source->get_hunter_name(), std::string("Old"));
         QCOMPARE(child<QLabel>(page, "read_at")->text(), read_before);
-        QCOMPARE(child<QLabel>(page, "owned_money")->text(), "Money " + money(1000));
+        QCOMPARE(child<QLabel>(page, "owned_money")->text(), money(1000));
         QCOMPARE(child<QComboBox>(page, "hunter")->count(), 2);
         QCOMPARE(child<QComboBox>(page, "hunter")->currentData().toInt(), 0);
     }
@@ -3614,7 +3614,7 @@ private Q_SLOTS:
         QCOMPARE(child<QLineEdit>(page, "save_path")->text(), QString());
         QCOMPARE(child<QComboBox>(page, "hunter")->count(), 0);
         QCOMPARE(child<QLabel>(page, "read_at")->text(), QString());
-        QCOMPARE(child<QLabel>(page, "owned_money")->text(), QString());
+        QCOMPARE(child<QLabel>(page, "owned_money")->text(), QString("—"));
         const auto* kinds = child<QTabWidget>(page, "owned_kinds");
         QCOMPARE(kinds->tabText(0), QString("Materials (0)"));
         QCOMPARE(kinds->tabText(1), QString("Decorations (0)"));
@@ -3653,7 +3653,7 @@ private Q_SLOTS:
         QCOMPARE(hunter->count(), 2);
         QCOMPARE(hunter->currentData().toInt(), 1);
         QCOMPARE(child<QLabel>(page, "read_at")->text(), read_before);
-        QCOMPARE(child<QLabel>(page, "owned_money")->text(), "Money " + money(1000));
+        QCOMPARE(child<QLabel>(page, "owned_money")->text(), money(1000));
         QCOMPARE(owned_view(page, 2)->model()->rowCount(), 1);
     }
 
@@ -3679,7 +3679,7 @@ private Q_SLOTS:
         QCOMPARE(child<QLineEdit>(page, "save_path")->text(), save);
         QCOMPARE(child<QComboBox>(page, "hunter")->count(), 2);
         QCOMPARE(child<QLabel>(page, "read_at")->text(), read_before);
-        QCOMPARE(child<QLabel>(page, "owned_money")->text(), "Money " + money(1000));
+        QCOMPARE(child<QLabel>(page, "owned_money")->text(), money(1000));
         QCOMPARE(owned_view(page, 2)->model()->rowCount(), 1);
     }
 
@@ -4152,6 +4152,101 @@ private Q_SLOTS:
         QCOMPARE(notice_sentence(*owned, "owned_notice"), QString("Read %1").arg(QString::fromStdString(hunter_name)));
         QCOMPARE(user_data::owned_records::open(files.get_user_data()).load_owned().get_materials().size(), sample_owned(0).get_materials().size());
         QCOMPARE(child<QTabWidget>(*owned, "owned_kinds")->tabText(0), QString("Materials (%1)").arg(sample_owned(0).get_materials().size()));
+    }
+
+    // a click on the money opens a box up to the most the game holds, Enter writes it, Escape not; a reading overwrites it and its Undo brings it back
+    void money_label_edits_the_money() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        owned_page page;
+        open_owned_page(page, directory);
+        page.resize(1000, 700);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        auto* label = child<QLabel>(page, "owned_money");
+        QCOMPARE(label->text(), QString("—"));
+        QTest::mouseClick(label, Qt::LeftButton);
+        auto* box = child<QSpinBox>(page, "money_box");
+        QCOMPARE(box->minimum(), 0);
+        QCOMPARE(box->maximum(), 9999999);
+        QCOMPARE(box->value(), 0);
+        QVERIFY(box->geometry().width() <= label->width());
+        QTest::keyClicks(box, "5000");
+        QTest::keyClick(box, Qt::Key_Return);
+        settle();
+        QCOMPARE(user_data::owned_records::open(file).load_owned().get_money(), std::optional<int>(5000));
+        QCOMPARE(label->text(), money(5000));
+        QTest::mouseClick(label, Qt::LeftButton);
+        box = child<QSpinBox>(page, "money_box");
+        QTest::keyClicks(box, "77");
+        QTest::keyClick(box, Qt::Key_Escape);
+        settle();
+        QVERIFY(page.findChild<QSpinBox*>("money_box") == nullptr);
+        QCOMPARE(user_data::owned_records::open(file).load_owned().get_money(), std::optional<int>(5000));
+        page.choose_save(save);
+        child<QComboBox>(page, "hunter")->setCurrentIndex(1);
+        page.read_save();
+        QCOMPARE(label->text(), money(242842));
+        child<QPushButton>(*child<notice_bar>(page, "owned_notice"), "notice_action")->click();
+        QCOMPARE(label->text(), money(5000));
+        QCOMPARE(user_data::owned_records::open(file).load_owned().get_money(), std::optional<int>(5000));
+    }
+
+    // typed money keeps the sex and the save of the last reading
+    void typed_money_keeps_the_save() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        owned_page page;
+        open_owned_page(page, directory);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        page.choose_save(save);
+        child<QComboBox>(page, "hunter")->setCurrentIndex(1);
+        page.read_save();
+        auto* label = child<QLabel>(page, "owned_money");
+        QTest::mouseClick(label, Qt::LeftButton);
+        auto* box = child<QSpinBox>(page, "money_box");
+        QCOMPARE(box->value(), 242842);
+        QTest::keyClicks(box, "100");
+        QTest::keyClick(box, Qt::Key_Return);
+        settle();
+        const user_data::owned_records store = user_data::owned_records::open(file);
+        QCOMPARE(store.load_owned().get_money(), std::optional<int>(100));
+        QCOMPARE(store.load_owned().get_sex(), std::optional(search_logic::hunter_sex::male));
+        QCOMPARE(store.load_save_source()->get_hunter_name(), std::string("Hunter"));
+        QCOMPARE(child<QLabel>(page, "owned_sex")->text(), QString("Male"));
+    }
+
+    // 0 is money the hunter has, not unknown money
+    void zero_money_is_known() {
+        QTemporaryDir directory;
+        user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3"))).set_money(0);
+        owned_page page;
+        open_owned_page(page, directory);
+        QCOMPARE(child<QLabel>(page, "owned_money")->text(), money(0));
+    }
+
+    // the sex shows while a save told it
+    void owned_sex_shows_the_save() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        auto* sex = child<QLabel>(page, "owned_sex");
+        QVERIFY(sex->isHidden());
+        page.choose_save(save);
+        child<QComboBox>(page, "hunter")->setCurrentIndex(0);
+        page.read_save();
+        QVERIFY(!sex->isHidden());
+        QCOMPARE(sex->text(), QString("Female"));
+        child<QPushButton>(page, "owned_reset")->click();
+        QVERIFY(sex->isHidden());
+        QCOMPARE(child<QLabel>(page, "owned_money")->text(), QString("—"));
     }
 
     // a read save sets the sex of the form and locks it, Reset unlocks it and its Undo locks it again

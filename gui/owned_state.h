@@ -48,6 +48,9 @@ public:
 
     bool set_material(const std::string& name, int count);
 
+    // typed money, the sex and the save stay
+    bool set_money(int money);
+
     // the count holds the ones in equipment too, they stay there
     bool set_decoration(const std::string& name, int count);
 

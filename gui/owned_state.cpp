@@ -57,6 +57,10 @@ bool owned_state::set_material(const std::string& name, const int count) {
     return write([&](user_data::owned_records& store) { store.set_material(name, count); });
 }
 
+bool owned_state::set_money(const int money) {
+    return write([&](user_data::owned_records& store) { store.set_money(money); });
+}
+
 bool owned_state::set_decoration(const std::string& name, const int count) {
     const auto found = std::ranges::find(owned.get_decorations(), name, &user_data::owned_decoration::get_name);
     const int attached = found != owned.get_decorations().end() ? found->get_attached() : 0;

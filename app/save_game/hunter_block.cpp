@@ -11,6 +11,8 @@ namespace {
     constexpr std::size_t block_size = 0x6B100;
     constexpr std::size_t name_at = 0x4A0;
     constexpr std::size_t name_units = 8;
+    // 0 for a male hunter, anything else female
+    constexpr std::size_t sex_at = 0x4B3;
     constexpr std::size_t item_box_at = 0x3428;
     constexpr std::size_t pouch_at = 0x43C8;
     constexpr std::size_t pouch_entries = 24;
@@ -100,7 +102,7 @@ std::vector<save_game::hunter_block> save_game::hunters_of(const unlocked_save& 
         const std::size_t capacity = capacity_of(block);
         const int money = static_cast<int>(u16(block, money_at) | u16(block, money_at + 2) << 16);
         out.emplace_back(static_cast<int>(slot), name_of(block), money, items_at(block, item_box_at, capacity), items_at(block, pouch_at, pouch_entries),
-                         equipment_of(block, capacity));
+                         equipment_of(block, capacity), u8(block, sex_at) == 0 ? search_logic::hunter_sex::male : search_logic::hunter_sex::female);
     }
     return out;
 }

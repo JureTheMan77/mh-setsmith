@@ -20,7 +20,7 @@ namespace save_game_test {
     // the shortest save with the hunters at their slots, locked with the western keys; names of at most eight UTF-16 units
     [[nodiscard]] std::string made_up_save(const std::vector<save_game::hunter_block>& hunters, const user_data::save_cipher_data& cipher);
 
-    // three hunters: the first with a material and 4834z, the second with the first piece of each type, the first decoration, the first weapon of each class,
+    // three hunters: the first female with a material and 4834z, the second male with the first piece of each type he wears, the first decoration, the first weapon of each class,
     // a material and 242842z, the third without a name and empty
     [[nodiscard]] std::vector<save_game::hunter_block> sample_hunters(const user_data::loaded_game& game);
 }

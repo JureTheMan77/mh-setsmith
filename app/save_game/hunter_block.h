@@ -1,5 +1,5 @@
 //
-// One of the three hunters of an unlocked save: name, money, item box, pouch and equipment box.
+// One of the three hunters of an unlocked save: name, sex, money, item box, pouch and equipment box.
 //
 
 #ifndef MHFU_APP_HUNTER_BLOCK_H
@@ -10,24 +10,33 @@
 #include <vector>
 
 #include "box_entry.h"
+#include "search_logic/hunter_sex.h"
 #include "unlocked_save.h"
 
 namespace save_game {
+    // the most zenny the game holds, Money_Add in EBOOT.BIN stops there
+    constexpr int HIGHEST_MONEY = 9999999;
+
     class hunter_block {
     private:
         //// these fields cannot be changed
         int slot; // 0 to 2
         std::string name; // UTF-8, empty for an unused slot
-        int money; // zenny, the game holds at most 9999999
+        int money; // zenny, at most HIGHEST_MONEY
         std::vector<std::pair<int, int>> item_box; // item, count of the entries that hold something
         std::vector<std::pair<int, int>> pouch;
         std::vector<box_entry> equipment; // the used entries
+        search_logic::hunter_sex sex; // the game gives armor by it
         ////
 
     public:
         hunter_block(const int slot, std::string name, const int money, std::vector<std::pair<int, int>> item_box, std::vector<std::pair<int, int>> pouch,
-                     std::vector<box_entry> equipment)
-            : slot(slot), name(std::move(name)), money(money), item_box(std::move(item_box)), pouch(std::move(pouch)), equipment(std::move(equipment)) {
+                     std::vector<box_entry> equipment, const search_logic::hunter_sex sex)
+            : slot(slot), name(std::move(name)), money(money), item_box(std::move(item_box)), pouch(std::move(pouch)), equipment(std::move(equipment)), sex(sex) {
+        }
+
+        [[nodiscard]] search_logic::hunter_sex get_sex() const {
+            return sex;
         }
 
         [[nodiscard]] int get_slot() const {

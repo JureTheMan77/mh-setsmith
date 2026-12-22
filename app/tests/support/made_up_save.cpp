@@ -18,6 +18,7 @@ namespace {
     constexpr std::size_t block_size = 0x6B100;
     constexpr std::size_t name_at = 0x4A0;
     constexpr std::size_t name_units = 8;
+    constexpr std::size_t sex_at = 0x4B3;
     constexpr std::size_t item_box_at = 0x3428;
     constexpr std::size_t pouch_at = 0x43C8;
     constexpr std::size_t pouch_entries = 24;
@@ -101,6 +102,7 @@ namespace {
         for (std::size_t unit = 0; unit < name.size(); unit++) {
             put_u16(data, block + name_at + 2 * unit, name.at(unit));
         }
+        data.at(block + sex_at) = hunter.get_sex() == search_logic::hunter_sex::male ? 0 : 1;
         put_u16(data, block + money_at, static_cast<unsigned>(hunter.get_money()) & 0xFFFF);
         put_u16(data, block + money_at + 2, static_cast<unsigned>(hunter.get_money()) >> 16);
         put_items(data, block + item_box_at, box_entries, hunter.get_item_box());
@@ -224,9 +226,12 @@ std::vector<save_game::hunter_block> save_game_test::sample_hunters(const user_d
     }
     const int material = game.get_materials().front().get_item_id();
 
-    // the first piece of each type the save can hold, the decoration on the first of them
+    // the first piece of each type the save can hold that the male second hunter wears, the decoration on the first of them
     std::map<int, int> first_pieces; // type -> game index
     for (const data_structures::armor_piece_record& record : game.get_data().get_armor_pieces()) {
+        if (!record.is_male()) {
+            continue;
+        }
         const int type = std::to_underlying(record.get_piece()->get_type()) + 1;
         if (const std::optional<int> index = game.piece_game_index(record.get_piece()->get_id())) {
             first_pieces.try_emplace(type, *index);
@@ -254,8 +259,8 @@ std::vector<save_game::hunter_block> save_game_test::sample_hunters(const user_d
     equipment.insert(equipment.end(), weapons.begin(), weapons.end());
     return {
         // a capital Z with caron, two bytes in UTF-8
-        {0, "\xC5\xBD" "ana", 4834, {}, {{material, 4}}, {}},
-        {1, "Hunter", 242842, {{material, 5}, {decoration, 2}}, {{material, 3}}, std::move(equipment)},
-        {2, "", 0, {}, {}, {}},
+        {0, "\xC5\xBD" "ana", 4834, {}, {{material, 4}}, {}, search_logic::hunter_sex::female},
+        {1, "Hunter", 242842, {{material, 5}, {decoration, 2}}, {{material, 3}}, std::move(equipment), search_logic::hunter_sex::male},
+        {2, "", 0, {}, {}, {}, search_logic::hunter_sex::male},
     };
 }

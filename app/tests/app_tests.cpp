@@ -3325,6 +3325,8 @@ namespace {
         save.equipment(0, 850, 6, 293, 0x21, {0, 960, 0});
         // the most money the game holds
         save.u32(0, 0x696F0, 9999999);
+        // any sex byte but 0 is a female hunter
+        save.u8(1, 0x4B3, 2);
         const std::vector<save_game::hunter_block> hunters = save_game::hunters_of(save.save());
         CHECK(hunters.size() == 3);
         if (hunters.size() != 3) {
@@ -3336,6 +3338,8 @@ namespace {
         CHECK(hunters.at(0).get_item_box() == (std::vector<std::pair<int, int>>{{12, 3}}));
         CHECK(hunters.at(0).get_pouch() == (std::vector<std::pair<int, int>>{{7, 2}}));
         CHECK(hunters.at(0).get_money() == 9999999 && hunters.at(1).get_money() == 0);
+        CHECK(hunters.at(0).get_sex() == search_logic::hunter_sex::male && hunters.at(1).get_sex() == search_logic::hunter_sex::female);
+        CHECK(hunters.at(2).get_sex() == search_logic::hunter_sex::male);
         CHECK(hunters.at(0).get_equipment().size() == 1);
         if (!hunters.at(0).get_equipment().empty()) {
             const save_game::box_entry& entry = hunters.at(0).get_equipment().at(0);
@@ -3367,7 +3371,8 @@ namespace {
         const auto entry_fields = [](const save_game::box_entry& entry) {
             return std::make_tuple(entry.get_kind(), entry.get_id(), entry.get_field4(), entry.get_decorations());
         };
-        return left.get_slot() == right.get_slot() && left.get_name() == right.get_name() && left.get_money() == right.get_money() && left.get_item_box() == right.get_item_box() &&
+        return left.get_slot() == right.get_slot() && left.get_name() == right.get_name() && left.get_money() == right.get_money() && left.get_sex() == right.get_sex() &&
+               left.get_item_box() == right.get_item_box() &&
                left.get_pouch() == right.get_pouch() && std::ranges::equal(left.get_equipment(), right.get_equipment(), {}, entry_fields, entry_fields);
     }
 
@@ -3398,9 +3403,12 @@ namespace {
         const user_data::owned_list first = save_game::owned_from(hunters.at(0), game);
         CHECK(first.get_materials().size() == 1 && first.get_armor().empty() && first.get_weapons().empty() && first.get_decorations().empty());
         CHECK(first.get_money() == sample.at(0).get_money() && sample.at(0).get_money() != sample.at(1).get_money());
+        // the first hunter is female, the second male, as the save tells
+        CHECK(first.get_sex() == search_logic::hunter_sex::female && first.get_money() == 4834);
 
         // the second has a piece of each type, a decoration in the box and on a piece, a material in the box and the pouch, the first weapon of each class
         const user_data::owned_list second = save_game::owned_from(hunters.at(1), game);
+        CHECK(second.get_sex() == search_logic::hunter_sex::male && second.get_money() == 242842);
         std::set<int> types;
         for (const user_data::owned_armor& piece : second.get_armor()) {
             types.insert(piece.get_type());

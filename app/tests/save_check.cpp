@@ -112,6 +112,9 @@ namespace {
         for (std::size_t slot = 0; slot < hunters.size() && slot < 3; slot++) {
             expected_hunter& want = expected.at(slot);
             CHECK(hunters.at(slot).get_name() == want.name);
+            // fucl does not list the sex and the money, the player compares them with the game
+            std::cout << "hunter " << slot << " " << hunters.at(slot).get_name() << " " << (hunters.at(slot).get_sex() == search_logic::hunter_sex::male ? "male" : "female")
+                      << " " << hunters.at(slot).get_money() << "\n";
             const user_data::owned_list owned = save_game::owned_from(hunters.at(slot), game);
             std::vector<std::pair<std::string, int>> materials;
             for (const user_data::owned_material& material : owned.get_materials()) {

@@ -23,7 +23,6 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
     constexpr int PADDING = 6;
-    constexpr int HIGHEST_COUNT = 99999;
 
     QString box_name(const data_structures::bowgun_attachment attachment) {
         return u"owned_attachment_%1"_s.arg(std::to_underlying(attachment));

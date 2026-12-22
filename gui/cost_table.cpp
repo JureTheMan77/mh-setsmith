@@ -14,6 +14,7 @@
 #include <QVBoxLayout>
 
 #include "cost_text.h"
+#include "have_label.h"
 #include "material_item.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -48,7 +49,7 @@ namespace {
 }
 
 cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,
-                       way_chosen on_way, have_changed on_have, QWidget* parent)
+                       way_chosen on_way, have_changed on_have, const count_changed& on_material, const count_changed& on_decoration, QWidget* parent)
     : QWidget(parent) {
     setObjectName("cost_table");
     auto* grid = new QGridLayout(this);
@@ -72,7 +73,17 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
         QStringList parts;
         if (row.get_kind() == user_data::cost_row_kind::decoration) {
             const QString have = u"%1/%2"_s.arg(row.get_have()).arg(row.get_need());
-            grid->addWidget(cell(have, this, true), line, 0, Qt::AlignTop);
+            if (on_decoration) {
+                auto* count = new have_label(have, QString(), row.get_have(), row.get_need(), row.get_attached(), this);
+                count->setAccessibleName("Have " + QString::fromStdString(row.get_name()) + " " + have);
+                connect(count, &have_label::have_changed, this, [on_decoration, name = row.get_name()](const int changed) { on_decoration(name, changed); });
+                // the box over the count stays in the column
+                grid->setColumnMinimumWidth(0, std::max(grid->columnMinimumWidth(0), count->box_width()));
+                grid->addWidget(count, line, 0, Qt::AlignTop);
+            }
+            else {
+                grid->addWidget(cell(have, this, true), line, 0, Qt::AlignTop);
+            }
             parts.append(have);
         }
         else {
@@ -127,7 +138,7 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
             list->addWidget(cell("–", materials, true));
         }
         for (const user_data::material_need& material : row.get_materials()) {
-            list->addWidget(material_item(material, game, icons, false, materials));
+            list->addWidget(material_item(material, game, icons, false, on_material, materials));
         }
         grid->addWidget(materials, line, 4, Qt::AlignTop);
         parts.append(needs_text(row.get_materials(), false));

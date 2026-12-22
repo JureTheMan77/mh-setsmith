@@ -32,15 +32,20 @@ namespace {
     }
 
     // the items with their icons, in the colour of the game, and have/need
+    // a failed write leaves the text as it is
+    count_changed material_writer(owned_state* owned) {
+        return owned == nullptr ? count_changed() : [owned](const std::string& name, const int count) { (void) owned->set_material(name, count); };
+    }
+
     QWidget* needs_area(const std::vector<user_data::material_need>& materials, const std::shared_ptr<const user_data::loaded_game>& game,
-                        const std::shared_ptr<const game_icons>& icons, QWidget* parent) {
+                        const std::shared_ptr<const game_icons>& icons, const count_changed& on_material, QWidget* parent) {
         auto* area = new QWidget(parent);
         auto* flow = new flow_layout(10, area);
         if (materials.empty()) {
             flow->addWidget(plain("–", area, true));
         }
         for (const user_data::material_need& material : materials) {
-            flow->addWidget(material_item(material, game, icons, true, area));
+            flow->addWidget(material_item(material, game, icons, true, on_material, area));
         }
         return area;
     }
@@ -106,13 +111,13 @@ void cost_section::refresh() {
     out.append(u"Cost %1  %2"_s.arg(total->text(), detail));
 
     facts->addWidget(plain("Materials", fresh, true), 1, 0, Qt::AlignTop);
-    facts->addWidget(needs_area(cost.get_materials(), game, icons, fresh), 1, 1);
+    facts->addWidget(needs_area(cost.get_materials(), game, icons, material_writer(owned), fresh), 1, 1);
     out.append("Materials " + needs_text(cost.get_materials()));
 
     const QString upgrade = u"%1  defence %2 → %3"_s.arg(money_text(cost.get_upgrade_price())).arg(cost.get_defence_before()).arg(cost.get_defence_after());
     facts->addWidget(plain("Upgrade", fresh, true), 2, 0);
     facts->addWidget(plain(upgrade, fresh), 2, 1);
-    facts->addWidget(needs_area(cost.get_upgrade_materials(), game, icons, fresh), 3, 1);
+    facts->addWidget(needs_area(cost.get_upgrade_materials(), game, icons, material_writer(owned), fresh), 3, 1);
     out.append("Upgrade " + upgrade);
     out.append(needs_text(cost.get_upgrade_materials()));
     box->addLayout(facts);
@@ -132,7 +137,9 @@ void cost_section::refresh() {
             choose_way(row.get_kind(), row.get_id(), way);
         };
         cost_table::have_changed on_have;
+        count_changed on_decoration;
         if (owned != nullptr) {
+            on_decoration = [this](const std::string& name, const int count) { (void) owned->set_decoration(name, count); };
             on_have = [this](const user_data::cost_row& row, const bool have) {
                 if (row.get_kind() == cost_row_kind::weapon) {
                     const data_structures::weapon& weapon = user_data::weapon_by_id(game->get_weapons(), row.get_id());
@@ -152,7 +159,7 @@ void cost_section::refresh() {
                 }
             };
         }
-        auto* table = new cost_table(cost, game, icons, on_way, on_have, fresh);
+        auto* table = new cost_table(cost, game, icons, on_way, on_have, material_writer(owned), on_decoration, fresh);
         box->addWidget(table);
         out.append(table->text_lines());
     }
@@ -183,8 +190,8 @@ void cost_section::choose_bowgun_target(const int id, const data_structures::bow
 }
 
 QWidget* cost_section::materials_area(const std::vector<user_data::material_need>& materials, const std::shared_ptr<const user_data::loaded_game>& game,
-                                      const std::shared_ptr<const game_icons>& icons, QWidget* parent) {
-    return needs_area(materials, game, icons, parent);
+                                      const std::shared_ptr<const game_icons>& icons, owned_state* owned, QWidget* parent) {
+    return needs_area(materials, game, icons, material_writer(owned), parent);
 }
 
 void cost_section::put(QWidget* fresh, const QString& fresh_text) {

@@ -1,5 +1,7 @@
 #include "owned_state.h"
 
+#include <algorithm>
+
 #include <exception>
 #include <utility>
 
@@ -49,4 +51,14 @@ bool owned_state::set_weapon(const bool ranged, const std::string& name, const b
     return write([&](user_data::owned_records& store) {
         store.set_weapon(ranged, name, is_owned ? std::optional<bowgun_state>(bowgun ? bowgun_state(data_structures::bowgun_state()) : std::nullopt) : std::nullopt);
     });
+}
+
+bool owned_state::set_material(const std::string& name, const int count) {
+    return write([&](user_data::owned_records& store) { store.set_material(name, count); });
+}
+
+bool owned_state::set_decoration(const std::string& name, const int count) {
+    const auto found = std::ranges::find(owned.get_decorations(), name, &user_data::owned_decoration::get_name);
+    const int attached = found != owned.get_decorations().end() ? found->get_attached() : 0;
+    return write([&](user_data::owned_records& store) { store.set_decoration(name, std::max(0, count - attached), attached); });
 }

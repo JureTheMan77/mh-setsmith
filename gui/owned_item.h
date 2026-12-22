@@ -11,6 +11,9 @@
 #include "data_structures/bowgun_state.h"
 #include "data_structures/weapon_class.h"
 
+// the most of a material or decoration the player can set, a full item box and pouch hold less
+inline constexpr int HIGHEST_COUNT = 99999;
+
 // one row of the owned page: what the game data says of it and what the hunter has
 class owned_item {
 private:

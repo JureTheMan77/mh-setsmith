@@ -16,6 +16,8 @@
 #include "search_session/loaded_game.h"
 #include "search_session/set_cost.h"
 
+#include "material_item.h"
+
 class game_icons;
 
 class cost_table : public QWidget {
@@ -29,9 +31,9 @@ private:
     QStringList lines;
 
 public:
-    // without have_changed the Have boxes cannot be changed, the game draws the item icons
+    // without the functions the Have boxes and the counts cannot be changed, the game draws the item icons
     cost_table(const user_data::set_cost& cost, const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons, way_chosen on_way,
-               have_changed on_have,
+               have_changed on_have, const count_changed& on_material, const count_changed& on_decoration,
                QWidget* parent = nullptr);
 
     // a line per row, for the tests

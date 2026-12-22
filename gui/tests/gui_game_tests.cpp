@@ -930,6 +930,216 @@ private Q_SLOTS:
         QVERIFY(card->cost_text().contains("pieces " + money(277775)));
     }
 
+    // a count on the card is the count of the Owned tab
+    void card_material_count_reaches_owned_page() {
+        QTemporaryDir directory;
+        own_the_sketch_start(directory);
+        owned_state owned;
+        owned_page page(&owned);
+        open_owned_page(page, directory);
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        card->toggle();
+        have_label* count = count_label(*card, "Firestone");
+        QVERIFY2(count != nullptr, qPrintable(card->cost_text()));
+        QSpinBox* box = open_count_box(*count);
+        QVERIFY(box != nullptr && !box->isHidden() && box->minimum() == 0 && box->maximum() == HIGHEST_COUNT && box->value() == 0);
+        // the box reads as the text it covers
+        QCOMPARE(box->prefix(), QString("Firestone "));
+        QCOMPARE(box->suffix(), QString("/18"));
+        box->setValue(20);
+        QTest::keyClick(box, Qt::Key_Return);
+        settle();
+        QCOMPARE(owned_row(page, 0, "Firestone").data(owned_model::count_role).toInt(), 20);
+        QCOMPARE(owned_lines(owned.get()), (std::vector<std::string>{"armor 1 Fatalis Head Z 0", "decoration Fierce Jewel 2 0", "material Firestone 20"}));
+        QVERIFY2(card->cost_text().contains("Firestone 20/18 ✓"), qPrintable(card->cost_text()));
+        QVERIFY(card->findChild<QSpinBox*>("have_box") == nullptr);
+    }
+
+    // the box covers its count, not the text of the next item
+    void count_box_leaves_the_next_item() {
+        QTemporaryDir directory;
+        own_the_sketch_start(directory);
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        QWidget holder;
+        auto* layout = new QVBoxLayout(&holder);
+        set_card* card = sketch_card(*set, &exclusions, &owned).release();
+        layout->addWidget(card);
+        layout->addStretch(1);
+        open_cost_table(*card);
+        settle();
+        holder.resize(980, 1400);
+        holder.show();
+        QCoreApplication::processEvents();
+        const auto place = [&holder](const QWidget* widget) { return QRect(widget->mapTo(&holder, QPoint()), widget->size()); };
+        for (const auto& [item, next] : {std::pair<QString, QString>("Firestone", "Firecell Stone"), {"Fierce Jewel", "3× Fierce Jewel"}}) {
+            have_label* count = count_label(*card, item);
+            QVERIFY(count != nullptr);
+            QLabel* beside = nullptr;
+            for (QLabel* label : card->findChildren<QLabel*>()) {
+                if (label->text().startsWith(next) && label->isVisible()) {
+                    beside = label;
+                    break;
+                }
+            }
+            QVERIFY(beside != nullptr);
+            const QRect covered = place(open_count_box(*count));
+            QVERIFY2(covered.contains(place(count).topLeft()), qPrintable(item));
+            QVERIFY2(covered.right() < place(beside).left(), qPrintable(QString("%1: %2 to %3").arg(item).arg(covered.right()).arg(place(beside).left())));
+            QTest::keyClick(card->findChild<QSpinBox*>("have_box"), Qt::Key_Escape);
+            settle();
+        }
+    }
+
+    // Enter on a count of the upgrade opens the box, as a click does
+    void card_upgrade_count_opens_with_enter() {
+        QTemporaryDir directory;
+        own_the_sketch_start(directory);
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        card->toggle();
+        have_label* count = count_label(*card, "Ryl Armor Sphere");
+        QVERIFY2(count != nullptr, qPrintable(card->cost_text()));
+        QTest::keyClick(count, Qt::Key_Return);
+        auto* box = card->findChild<QSpinBox*>("have_box");
+        QVERIFY(box != nullptr);
+        box->setValue(4);
+        QTest::keyClick(box, Qt::Key_Enter);
+        settle();
+        QVERIFY2(card->cost_text().contains("Ryl Armor Sphere 4/15"), qPrintable(card->cost_text()));
+    }
+
+    // the jewels in the equipment stay there, the box cannot go below them
+    void card_decoration_count_keeps_the_attached() {
+        QTemporaryDir directory;
+        user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3"))).set_decoration("Fierce Jewel", 1, 1);
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        have_label* count = count_label(*card, "Fierce Jewel");
+        QVERIFY(count != nullptr);
+        QCOMPARE(count->text(), QString("2/5"));
+        QSpinBox* box = open_count_box(*count);
+        QVERIFY(box != nullptr && box->minimum() == 1 && box->value() == 2);
+        QCOMPARE(box->prefix(), QString());
+        QCOMPARE(box->suffix(), QString("/5"));
+        box->setValue(4);
+        QTest::keyClick(box, Qt::Key_Return);
+        settle();
+        QCOMPARE(owned_lines(owned.get()), std::vector<std::string>{"decoration Fierce Jewel 3 1"});
+        QVERIFY(count_label(*card, "Fierce Jewel") != nullptr);
+        QCOMPARE(count_label(*card, "Fierce Jewel")->text(), QString("4/5"));
+    }
+
+    // the materials of a row in the By piece table are counts of the Owned tab too
+    void cost_table_material_count_reaches_owned() {
+        QTemporaryDir directory;
+        own_the_sketch_start(directory);
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_cost_table(*card);
+        auto* table = card->findChild<cost_table*>("cost_table");
+        QVERIFY(table != nullptr);
+        have_label* count = count_label(*table, "Firestone");
+        QVERIFY(count != nullptr);
+        QSpinBox* box = open_count_box(*count);
+        QVERIFY(box != nullptr);
+        box->setValue(5);
+        QTest::keyClick(box, Qt::Key_Return);
+        settle();
+        QCOMPARE(owned_lines(owned.get()), (std::vector<std::string>{"armor 1 Fatalis Head Z 0", "decoration Fierce Jewel 2 0", "material Firestone 5"}));
+        QVERIFY2(card->cost_text().contains("Firestone 5/18"), qPrintable(card->cost_text()));
+    }
+
+    // Escape closes the box and keeps the count
+    void card_count_escape_keeps_the_count() {
+        QTemporaryDir directory;
+        own_the_sketch_start(directory);
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        card->toggle();
+        have_label* count = count_label(*card, "Firestone");
+        QVERIFY(count != nullptr);
+        QTest::keyClick(count, Qt::Key_Space);
+        auto* box = card->findChild<QSpinBox*>("have_box");
+        QVERIFY(box != nullptr);
+        box->setValue(20);
+        QTest::keyClick(box, Qt::Key_Escape);
+        settle();
+        QVERIFY(card->findChild<QSpinBox*>("have_box") == nullptr);
+        QCOMPARE(owned_lines(owned.get()), (std::vector<std::string>{"armor 1 Fatalis Head Z 0", "decoration Fierce Jewel 2 0"}));
+        QVERIFY(card->cost_text().contains("Firestone 0/18"));
+    }
+
+    // without a user file the count stays as it was
+    void card_count_without_file_stays() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        card->toggle();
+        have_label* count = count_label(*card, "Firestone");
+        QVERIFY(count != nullptr);
+        QSpinBox* box = open_count_box(*count);
+        QVERIFY(box != nullptr);
+        box->setValue(20);
+        QTest::keyClick(box, Qt::Key_Return);
+        settle();
+        QVERIFY(owned.get().get_materials().empty());
+        QVERIFY(count_label(*card, "Firestone") != nullptr);
+        QCOMPARE(count_label(*card, "Firestone")->text(), QString("Firestone 0/18"));
+    }
+
+    // the materials of the weapon section are counts of the Owned tab too
+    void weapon_section_count_reaches_owned() {
+        QTemporaryDir directory;
+        own_the_sketch_start(directory);
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        open_weapon_section(*card);
+        auto* section = card->findChild<QWidget*>("weapon_section");
+        QVERIFY(section != nullptr);
+        have_label* count = count_label(*section, "Lunastra Horn");
+        QVERIFY(count != nullptr);
+        QSpinBox* box = open_count_box(*count);
+        QVERIFY(box != nullptr);
+        box->setValue(3);
+        QTest::keyClick(box, Qt::Key_Return);
+        settle();
+        QCOMPARE(owned_lines(owned.get()), (std::vector<std::string>{"armor 1 Fatalis Head Z 0", "decoration Fierce Jewel 2 0", "material Lunastra Horn 3"}));
+        auto* redrawn = card->findChild<weapon_section*>("weapon_section");
+        QVERIFY(redrawn != nullptr);
+        QVERIFY(card->is_open());
+        QVERIFY2(redrawn->text().contains("Lunastra Horn 3/3 ✓"), qPrintable(redrawn->text()));
+    }
+
     // a piece the costs do not know leaves the card open and says so
     void card_cost_of_unknown_piece() {
         exclusion_list exclusions;

@@ -101,6 +101,41 @@ private Q_SLOTS:
                 QVERIFY(holder.grab().save(QDir(pictures).filePath(name)));
             }
         }
+        // the box over a material count of the cost and over a jewel count of the By piece table
+        QTemporaryDir count_directory;
+        own_the_sketch_start(count_directory);
+        owned_state counted;
+        counted.set_file(to_path(count_directory.filePath("user-data.sqlite3")));
+        for (const bool dark : {false, true}) {
+            const auto palette = picture_palette_scope(dark);
+            QWidget holder;
+            holder.setPalette(picture_palette(dark));
+            holder.setAutoFillBackground(true);
+            holder.setStyleSheet(set_card::style_sheet());
+            auto* layout = new QVBoxLayout(&holder);
+            layout->setContentsMargins(12, 12, 12, 12);
+            set_card* card = sketch_card(*sketch, &exclusions, &counted).release();
+            layout->addWidget(card);
+            layout->addStretch(1);
+            open_cost_table(*card);
+            // the counts of the cost before By piece go
+            settle();
+            holder.resize(980, 10);
+            holder.show();
+            QCoreApplication::processEvents();
+            holder.resize(980, std::max(holder.sizeHint().height(), holder.heightForWidth(980)));
+            QCoreApplication::processEvents();
+            for (const auto& [name, item] : {std::pair<QString, QString>("material", "Firestone"), {"jewel", "Fierce Jewel"}}) {
+                have_label* count = count_label(*card, item);
+                QVERIFY(count != nullptr);
+                QSpinBox* box = open_count_box(*count);
+                QVERIFY(box != nullptr);
+                QCoreApplication::processEvents();
+                QVERIFY(holder.grab().save(QDir(pictures).filePath(QString("count-%1-%2.png").arg(name, dark ? "dark" : "light"))));
+                QTest::keyClick(box, Qt::Key_Escape);
+                settle();
+            }
+        }
         // the open weapon section: the sketch weapon, a node that can only be had, a bowgun, the widest tree and a card without a weapon
         owned_state nothing_owned;
         for (const bool dark : {false, true}) {

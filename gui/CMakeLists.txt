@@ -33,6 +33,8 @@ add_library(setsmith_window STATIC
         empty_state.h
         flow_layout.cpp
         flow_layout.h
+        have_label.cpp
+        have_label.h
         history_button.cpp
         history_button.h
         history_buttons.cpp

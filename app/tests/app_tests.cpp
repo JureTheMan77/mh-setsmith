@@ -1818,6 +1818,9 @@ namespace {
         const user_data::cost_row& full = enough.get_rows().at(5);
         CHECK(full.get_have() == 5 && full.get_price() == 0 && full.get_materials().empty() && full.get_options().empty());
         CHECK(enough.get_decorations_price() == 0);
+        // the ones in the equipment are the fewest the hunter can have
+        CHECK(full.get_attached() == 1 && row.get_attached() == 1);
+        CHECK(enough.get_rows().at(0).get_attached() == 0);
     }
 
     void materials_add_up_with_have() {

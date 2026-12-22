@@ -79,7 +79,7 @@ public:
     void choose_bowgun_target(int id, const data_structures::bowgun_state& target);
     // icons of the items with have/need, as in the section
     [[nodiscard]] static QWidget* materials_area(const std::vector<user_data::material_need>& materials, const std::shared_ptr<const user_data::loaded_game>& game,
-                                                 const std::shared_ptr<const game_icons>& icons, QWidget* parent);
+                                                 const std::shared_ptr<const game_icons>& icons, owned_state* owned, QWidget* parent);
     // the section in lines, for the tests
     [[nodiscard]] const QString& get_text() const {
         return text;

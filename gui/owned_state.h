@@ -46,6 +46,11 @@ public:
     // an owned bowgun is at stage 0 without attachments
     bool set_weapon(bool ranged, const std::string& name, bool is_owned, bool bowgun);
 
+    bool set_material(const std::string& name, int count);
+
+    // the count holds the ones in equipment too, they stay there
+    bool set_decoration(const std::string& name, int count);
+
 Q_SIGNALS:
     void changed();
     void failed(const notices::notice_text& text);

@@ -11,8 +11,6 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-    // a full item box and pouch hold less
-    constexpr int HIGHEST_COUNT = 99999;
     constexpr int ICON_SIZE = 16;
 
     // the attachments the smithy offers a bowgun of this class

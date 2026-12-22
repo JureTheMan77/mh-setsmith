@@ -28,6 +28,7 @@ namespace user_data {
         bool owned; // pieces and the weapon
         int have; // jewels the hunter has, 1 or 0 for a piece or the weapon
         int need;
+        int attached; // of the jewels the hunter has, those in the equipment; 0 for a piece or the weapon
         std::vector<cost_option> options; // empty when nothing is to get
         std::optional<std::size_t> chosen;
         std::optional<std::uint64_t> price; // nullopt when unknown
@@ -38,10 +39,10 @@ namespace user_data {
         ////
 
     public:
-        cost_row(const cost_row_kind kind, const int id, std::string name, const bool owned, const int have, const int need, std::vector<cost_option> options,
+        cost_row(const cost_row_kind kind, const int id, std::string name, const bool owned, const int have, const int need, const int attached, std::vector<cost_option> options,
                  const std::optional<std::size_t> chosen, const std::optional<std::uint64_t> price, std::vector<material_need> materials, const int level,
                  std::optional<data_structures::armor_upgrade> upgrade, std::optional<bowgun_upgrade> refit)
-            : kind(kind), id(id), name(std::move(name)), owned(owned), have(have), need(need), options(std::move(options)), chosen(chosen), price(price),
+            : kind(kind), id(id), name(std::move(name)), owned(owned), have(have), need(need), attached(attached), options(std::move(options)), chosen(chosen), price(price),
               materials(std::move(materials)), level(level), upgrade(std::move(upgrade)),
               refit(std::move(refit)) {
         }
@@ -68,6 +69,10 @@ namespace user_data {
 
         [[nodiscard]] int get_need() const {
             return need;
+        }
+
+        [[nodiscard]] int get_attached() const {
+            return attached;
         }
 
         [[nodiscard]] const std::vector<cost_option>& get_options() const {

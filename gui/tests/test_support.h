@@ -73,6 +73,7 @@
 #include "condition_diagram.h"
 #include "contrast_style.h"
 #include "empty_state.h"
+#include "have_label.h"
 #include "history_button.h"
 #include "history_buttons.h"
 #include "notice_bar.h"
@@ -113,6 +114,7 @@
 #include "missing_card.h"
 #include "owned_model.h"
 #include "owned_page.h"
+#include "weapon_section.h"
 #include "owned_state.h"
 #include "saved_sets_page.h"
 #include "search_card.h"
@@ -694,6 +696,22 @@ namespace gui_test {
             }
         }
         return nullptr;
+    }
+
+    // the count of a material by its text, of a decoration in the table by its accessible name
+    inline have_label* count_label(const QWidget& parent, const QString& name) {
+        for (have_label* label : parent.findChildren<have_label*>()) {
+            if (label->text().startsWith(name + " ") || label->accessibleName().startsWith("Have " + name + " ")) {
+                return label;
+            }
+        }
+        return nullptr;
+    }
+
+    // the box a click on the count opens
+    inline QSpinBox* open_count_box(have_label& label) {
+        QTest::mouseClick(&label, Qt::LeftButton);
+        return label.window()->findChild<QSpinBox*>("have_box");
     }
 
     // the open card with its By piece table open

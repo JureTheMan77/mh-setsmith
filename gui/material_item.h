@@ -5,7 +5,9 @@
 #ifndef SETSMITH_MATERIAL_ITEM_H
 #define SETSMITH_MATERIAL_ITEM_H
 
+#include <functional>
 #include <memory>
+#include <string>
 
 #include <QWidget>
 
@@ -14,8 +16,11 @@
 class game_icons;
 #include "search_session/material_need.h"
 
-// mark_covered ticks and colours a material the hunter has enough of
+// the player says how many of the item with the name the hunter has
+using count_changed = std::function<void(const std::string& name, int count)>;
+
+// mark_covered ticks and colours a material the hunter has enough of, without on_count the count cannot be changed
 [[nodiscard]] QWidget* material_item(const user_data::material_need& material, const std::shared_ptr<const user_data::loaded_game>& game,
-                                     std::shared_ptr<const game_icons> icons, bool mark_covered, QWidget* parent);
+                                     std::shared_ptr<const game_icons> icons, bool mark_covered, count_changed on_count, QWidget* parent);
 
 #endif //SETSMITH_MATERIAL_ITEM_H

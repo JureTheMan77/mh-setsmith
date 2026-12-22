@@ -239,7 +239,7 @@ void weapon_section::redraw() {
         line++;
         grid->addLayout(mod_row(*weapon_id, *row->get_refit(), out), line, 0, 1, 2);
     }
-    grid->addWidget(cost_section::materials_area(row->get_materials(), game, icons, content), line + 1, 0, 1, 2);
+    grid->addWidget(cost_section::materials_area(row->get_materials(), game, icons, owned, content), line + 1, 0, 1, 2);
     out.append("Materials " + needs_text(row->get_materials()));
     lines = out.join("\n");
 }

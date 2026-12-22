@@ -149,16 +149,18 @@ namespace user_data {
                         materials = with_have(armor.cost_of(std::get<data_structures::piece_choice>(options.at(*chosen).get_way())).get_materials(), counts);
                     }
                 }
-                rows.emplace_back(cost_row_kind::piece, id, piece.get_name(), have != nullptr, have ? 1 : 0, 1, std::move(options), chosen, price, std::move(materials), level,
+                rows.emplace_back(cost_row_kind::piece, id, piece.get_name(), have != nullptr, have ? 1 : 0, 1, 0, std::move(options), chosen, price, std::move(materials), level,
                                   std::move(upgrade), std::nullopt);
             }
 
             void add_decoration(const int id, const int need) {
                 const std::string& name = decorations.name_of(id);
                 int have = 0;
+                int attached = 0;
                 for (const owned_decoration& jewel : owned.get_decorations()) {
                     if (util::string_tools::fold_case(jewel.get_name()) == util::string_tools::fold_case(name)) {
                         have += jewel.get_in_box() + jewel.get_attached();
+                        attached += jewel.get_attached();
                     }
                 }
                 const int missing = std::max(need - have, 0);
@@ -179,7 +181,8 @@ namespace user_data {
                         materials = with_have(times(decorations.recipe(id, std::get<int>(options.at(*chosen).get_way())), missing), counts);
                     }
                 }
-                rows.emplace_back(cost_row_kind::decoration, id, name, false, have, need, std::move(options), chosen, price, std::move(materials), 0, std::nullopt, std::nullopt);
+                rows.emplace_back(cost_row_kind::decoration, id, name, false, have, need, attached, std::move(options), chosen, price, std::move(materials), 0, std::nullopt,
+                                  std::nullopt);
             }
 
             void add_weapon(const int id) {
@@ -204,7 +207,7 @@ namespace user_data {
                     }
                 }
                 const data_structures::weapon& weapon = weapon_by_id(weapons, id);
-                rows.emplace_back(cost_row_kind::weapon, id, weapon.get_name(), have, have ? 1 : 0, 1, std::move(options), chosen, price, std::move(materials), 0,
+                rows.emplace_back(cost_row_kind::weapon, id, weapon.get_name(), have, have ? 1 : 0, 1, 0, std::move(options), chosen, price, std::move(materials), 0,
                                   std::nullopt, refit_of(weapon));
             }
 

@@ -203,16 +203,20 @@ namespace {
     constexpr char user_schema_6_sql[] = {
 #embed "../user_schema_6.sql"
     };
+    constexpr char user_schema_7_sql[] = {
+#embed "../user_schema_7.sql"
+    };
 
     // gives an empty user file the structure of an older version
     void write_version(common::sqlite_database& database, const int version) {
-        const std::array<std::string, 6> steps = {
+        const std::array<std::string, 7> steps = {
             std::string(user_schema_sql, sizeof user_schema_sql),
             std::string(user_schema_2_sql, sizeof user_schema_2_sql),
             std::string(user_schema_3_sql, sizeof user_schema_3_sql),
             std::string(user_schema_4_sql, sizeof user_schema_4_sql),
             std::string(user_schema_5_sql, sizeof user_schema_5_sql),
             std::string(user_schema_6_sql, sizeof user_schema_6_sql),
+            std::string(user_schema_7_sql, sizeof user_schema_7_sql),
         };
         for (int step = 0; step < version; step++) {
             database.execute(steps.at(step));
@@ -694,7 +698,7 @@ namespace {
             (void) user_data::user_file::open(directory / "new.sqlite3");
         }
         CHECK(count_rows(directory / "new.sqlite3", "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
-        CHECK(user_data::user_file::VERSION == 7);
+        CHECK(user_data::user_file::VERSION == 8);
         // opening again keeps what is there
         {
             user_data::saved_searches again = user_data::saved_searches::open(directory / "new.sqlite3");
@@ -705,7 +709,7 @@ namespace {
         const std::filesystem::path newer = directory / "newer.sqlite3";
         {
             common::sqlite_database database = common::sqlite_database::create_new(newer);
-            database.execute("CREATE TABLE FUTURE (ID INTEGER); PRAGMA user_version = 8");
+            database.execute("CREATE TABLE FUTURE (ID INTEGER); PRAGMA user_version = 9");
         }
         const std::string before = bytes_of(newer);
         int version = 0;
@@ -715,7 +719,7 @@ namespace {
         catch (const user_data::newer_file_error& error) {
             version = error.get_version();
         }
-        CHECK(version == 8);
+        CHECK(version == 9);
         CHECK(bytes_of(newer) == before);
 
         const std::filesystem::path garbage = directory / "garbage.sqlite3";
@@ -956,10 +960,24 @@ namespace {
             database.execute("INSERT INTO SAVE_SOURCE VALUES (1, '/saves/MHP2NDG.BIN', 1, 'Papac', '2026-11-16T10:00:00Z')");
         }
         const user_data::owned_records owned_rows = user_data::owned_records::open(file);
-        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == 7);
+        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
         const user_data::owned_list owned = owned_rows.load_owned();
         CHECK(owned.get_materials().size() == 1 && !owned.get_money().has_value());
         CHECK(owned_rows.load_save_source().has_value());
+    }
+
+    // the money of a version 7 file stays, the sex is not known until the next reading
+    void version_7_file_upgrades_to_8() {
+        const std::filesystem::path file = fresh_directory("upgrade-7") / "user-data.sqlite3";
+        {
+            common::sqlite_database database = common::sqlite_database::create_new(file);
+            write_version(database, 7);
+            database.execute("INSERT INTO OWNED_MONEY VALUES (1, 1026)");
+        }
+        const user_data::owned_records owned_rows = user_data::owned_records::open(file);
+        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == 8);
+        const user_data::owned_list owned = owned_rows.load_owned();
+        CHECK(owned.get_money() == 1026 && !owned.get_sex().has_value());
     }
 
     // the Torso Inc set of two_sets with every kind of choice
@@ -1099,7 +1117,8 @@ namespace {
                 {{false, "Buster Sword", std::nullopt},
                  {true, "Shooter's Barrel", data_structures::bowgun_state(2, {bowgun_attachment::zoom_scope, bowgun_attachment::long_barrel, bowgun_attachment::shield})},
                  {true, "Valkyrie Fire", data_structures::bowgun_state()}},
-                242842};
+                242842,
+                search_logic::hunter_sex::female};
     }
 
     void owned_round_trip() {
@@ -1107,10 +1126,10 @@ namespace {
         user_data::owned_records store = user_data::owned_records::open(file);
         store.replace_owned(user_data::save_source("/saves/MHP2NDG.BIN", 1, "Papac", "2026-11-16T10:00:00Z"), sample_owned());
         CHECK(owned_lines(store.load_owned()) == owned_lines(sample_owned()));
-        CHECK(store.load_owned().get_money() == 242842);
-        // an edit of the list keeps the money of the reading
+        CHECK(store.load_owned().get_money() == 242842 && store.load_owned().get_sex() == search_logic::hunter_sex::female);
+        // an edit of the list keeps the money and the sex of the reading
         store.set_material("Iron Ore", 6);
-        CHECK(store.load_owned().get_money() == 242842);
+        CHECK(store.load_owned().get_money() == 242842 && store.load_owned().get_sex() == search_logic::hunter_sex::female);
         const std::optional<user_data::save_source> source = store.load_save_source();
         CHECK(source.has_value() && source->get_path() == "/saves/MHP2NDG.BIN" && source->get_hunter() == 1 && source->get_hunter_name() == "Papac" &&
               source->get_read_at() == "2026-11-16T10:00:00Z");
@@ -1142,7 +1161,22 @@ namespace {
         store.restore_owned(std::nullopt, user_data::owned_list({}, {}, {}, {}));
         CHECK(!store.load_save_source().has_value());
         CHECK(owned_lines(store.load_owned()).empty());
-        CHECK(count_rows(file, "SELECT COUNT(*) + 0 * ? FROM OWNED_MONEY", 0) == 0);
+        CHECK(!store.load_owned().get_money().has_value() && !store.load_owned().get_sex().has_value());
+        CHECK(count_rows(file, "SELECT COUNT(*) + 0 * ? FROM OWNED_HUNTER", 0) == 0);
+    }
+
+    // typed money changes only the money, the sex and the save of the last reading stay
+    void set_money_keeps_sex_and_source() {
+        const std::filesystem::path file = fresh_directory("owned-money") / "user-data.sqlite3";
+        user_data::owned_records store = user_data::owned_records::open(file);
+        store.set_money(0);
+        CHECK(store.load_owned().get_money() == 0 && !store.load_owned().get_sex().has_value());
+        store.replace_owned(user_data::save_source("/saves/MHP2NDG.BIN", 1, "Papac", "2026-11-16T10:00:00Z"),
+                            user_data::owned_list({}, {}, {}, {}, 242842, search_logic::hunter_sex::male));
+        store.set_money(5000);
+        CHECK(store.load_owned().get_money() == 5000 && store.load_owned().get_sex() == search_logic::hunter_sex::male);
+        const std::optional<user_data::save_source> source = store.load_save_source();
+        CHECK(source.has_value() && source->get_hunter_name() == "Papac" && source->get_read_at() == "2026-11-16T10:00:00Z");
     }
 
     void owned_edits_are_written_at_once() {
@@ -3585,6 +3619,7 @@ int main(const int argc, char** argv) {
     RUN(version_4_file_upgrades_to_5);
     RUN(version_5_file_upgrades_to_6);
     RUN(version_6_file_upgrades_to_7);
+    RUN(version_7_file_upgrades_to_8);
     RUN(goal_round_trip_keeps_everything);
     RUN(goals_are_newest_first);
     RUN(goal_edits_write_one_row);
@@ -3593,6 +3628,7 @@ int main(const int argc, char** argv) {
     RUN(owned_round_trip);
     RUN(replace_owned_overwrites_edits);
     RUN(restore_owned_without_source_forgets_it);
+    RUN(set_money_keeps_sex_and_source);
     RUN(owned_edits_are_written_at_once);
     RUN(live_results_keeps_only_the_best);
     RUN(live_results_reports_progress_and_stop);

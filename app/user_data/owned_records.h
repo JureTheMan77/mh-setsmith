@@ -42,6 +42,9 @@ namespace user_data {
         // the edits of the owned page, each written at once; a count of 0 removes the row
         void set_material(const std::string& name, int count);
 
+        // typed money, the sex and the save of the last reading stay
+        void set_money(int money);
+
         // both counts 0 remove the row
         void set_decoration(const std::string& name, int in_box, int attached);
 

@@ -13,7 +13,7 @@ namespace user_data {
     class user_file {
     public:
         // the structure version this program writes into PRAGMA user_version
-        static constexpr int VERSION = 7;
+        static constexpr int VERSION = 8;
 
         // creates the file or brings an older one up to VERSION, a newer one throws newer_file_error and stays as it is
         [[nodiscard]] static common::sqlite_database open(const std::filesystem::path& file);

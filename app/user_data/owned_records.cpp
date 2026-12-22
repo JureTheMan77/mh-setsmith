@@ -48,11 +48,18 @@ void user_data::owned_records::replace_owned(const save_source& source, const ow
 void user_data::owned_records::restore_owned(const std::optional<save_source>& source, const owned_list& owned) {
     in_transaction(database, [&] {
         database.execute("DELETE FROM SAVE_SOURCE; DELETE FROM OWNED_MATERIALS; DELETE FROM OWNED_DECORATIONS; DELETE FROM OWNED_ARMOR; DELETE FROM OWNED_WEAPONS; "
-                         "DELETE FROM OWNED_MONEY");
+                         "DELETE FROM OWNED_HUNTER");
+        // the sex comes with the money of a reading, without money it is not kept
         if (owned.get_money().has_value()) {
-            common::sqlite_statement money = database.prepare("INSERT INTO OWNED_MONEY (ID, MONEY) VALUES (1, ?)");
-            money.bind(1, *owned.get_money());
-            run(std::move(money));
+            common::sqlite_statement hunter = database.prepare("INSERT INTO OWNED_HUNTER (ID, MONEY, SEX) VALUES (1, ?, ?)");
+            hunter.bind(1, *owned.get_money());
+            if (owned.get_sex().has_value()) {
+                hunter.bind(2, *owned.get_sex() == search_logic::hunter_sex::male ? 0 : 1);
+            }
+            else {
+                hunter.bind_null(2);
+            }
+            run(std::move(hunter));
         }
         if (source.has_value()) {
             common::sqlite_statement where = database.prepare("INSERT INTO SAVE_SOURCE (ID, PATH, HUNTER, HUNTER_NAME, READ_AT) VALUES (1, ?, ?, ?, ?)");
@@ -103,10 +110,14 @@ user_data::owned_list user_data::owned_records::load_owned() const {
         weapons.emplace_back(weapon.column_int(0) != 0, weapon.column_text(1), std::move(bowgun));
     }
     std::optional<int> money;
-    if (common::sqlite_statement held = database.prepare("SELECT MONEY FROM OWNED_MONEY WHERE ID = 1"); held.step()) {
-        money = held.column_int(0);
+    std::optional<search_logic::hunter_sex> sex;
+    if (common::sqlite_statement hunter = database.prepare("SELECT MONEY, SEX FROM OWNED_HUNTER WHERE ID = 1"); hunter.step()) {
+        money = hunter.column_int(0);
+        if (!hunter.column_is_null(1)) {
+            sex = hunter.column_int(1) == 0 ? search_logic::hunter_sex::male : search_logic::hunter_sex::female;
+        }
     }
-    return {std::move(materials), std::move(decorations), std::move(armor), std::move(weapons), money};
+    return {std::move(materials), std::move(decorations), std::move(armor), std::move(weapons), money, sex};
 }
 
 std::optional<user_data::save_source> user_data::owned_records::load_save_source() const {
@@ -123,6 +134,12 @@ void user_data::owned_records::set_material(const std::string& name, const int c
     if (count != 0) {
         statement.bind(2, count);
     }
+    run(std::move(statement));
+}
+
+void user_data::owned_records::set_money(const int money) {
+    common::sqlite_statement statement = database.prepare("INSERT INTO OWNED_HUNTER (ID, MONEY) VALUES (1, ?) ON CONFLICT (ID) DO UPDATE SET MONEY = excluded.MONEY");
+    statement.bind(1, money);
     run(std::move(statement));
 }
 

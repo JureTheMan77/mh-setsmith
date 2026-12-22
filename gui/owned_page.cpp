@@ -89,6 +89,11 @@ owned_page::owned_page(owned_state* shared, QWidget* parent) : QWidget(parent), 
         connect(list->model(), &owned_model::edited, this, [this](const owned_item& item) { write({item}); });
         connect(list->model(), &owned_model::added, this, &owned_page::write);
     }
+    // away from Read Save, in the corner like the Reset of Leave Out
+    auto* reset_button = new QPushButton("Reset", kinds);
+    reset_button->setObjectName("owned_reset");
+    reset_button->setIcon(QIcon::fromTheme("edit-clear"));
+    kinds->setCornerWidget(reset_button, Qt::TopRightCorner);
     layout->addWidget(kinds, 1);
 
     connect(choose_save_file, &QPushButton::clicked, this, [this] {
@@ -99,19 +104,18 @@ owned_page::owned_page(owned_state* shared, QWidget* parent) : QWidget(parent), 
         }
     });
     connect(read_button, &QPushButton::clicked, this, &owned_page::read_save);
+    connect(reset_button, &QPushButton::clicked, this, &owned_page::reset);
     connect(hunter, &QComboBox::activated, this, &owned_page::remember_save);
     connect(state, &owned_state::changed, this, [this] {
         if (!writing && game != nullptr) {
             fill(state->get());
         }
-        // another change of the list, the reading can no longer be undone
-        if (!reading) {
-            forget_undo();
-        }
+        // any change of the list forgets the last Undo, a reading or reset sets its own after the write
+        forget_undo();
     });
     connect(error, &notice_bar::action_clicked, this, [this] {
         if (shown_action == notice_action::undo) {
-            undo_read();
+            undo();
         }
         else if (shown_action == notice_action::read_again) {
             read_save();
@@ -122,8 +126,7 @@ owned_page::owned_page(owned_state* shared, QWidget* parent) : QWidget(parent), 
             closed_file_time = QFileInfo(save_path->text()).lastModified();
         }
         shown_action = notice_action::none;
-        owned_before.reset();
-        source_before.reset();
+        before.reset();
     });
     connect(state, &owned_state::failed, this, [this](const notices::notice_text& text) { show_error(text); });
     setEnabled(false);
@@ -262,19 +265,15 @@ void owned_page::read_save() {
         // cleared before the list is written, so that an error of the user file stays in view
         show_error(std::nullopt);
         if (store_file.has_value()) {
-            const user_data::owned_list list_before = state->get();
-            std::optional<user_data::save_source> source;
-            reading = true;
+            undo_point point{state->get(), std::nullopt, path, hunter_items()};
             const bool written = state->write([&](user_data::owned_records& store) {
-                source = store.load_save_source();
+                point.source = store.load_save_source();
                 store.replace_owned(user_data::save_source(path.toStdString(), block->get_slot(), block->get_name(), now), owned);
             });
-            reading = false;
             if (!written) {
                 return;
             }
-            owned_before = list_before;
-            source_before = std::move(source);
+            before = std::move(point);
             error->show_notice(notice_kind::info, notices::notice_text("Read " + block->get_name(), ""), "Undo");
             shown_action = notice_action::undo;
         }
@@ -406,29 +405,54 @@ void owned_page::write(const std::vector<owned_item>& changed) {
     writing = false;
 }
 
-void owned_page::undo_read() {
-    if (!owned_before.has_value()) {
-        return;
+std::vector<std::pair<QString, int>> owned_page::hunter_items() const {
+    std::vector<std::pair<QString, int>> items;
+    for (int row = 0; row < hunter->count(); row++) {
+        items.emplace_back(hunter->itemText(row), hunter->itemData(row).toInt());
     }
-    const user_data::owned_list list = *owned_before;
-    const std::optional<user_data::save_source> source = source_before;
-    reading = true;
-    const bool written = state->write([&](user_data::owned_records& store) { store.restore_owned(source, list); });
-    reading = false;
-    // the error of the state replaces the Undo, the list stays as the reading left it
+    return items;
+}
+
+void owned_page::reset() {
+    undo_point point{state->get(), std::nullopt, save_path->text(), hunter_items()};
+    const bool written = state->write([&](user_data::owned_records& store) {
+        point.source = store.load_save_source();
+        store.restore_owned(std::nullopt, user_data::owned_list({}, {}, {}, {}));
+    });
     if (!written) {
         return;
     }
-    forget_undo();
-    show_read_at(source.has_value() ? source->get_read_at() : "");
-    if (source.has_value()) {
-        hunter->setCurrentIndex(std::max(0, hunter->findData(source->get_hunter())));
+    save_path->clear();
+    hunter->clear();
+    show_read_at("");
+    before = std::move(point);
+    error->show_notice(notice_kind::info, notices::notice_text("Emptied Owned", ""), "Undo");
+    shown_action = notice_action::undo;
+}
+
+void owned_page::undo() {
+    if (!before.has_value()) {
+        return;
     }
+    const undo_point point = *before;
+    const bool written = state->write([&](user_data::owned_records& store) { store.restore_owned(point.source, point.list); });
+    // the error of the state replaces the Undo, the list stays as the reading or reset left it
+    if (!written) {
+        return;
+    }
+    save_path->setText(point.path);
+    hunter->clear();
+    for (const auto& [name, slot] : point.hunters) {
+        hunter->addItem(name, slot);
+    }
+    if (point.source.has_value()) {
+        hunter->setCurrentIndex(std::max(0, hunter->findData(point.source->get_hunter())));
+    }
+    show_read_at(point.source.has_value() ? point.source->get_read_at() : "");
 }
 
 void owned_page::forget_undo() {
-    owned_before.reset();
-    source_before.reset();
+    before.reset();
     if (shown_action == notice_action::undo) {
         show_error(std::nullopt);
     }

@@ -2363,7 +2363,8 @@ private Q_SLOTS:
 
     // the names are checked, the theme of the tests may have no pictures
     void standard_actions_have_theme_icons() {
-        const test_icon_theme theme({"document-import", "application-exit", "help-about", "edit-find", "process-stop", "document-save", "document-open", "edit-delete"});
+        const test_icon_theme theme({"document-import", "application-exit", "help-about", "edit-find", "process-stop", "document-save", "document-open", "edit-delete",
+                                     "edit-clear"});
         QTemporaryDir directory;
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
         const app_files files = copied_game_data(directory);
@@ -2393,6 +2394,7 @@ private Q_SLOTS:
         QCOMPARE(child<QPushButton>(window, "stop_button")->icon().name(), QString("process-stop"));
         QCOMPARE(child<QPushButton>(window, "save_button")->icon().name(), QString("document-save"));
         QCOMPARE(child<QPushButton>(window, "read_save")->icon().name(), QString("document-open"));
+        QCOMPARE(child<QPushButton>(window, "owned_reset")->icon().name(), QString("edit-clear"));
         search_card* search = child<saved_searches_page>(window, "saved_searches_page")->cards().front();
         search->toggle();
         QCOMPARE(child<QPushButton>(*search, "search_open")->icon().name(), QString("document-open"));
@@ -3485,6 +3487,8 @@ private Q_SLOTS:
         QCOMPARE(source->get_hunter_name(), std::string("Old"));
         QCOMPARE(child<QLabel>(page, "read_at")->text(), read_before);
         QCOMPARE(child<QLabel>(page, "owned_money")->text(), "Money " + money(1000));
+        QCOMPARE(child<QComboBox>(page, "hunter")->count(), 2);
+        QCOMPARE(child<QComboBox>(page, "hunter")->currentData().toInt(), 0);
     }
 
     void undo_after_second_read_restores_the_first() {
@@ -3554,6 +3558,94 @@ private Q_SLOTS:
         const data_structures::armor_piece& piece = *reference()->game->get_data().get_armor_pieces().front().get_piece();
         QVERIFY(owned.set_armor(std::to_underlying(piece.get_type()) + 1, piece.get_name(), true));
         QCOMPARE(notice_sentence(page, "owned_notice"), QString());
+    }
+
+    void owned_reset_forgets_the_save_and_the_list() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        owned_page page;
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        child<QComboBox>(page, "hunter")->setCurrentIndex(1);
+        page.read_save();
+        child<QPushButton>(page, "owned_reset")->click();
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString("Emptied Owned"));
+        QCOMPARE(notice_action(page, "owned_notice"), QString("Undo"));
+        const user_data::owned_records store = user_data::owned_records::open(file);
+        QVERIFY(owned_lines(store.load_owned()).empty());
+        QVERIFY(!store.load_save_source().has_value());
+        QCOMPARE(child<QLineEdit>(page, "save_path")->text(), QString());
+        QCOMPARE(child<QComboBox>(page, "hunter")->count(), 0);
+        QCOMPARE(child<QLabel>(page, "read_at")->text(), QString());
+        QCOMPARE(child<QLabel>(page, "owned_money")->text(), QString());
+        const auto* kinds = child<QTabWidget>(page, "owned_kinds");
+        QCOMPARE(kinds->tabText(0), QString("Materials (0)"));
+        QCOMPARE(kinds->tabText(1), QString("Decorations (0)"));
+        QCOMPARE(kinds->tabText(2), QString("Armor (0)"));
+        QCOMPARE(kinds->tabText(3), QString("Weapons (0)"));
+    }
+
+    // the save, the hunter in the box, the time of the reading and the money come back with the list
+    void owned_reset_can_be_undone() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        const data_structures::armor_piece& piece = *reference()->game->get_data().get_armor_pieces().front().get_piece();
+        const user_data::owned_list before({}, {}, {{std::to_underlying(piece.get_type()) + 1, piece.get_name(), 0}}, {}, 1000);
+        user_data::owned_records::open(file).replace_owned(user_data::save_source(save.toStdString(), 1, "Old", "2026-11-01T10:00:00Z"), before);
+        owned_page page;
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        auto* hunter = child<QComboBox>(page, "hunter");
+        QCOMPARE(hunter->currentData().toInt(), 1);
+        const QString read_before = child<QLabel>(page, "read_at")->text();
+        QVERIFY(!read_before.isEmpty());
+        child<QPushButton>(page, "owned_reset")->click();
+        child<QPushButton>(*child<notice_bar>(page, "owned_notice"), "notice_action")->click();
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString());
+        const user_data::owned_records store = user_data::owned_records::open(file);
+        QCOMPARE(owned_lines(store.load_owned()), owned_lines(before));
+        const std::optional<user_data::save_source> source = store.load_save_source();
+        QVERIFY(source.has_value());
+        QCOMPARE(QString::fromStdString(source->get_path()), save);
+        QCOMPARE(source->get_hunter(), 1);
+        QCOMPARE(source->get_hunter_name(), std::string("Old"));
+        QCOMPARE(source->get_read_at(), std::string("2026-11-01T10:00:00Z"));
+        QCOMPARE(child<QLineEdit>(page, "save_path")->text(), save);
+        QCOMPARE(hunter->count(), 2);
+        QCOMPARE(hunter->currentData().toInt(), 1);
+        QCOMPARE(child<QLabel>(page, "read_at")->text(), read_before);
+        QCOMPARE(child<QLabel>(page, "owned_money")->text(), "Money " + money(1000));
+        QCOMPARE(owned_view(page, 2)->model()->rowCount(), 1);
+    }
+
+    void owned_reset_that_fails_leaves_the_page() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        const QString user_file = directory.filePath("user-data.sqlite3");
+        const data_structures::armor_piece& piece = *reference()->game->get_data().get_armor_pieces().front().get_piece();
+        const user_data::owned_list before({}, {}, {{std::to_underlying(piece.get_type()) + 1, piece.get_name(), 0}}, {}, 1000);
+        user_data::owned_records::open(to_path(user_file)).replace_owned(user_data::save_source(save.toStdString(), 1, "Old", "2026-11-01T10:00:00Z"), before);
+        owned_page page;
+        open_owned_page(page, directory);
+        page.choose_save(save);
+        const QString read_before = child<QLabel>(page, "read_at")->text();
+        QVERIFY(QFile::setPermissions(user_file, QFileDevice::ReadOwner));
+        child<QPushButton>(page, "owned_reset")->click();
+        const QString failed = notice_sentence(page, "owned_notice");
+        const QString action = notice_action(page, "owned_notice");
+        QFile::setPermissions(user_file, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QCOMPARE(failed, QString("The saved data file cannot be written."));
+        QCOMPARE(action, QString());
+        QCOMPARE(child<QLineEdit>(page, "save_path")->text(), save);
+        QCOMPARE(child<QComboBox>(page, "hunter")->count(), 2);
+        QCOMPARE(child<QLabel>(page, "read_at")->text(), read_before);
+        QCOMPARE(child<QLabel>(page, "owned_money")->text(), "Money " + money(1000));
+        QCOMPARE(owned_view(page, 2)->model()->rowCount(), 1);
     }
 
     void newer_save_is_told() {

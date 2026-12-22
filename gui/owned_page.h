@@ -10,9 +10,11 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <QDateTime>
+#include <QString>
 #include <QWidget>
 
 #include "game_icons.h"
@@ -44,11 +46,15 @@ private:
     bool writing = false;
     // the hunter names are read when the page is first shown, not at every start
     bool hunters_waiting = false;
-    // a reading or its Undo writes the list, which keeps the Undo
-    bool reading = false;
-    // the list and the source before the last reading, for its Undo
-    std::optional<user_data::owned_list> owned_before;
-    std::optional<user_data::save_source> source_before;
+    // the page before the last reading or reset, for its Undo
+    struct undo_point {
+        user_data::owned_list list;
+        std::optional<user_data::save_source> source;
+        QString path;
+        // the names in the hunter box with their slots
+        std::vector<std::pair<QString, int>> hunters;
+    };
+    std::optional<undo_point> before;
     // UTC, empty before the first reading of this save
     std::string last_read_at;
     // the time of the save file at the last reading in this run, compared instead of the clock
@@ -82,7 +88,10 @@ private:
     // in one write
     void write(const std::vector<owned_item>& changed);
     void remember_save();
-    void undo_read();
+    [[nodiscard]] std::vector<std::pair<QString, int>> hunter_items() const;
+    // forgets the save, the hunter and the money and empties the list
+    void reset();
+    void undo();
     void forget_undo();
 
 protected:

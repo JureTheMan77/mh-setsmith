@@ -301,6 +301,10 @@ private Q_SLOTS:
                     QCoreApplication::processEvents();
                     saved = window.grab().save(QDir(pictures).filePath(QString("owned-%1-%2.png").arg(name, dark ? "dark" : "light"))) && saved;
                 }
+                child<QPushButton>(*owned, "owned_reset")->click();
+                QCoreApplication::processEvents();
+                saved = window.grab().save(QDir(pictures).filePath(QString("owned-reset-%1.png").arg(dark ? "dark" : "light"))) && saved;
+                child<QPushButton>(*child<notice_bar>(*owned, "owned_notice"), "notice_action")->click();
             }
             QApplication::setPalette(before);
             QVERIFY(saved);

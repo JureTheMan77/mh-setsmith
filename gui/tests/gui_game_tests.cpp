@@ -4154,6 +4154,67 @@ private Q_SLOTS:
         QCOMPARE(child<QTabWidget>(*owned, "owned_kinds")->tabText(0), QString("Materials (%1)").arg(sample_owned(0).get_materials().size()));
     }
 
+    // a read save sets the sex of the form and locks it, Reset unlocks it and its Undo locks it again
+    void form_sex_follows_the_save() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        main_window window(files, settings);
+        auto* form = child<search_form>(window, "search_form");
+        auto* male = child<QRadioButton>(*form, "male_button");
+        auto* female = child<QRadioButton>(*form, "female_button");
+        auto* source = child<QLabel>(*form, "sex_source");
+        QVERIFY(male->isChecked() && male->isEnabled() && female->isEnabled());
+        QVERIFY(source->isHidden());
+        auto* owned = child<owned_page>(window, "owned_page");
+        owned->choose_save(save);
+        // the first hunter of the made up save is female
+        child<QComboBox>(*owned, "hunter")->setCurrentIndex(0);
+        owned->read_save();
+        QVERIFY(female->isChecked());
+        QVERIFY(!male->isEnabled() && !female->isEnabled());
+        QVERIFY(!source->isHidden());
+        QCOMPARE(source->text(), QString("From the save"));
+        QVERIFY(!form->conditions().is_male());
+        child<QPushButton>(*owned, "owned_reset")->click();
+        QVERIFY(male->isEnabled() && female->isEnabled() && source->isHidden());
+        QVERIFY(female->isChecked());
+        child<QPushButton>(*child<notice_bar>(*owned, "owned_notice"), "notice_action")->click();
+        QVERIFY(!male->isEnabled() && !female->isEnabled() && !source->isHidden());
+    }
+
+    // a search of the other sex keeps the sex of the save while it is the source
+    void locked_sex_survives_a_loaded_search() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        main_window window(files, settings);
+        auto* form = child<search_form>(window, "search_form");
+        form->set_hunter_sex(search_logic::hunter_sex::female);
+        const user_data::search_conditions male_search(std::vector<std::string>{}, true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        QVERIFY(male_search.is_male());
+        (void) form->set_conditions(male_search);
+        QVERIFY(child<QRadioButton>(*form, "female_button")->isChecked());
+        QVERIFY(!form->conditions().is_male());
+        QCOMPARE(form->sex(), search_logic::hunter_sex::female);
+    }
+
+    // without a save the sex of the form decides the armor of Owned
+    void form_sex_reaches_owned() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        main_window window(files, settings);
+        auto* owned = child<owned_page>(window, "owned_page");
+        QVERIFY(!addable_armor(*owned).contains("Pink Metal Boots"));
+        child<QRadioButton>(window, "female_button")->setChecked(true);
+        QVERIFY(addable_armor(*owned).contains("Pink Metal Boots"));
+        child<QRadioButton>(window, "male_button")->setChecked(true);
+        QVERIFY(!addable_armor(*owned).contains("Pink Metal Boots"));
+    }
+
     // each change in an editor is written at once and none undoes another
     void owned_editors_write_every_value() {
         QTemporaryDir directory;

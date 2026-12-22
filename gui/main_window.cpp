@@ -294,6 +294,9 @@ void main_window::build_search_page() {
     right_tabs->addTab(leave_out, QString());
     owned = new owned_page(owned_list, right_tabs);
     owned->setObjectName("owned_page");
+    // the sex of a read save locks the form, without one the form tells Owned which armor the hunter wears
+    connect(owned_list, &owned_state::changed, form, [this] { form->set_hunter_sex(owned_list->get().get_sex()); });
+    connect(form, &search_form::changed, owned, [this] { owned->set_form_sex(form->sex()); });
     right_tabs->addTab(owned, "Owned");
     search_list = new saved_search_state(this);
     saved = new saved_page(goal_list, owned_list, search_list, right_tabs);

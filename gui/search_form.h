@@ -2,6 +2,7 @@
 #define SETSMITH_SEARCH_FORM_H
 
 #include <array>
+#include <optional>
 #include <vector>
 
 #include <QWidget>
@@ -9,6 +10,7 @@
 #include "exclusion_kind.h"
 #include "data_structures/skill_threshold.h"
 #include "data_structures/weapon.h"
+#include "search_logic/hunter_sex.h"
 #include "search_session/form_choices.h"
 #include "user_data/condition_group.h"
 #include "user_data/condition_tree.h"
@@ -48,6 +50,9 @@ private:
     name_picker* skills = nullptr;
     QRadioButton* male = nullptr;
     QRadioButton* female = nullptr;
+    // shown while a save sets the sex
+    QLabel* sex_source = nullptr;
+    std::optional<search_logic::hunter_sex> locked_sex;
     QComboBox* weapon_box = nullptr;
     QSpinBox* weapon_slots = nullptr;
     QComboBox* max_penalties = nullptr;
@@ -102,8 +107,13 @@ public:
 
     [[nodiscard]] user_data::search_conditions conditions() const;
 
-    // names the choices do not have are left out and returned with their kind, the top is selected
+    // names the choices do not have are left out and returned with their kind, the top is selected; a locked sex stays
     std::vector<user_data::missing_name> set_conditions(const user_data::search_conditions& wanted);
+
+    // the sex of a read save, chosen and locked; nothing unlocks it and keeps the choice
+    void set_hunter_sex(std::optional<search_logic::hunter_sex> sex);
+
+    [[nodiscard]] search_logic::hunter_sex sex() const;
 
     // thresholds of the Extra skills tab at the end of the top, a higher threshold replaces the lower one of its skill
     void add_skills(const std::vector<std::string>& thresholds);

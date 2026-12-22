@@ -29,6 +29,8 @@
 #include "reason_line.h"
 #include "skills_state.h"
 #include "snapshot_command.h"
+#include "tinted_label.h"
+#include "card_colours.h"
 #include "user_data/threshold_choice.h"
 #include "user_data/condition_edit.h"
 
@@ -108,9 +110,13 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     weapon_box->completer()->setCaseSensitivity(Qt::CaseInsensitive);
     weapon_box->completer()->setCompletionMode(QCompleter::PopupCompletion);
     weapon_slots = spin("weapon_slots", 0, 3, 0);
+    sex_source = new tinted_label("From the save", muted_colour, this);
+    sex_source->setObjectName("sex_source");
+    sex_source->hide();
     auto* sex_row = new QHBoxLayout;
     sex_row->addWidget(male);
     sex_row->addWidget(female);
+    sex_row->addWidget(sex_source);
     sex_row->addStretch();
     auto* hunter_box = new QGroupBox("Hunter");
     auto* hunter = new QFormLayout(hunter_box);
@@ -270,12 +276,27 @@ void search_form::select_penalties(const int value) {
     max_penalties->setCurrentIndex(index);
 }
 
+void search_form::set_hunter_sex(const std::optional<search_logic::hunter_sex> sex) {
+    locked_sex = sex;
+    if (sex.has_value()) {
+        (*sex == search_logic::hunter_sex::male ? male : female)->setChecked(true);
+    }
+    male->setEnabled(!sex.has_value());
+    female->setEnabled(!sex.has_value());
+    sex_source->setVisible(sex.has_value());
+}
+
+search_logic::hunter_sex search_form::sex() const {
+    return male->isChecked() ? search_logic::hunter_sex::male : search_logic::hunter_sex::female;
+}
+
 std::vector<user_data::missing_name> search_form::set_conditions(const user_data::search_conditions& wanted) {
     std::vector<user_data::missing_name> missing;
     const std::vector<std::string> unknown = skills->set_chosen(user_data::leaf_names(wanted.get_condition()));
     add_missing(missing, "skill threshold", unknown);
     change_tree(user_data::without_leaves_named(wanted.get_condition(), unknown), {}, "set skills");
-    (wanted.is_male() ? male : female)->setChecked(true);
+    (locked_sex.value_or(wanted.is_male() ? search_logic::hunter_sex::male : search_logic::hunter_sex::female) == search_logic::hunter_sex::male ? male : female)
+        ->setChecked(true);
     int weapon_index = wanted.is_blademaster() ? 0 : 1;
     if (!wanted.get_weapon_name().empty()) {
         const int found = weapon_box->findText(QString::fromStdString(wanted.get_weapon_name()), Qt::MatchExactly);

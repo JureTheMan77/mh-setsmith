@@ -439,7 +439,7 @@ void main_window::show_state(const bool reload) {
     owned->set_game(game, icons);
     results->set_icons(icons);
     extra_page->set_icons(icons);
-    leave_out->set_icons(icons);
+    leave_out->set_game(game, icons);
     set_saved_game();
     if (game_problem && import_problem) {
         // the old game data cannot be used, the import that failed says why

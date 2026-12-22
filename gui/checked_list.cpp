@@ -49,6 +49,15 @@ void checked_list::set_names(const std::vector<std::string>& all) {
     apply_filter();
 }
 
+void checked_list::set_icons(const std::function<QIcon(const std::string&)>& icon_of) {
+    // a new icon also reports the row as changed, which is no new choice
+    const QScopedValueRollback quiet(filling, true);
+    for (int row = 0; row < names->count(); row++) {
+        QListWidgetItem* item = names->item(row);
+        item->setIcon(icon_of ? icon_of(item->text().toStdString()) : QIcon());
+    }
+}
+
 std::vector<std::string> checked_list::checked() const {
     std::vector<std::string> out;
     for (int row = 0; row < names->count(); row++) {

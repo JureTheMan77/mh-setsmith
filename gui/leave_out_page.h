@@ -10,6 +10,7 @@
 
 #include "exclusion_kind.h"
 #include "search_session/form_choices.h"
+#include "search_session/loaded_game.h"
 
 class QPushButton;
 class QTabWidget;
@@ -38,7 +39,8 @@ public:
 
     void set_choices(const user_data::form_choices& choices);
 
-    void set_icons(const std::shared_ptr<const game_icons>& icons);
+    // the icons of the rows and of the empty lists, none without game data
+    void set_game(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons);
 
     // the pieces the program leaves out by default, sorted
     [[nodiscard]] const std::vector<std::string>& get_default_pieces() const {

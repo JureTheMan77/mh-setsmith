@@ -1,11 +1,13 @@
 #ifndef SETSMITH_CHECKED_LIST_H
 #define SETSMITH_CHECKED_LIST_H
 
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
 #include <vector>
 
+#include <QIcon>
 #include <QWidget>
 
 class QHBoxLayout;
@@ -36,6 +38,9 @@ public:
     void put_before_filter(QWidget* widget);
 
     void set_names(const std::vector<std::string>& all);
+
+    // the icon of each row by its name, none without the function
+    void set_icons(const std::function<QIcon(const std::string&)>& icon_of);
 
     // in the order of the list
     [[nodiscard]] std::vector<std::string> checked() const;

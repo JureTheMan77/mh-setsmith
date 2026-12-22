@@ -1360,6 +1360,38 @@ private Q_SLOTS:
         QVERIFY2(body.cost_text().contains("pieces " + money(222220)), qPrintable(body.cost_text()));
     }
 
+    // the rows of Leave Out have the icons of the Owned tab, also the left out ones
+    void leave_out_rows_have_game_icons() {
+        const reference_search* found = reference();
+        QTemporaryDir directory;
+        owned_page owned;
+        open_owned_page(owned, directory);
+        exclusion_list exclusions;
+        leave_out_page page(&exclusions);
+        page.set_choices(user_data::choices_of(*found->game));
+        page.set_game(found->game, found->icons);
+        const auto image = [](const QIcon& icon) { return icon.pixmap(QSize(16, 16), 1.0).toImage().convertToFormat(QImage::Format_ARGB32); };
+        for (const auto& [picker_name, kind, item] : {std::tuple<const char*, int, QString>("excluded_pieces", 2, "Fatalis Head Z"),
+                                                     {"excluded_decorations", 1, "Fierce Jewel"}, {"excluded_materials", 0, "Firestone"}}) {
+            child<QCheckBox>(*child<QTabWidget>(owned, "owned_kinds")->widget(kind), "owned_only")->setChecked(false);
+            const QImage expected = image(owned_row(owned, kind, item).data(Qt::DecorationRole).value<QIcon>());
+            QVERIFY(has_drawn_pixels(expected));
+            const auto* picker = child<exclusion_picker>(page, picker_name);
+            const QList<QListWidgetItem*> rows = child<QListWidget>(*picker, "names")->findItems(item, Qt::MatchExactly);
+            QCOMPARE(rows.size(), qsizetype{1});
+            QVERIFY2(image(rows.front()->icon()) == expected, picker_name);
+            rows.front()->setCheckState(Qt::Checked);
+            auto* left_out = child<QListWidget>(*picker, "left_out");
+            QCOMPARE(left_out->count(), 1);
+            QVERIFY2(image(left_out->item(0)->icon()) == expected, picker_name);
+        }
+        // without game data no row has an icon
+        page.set_game(nullptr, game_icons::none());
+        auto* pieces = child<QListWidget>(*child<exclusion_picker>(page, "excluded_pieces"), "names");
+        QVERIFY(pieces->item(0)->icon().isNull());
+        QVERIFY(child<QListWidget>(*child<exclusion_picker>(page, "excluded_pieces"), "left_out")->item(0)->icon().isNull());
+    }
+
     // a check or a removal moves no list and changes no height
     void leave_out_lists_keep_their_place() {
         const reference_search* found = reference();

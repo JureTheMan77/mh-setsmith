@@ -44,6 +44,7 @@ exclusion_picker::exclusion_picker(const exclusion_kind kind, exclusion_list* li
 
 void exclusion_picker::set_names(const std::vector<std::string>& all) {
     names->set_names(all);
+    names->set_icons(icon_of);
     show_list();
 }
 
@@ -65,12 +66,18 @@ void exclusion_picker::show_list() {
     for (const std::string& name : sorted) {
         auto* item = new QListWidgetItem(QString::fromStdString(name) + u" ✕"_s, left_out);
         item->setData(Qt::UserRole, QString::fromStdString(name));
+        if (icon_of) {
+            item->setIcon(icon_of(name));
+        }
     }
     left_out_pages->setCurrentIndex(sorted.empty() ? 1 : 0);
 }
 
-void exclusion_picker::set_icons(std::shared_ptr<const game_icons> new_icons) {
+void exclusion_picker::set_icons(std::shared_ptr<const game_icons> new_icons, std::function<QIcon(const std::string&)> new_icon_of) {
     icons = std::move(new_icons);
+    icon_of = std::move(new_icon_of);
+    names->set_icons(icon_of);
+    show_list();
     show_empty();
 }
 

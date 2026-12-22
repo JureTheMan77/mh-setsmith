@@ -1,10 +1,12 @@
 #ifndef SETSMITH_EXCLUSION_PICKER_H
 #define SETSMITH_EXCLUSION_PICKER_H
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include <QIcon>
 #include <QWidget>
 
 #include "exclusion_kind.h"
@@ -28,6 +30,7 @@ private:
     QStackedWidget* left_out_pages = nullptr;
     empty_state* empty = nullptr;
     std::shared_ptr<const game_icons> icons;
+    std::function<QIcon(const std::string&)> icon_of; // empty without game data
 
     void name_toggled(const std::string& name, bool checked);
     void show_list();
@@ -38,8 +41,8 @@ public:
 
     void set_names(const std::vector<std::string>& all);
 
-    // the icon of Nothing left out, an empty set without game data
-    void set_icons(std::shared_ptr<const game_icons> new_icons);
+    // the icon of Nothing left out, an empty set without game data, and the icons of the rows by name
+    void set_icons(std::shared_ptr<const game_icons> new_icons, std::function<QIcon(const std::string&)> new_icon_of);
 };
 
 #endif //SETSMITH_EXCLUSION_PICKER_H

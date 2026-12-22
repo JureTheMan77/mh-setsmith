@@ -1,5 +1,5 @@
 # A desktop system without its desktop, to run the AppImage on: Ubuntu 22.04 or Debian 12 under Xvfb and Weston.
-# Run it through packaging/check-appimage.sh, which passes the base image.
+# Run it through packaging/check-appimage.sh, which passes the base image and whether it has GTK 3.
 ARG BASE
 FROM $BASE
 
@@ -19,7 +19,7 @@ RUN printf '%s\n' 'Acquire::Check-Valid-Until "false";' 'Acquire::https::Verify-
     && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         libopengl0 libglx0 libegl1 libx11-6 libx11-xcb1 libxcb1 libwayland-client0 libfontconfig1 libfreetype6 \
-        libexpat1 libgpg-error0 zlib1g libstdc++6 \
+        libexpat1 libgpg-error0 zlib1g libstdc++6 libglib2.0-0 \
         fonts-dejavu-core xvfb x11-utils imagemagick weston ca-certificates curl \
     && rm -r /var/lib/apt/lists
 
@@ -32,6 +32,14 @@ RUN curl -fsSL -o /usr/local/share/excludelist \
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends dbus python3-gi \
     && rm -r /var/lib/apt/lists
+
+# GTK 3 with GTK=yes, for Qt's GTK theme plugin of the AppImage; before the change below, which apt would undo
+ARG GTK=no
+RUN if [ "$GTK" = yes ]; then \
+        apt-get update \
+        && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libgtk-3-0 \
+        && rm -r /var/lib/apt/lists; \
+    fi
 # the bus starts only for a user with a name, which check.sh gives the uid of the host
 RUN chmod a+w /etc/passwd
 

@@ -157,6 +157,28 @@ RUN mkdir -p /tmp/qt && cd /tmp/qt \
     done \
     && cd / && rm -r /tmp/qt
 
+# Qt's GTK 3 theme plugin from the same qtbase, built against the Qt above: on a GTK desktop the portal theme takes it
+# as its base, for the colours and fonts of the GTK theme; it loads GTK from the system and does not load without it;
+# apart from /opt/qt, which the Windows image copies, so that Qt for Windows is not built again
+COPY qgtk3/CMakeLists.txt /tmp/qgtk3/CMakeLists.txt
+RUN dnf -y --enablerepo=crb install gtk3-devel-3.24.31-11.el9 && dnf clean all \
+    && cd /tmp/qgtk3 \
+    && curl -fsSL -O https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtbase-everywhere-src-6.12.1.tar.xz \
+    && echo "cd837bb9fd631e20439a04eaa0c2f252f19ad92fdf5adf10229d0fbc2fab2d53  qtbase-everywhere-src-6.12.1.tar.xz" | sha256sum -c - \
+    && tar -xJf qtbase-everywhere-src-6.12.1.tar.xz qtbase-everywhere-src-6.12.1/src/plugins/platformthemes/gtk3 \
+    && native= \
+    && if [ "$SETSMITH_NATIVE" = ON ]; then native="-march=native -mtune=native"; fi \
+    && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/opt/qt -DCMAKE_INSTALL_PREFIX=/opt/qgtk3 \
+        -DCMAKE_CXX_FLAGS="$native" -DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE="$SETSMITH_LTO" \
+        -DQT_GTK3_SOURCE=/tmp/qgtk3/qtbase-everywhere-src-6.12.1/src/plugins/platformthemes/gtk3 \
+    && cmake --build build \
+    && cmake --install build \
+    && { grep -q -- ' -O3' build/build.ninja || { echo "the GTK plugin is not built with -O3" >&2; exit 1; }; } \
+    && if [ "$SETSMITH_LTO" = ON ]; then grep -q -- ' -flto' build/build.ninja \
+        || { echo "the GTK plugin is not built with LTO" >&2; exit 1; }; fi \
+    && { test -f /opt/qgtk3/plugins/platformthemes/libqgtk3.so || { echo "the GTK plugin is not installed" >&2; exit 1; }; } \
+    && cd / && rm -r /tmp/qgtk3
+
 # the source comes in on stdin and the build tree stays in the container; both are written by the host's uid
 RUN mkdir -m 1777 /src /build
 ENV SETSMITH_LTO=$SETSMITH_LTO \

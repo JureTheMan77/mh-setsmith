@@ -1,4 +1,5 @@
 #!/bin/sh
-# Starts the window in the AppImage. Its one theme plugin is Qt's for the desktop portal, which tells the light or dark
-# scheme of the desktop, and Qt takes it by itself only in Flatpak and Snap.
+# Starts the window in the AppImage with Qt's theme for the desktop portal, which tells the light or dark scheme of the
+# desktop; Qt takes it by itself only in Flatpak and Snap. On a GTK desktop that has GTK 3 the portal theme stands on
+# Qt's GTK theme, for the colours and fonts of the GTK theme.
 exec "$(dirname "$(readlink -f "$0")")/usr/bin/setsmith" -platformtheme xdgdesktopportal "$@"

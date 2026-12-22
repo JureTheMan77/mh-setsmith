@@ -16,11 +16,16 @@ mkdir -p "$folder" "$HOME" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 cp "/dist/setsmith-$version-x86_64.AppImage" "$folder/setsmith.AppImage"
 
-# the libraries of the AppImage project's list and those that come with them, by the path of their file
-sed 's/#.*//; s/[[:space:]]//g; /^$/d' /usr/local/share/excludelist | while IFS= read -r name; do
-    if [[ -e /lib/x86_64-linux-gnu/$name ]]; then
-        echo "/lib/x86_64-linux-gnu/$name"
-        ldd "/lib/x86_64-linux-gnu/$name" | grep -oE '/[^ ]+' || true
+# the libraries of the AppImage project's list, GLib, GTK 3 where the system has it (for Qt's GTK theme plugin), the GL
+# drivers libglvnd loads (GTK looks for GL at its start) and those that come with them, by the path of their file
+{
+    sed 's/#.*//; s/[[:space:]]//g; /^$/d' /usr/local/share/excludelist | sed 's|^|/lib/x86_64-linux-gnu/|'
+    printf '/lib/x86_64-linux-gnu/%s\n' libglib-2.0.so.0 libgthread-2.0.so.0 libgtk-3.so.0
+    printf '%s\n' /lib/x86_64-linux-gnu/libGLX_*.so.0 /lib/x86_64-linux-gnu/libEGL_*.so.0 /lib/x86_64-linux-gnu/dri/*.so
+} | while IFS= read -r file; do
+    if [[ -e $file ]]; then
+        echo "$file"
+        ldd "$file" | grep -oE '/[^ ]+' || true
     fi
 done | xargs -n 1 realpath | sort -u > /tmp/system-libraries
 
@@ -114,6 +119,9 @@ XDG_CURRENT_DESKTOP=X-Cinnamon start scheme xcb
 wait_for "dark window on a dark desktop" window_is dark
 pid=$(window_process)
 grep -q '/usr/plugins/platformthemes/libqxdgdesktopportal.so' "/proc/$pid/maps" || fail "scheme: no portal plugin of the AppImage"
+if [[ -e /lib/x86_64-linux-gnu/libgtk-3.so.0 ]]; then
+    grep -q '/usr/plugins/platformthemes/libqgtk3.so' "/proc/$pid/maps" || fail "scheme: no GTK theme plugin, though the system has GTK 3"
+fi
 kill -USR1 "$portal"
 wait_for "light window after the desktop turned light" window_is light
 kill -USR1 "$portal"

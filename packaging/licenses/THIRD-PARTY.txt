@@ -18,7 +18,9 @@ Qt 6.12.1 (qtbase, qtsvg and, in the AppImage, qtwayland)
   Source: https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/
   (qtbase-, qtsvg- and qtwayland-everywhere-src-6.12.1.tar.xz), built with
   the options in packaging/linux/Dockerfile and packaging/windows/Dockerfile of
-  https://github.com/JureTheMan77/mh-setsmith.
+  https://github.com/JureTheMan77/mh-setsmith. The GTK theme plugin of the
+  AppImage (usr/plugins/platformthemes/libqgtk3.so) is built from the same
+  qtbase source with packaging/linux/qgtk3/CMakeLists.txt.
   The code of others inside Qt, with its copyright and licenses, is listed in
   qt/<module>/NOTICES.txt, the general license texts are beside it. In the
   Windows zip it includes FreeType: portions of this software are copyright
@@ -51,7 +53,6 @@ Libraries of AlmaLinux 9.9 in the AppImage
   The AppImage takes these libraries from AlmaLinux 9.9. Their licenses are in
   system/<package>/.
     dbus-libs 1.12.20         (GPLv2+ or AFL) and GPLv2+
-    glib2 2.68.4              LGPLv2+
     graphite2 1.3.14          (LGPLv2+ or GPLv2+ or MPLv1.1) and (Netscape or GPLv2+ or LGPLv2+)
     libgcrypt 1.10.0          LGPLv2+
     systemd-libs 252          LGPLv2+ and MIT
@@ -59,7 +60,6 @@ Libraries of AlmaLinux 9.9 in the AppImage
     libzstd 1.5.5             BSD and GPLv2
     lz4-libs 1.9.3            GPLv2+ and BSD
     bzip2-libs 1.0.8          BSD
-    pcre 8.44                 BSD
     libpng 1.6.37             zlib
     xz-libs 5.2.5             Public Domain
     libbrotli 1.0.9           MIT

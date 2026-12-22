@@ -47,12 +47,14 @@ appdir=/tmp/AppDir
 plugins=(platforms/libqxcb.so platforms/libqwayland.so wayland-shell-integration wayland-decoration-client
          xcbglintegrations platformthemes/libqxdgdesktopportal.so iconengines/libqsvgicon.so imageformats/libqsvg.so
          platforminputcontexts)
+# Qt's GTK theme plugin goes without its libraries: it loads GTK from the system, and on a system without it Qt skips it
 copy_plugins() {
     local plugin
     for plugin in "${plugins[@]}"; do
         mkdir -p "$appdir/usr/plugins/$(dirname "$plugin")"
         cp -r "/opt/qt/plugins/$plugin" "$appdir/usr/plugins/$(dirname "$plugin")/"
     done
+    cp /opt/qgtk3/plugins/platformthemes/libqgtk3.so "$appdir/usr/plugins/platformthemes/"
 }
 copy_plugins
 deps=()
@@ -60,9 +62,12 @@ for plugin in "${plugins[@]}"; do
     deps+=(--deploy-deps-only "$appdir/usr/plugins/$plugin")
 done
 cp /src/gui/icons/setsmith-256.png /tmp/setsmith.png
+# GLib comes from the system too: the system's GTK needs its own, a newer one than AlmaLinux's; linuxdeploy would still
+# bring the PCRE of AlmaLinux's GLib
 LD_LIBRARY_PATH=/opt/qt/lib /opt/appimage/linuxdeploy --appdir "$appdir" --executable /build/gui/setsmith \
     --desktop-file /src/packaging/linux/setsmith.desktop --icon-file /tmp/setsmith.png \
-    --custom-apprun /src/packaging/linux/AppRun "${deps[@]}"
+    --custom-apprun /src/packaging/linux/AppRun "${deps[@]}" \
+    --exclude-library 'libglib-2.0.so*' --exclude-library 'libgthread-2.0.so*' --exclude-library 'libpcre.so*'
 # linuxdeploy's patchelf 0.15.0 breaks the plugins when it lengthens their RUNPATH, which already finds usr/lib
 copy_plugins
 printf '[Paths]\nPrefix = ../\nPlugins = plugins\n' > "$appdir/usr/bin/qt.conf"

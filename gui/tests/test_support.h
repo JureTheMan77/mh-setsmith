@@ -911,6 +911,10 @@ namespace gui_test {
         return card.findChild<QPushButton*>("save_set");
     }
 
+    inline QLineEdit* save_name(const set_card& card) {
+        return card.findChild<QLineEdit*>("save_name");
+    }
+
 
     // the ids of the shown goal cards
     inline std::vector<int> goal_ids(const saved_sets_page& page) {

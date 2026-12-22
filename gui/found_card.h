@@ -17,6 +17,7 @@
 #include "user_data/goal_content.h"
 
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class exclusion_list;
 class goal_state;
@@ -42,6 +43,7 @@ private:
     set_body* built = nullptr;
     // made with the body, which holds the cost it saves
     QPushButton* save_button = nullptr;
+    QLineEdit* save_name = nullptr; // empty takes the name it suggests
     reason_line* save_reason = nullptr;
 
     void build_header();

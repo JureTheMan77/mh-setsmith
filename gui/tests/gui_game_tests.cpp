@@ -4100,11 +4100,46 @@ private Q_SLOTS:
         const std::optional<data_structures::armor_set> set = sketch_set();
         QVERIFY(set.has_value());
         found_card card(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, &goals);
-        QVERIFY(save_set(card) == nullptr);
+        QVERIFY(save_set(card) == nullptr && save_name(card) == nullptr);
         card.toggle();
         QVERIFY(save_set(card) != nullptr && save_set(card)->isVisibleTo(&card));
+        QVERIFY(save_name(card) != nullptr && save_name(card)->isVisibleTo(&card));
         card.toggle();
         QVERIFY(!save_set(card)->isVisibleTo(&card));
+        QVERIFY(!save_name(card)->isVisibleTo(&card));
+    }
+
+    // the name beside Save Set, empty or blank it is the one the field suggests
+    void save_set_takes_the_typed_name() {
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        owned_state owned;
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, &goals);
+        card.toggle();
+        QLineEdit* name = save_name(card);
+        QVERIFY(name != nullptr);
+        const QString suggested = QString::fromStdString(user_data::goal_name({}, set->get_reached_thresholds()));
+        QCOMPARE(name->placeholderText(), suggested);
+        QVERIFY(name->text().isEmpty());
+        QTest::keyClicks(name, "  Fatalis farm ");
+        save_set(card)->click();
+        QCOMPARE(goals.get().size(), std::size_t{1});
+        QCOMPARE(goals.get().front().get_name(), std::string("Fatalis farm"));
+        // a saved set needs no name, a changed one starts with the suggestion again
+        QVERIFY(!name->isVisibleTo(&card));
+        open_weapon_section(card);
+        choose_weapon(card, "Red Dragonsword");
+        QVERIFY(name->isVisibleTo(&card));
+        QVERIFY(name->text().isEmpty());
+        QTest::keyClicks(name, "   ");
+        QTest::keyClick(name, Qt::Key_Return);
+        QCOMPARE(goals.get().size(), std::size_t{2});
+        QCOMPARE(goals.get().front().get_name(), suggested.toStdString());
+        QCOMPARE(save_set(card)->text(), QString("Saved"));
     }
 
     void save_set_adds_a_goal() {

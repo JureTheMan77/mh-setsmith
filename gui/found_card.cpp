@@ -8,6 +8,7 @@
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -116,12 +117,19 @@ void found_card::body_built() {
     if (goals == nullptr || !goals->has_file()) {
         return;
     }
+    save_name = new QLineEdit(header_widget());
+    save_name->setObjectName("save_name");
+    save_name->setPlaceholderText(QString::fromStdString(user_data::goal_name(content.get_desired_thresholds(), content.get_set().get_reached_thresholds())));
+    save_name->setToolTip("Name of the saved set");
+    save_name->setAccessibleName("Name of the saved set");
+    save_name->hide();
     save_button = new QPushButton("Save Set", header_widget());
     save_button->setObjectName("save_set");
     save_button->setIcon(QIcon::fromTheme("document-save"));
     save_button->hide();
     // between the Left out badge and the decorations, as before the body existed
-    header_row()->insertWidget(header_row()->indexOf(left_out_badge) + 1, save_button, 0, Qt::AlignVCenter);
+    header_row()->insertWidget(header_row()->indexOf(left_out_badge) + 1, save_name, 0, Qt::AlignVCenter);
+    header_row()->insertWidget(header_row()->indexOf(save_name) + 1, save_button, 0, Qt::AlignVCenter);
     // why Save set failed stands under the header
     save_reason = new reason_line(this);
     save_reason->setObjectName("save_reason");
@@ -129,11 +137,13 @@ void found_card::body_built() {
     Q_ASSERT(card_layout != nullptr);
     card_layout->insertWidget(1, save_reason);
     connect(save_button, &QPushButton::clicked, this, [this] {
-        if (!goals->add(user_data::goal_name(content.get_desired_thresholds(), content.get_set().get_reached_thresholds()), current_content())) {
+        const QString typed = save_name->text().trimmed();
+        if (!goals->add((typed.isEmpty() ? save_name->placeholderText() : typed).toStdString(), current_content())) {
             save_button->setText("Not saved");
             save_reason->show_reason(goals->last_error());
         }
     });
+    connect(save_name, &QLineEdit::returnPressed, save_button, &QPushButton::click);
     connect(goals, &goal_state::listed, this, &found_card::show_saved);
     connect(built->get_cost(), &cost_section::computed, this, &found_card::show_saved);
 }
@@ -141,6 +151,7 @@ void found_card::body_built() {
 void found_card::toggled() {
     if (save_button != nullptr) {
         save_button->setVisible(is_open());
+        save_name->setVisible(is_open());
         show_saved();
     }
     if (is_open()) {
@@ -169,5 +180,10 @@ void found_card::show_saved() {
     const bool saved = goals->contains(current_content());
     save_button->setText(saved ? "Saved" : "Save Set");
     save_button->setEnabled(!saved);
+    // a saved set needs no name, another one starts again from the suggestion
+    if (saved) {
+        save_name->clear();
+    }
+    save_name->setVisible(!saved);
     save_reason->clear();
 }

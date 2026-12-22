@@ -59,21 +59,27 @@ private Q_SLOTS:
                 }
             }
         }
-        // the cost of the sketch set with the By piece table, with the second hunter of the save copy, who has much, and with nothing owned
+        // the cost of the sketch set with the By piece table: with nothing owned, with the second hunter of the save copy, who has much, the first, who has little,
+        // and with the highest money typed without a save
         const std::optional<data_structures::armor_set> sketch = sketch_set();
         QVERIFY(sketch.has_value());
         const QString save = qEnvironmentVariable("SETSMITH_SAVE");
-        for (const bool with_save : {false, true}) {
+        for (const auto& [kind, slot] :
+             {std::pair<QString, std::optional<int>>("nothing", std::nullopt), {"save", 1}, {"poor", 0}, {"typed", std::nullopt}}) {
+            const bool with_save = slot.has_value();
             if (with_save && save.isEmpty()) {
                 continue;
             }
             QTemporaryDir directory;
             const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+            if (kind == "typed") {
+                user_data::owned_records::open(file).set_money(save_game::HIGHEST_MONEY);
+            }
             if (with_save) {
                 QTemporaryDir copy;
                 QVERIFY(QFile::copy(save, copy.filePath("MHP2NDG.BIN")));
-                user_data::owned_records::open(file).replace_owned(user_data::save_source(save.toStdString(), 1, "", "2026-11-19T12:00:00Z"),
-                                                           owned_in_save(copy.filePath("MHP2NDG.BIN"), 1));
+                user_data::owned_records::open(file).replace_owned(user_data::save_source(save.toStdString(), *slot, "", "2026-11-19T12:00:00Z"),
+                                                           owned_in_save(copy.filePath("MHP2NDG.BIN"), *slot));
             }
             owned_state owned;
             owned.set_file(file);
@@ -97,7 +103,7 @@ private Q_SLOTS:
                 QCoreApplication::processEvents();
                 holder.resize(980, std::max(holder.sizeHint().height(), holder.heightForWidth(980)));
                 QCoreApplication::processEvents();
-                const QString name = QString("cost-%1-%2.png").arg(with_save ? "save" : "nothing", dark ? "dark" : "light");
+                const QString name = QString("cost-%1-%2.png").arg(kind, dark ? "dark" : "light");
                 QVERIFY(holder.grab().save(QDir(pictures).filePath(name)));
             }
         }
@@ -301,6 +307,22 @@ private Q_SLOTS:
                     QCoreApplication::processEvents();
                     saved = window.grab().save(QDir(pictures).filePath(QString("owned-%1-%2.png").arg(name, dark ? "dark" : "light"))) && saved;
                 }
+                // the third hunter of the save copy is a woman: her row, her armor and the form locked to her
+                auto* hunters = child<QComboBox>(*owned, "hunter");
+                hunters->setCurrentIndex(hunters->findData(2));
+                QVERIFY(hunters->currentIndex() >= 0);
+                owned->read_save();
+                kinds->setCurrentIndex(2);
+                QCoreApplication::processEvents();
+                saved = window.grab().save(QDir(pictures).filePath(QString("owned-female-%1.png").arg(dark ? "dark" : "light"))) && saved;
+                auto* money = child<QLabel>(*owned, "owned_money");
+                QTest::mouseClick(money, Qt::LeftButton);
+                auto* money_box = owned->findChild<QSpinBox*>("money_box");
+                QVERIFY(money_box != nullptr && money_box->isVisible());
+                QCoreApplication::processEvents();
+                saved = window.grab().save(QDir(pictures).filePath(QString("owned-money-edit-%1.png").arg(dark ? "dark" : "light"))) && saved;
+                QTest::keyClick(money_box, Qt::Key_Escape);
+                QCoreApplication::processEvents();
                 child<QPushButton>(*owned, "owned_reset")->click();
                 QCoreApplication::processEvents();
                 saved = window.grab().save(QDir(pictures).filePath(QString("owned-reset-%1.png").arg(dark ? "dark" : "light"))) && saved;

@@ -4669,6 +4669,58 @@ private Q_SLOTS:
     }
 
     // the name beside Save Set, empty or blank it is the one the field suggests
+    // every field for the name of a saved set or search holds 64 characters
+    void name_fields_hold_64() {
+        QTemporaryDir directory;
+        goal_state goals;
+        owned_state owned;
+        exclusion_list exclusions;
+        const user_data::resolved_goal goal = sketch_goal(directory, goals);
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card found(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, &goals);
+        found.toggle();
+        QCOMPARE(save_name(found)->maxLength(), 64);
+        goal_card saved_set(goal, reference()->game, reference()->icons, &owned, &goals);
+        saved_set.toggle();
+        QCOMPARE(child<QLineEdit>(saved_set, "goal_name")->maxLength(), 64);
+        saved_search_state searches;
+        searches.set_file(searches_file(directory, {{"2026-11-21T10:00:00Z", "Fatalis", 0}}));
+        search_card saved_search(searches.get().front(), &searches);
+        saved_search.toggle();
+        QCOMPARE(child<QLineEdit>(saved_search, "search_name")->maxLength(), 64);
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        main_window window(files, settings);
+        QCOMPARE(child<QLineEdit>(window, "save_name")->maxLength(), 64);
+    }
+
+    // a longer name saved before the limit shows whole and stays as it is
+    void long_saved_name_stays() {
+        const QString long_name = QString(70, u'x');
+        QTemporaryDir directory;
+        goal_state goals;
+        owned_state owned;
+        const user_data::resolved_goal goal = sketch_goal(directory, goals);
+        QVERIFY(goals.rename(goal.get_goal().get_id(), long_name.toStdString()));
+        const user_data::loaded_game& game = *reference()->game;
+        const user_data::resolved_goal renamed = user_data::resolve_goal(goals.get().front(), game.get_data(), game.get_weapons(), game.get_decoration_costs());
+        goal_card saved_set(renamed, reference()->game, reference()->icons, &owned, &goals);
+        saved_set.toggle();
+        auto* set_name = child<QLineEdit>(saved_set, "goal_name");
+        QCOMPARE(set_name->text(), long_name);
+        Q_EMIT set_name->editingFinished();
+        QCOMPARE(QString::fromStdString(goals.get().front().get_name()), long_name);
+        saved_search_state searches;
+        searches.set_file(searches_file(directory, {{"2026-11-21T10:00:00Z", long_name.toStdString(), 0}}));
+        search_card saved_search(searches.get().front(), &searches);
+        saved_search.toggle();
+        auto* search_name = child<QLineEdit>(saved_search, "search_name");
+        QCOMPARE(search_name->text(), long_name);
+        Q_EMIT search_name->editingFinished();
+        QCOMPARE(QString::fromStdString(searches.get().front().get_name()), long_name);
+    }
+
     void save_set_takes_the_typed_name() {
         QTemporaryDir directory;
         goal_state goals;

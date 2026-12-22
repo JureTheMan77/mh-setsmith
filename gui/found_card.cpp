@@ -14,6 +14,7 @@
 
 #include "card_parts.h"
 #include "cost_section.h"
+#include "name_length.h"
 #include "exclusion_list.h"
 #include "flow_layout.h"
 #include "goal_state.h"
@@ -119,6 +120,7 @@ void found_card::body_built() {
     }
     save_name = new QLineEdit(header_widget());
     save_name->setObjectName("save_name");
+    save_name->setMaxLength(NAME_LENGTH);
     save_name->setPlaceholderText(QString::fromStdString(user_data::goal_name(content.get_desired_thresholds(), content.get_set().get_reached_thresholds())));
     save_name->setToolTip("Name of the saved set");
     save_name->setAccessibleName("Name of the saved set");

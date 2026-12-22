@@ -32,6 +32,7 @@
 
 #include "card_colours.h"
 #include "colour_refresh.h"
+#include "name_length.h"
 #include "exclusion_kind.h"
 #include "exclusion_list.h"
 #include "extra_skills_page.h"
@@ -234,6 +235,7 @@ void main_window::build_search_page() {
     result_summary->setObjectName("result_summary");
     save_name = new QLineEdit(right);
     save_name->setObjectName("save_name");
+    save_name->setMaxLength(NAME_LENGTH);
     save_name->setPlaceholderText("Search name");
     // the window is named after the search shown
     connect(save_name, &QLineEdit::textChanged, this, [this](const QString& text) {

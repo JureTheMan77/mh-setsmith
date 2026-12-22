@@ -105,10 +105,18 @@ void cost_section::refresh() {
     money->addWidget(total);
     const QString detail = u"(%1)"_s.arg(parts.join(" · "));
     money->addWidget(plain(detail, fresh, true));
+    // known only from a save
+    QString held;
+    if (owned != nullptr && owned->get().get_money().has_value()) {
+        held = "Money " + money_text(static_cast<std::uint64_t>(*owned->get().get_money()));
+        QLabel* hunter_money = plain(held, fresh, true);
+        hunter_money->setObjectName("hunter_money");
+        money->addWidget(hunter_money);
+    }
     money->addStretch(1);
     facts->addWidget(plain("Cost", fresh, true), 0, 0);
     facts->addLayout(money, 0, 1);
-    out.append(u"Cost %1  %2"_s.arg(total->text(), detail));
+    out.append(u"Cost %1  %2"_s.arg(total->text(), detail) + (held.isEmpty() ? QString() : "  " + held));
 
     facts->addWidget(plain("Materials", fresh, true), 1, 0, Qt::AlignTop);
     facts->addWidget(needs_area(cost.get_materials(), game, icons, material_writer(owned), fresh), 1, 1);

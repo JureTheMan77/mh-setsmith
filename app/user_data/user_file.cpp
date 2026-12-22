@@ -28,6 +28,9 @@ namespace {
     constexpr char user_schema_6_sql[] = {
 #embed "../user_schema_6.sql"
     };
+    constexpr char user_schema_7_sql[] = {
+#embed "../user_schema_7.sql"
+    };
 
     // step N brings a file of version N to version N + 1
     const std::array<std::string, user_data::user_file::VERSION> upgrade_steps = {
@@ -37,6 +40,7 @@ namespace {
         std::string(user_schema_4_sql, sizeof user_schema_4_sql),
         std::string(user_schema_5_sql, sizeof user_schema_5_sql),
         std::string(user_schema_6_sql, sizeof user_schema_6_sql),
+        std::string(user_schema_7_sql, sizeof user_schema_7_sql),
     };
 
     int version_of(const common::sqlite_database& database) {

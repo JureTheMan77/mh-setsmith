@@ -22,6 +22,7 @@
 #include "app_files.h"
 #include "card_colours.h"
 #include "common/sqlite_error.h"
+#include "cost_text.h"
 #include "common/string_tools.h"
 #include "notice_bar.h"
 #include "notices/text_of.h"
@@ -72,6 +73,9 @@ owned_page::owned_page(owned_state* shared, QWidget* parent) : QWidget(parent), 
     read_at = new tinted_label(muted_colour, this);
     read_at->setObjectName("read_at");
     top->addWidget(read_at);
+    money = new tinted_label(muted_colour, this);
+    money->setObjectName("owned_money");
+    top->addWidget(money);
     layout->addLayout(top);
     error = new notice_bar(this);
     error->setObjectName("owned_notice");
@@ -347,6 +351,7 @@ void owned_page::fill(const user_data::owned_list& owned) {
     lists[1]->model()->set_items(std::move(decorations), icons);
     lists[2]->model()->set_items(std::move(armor), icons);
     lists[3]->model()->set_items(std::move(weapons), icons);
+    money->setText(game != nullptr && owned.get_money().has_value() ? "Money " + money_text(static_cast<std::uint64_t>(*owned.get_money())) : QString());
     show_counts();
 }
 

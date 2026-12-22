@@ -1,5 +1,5 @@
 //
-// One of the three hunters of an unlocked save: name, item box, pouch and equipment box.
+// One of the three hunters of an unlocked save: name, money, item box, pouch and equipment box.
 //
 
 #ifndef MHFU_APP_HUNTER_BLOCK_H
@@ -18,14 +18,16 @@ namespace save_game {
         //// these fields cannot be changed
         int slot; // 0 to 2
         std::string name; // UTF-8, empty for an unused slot
+        int money; // zenny, the game holds at most 9999999
         std::vector<std::pair<int, int>> item_box; // item, count of the entries that hold something
         std::vector<std::pair<int, int>> pouch;
         std::vector<box_entry> equipment; // the used entries
         ////
 
     public:
-        hunter_block(const int slot, std::string name, std::vector<std::pair<int, int>> item_box, std::vector<std::pair<int, int>> pouch, std::vector<box_entry> equipment)
-            : slot(slot), name(std::move(name)), item_box(std::move(item_box)), pouch(std::move(pouch)), equipment(std::move(equipment)) {
+        hunter_block(const int slot, std::string name, const int money, std::vector<std::pair<int, int>> item_box, std::vector<std::pair<int, int>> pouch,
+                     std::vector<box_entry> equipment)
+            : slot(slot), name(std::move(name)), money(money), item_box(std::move(item_box)), pouch(std::move(pouch)), equipment(std::move(equipment)) {
         }
 
         [[nodiscard]] int get_slot() const {
@@ -34,6 +36,10 @@ namespace save_game {
 
         [[nodiscard]] const std::string& get_name() const {
             return name;
+        }
+
+        [[nodiscard]] int get_money() const {
+            return money;
         }
 
         [[nodiscard]] const std::vector<std::pair<int, int>>& get_item_box() const {

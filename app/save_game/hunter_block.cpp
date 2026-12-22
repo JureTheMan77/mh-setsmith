@@ -16,6 +16,7 @@ namespace {
     constexpr std::size_t pouch_entries = 24;
     constexpr std::size_t equipment_at = 0x548;
     constexpr std::size_t equipment_entry = 12;
+    constexpr std::size_t money_at = 0x696F0;
     // one bit per item the hunter has ever had, two of them each add a page of 100 to both boxes
     constexpr std::size_t obtained_bits = 0x6AC54;
     constexpr std::array<unsigned, 2> page_items = {0x33D, 0x33E};
@@ -97,7 +98,9 @@ std::vector<save_game::hunter_block> save_game::hunters_of(const unlocked_save& 
     for (std::size_t slot = 0; slot < block_offsets.size(); slot++) {
         const std::string block = data.substr(block_offsets.at(slot), block_size);
         const std::size_t capacity = capacity_of(block);
-        out.emplace_back(static_cast<int>(slot), name_of(block), items_at(block, item_box_at, capacity), items_at(block, pouch_at, pouch_entries), equipment_of(block, capacity));
+        const int money = static_cast<int>(u16(block, money_at) | u16(block, money_at + 2) << 16);
+        out.emplace_back(static_cast<int>(slot), name_of(block), money, items_at(block, item_box_at, capacity), items_at(block, pouch_at, pouch_entries),
+                         equipment_of(block, capacity));
     }
     return out;
 }

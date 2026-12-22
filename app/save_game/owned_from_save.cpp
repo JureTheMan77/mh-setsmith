@@ -137,5 +137,5 @@ user_data::owned_list save_game::owned_from(const hunter_block& hunter, const us
         owned_weapons.emplace_back(weapon->is_ranged(), weapon->get_name(), std::move(bowgun));
     }
     std::ranges::sort(owned_weapons, {}, [](const user_data::owned_weapon& weapon) { return std::make_pair(weapon.get_name(), weapon.is_ranged()); });
-    return {std::move(owned_materials), std::move(owned_decorations), std::move(owned_armor), std::move(owned_weapons)};
+    return {std::move(owned_materials), std::move(owned_decorations), std::move(owned_armor), std::move(owned_weapons), hunter.get_money()};
 }

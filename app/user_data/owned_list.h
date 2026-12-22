@@ -5,6 +5,7 @@
 #ifndef MHFU_APP_OWNED_LIST_H
 #define MHFU_APP_OWNED_LIST_H
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,11 +23,13 @@ namespace user_data {
         std::vector<owned_decoration> decorations;
         std::vector<owned_armor> armor;
         std::vector<owned_weapon> weapons;
+        std::optional<int> money; // zenny, known only from a save
         ////
 
     public:
-        owned_list(std::vector<owned_material> materials, std::vector<owned_decoration> decorations, std::vector<owned_armor> armor, std::vector<owned_weapon> weapons)
-            : materials(std::move(materials)), decorations(std::move(decorations)), armor(std::move(armor)), weapons(std::move(weapons)) {
+        owned_list(std::vector<owned_material> materials, std::vector<owned_decoration> decorations, std::vector<owned_armor> armor, std::vector<owned_weapon> weapons,
+                   const std::optional<int> money = std::nullopt)
+            : materials(std::move(materials)), decorations(std::move(decorations)), armor(std::move(armor)), weapons(std::move(weapons)), money(money) {
         }
 
         [[nodiscard]] const std::vector<owned_material>& get_materials() const {
@@ -43,6 +46,10 @@ namespace user_data {
 
         [[nodiscard]] const std::vector<owned_weapon>& get_weapons() const {
             return weapons;
+        }
+
+        [[nodiscard]] std::optional<int> get_money() const {
+            return money;
         }
     };
 } // user_data

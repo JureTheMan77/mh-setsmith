@@ -789,6 +789,9 @@ namespace gui_test {
             }
             out.push_back(line);
         }
+        if (owned.get_money()) {
+            out.push_back("money " + std::to_string(*owned.get_money()));
+        }
         std::ranges::sort(out);
         return out;
     }

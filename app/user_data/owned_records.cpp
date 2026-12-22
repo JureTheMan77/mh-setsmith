@@ -47,7 +47,13 @@ void user_data::owned_records::replace_owned(const save_source& source, const ow
 
 void user_data::owned_records::restore_owned(const std::optional<save_source>& source, const owned_list& owned) {
     in_transaction(database, [&] {
-        database.execute("DELETE FROM SAVE_SOURCE; DELETE FROM OWNED_MATERIALS; DELETE FROM OWNED_DECORATIONS; DELETE FROM OWNED_ARMOR; DELETE FROM OWNED_WEAPONS");
+        database.execute("DELETE FROM SAVE_SOURCE; DELETE FROM OWNED_MATERIALS; DELETE FROM OWNED_DECORATIONS; DELETE FROM OWNED_ARMOR; DELETE FROM OWNED_WEAPONS; "
+                         "DELETE FROM OWNED_MONEY");
+        if (owned.get_money().has_value()) {
+            common::sqlite_statement money = database.prepare("INSERT INTO OWNED_MONEY (ID, MONEY) VALUES (1, ?)");
+            money.bind(1, *owned.get_money());
+            run(std::move(money));
+        }
         if (source.has_value()) {
             common::sqlite_statement where = database.prepare("INSERT INTO SAVE_SOURCE (ID, PATH, HUNTER, HUNTER_NAME, READ_AT) VALUES (1, ?, ?, ?, ?)");
             where.bind(1, source->get_path());
@@ -96,7 +102,11 @@ user_data::owned_list user_data::owned_records::load_owned() const {
         }
         weapons.emplace_back(weapon.column_int(0) != 0, weapon.column_text(1), std::move(bowgun));
     }
-    return {std::move(materials), std::move(decorations), std::move(armor), std::move(weapons)};
+    std::optional<int> money;
+    if (common::sqlite_statement held = database.prepare("SELECT MONEY FROM OWNED_MONEY WHERE ID = 1"); held.step()) {
+        money = held.column_int(0);
+    }
+    return {std::move(materials), std::move(decorations), std::move(armor), std::move(weapons), money};
 }
 
 std::optional<user_data::save_source> user_data::owned_records::load_save_source() const {

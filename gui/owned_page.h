@@ -62,6 +62,8 @@ private:
     QComboBox* hunter = nullptr;
     QPushButton* read_button = nullptr;
     QLabel* read_at = nullptr;
+    // empty while no reading told it
+    QLabel* money = nullptr;
     notice_bar* error = nullptr;
     QTabWidget* kinds = nullptr;
     // materials, decorations, armor and weapons

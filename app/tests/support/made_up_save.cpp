@@ -23,6 +23,7 @@ namespace {
     constexpr std::size_t pouch_entries = 24;
     constexpr std::size_t equipment_at = 0x548;
     constexpr std::size_t equipment_entry = 12;
+    constexpr std::size_t money_at = 0x696F0;
     // without the page items the boxes hold 800 entries
     constexpr std::size_t box_entries = 800;
     // the header, the seed and the SHA1 around the data
@@ -100,6 +101,8 @@ namespace {
         for (std::size_t unit = 0; unit < name.size(); unit++) {
             put_u16(data, block + name_at + 2 * unit, name.at(unit));
         }
+        put_u16(data, block + money_at, static_cast<unsigned>(hunter.get_money()) & 0xFFFF);
+        put_u16(data, block + money_at + 2, static_cast<unsigned>(hunter.get_money()) >> 16);
         put_items(data, block + item_box_at, box_entries, hunter.get_item_box());
         put_items(data, block + pouch_at, pouch_entries, hunter.get_pouch());
         const std::vector<save_game::box_entry>& equipment = hunter.get_equipment();
@@ -251,8 +254,8 @@ std::vector<save_game::hunter_block> save_game_test::sample_hunters(const user_d
     equipment.insert(equipment.end(), weapons.begin(), weapons.end());
     return {
         // a capital Z with caron, two bytes in UTF-8
-        {0, "\xC5\xBD" "ana", {}, {{material, 4}}, {}},
-        {1, "Hunter", {{material, 5}, {decoration, 2}}, {{material, 3}}, std::move(equipment)},
-        {2, "", {}, {}, {}},
+        {0, "\xC5\xBD" "ana", 4834, {}, {{material, 4}}, {}},
+        {1, "Hunter", 242842, {{material, 5}, {decoration, 2}}, {{material, 3}}, std::move(equipment)},
+        {2, "", 0, {}, {}, {}},
     };
 }

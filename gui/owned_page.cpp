@@ -34,6 +34,7 @@
 #include "tinted_label.h"
 #include "save_game/owned_from_save.h"
 #include "save_game/save_unlock.h"
+#include "search_logic/search_rules.h"
 #include "user_data/newer_file_error.h"
 #include "user_data/owned_records.h"
 
@@ -176,6 +177,16 @@ void owned_page::set_store_file(std::filesystem::path file) {
         show_error(notices::text_of(failure, notices::notice_subject::saved_data));
     }
     state->set_file(store_file);
+}
+
+void owned_page::set_form_sex(const search_logic::hunter_sex sex) {
+    if (sex == form_sex) {
+        return;
+    }
+    form_sex = sex;
+    if (game != nullptr && !state->get().get_sex().has_value()) {
+        fill(state->get());
+    }
 }
 
 int owned_page::stored_hunter() const {
@@ -321,9 +332,14 @@ void owned_page::fill(const user_data::owned_list& owned) {
         for (const user_data::owned_armor& piece : owned.get_armor()) {
             levels.emplace(std::make_pair(piece.get_type(), piece.get_name()), piece.get_level());
         }
+        const search_logic::hunter_sex sex = owned.get_sex().value_or(form_sex);
         for (const data_structures::armor_piece_record& record : game->get_data().get_armor_pieces()) {
             const data_structures::armor_piece& piece = *record.get_piece();
             const int type = std::to_underlying(piece.get_type()) + 1;
+            // a piece of the other sex only while the hunter has it
+            if (!search_logic::fits_sex(record, sex) && !levels.contains({type, piece.get_name()})) {
+                continue;
+            }
             const long order = game->piece_game_index(piece.get_id()).value_or(NO_GAME_INDEX) * PIECE_TYPES + type - 1;
             owned_item& item = armor.emplace_back(item_of(owned_kind::armor, piece.get_name(), order, 0, type, rarity_color(record.get_rarity()),
                                                           game->highest_level_of(piece.get_id())));

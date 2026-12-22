@@ -99,11 +99,15 @@ namespace search_logic {
         return result;
     }
 
+    bool fits_sex(const data_structures::armor_piece_record& record, const hunter_sex sex) {
+        return sex == hunter_sex::male ? record.is_male() : record.is_female();
+    }
+
     bool is_armor_candidate(const data_structures::armor_piece_record& record, const data_structures::armor_piece_type type, const hunter_class hunter, const hunter_sex sex) {
         const data_structures::armor_piece& piece = *record.get_piece();
         return piece.get_type() == type
             && (hunter == hunter_class::blademaster ? record.is_blademaster() : record.is_gunner())
-            && (sex == hunter_sex::male ? record.is_male() : record.is_female());
+            && fits_sex(record, sex);
     }
 
     bool is_decoration_candidate(const data_structures::decoration& jewel, const std::vector<data_structures::skill_threshold>& thresholds) {

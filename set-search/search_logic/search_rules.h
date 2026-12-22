@@ -42,6 +42,9 @@ namespace search_logic {
     // two thresholds of one skill share one entry in the search state, so only the strictest one may be kept
     std::vector<data_structures::skill_threshold> strictest_threshold_per_skill(const std::vector<data_structures::skill_threshold>& skill_thresholds);
 
+    // the game gives a hunter only armor of their sex
+    [[nodiscard]] bool fits_sex(const data_structures::armor_piece_record& record, hunter_sex sex);
+
     // a piece is a candidate when it is of the type and the hunter may wear it, its skills and slots do not matter
     bool is_armor_candidate(const data_structures::armor_piece_record& record, data_structures::armor_piece_type type, hunter_class hunter, hunter_sex sex);
 

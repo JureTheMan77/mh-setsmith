@@ -9,8 +9,41 @@
 
 #include "search_logic/console_listener.h"
 #include "search_logic/result_text.h"
+#include "search_logic/search_rules.h"
 
 using namespace gui_test;
+
+namespace {
+    // the names Add… of armor offers
+    QStringList addable_armor(const owned_page& page) {
+        QStringList names;
+        for (const auto& [name, icon] : qobject_cast<owned_model*>(owned_view(page, 2)->model())->missing()) {
+            names.append(QString::fromStdString(name));
+        }
+        return names;
+    }
+
+    const data_structures::armor_piece_record& armor_record(const std::string& name) {
+        const auto& pieces = reference()->game->get_data().get_armor_pieces();
+        return *std::ranges::find(pieces, name, [](const data_structures::armor_piece_record& record) { return record.get_piece()->get_name(); });
+    }
+
+    // the first piece of the game data only this sex wears
+    QString piece_only_for(const search_logic::hunter_sex sex) {
+        const search_logic::hunter_sex other = sex == search_logic::hunter_sex::male ? search_logic::hunter_sex::female : search_logic::hunter_sex::male;
+        for (const data_structures::armor_piece_record& record : reference()->game->get_data().get_armor_pieces()) {
+            if (search_logic::fits_sex(record, sex) && !search_logic::fits_sex(record, other)) {
+                return QString::fromStdString(record.get_piece()->get_name());
+            }
+        }
+        return {};
+    }
+
+    qsizetype pieces_for(const search_logic::hunter_sex sex) {
+        return std::ranges::count_if(reference()->game->get_data().get_armor_pieces(),
+                                     [sex](const data_structures::armor_piece_record& record) { return search_logic::fits_sex(record, sex); });
+    }
+}
 
 class gui_game_tests : public QObject {
     Q_OBJECT
@@ -3875,6 +3908,63 @@ private Q_SLOTS:
         QCOMPARE(empty_title(*armor, "owned_empty"), QString("Nothing owned"));
         state.set_armor(1, helmet->get_piece()->get_name(), true);
         QVERIFY(empty_title(*armor, "owned_empty").isEmpty());
+    }
+
+    // without a save Add… and the full armor list offer what the sex of the form wears
+    void owned_armor_fits_the_sex() {
+        using search_logic::hunter_sex;
+        QTemporaryDir directory;
+        owned_state state;
+        owned_page page(&state);
+        open_owned_page(page, directory);
+        const QString female_only = "Pink Metal Boots";
+        QVERIFY(armor_record(female_only.toStdString()).is_female() && !armor_record(female_only.toStdString()).is_male());
+        const QString male_only = piece_only_for(hunter_sex::male);
+        QVERIFY(!male_only.isEmpty());
+        QVERIFY(!addable_armor(page).contains(female_only));
+        QVERIFY(addable_armor(page).contains(male_only));
+        child<QCheckBox>(*child<QTabWidget>(page, "owned_kinds")->widget(2), "owned_only")->setChecked(false);
+        QCOMPARE(owned_names(page, 2).size(), pieces_for(hunter_sex::male));
+        page.set_form_sex(hunter_sex::female);
+        QVERIFY(addable_armor(page).contains(female_only));
+        QVERIFY(!addable_armor(page).contains(male_only));
+        QCOMPARE(owned_names(page, 2).size(), pieces_for(hunter_sex::female));
+        QVERIFY(pieces_for(hunter_sex::female) < static_cast<qsizetype>(reference()->game->get_data().get_armor_pieces().size()));
+    }
+
+    // a piece the hunter has stays in the list and can be taken off, whatever the sex
+    void owned_piece_of_the_other_sex_stays() {
+        using search_logic::hunter_sex;
+        QTemporaryDir directory;
+        owned_state state;
+        owned_page page(&state);
+        open_owned_page(page, directory);
+        page.set_form_sex(hunter_sex::female);
+        const data_structures::armor_piece& boots = *armor_record("Pink Metal Boots").get_piece();
+        QVERIFY(state.set_armor(std::to_underlying(boots.get_type()) + 1, boots.get_name(), true));
+        page.set_form_sex(hunter_sex::male);
+        QCOMPARE(owned_names(page, 2), QStringList{"Pink Metal Boots"});
+        QAbstractItemModel* model = owned_view(page, 2)->model();
+        QCOMPARE(model->index(0, 0).data(Qt::CheckStateRole).toInt(), static_cast<int>(Qt::Checked));
+        QVERIFY(model->setData(model->index(0, 0), Qt::Unchecked, Qt::CheckStateRole));
+        QVERIFY(state.get().get_armor().empty());
+    }
+
+    // the sex of a read save decides over the form
+    void save_sex_wins_over_the_form() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.set_form_sex(search_logic::hunter_sex::female);
+        QVERIFY(addable_armor(page).contains("Pink Metal Boots"));
+        page.choose_save(save);
+        // the second hunter of the made up save is male
+        child<QComboBox>(page, "hunter")->setCurrentIndex(1);
+        page.read_save();
+        QVERIFY(!addable_armor(page).contains("Pink Metal Boots"));
+        QVERIFY(addable_armor(page).contains(piece_only_for(search_logic::hunter_sex::male)));
     }
 
     // Add… of armor offers the pieces the hunter lacks in the order and with the icons of the list, materials and decorations have none

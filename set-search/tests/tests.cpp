@@ -1264,6 +1264,19 @@ namespace {
                                                hunter_sex::female));
     }
 
+    // a piece for one sex, for the other or for both
+    void test_fits_sex() {
+        const auto record = [](const bool male, const bool female) {
+            return data_structures::armor_piece_record(make_piece(1, 1, 10, 0, {}), male, female, true, true, 1);
+        };
+        CHECK(search_logic::fits_sex(record(true, false), hunter_sex::male));
+        CHECK(!search_logic::fits_sex(record(true, false), hunter_sex::female));
+        CHECK(!search_logic::fits_sex(record(false, true), hunter_sex::male));
+        CHECK(search_logic::fits_sex(record(false, true), hunter_sex::female));
+        CHECK(search_logic::fits_sex(record(true, true), hunter_sex::male));
+        CHECK(search_logic::fits_sex(record(true, true), hunter_sex::female));
+    }
+
     void test_decoration_candidate_rules() {
         const auto record = [](std::map<int, int> skills) {
             return data_structures::decoration(1, "jewel", 1, std::move(skills));
@@ -4523,6 +4536,7 @@ int main() {
     RUN(test_to_utf8_keeps_only_valid_text);
     RUN(test_search_request_names_its_limits);
     RUN(test_armor_candidate_rules);
+    RUN(test_fits_sex);
     RUN(test_rarity_bounds_exclude_pieces);
     RUN(test_exclusions_by_name);
     RUN(test_material_exclusion_needs_every_recipe);

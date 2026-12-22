@@ -20,6 +20,7 @@
 #include "game_icons.h"
 #include "notices/notice_text.h"
 #include "save_game/hunter_block.h"
+#include "search_logic/hunter_sex.h"
 #include "search_session/loaded_game.h"
 #include "user_data/owned_list.h"
 #include "user_data/save_source.h"
@@ -42,6 +43,8 @@ private:
     std::shared_ptr<const game_icons> icons;
     std::optional<std::filesystem::path> store_file;
     owned_state* state = nullptr;
+    // the sex of the search form, the armor follows it while no save told one
+    search_logic::hunter_sex form_sex = search_logic::hunter_sex::male;
     // an edit on the page itself does not fill the lists again, an unchecked row stays
     bool writing = false;
     // the hunter names are read when the page is first shown, not at every start
@@ -106,6 +109,9 @@ public:
 
     // the player's file with the list, the save and the hunter
     void set_store_file(std::filesystem::path file);
+
+    // the sex of the search form, for the armor while no save told one
+    void set_form_sex(search_logic::hunter_sex sex);
 
     // public for the tests like start_import of the window: reads the names of the hunters
     void choose_save(const QString& path);

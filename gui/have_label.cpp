@@ -7,6 +7,8 @@
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPen>
 #include <QSpinBox>
 #include <QStyle>
 #include <QStyleOptionSpinBox>
@@ -86,6 +88,19 @@ void have_label::finish(const bool keep) {
     else {
         setFocus();
     }
+}
+
+void have_label::paintEvent(QPaintEvent* event) {
+    QLabel::paintEvent(event);
+    // the text is plain, on the left and in the middle of the height
+    const QFontMetrics metrics = fontMetrics();
+    const QRect inside = contentsRect();
+    const int start = inside.left() + metrics.horizontalAdvance(prefix);
+    const int end = start + metrics.horizontalAdvance(QString::number(have));
+    const int y = inside.top() + (inside.height() - metrics.height()) / 2 + metrics.ascent() + std::max(1, metrics.underlinePos());
+    QPainter painter(this);
+    painter.setPen(QPen(palette().color(foregroundRole()), 1, Qt::DotLine));
+    painter.drawLine(start, y, end - 1, y);
 }
 
 void have_label::mousePressEvent(QMouseEvent* event) {

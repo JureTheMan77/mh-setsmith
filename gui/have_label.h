@@ -26,6 +26,8 @@ private:
     void finish(bool keep);
 
 protected:
+    // the text, with a dotted line under the count
+    void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     // the click is the label's, a card around it must not take it as its own
     void mouseReleaseEvent(QMouseEvent* event) override;

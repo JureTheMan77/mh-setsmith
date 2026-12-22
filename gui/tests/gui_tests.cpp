@@ -84,6 +84,33 @@ private Q_SLOTS:
         QVERIFY(empty == std::vector<diagram_place>({{kind::group, {}, 0, 0, 0}, {kind::group, {0}, 0, 1, 0}, {kind::add_group, {}, 0, 1, 1}}));
     }
 
+    // a dotted line under the count says it can be changed, the rest reads as plain text
+    void have_label_marks_only_the_count() {
+        for (const auto& [prefix, text] : {std::pair<QString, QString>("Firestone ", "Firestone 12/18"), {"", "12/18"}}) {
+            have_label count(text, prefix, 12, 18, 0);
+            QLabel plain(text);
+            const QSize size(count.sizeHint().width() + 20, count.sizeHint().height() + 6);
+            count.resize(size);
+            plain.resize(size);
+            const QImage marked = count.grab().toImage().convertToFormat(QImage::Format_ARGB32);
+            const QImage unmarked = plain.grab().toImage().convertToFormat(QImage::Format_ARGB32);
+            QCOMPARE(marked.size(), unmarked.size());
+            const QFontMetrics metrics = count.fontMetrics();
+            const int start = metrics.horizontalAdvance(prefix);
+            const int end = start + metrics.horizontalAdvance("12");
+            int changed = 0;
+            for (int y = 0; y < marked.height(); y++) {
+                for (int x = 0; x < marked.width(); x++) {
+                    if (marked.pixel(x, y) != unmarked.pixel(x, y)) {
+                        QVERIFY2(x >= start && x < end, qPrintable(QString("%1 at %2,%3").arg(text).arg(x).arg(y)));
+                        changed++;
+                    }
+                }
+            }
+            QVERIFY2(changed >= 3, qPrintable(text));
+        }
+    }
+
     void empty_state_action_button() {
         empty_state state;
         state.show_state({}, "Title", "Line");

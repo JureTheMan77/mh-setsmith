@@ -48,6 +48,8 @@ add_library(setsmith_window STATIC
         history_direction.h
         icons.cpp
         game_icons.cpp
+        skill_icons.cpp
+        skill_icons.h
         slot_row.cpp
         icons.h
         game_icons.h

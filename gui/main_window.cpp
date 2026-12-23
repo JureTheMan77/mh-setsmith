@@ -51,6 +51,7 @@
 #include "saved_searches_page.h"
 #include "saved_page.h"
 #include "search_form.h"
+#include "skill_icons.h"
 #include "tinted_label.h"
 #include "search_session/form_choices.h"
 #include "user_data/threshold_choice.h"
@@ -441,6 +442,7 @@ void main_window::show_state(const bool reload) {
     if (game == nullptr) {
         icons = game_icons::none();
     }
+    form->set_skill_icons(std::make_shared<const skill_icons>(game.get(), icons));
     owned->set_game(game, icons);
     results->set_icons(icons);
     extra_page->set_icons(icons);

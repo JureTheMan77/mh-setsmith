@@ -26,6 +26,7 @@
 #include "group_label.h"
 #include "history_buttons.h"
 #include "name_picker.h"
+#include "skill_icons.h"
 #include "reason_line.h"
 #include "skills_state.h"
 #include "snapshot_command.h"
@@ -208,6 +209,10 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
         connect(box, &QSpinBox::valueChanged, this, &search_form::changed);
     }
     set_choices(user_data::form_choices({}, {}, {}, {}, {}, {}));
+}
+
+void search_form::set_skill_icons(std::shared_ptr<const skill_icons> icons) {
+    skills->set_icons([icons = std::move(icons)](const std::string& name) { return icons->icon_of(name); });
 }
 
 void search_form::set_choices(const user_data::form_choices& choices) {

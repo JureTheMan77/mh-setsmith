@@ -24,6 +24,7 @@ class condition_diagram;
 class QPushButton;
 class QRadioButton;
 class QSpinBox;
+class skill_icons;
 class QSplitter;
 class exclusion_list;
 class name_picker;
@@ -104,6 +105,9 @@ public:
     explicit search_form(exclusion_list* exclusions, QWidget* parent = nullptr);
 
     void set_choices(const user_data::form_choices& choices);
+
+    // the icons of the skills to pick, kept for later choices
+    void set_skill_icons(std::shared_ptr<const skill_icons> icons);
 
     [[nodiscard]] user_data::search_conditions conditions() const;
 

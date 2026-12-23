@@ -69,6 +69,8 @@ add_library(mhfu_app STATIC
         search_session/skill_group.h
         search_session/skill_groups.cpp
         search_session/skill_groups.h
+        search_session/skill_look.cpp
+        search_session/skill_look.h
         search_session/stoppable_listener.cpp
         search_session/stoppable_listener.h
         user_data/condition_edit.cpp

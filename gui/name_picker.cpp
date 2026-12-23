@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <utility>
 
 #include <QComboBox>
 #include <QSignalBlocker>
@@ -25,6 +26,12 @@ name_picker::name_picker(const QString& placeholder, QWidget* parent) : QWidget(
 
 void name_picker::set_names(const std::vector<std::string>& all) {
     list->set_names(all);
+    list->set_icons(icon_of);
+}
+
+void name_picker::set_icons(std::function<QIcon(const std::string&)> new_icon_of) {
+    icon_of = std::move(new_icon_of);
+    list->set_icons(icon_of);
 }
 
 std::vector<std::string> name_picker::chosen() const {

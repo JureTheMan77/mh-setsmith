@@ -1573,6 +1573,53 @@ private Q_SLOTS:
         QVERIFY(child<QListWidget>(*child<exclusion_picker>(page, "excluded_pieces"), "left_out")->item(0)->icon().isNull());
     }
 
+    // a skill has the icon of its decorations, one that only armor gives the armor in the colour of its rarity
+    void skill_picker_rows_have_icons() {
+        const reference_search* found = reference();
+        exclusion_list exclusions;
+        search_form form(&exclusions);
+        form.set_choices(user_data::choices_of(*found->game));
+        form.set_skill_icons(std::make_shared<const skill_icons>(found->game.get(), found->icons));
+        const auto image = [](const QIcon& icon) { return icon.pixmap(QSize(16, 16), 1.0).toImage().convertToFormat(QImage::Format_ARGB32); };
+        const auto* names = child<QListWidget>(*child<name_picker>(form, "skill_picker"), "names");
+        const auto shown = [&](const char* name) {
+            const QList<QListWidgetItem*> rows = names->findItems(name, Qt::MatchExactly);
+            return rows.size() == 1 ? image(rows.front()->icon()) : QImage();
+        };
+        const auto jewel = [&](const char* name) {
+            const auto one = std::ranges::find(found->game->get_data().get_decorations(), std::string(name), &data_structures::decoration::get_name);
+            const QColor colour = QColor::fromRgb(static_cast<QRgb>(found->game->decoration_colour_of(one->get_id()).value()));
+            return found->icons->decoration(colour, 16, 1.0).toImage().convertToFormat(QImage::Format_ARGB32);
+        };
+        QCOMPARE(shown("Attack Up (Small)"), jewel("Attack Jewel"));
+        QCOMPARE(shown("Attack Up (Large)"), jewel("Attack Jewel"));
+        QCOMPARE(shown("Sharpening Skl Inc"), jewel("Grinder Jewel"));
+        QVERIFY(jewel("Attack Jewel") != jewel("Grinder Jewel"));
+        const QImage armor = found->icons->piece(data_structures::armor_piece_type::PLATE, rarity_color(10), 16, 1.0).toImage().convertToFormat(QImage::Format_ARGB32);
+        for (const char* name : {"Emboldened", "Fiery Protection", "Frosty Protection", "Metallic Protection", "Self-Defense", "Stellar Hunter", "Straight & True"}) {
+            QVERIFY2(shown(name) == armor, name);
+        }
+        QVERIFY(names->count() > 100);
+        int with_jewel = 0;
+        for (int row = 0; row < names->count(); row++) {
+            const QImage icon = image(names->item(row)->icon());
+            QVERIFY2(has_drawn_pixels(icon), qPrintable(names->item(row)->text()));
+            const int skill = found->game->get_data().thresholds_of_names({names->item(row)->text().toStdString()}).front().get_skill_id();
+            // every decoration that raises the skill has its colour, one that lowers it may have another
+            for (const data_structures::decoration& one : found->game->get_data().get_decorations()) {
+                const auto points = one.get_skills_with_points().find(skill);
+                if (points != one.get_skills_with_points().end() && points->second > 0) {
+                    QVERIFY2(icon == jewel(one.get_name().c_str()), qPrintable(names->item(row)->text()));
+                    with_jewel++;
+                }
+            }
+        }
+        QVERIFY(with_jewel > 100);
+        // new choices keep the icons
+        form.set_choices(user_data::choices_of(*found->game));
+        QCOMPARE(shown("Attack Up (Small)"), jewel("Attack Jewel"));
+    }
+
     // a check or a removal moves no list and changes no height
     void leave_out_lists_keep_their_place() {
         const reference_search* found = reference();

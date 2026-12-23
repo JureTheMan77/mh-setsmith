@@ -119,7 +119,7 @@ namespace data_structures {
             const auto in_group = group_value.find(threshold.get_skill_id());
             // a chosen negative threshold of the skill rules out its positive ones
             if (threshold.get_value() > 0 && (it == chosen_value.end() || (it->second > 0 && threshold.get_value() > it->second))
-                && (in_group == group_value.end() || threshold.get_value() >= in_group->second)) {
+                && (in_group == group_value.end() || threshold.get_value() > in_group->second)) {
                 out.push_back(threshold.get_name());
             }
         }

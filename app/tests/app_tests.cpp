@@ -2748,6 +2748,18 @@ namespace {
         CHECK(user_data::branch_names(tree, game.get_data()) ==
               std::vector<std::string>({"Sharpening: Sharpness +1", "Sharpening: Sharp Sword", "Sharpening: Sharpening Skl Inc"}));
         CHECK(user_data::branch_names(user_data::condition_group::all_of({"Guts"}), game.get_data()) == std::vector<std::string>({""}));
+        // the player's case: every branch names its groups in the order of the form, also nested ones
+        const user_data::condition_group two("", std::nullopt, true, {},
+                                             {{"sharpness", 1, true, {{"Sharp Sword"}, {"Sharpening Skl Inc"}, {"Sharpness +1"}}, {}},
+                                              {"attack", 1, true, {{"Attack Up (Large)"}, {"Reckless Abandon+3"}, {"Element Attack Up", false}}, {}}});
+        CHECK(user_data::branch_names(two, game.get_data()) ==
+              std::vector<std::string>({"sharpness: Sharp Sword, attack: Attack Up (Large)", "sharpness: Sharp Sword, attack: Reckless Abandon+3",
+                                        "sharpness: Sharpening Skl Inc, attack: Attack Up (Large)", "sharpness: Sharpening Skl Inc, attack: Reckless Abandon+3",
+                                        "sharpness: Sharpness +1, attack: Attack Up (Large)", "sharpness: Sharpness +1, attack: Reckless Abandon+3"}));
+        const user_data::condition_group nested("", std::nullopt, true, {},
+                                                {{"a", 1, true, {{"Focus"}}, {{"b", std::nullopt, true, {{"Sharpness +1"}, {"Earplug"}}, {}}}}, {"c", 1, true, {{"Guts"}, {"Sharp Sword"}}, {}}});
+        CHECK(user_data::branch_names(nested, game.get_data()) ==
+              std::vector<std::string>({"a: Focus, c: Guts", "a: Focus, c: Sharp Sword", "b: Sharpness +1, b: Earplug, c: Guts", "b: Sharpness +1, b: Earplug, c: Sharp Sword"}));
     }
 
     void conditions_keep_the_tree() {
@@ -2967,8 +2979,8 @@ namespace {
         }
     }
 
-    // a threshold of a group is no reason to leave it out, on the top it becomes required
-    void extra_candidate_from_a_group_is_offered(const std::filesystem::path& file) {
+    // a threshold of a group is asked for already, so it is no extra skill, reachable or not
+    void extra_offers_no_threshold_of_a_group(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
         const user_data::search_conditions conditions = sharpening_conditions();
         user_data::extra_progress progress;
@@ -2977,14 +2989,10 @@ namespace {
             return std::ranges::contains(result.get_unreachable(), combination) ||
                    std::ranges::any_of(result.get_found(), [&](const user_data::extra_combination& row) { return row.get_skills() == combination; });
         };
-        CHECK(offered({"Sharp Sword"}));
-        CHECK(!offered({"Attack Up (Small)"}));
-        const auto row = std::ranges::find_if(result.get_found(), [](const user_data::extra_combination& one) { return one.get_skills() == std::vector<std::string>{"Sharp Sword"}; });
-        CHECK(row != result.get_found().end());
-        if (row != result.get_found().end()) {
-            // the branch of Sharp Sword alone has its best set of 506, the row adds nothing to it
-            CHECK(row->get_branch_defences().at(1) == std::optional<int>(506));
+        for (const std::string asked : {"Sharpness +1", "Sharp Sword", "Sharpening Skl Inc", "Attack Up (Medium)", "Attack Up (Small)"}) {
+            CHECK(!offered({asked}));
         }
+        CHECK(offered({"Attack Up (Large)"}));
     }
 
     // the player's case: Reckless Abandon+3 in a group, a set cannot have +1 beside it
@@ -2996,13 +3004,11 @@ namespace {
             return user_data::extra_candidates({tree, true, true, 0, "", data_structures::exclusions(), 1000, 100}, game);
         };
         const std::vector<std::string> offered = candidates(true);
-        for (const std::string lower : {"Reckless Abandon+1", "Reckless Abandon+2", "Attack Up (Small)", "Guts"}) {
-            CHECK(!std::ranges::contains(offered, lower));
+        for (const std::string asked : {"Reckless Abandon+1", "Reckless Abandon+2", "Reckless Abandon+3", "Attack Up (Small)", "Attack Up (Medium)", "Guts"}) {
+            CHECK(!std::ranges::contains(offered, asked));
         }
-        // the ones of the group may become required, and more than the group asks for is worth adding
-        for (const std::string other : {"Reckless Abandon+3", "Attack Up (Medium)", "Attack Up (Large)"}) {
-            CHECK(std::ranges::contains(offered, other));
-        }
+        // more than the group asks for is worth adding
+        CHECK(std::ranges::contains(offered, std::string("Attack Up (Large)")));
         // what is switched off counts for nothing
         CHECK(std::ranges::contains(candidates(false), std::string("Reckless Abandon+1")));
     }
@@ -3580,7 +3586,7 @@ int game_part() {
         RUN(exclusions_apply_to_the_candidates, database);
         RUN(live_results_hear_many_branches, database);
         RUN(extra_on_a_tree_reports_branches, database);
-        RUN(extra_candidate_from_a_group_is_offered, database);
+        RUN(extra_offers_no_threshold_of_a_group, database);
         RUN(extra_leaves_out_lower_ones_of_a_group, database);
         RUN(extra_on_a_tree_searches_only_branches, database);
         RUN(game_data_has_icons, database);

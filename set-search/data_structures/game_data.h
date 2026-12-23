@@ -38,7 +38,7 @@ namespace data_structures {
         // names of the thresholds with a value above 0 that are not given, ordered by threshold id
         [[nodiscard]] std::vector<std::string> positive_thresholds_except(const std::vector<std::string>& names) const;
         // positive thresholds worth adding to the chosen ones: no chosen one, none at or below a chosen threshold of its skill and none of a skill chosen negative, ordered by threshold id
-        // a threshold of in_groups, which the set may have but need not, leaves out only the lower ones of its skill
+        // a threshold of in_groups is asked for too, it leaves out itself and the lower ones of its skill, a negative one nothing
         [[nodiscard]] std::vector<std::string> extra_candidates(const std::vector<std::string>& chosen, const std::vector<std::string>& in_groups = {}) const;
 
         [[nodiscard]] const std::vector<armor_piece_record>& get_armor_pieces() const {

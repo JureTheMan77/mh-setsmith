@@ -68,19 +68,24 @@ namespace user_data {
             return text;
         }
 
-        // the name of the first enabled group below the top holding an enabled threshold of this name, nothing when none
-        std::optional<std::string> group_of(const condition_group& group, const std::string& threshold, const bool is_top) {
-            if (!is_top && std::ranges::any_of(group.get_leaves(), [&](const condition_leaf& leaf) { return leaf.is_enabled() && same_name(leaf.get_name(), threshold); })) {
-                return group.get_name();
-            }
+        struct grouped_threshold {
+            std::string name;
+            std::string group;
+        };
+
+        // the enabled thresholds below the top in the order of the tree, each once, with the name of the first group that holds it
+        void collect_grouped(const condition_group& group, std::vector<grouped_threshold>& out) {
             for (const condition_group& sub : group.get_groups()) {
-                if (sub.is_enabled()) {
-                    if (std::optional<std::string> found = group_of(sub, threshold, false)) {
-                        return found;
+                if (!sub.is_enabled()) {
+                    continue;
+                }
+                for (const condition_leaf& leaf : sub.get_leaves()) {
+                    if (leaf.is_enabled() && std::ranges::none_of(out, [&](const grouped_threshold& known) { return same_name(known.name, leaf.get_name()); })) {
+                        out.push_back({leaf.get_name(), sub.get_name()});
                     }
                 }
+                collect_grouped(sub, out);
             }
-            return std::nullopt;
         }
     }
 
@@ -162,18 +167,20 @@ namespace user_data {
     }
 
     std::vector<std::string> branch_names(const condition_group& tree, const data_structures::game_data& data) {
+        std::vector<grouped_threshold> grouped;
+        collect_grouped(tree, grouped);
+        std::erase_if(grouped, [&](const grouped_threshold& threshold) {
+            return std::ranges::any_of(tree.get_leaves(), [&](const condition_leaf& leaf) { return leaf.is_enabled() && same_name(leaf.get_name(), threshold.name); });
+        });
         std::vector<std::string> out;
         for (const std::vector<std::string>& branch : branch_thresholds(tree, data)) {
             std::string text;
-            for (const std::string& threshold : branch) {
-                const bool on_top = std::ranges::any_of(tree.get_leaves(), [&](const condition_leaf& leaf) {
-                    return leaf.is_enabled() && same_name(leaf.get_name(), threshold);
-                });
-                if (on_top) {
-                    continue;
+            for (const auto& [threshold, group] : grouped) {
+                // the branch has the name as the game writes it
+                const auto held = std::ranges::find_if(branch, [&](const std::string& name) { return same_name(name, threshold); });
+                if (held != branch.end()) {
+                    text += (text.empty() ? "" : ", ") + (group.empty() ? *held : group + ": " + *held);
                 }
-                const std::string group = group_of(tree, threshold, true).value_or("");
-                text += (text.empty() ? "" : ", ") + (group.empty() ? threshold : group + ": " + threshold);
             }
             out.push_back(std::move(text));
         }

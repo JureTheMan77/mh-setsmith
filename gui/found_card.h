@@ -39,6 +39,8 @@ private:
     goal_state* goals;
     std::vector<std::string> piece_names;
     std::vector<std::string> decoration_names;
+    // the skills in the header, hidden while the open card lists them below
+    std::vector<QLabel*> skill_chips;
     QLabel* left_out_badge = nullptr;
     set_body* built = nullptr;
     // made with the body, which holds the cost it saves

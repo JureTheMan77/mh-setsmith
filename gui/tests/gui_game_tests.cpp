@@ -700,23 +700,38 @@ private Q_SLOTS:
         QCOMPARE(searches_switched, searches_fresh);
     }
 
-    void penalty_chip_has_a_mark() {
-        const reference_search* search = penalty_search();
+    // the open card lists the skills below, so its header leaves them out and Torso Inc moves to their place
+    void open_card_header_hides_the_skills() {
         exclusion_list exclusions;
-        const auto with_penalty = std::ranges::find_if(search->sets, [search](const data_structures::armor_set& set) {
-            return !user_data::overview_of(set, search->conditions.wanted_thresholds()).get_penalties().empty();
-        });
-        QVERIFY(with_penalty != search->sets.end());
-        const auto card = card_of(*search, *with_penalty, &exclusions);
-        int marked = 0;
-        for (const QLabel* label : card->findChildren<QLabel*>()) {
-            if (label->property("chip").toString() == "penalty") {
-                QVERIFY2(label->text().startsWith(QString::fromUtf8("▼ ")), qPrintable(label->text()));
-                marked++;
+        int with_torso_inc = 0;
+        for (const reference_search* search : {reference(), penalty_search()}) {
+            const auto set = std::ranges::find_if(search->sets, [search](const data_structures::armor_set& one) {
+                return user_data::overview_of(one, search->conditions.wanted_thresholds()).has_torso_inc();
+            });
+            for (const data_structures::armor_set& one : {search->sets.front(), set != search->sets.end() ? *set : search->sets.back()}) {
+                const std::unique_ptr<set_card> card = card_of(*search, one, &exclusions);
+                card->show();
+                const auto* header = card->findChild<QWidget*>("card_header");
+                const auto shown_chips = [header] {
+                    return std::ranges::count_if(header->findChildren<QLabel*>(), [](const QLabel* label) { return !label->property("chip").toString().isEmpty() && label->isVisible(); });
+                };
+                const auto folded = shown_chips();
+                QVERIFY(folded > 0);
+                card->toggle();
+                QCOMPARE(shown_chips(), 0);
+                QCoreApplication::processEvents();
+                for (const QLabel* label : header->findChildren<QLabel*>()) {
+                    if (label->text() == "Torso Inc") {
+                        QVERIFY(label->isVisible());
+                        QCOMPARE(label->pos(), QPoint(0, 0));
+                        with_torso_inc++;
+                    }
+                }
+                card->toggle();
+                QCOMPARE(shown_chips(), folded);
             }
         }
-        QVERIFY(marked > 0);
-        QVERIFY2(!card->header_text().contains(QString::fromUtf8("▼")), qPrintable(card->header_text()));
+        QVERIFY(with_torso_inc > 0);
     }
 
     void weapon_tree_marks_start_and_goal() {
@@ -1940,7 +1955,7 @@ private Q_SLOTS:
             QStringList out;
             for (const QLabel* label : part->findChildren<QLabel*>()) {
                 if (const QString chip = label->property("chip").toString(); !chip.isEmpty()) {
-                    out << chip + ":" + QString(label->text()).remove(QString::fromUtf8("▼ "));
+                    out << chip + ":" + label->text();
                 }
             }
             return out;
@@ -1958,9 +1973,6 @@ private Q_SLOTS:
         }
         auto* header = card->findChild<QWidget*>("card_header");
         QCOMPARE(chips_of(header), expected);
-        QTest::mouseClick(header, Qt::LeftButton);
-        QVERIFY(card->is_open());
-        QCOMPARE(chips_of(card.get()), expected + expected);
         // the hue of the drawn ground tells the kinds apart
         for (const QLabel* label : header->findChildren<QLabel*>()) {
             const QString chip = label->property("chip").toString();
@@ -1973,6 +1985,9 @@ private Q_SLOTS:
             QVERIFY2((chip == "extra") == (green > 8), qPrintable(chip + " " + ground.name()));
             QVERIFY2((chip == "penalty") == (red > 8), qPrintable(chip + " " + ground.name()));
         }
+        QTest::mouseClick(header, Qt::LeftButton);
+        QVERIFY(card->is_open());
+        QCOMPARE(chips_of(card->findChild<set_body*>()), expected);
     }
 
     void card_opens_on_click() {

@@ -57,6 +57,9 @@ QSize flow_layout::sizeHint() const {
     int width = 0;
     int height = 0;
     for (const std::unique_ptr<QLayoutItem>& item : items) {
+        if (item->isEmpty()) {
+            continue;
+        }
         width += item->sizeHint().width() + (width > 0 ? spacing : 0);
         height = std::max(height, item->sizeHint().height());
     }
@@ -75,6 +78,10 @@ int flow_layout::arrange(const QRect& area, const bool apply) const {
     int y = inner.y();
     int row_height = 0;
     for (const std::unique_ptr<QLayoutItem>& item : items) {
+        // a hidden widget takes no place
+        if (item->isEmpty()) {
+            continue;
+        }
         const QSize hint = item->sizeHint();
         if (x > inner.x() && x + hint.width() > inner.right() + 1) {
             x = inner.x();

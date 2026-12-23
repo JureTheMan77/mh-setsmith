@@ -81,19 +81,16 @@ void found_card::build_header() {
 
     auto* chips_area = new QWidget(header);
     auto* chips = new flow_layout(6, chips_area);
-    for (const std::string& name : overview.get_wanted()) {
-        chips->addWidget(chip_label(QString::fromStdString(name), "wanted", chips_area));
-        keep_header_text(QString::fromStdString(name));
-    }
-    for (const std::string& name : overview.get_extras()) {
-        chips->addWidget(chip_label(QString::fromStdString(name), "extra", chips_area));
-        keep_header_text(QString::fromStdString(name));
-    }
-    for (const std::string& name : overview.get_penalties()) {
-        // the mark tells a penalty apart without its colour
-        chips->addWidget(chip_label(u"▼ "_s + QString::fromStdString(name), "penalty", chips_area));
-        keep_header_text(QString::fromStdString(name));
-    }
+    const auto add_skills = [&](const std::vector<std::string>& names, const char* chip) {
+        for (const std::string& name : names) {
+            skill_chips.push_back(chip_label(QString::fromStdString(name), chip, chips_area));
+            chips->addWidget(skill_chips.back());
+            keep_header_text(QString::fromStdString(name));
+        }
+    };
+    add_skills(overview.get_wanted(), "wanted");
+    add_skills(overview.get_extras(), "extra");
+    add_skills(overview.get_penalties(), "penalty");
     if (overview.has_torso_inc()) {
         chips->addWidget(badge_label("Torso Inc", "warn", chips_area));
         keep_header_text("Torso Inc");
@@ -151,6 +148,9 @@ void found_card::body_built() {
 }
 
 void found_card::toggled() {
+    for (QLabel* chip : skill_chips) {
+        chip->setVisible(!is_open());
+    }
     if (save_button != nullptr) {
         save_button->setVisible(is_open());
         save_name->setVisible(is_open());

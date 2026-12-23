@@ -81,17 +81,17 @@ void found_card::build_header() {
 
     auto* chips_area = new QWidget(header);
     auto* chips = new flow_layout(6, chips_area);
-    if (overview.get_penalties().empty()) {
-        chips->addWidget(badge_label("No penalties", "good", chips_area));
-        keep_header_text("No penalties");
-    }
-    for (const std::string& name : overview.get_penalties()) {
-        // the mark tells a penalty apart without its colour
-        chips->addWidget(chip_label(u"▼ "_s + QString::fromStdString(name), "penalty", chips_area));
+    for (const std::string& name : overview.get_wanted()) {
+        chips->addWidget(chip_label(QString::fromStdString(name), "wanted", chips_area));
         keep_header_text(QString::fromStdString(name));
     }
     for (const std::string& name : overview.get_extras()) {
         chips->addWidget(chip_label(QString::fromStdString(name), "extra", chips_area));
+        keep_header_text(QString::fromStdString(name));
+    }
+    for (const std::string& name : overview.get_penalties()) {
+        // the mark tells a penalty apart without its colour
+        chips->addWidget(chip_label(u"▼ "_s + QString::fromStdString(name), "penalty", chips_area));
         keep_header_text(QString::fromStdString(name));
     }
     if (overview.has_torso_inc()) {

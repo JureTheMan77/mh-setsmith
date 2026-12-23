@@ -36,10 +36,10 @@ namespace card_parts {
 
     [[nodiscard]] QLabel* muted_label(const QString& text, QWidget* parent);
 
-    // chip is wanted, extra or penalty
+    // chip is wanted (grey, also for a plain skill), extra (green) or penalty (red)
     [[nodiscard]] QLabel* chip_label(const QString& text, const char* chip, QWidget* parent);
 
-    // badge is good, warn or bad
+    // badge is warn or bad
     [[nodiscard]] QLabel* badge_label(const QString& text, const char* badge, QWidget* parent);
 
     [[nodiscard]] QLabel* pixmap_label(std::function<QPixmap(qreal)> draw, const QString& tip, int size, QWidget* parent);

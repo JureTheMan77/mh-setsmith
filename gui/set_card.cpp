@@ -15,10 +15,9 @@ namespace {
     const QString STYLE = R"(
 QFrame#set_card { border: 1px solid rgba(128, 128, 128, 0.45); border-radius: 10px; background: rgba(128, 128, 128, %6); }
 QFrame#set_card:hover { border-color: palette(highlight); background: rgba(128, 128, 128, %7); }
-QLabel[chip="wanted"] { border: 1px solid %2; background: rgba(46, 160, 90, 0.22); border-radius: 9px; padding: 1px 8px; font-weight: bold; }
-QLabel[chip="extra"] { border: 1px solid rgba(128, 128, 128, 0.6); background: rgba(128, 128, 128, 0.15); border-radius: 9px; padding: 1px 8px; }
+QLabel[chip="wanted"] { border: 1px solid rgba(128, 128, 128, 0.6); background: rgba(128, 128, 128, 0.15); border-radius: 9px; padding: 1px 8px; }
+QLabel[chip="extra"] { border: 1px solid %2; background: rgba(46, 160, 90, 0.22); border-radius: 9px; padding: 1px 8px; }
 QLabel[chip="penalty"] { border: 1px solid %4; background: rgba(217, 83, 79, 0.22); border-radius: 9px; padding: 1px 8px; }
-QLabel[badge="good"] { border: 1px solid %2; color: %2; border-radius: 4px; padding: 0px 5px; font-weight: bold; }
 QLabel[badge="warn"] { border: 1px solid %5; color: %5; border-radius: 4px; padding: 0px 5px; font-weight: bold; }
 QLabel[badge="bad"] { border: 1px solid %4; color: %4; border-radius: 4px; padding: 0px 5px; font-weight: bold; }
 QToolButton#leave_out_piece, QToolButton#leave_out_decoration { border: none; padding: 0px 2px; color: %1; }

@@ -69,7 +69,7 @@ missing_body::missing_body(const user_data::saved_set& set, const std::vector<st
     auto* skills_area = new QWidget(this);
     auto* skills = new flow_layout(6, skills_area);
     for (const std::string& name : set.get_reached_thresholds()) {
-        skills->addWidget(chip_label(QString::fromStdString(name), std::ranges::contains(missing_names, name) ? "penalty" : "extra", skills_area));
+        skills->addWidget(chip_label(QString::fromStdString(name), std::ranges::contains(missing_names, name) ? "penalty" : "wanted", skills_area));
     }
     facts->addWidget(muted_label("Skills", this), 1, 0, Qt::AlignTop);
     facts->addWidget(skills_area, 1, 1);

@@ -15,6 +15,8 @@ namespace user_data {
     class set_overview {
     private:
         int defence;
+        // reached positive thresholds that were wanted
+        std::vector<std::string> wanted;
         // reached thresholds with a negative value
         std::vector<std::string> penalties;
         // reached positive thresholds that were not wanted
@@ -24,12 +26,17 @@ namespace user_data {
         int decoration_count;
 
     public:
-        set_overview(const int defence, std::vector<std::string> penalties, std::vector<std::string> extras, const bool torso_inc, const int decoration_count)
-            : defence(defence), penalties(std::move(penalties)), extras(std::move(extras)), torso_inc(torso_inc), decoration_count(decoration_count) {
+        set_overview(const int defence, std::vector<std::string> wanted, std::vector<std::string> penalties, std::vector<std::string> extras, const bool torso_inc,
+                     const int decoration_count)
+            : defence(defence), wanted(std::move(wanted)), penalties(std::move(penalties)), extras(std::move(extras)), torso_inc(torso_inc), decoration_count(decoration_count) {
         }
 
         [[nodiscard]] int get_defence() const {
             return defence;
+        }
+
+        [[nodiscard]] const std::vector<std::string>& get_wanted() const {
+            return wanted;
         }
 
         [[nodiscard]] const std::vector<std::string>& get_penalties() const {

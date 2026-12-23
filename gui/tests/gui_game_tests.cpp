@@ -1901,11 +1901,10 @@ private Q_SLOTS:
             for (const data_structures::armor_set& set : search->sets) {
                 const user_data::set_overview overview = user_data::overview_of(set, search->conditions.wanted_thresholds());
                 const QString header = card_of(*search, set, &exclusions)->header_text();
-                if (overview.get_penalties().empty()) {
-                    QVERIFY2(header.contains("No penalties"), qPrintable(header));
-                } else {
-                    QVERIFY2(!header.contains("No penalties"), qPrintable(header));
-                    with_penalties++;
+                QVERIFY2(!header.contains("No penalties"), qPrintable(header));
+                with_penalties += overview.get_penalties().empty() ? 0 : 1;
+                for (const std::string& name : search->conditions.wanted_thresholds()) {
+                    QVERIFY2(header.contains(QString::fromStdString(name)), qPrintable(header));
                 }
                 for (const std::string& name : overview.get_penalties()) {
                     QVERIFY2(header.contains(QString::fromStdString(name)), qPrintable(header));
@@ -1921,6 +1920,59 @@ private Q_SLOTS:
         // both kinds of header were seen
         QCOMPARE(with_penalties, 36);
         QVERIFY(with_torso_inc > 0 && with_torso_inc < 200);
+    }
+
+    // the wanted skills first and grey, then the extra ones green, the penalties last and red; the open card has the same
+    void card_colours_the_skills() {
+        const reference_search* search = penalty_search();
+        const auto set = std::ranges::find_if(search->sets, [&](const data_structures::armor_set& one) {
+            const user_data::set_overview overview = user_data::overview_of(one, search->conditions.wanted_thresholds());
+            return !overview.get_penalties().empty() && !overview.get_extras().empty();
+        });
+        QVERIFY(set != search->sets.end());
+        const user_data::set_overview overview = user_data::overview_of(*set, search->conditions.wanted_thresholds());
+        exclusion_list exclusions;
+        const std::unique_ptr<set_card> card = card_of(*search, *set, &exclusions);
+        // the page of the cards sets their style
+        card->setStyleSheet(set_card::style_sheet());
+        card->show();
+        const auto chips_of = [](const QWidget* part) {
+            QStringList out;
+            for (const QLabel* label : part->findChildren<QLabel*>()) {
+                if (const QString chip = label->property("chip").toString(); !chip.isEmpty()) {
+                    out << chip + ":" + QString(label->text()).remove(QString::fromUtf8("▼ "));
+                }
+            }
+            return out;
+        };
+        QStringList expected;
+        for (const std::string& name : overview.get_wanted()) {
+            expected << "wanted:" + QString::fromStdString(name);
+        }
+        QCOMPARE(expected, QStringList({"wanted:Attack Up (Large)"}));
+        for (const std::string& name : overview.get_extras()) {
+            expected << "extra:" + QString::fromStdString(name);
+        }
+        for (const std::string& name : overview.get_penalties()) {
+            expected << "penalty:" + QString::fromStdString(name);
+        }
+        auto* header = card->findChild<QWidget*>("card_header");
+        QCOMPARE(chips_of(header), expected);
+        QTest::mouseClick(header, Qt::LeftButton);
+        QVERIFY(card->is_open());
+        QCOMPARE(chips_of(card.get()), expected + expected);
+        // the hue of the drawn ground tells the kinds apart
+        for (const QLabel* label : header->findChildren<QLabel*>()) {
+            const QString chip = label->property("chip").toString();
+            if (chip.isEmpty()) {
+                continue;
+            }
+            const QColor ground = const_cast<QLabel*>(label)->grab().toImage().pixelColor(5, label->height() / 2);
+            const int green = ground.green() - std::max(ground.red(), ground.blue());
+            const int red = ground.red() - std::max(ground.green(), ground.blue());
+            QVERIFY2((chip == "extra") == (green > 8), qPrintable(chip + " " + ground.name()));
+            QVERIFY2((chip == "penalty") == (red > 8), qPrintable(chip + " " + ground.name()));
+        }
     }
 
     void card_opens_on_click() {

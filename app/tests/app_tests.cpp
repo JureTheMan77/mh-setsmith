@@ -2285,6 +2285,7 @@ namespace {
         set.finalize(skills, {});
         const user_data::set_overview overview = user_data::overview_of(set, {"Guts"});
         CHECK(overview.get_defence() == set.get_final_defence());
+        CHECK(overview.get_wanted() == std::vector<std::string>({"Guts"}));
         CHECK(overview.get_penalties() == std::vector<std::string>({"Bad Luck"}));
         CHECK(overview.get_extras() == std::vector<std::string>({"Attack Up (Small)"}));
         CHECK(!overview.has_torso_inc());

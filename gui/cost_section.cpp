@@ -15,6 +15,7 @@
 #include "cost_text.h"
 #include "flow_layout.h"
 #include "material_item.h"
+#include "money_label.h"
 #include "owned_state.h"
 #include "search_session/set_costing.h"
 #include "user_data/weapon_paths.h"
@@ -105,18 +106,22 @@ void cost_section::refresh() {
     money->addWidget(total);
     const QString detail = u"(%1)"_s.arg(parts.join(" · "));
     money->addWidget(plain(detail, fresh, true));
-    // read from a save or typed, bold in the tone of what it pays for
+    // read from a save or typed, here too, bold in the tone of what it pays for
     QString held;
-    if (owned != nullptr && owned->get().get_money().has_value()) {
-        const auto amount = static_cast<std::uint64_t>(*owned->get().get_money());
-        held = "· Money " + money_text(amount);
+    if (owned != nullptr) {
         money->addWidget(plain("· Money", fresh, true));
-        QLabel* hunter_money = plain(money_text(amount), fresh);
+        auto* hunter_money = new money_label(1, fresh);
         hunter_money->setObjectName("hunter_money");
-        const bool unknown = cost.has_unknown(cost_row_kind::piece) || cost.has_unknown(cost_row_kind::decoration) ||
-                             (weapon_id.has_value() && cost.has_unknown(cost_row_kind::weapon));
-        hunter_money->setProperty("tone", money_tone(amount, cost.get_total_price(), unknown));
-        hunter_money->setFont(bold);
+        if (const std::optional<int> known = owned->get().get_money()) {
+            const auto amount = static_cast<std::uint64_t>(*known);
+            held = "· Money " + money_text(amount);
+            const bool unknown = cost.has_unknown(cost_row_kind::piece) || cost.has_unknown(cost_row_kind::decoration) ||
+                                 (weapon_id.has_value() && cost.has_unknown(cost_row_kind::weapon));
+            hunter_money->setProperty("tone", money_tone(amount, cost.get_total_price(), unknown));
+            hunter_money->set_money(known);
+        }
+        // a failed write leaves the text as it is
+        connect(hunter_money, &money_label::money_changed, this, [this](const int amount) { (void) owned->set_money(amount); });
         money->addWidget(hunter_money);
     }
     money->addStretch(1);

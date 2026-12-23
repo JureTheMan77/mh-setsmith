@@ -19,16 +19,12 @@ namespace user_data {
         std::vector<std::string> skills;
         // the final defence of the best set
         int best_defence;
-        // the other positive thresholds of the best set, in canonical order
-        std::vector<std::string> also_on_set;
         // per branch of the condition the final defence of its best set, nothing without one; empty for a condition of one branch
         std::vector<std::optional<int>> branch_defences;
 
     public:
-        extra_combination(std::vector<std::string> skills, const int best_defence, std::vector<std::string> also_on_set,
-                          std::vector<std::optional<int>> branch_defences = {})
-            : skills(canonical(std::move(skills))), best_defence(best_defence), also_on_set(canonical(std::move(also_on_set))),
-              branch_defences(std::move(branch_defences)) {
+        extra_combination(std::vector<std::string> skills, const int best_defence, std::vector<std::optional<int>> branch_defences = {})
+            : skills(canonical(std::move(skills))), best_defence(best_defence), branch_defences(std::move(branch_defences)) {
         }
 
         [[nodiscard]] const std::vector<std::string>& get_skills() const {
@@ -37,10 +33,6 @@ namespace user_data {
 
         [[nodiscard]] int get_best_defence() const {
             return best_defence;
-        }
-
-        [[nodiscard]] const std::vector<std::string>& get_also_on_set() const {
-            return also_on_set;
         }
 
         [[nodiscard]] const std::vector<std::optional<int>>& get_branch_defences() const {

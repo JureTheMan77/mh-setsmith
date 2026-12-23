@@ -110,7 +110,7 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     weapon_box->completer()->setCaseSensitivity(Qt::CaseInsensitive);
     weapon_box->completer()->setCompletionMode(QCompleter::PopupCompletion);
     weapon_slots = spin("weapon_slots", 0, 3, 0);
-    sex_source = new tinted_label("From the save", muted_colour, this);
+    sex_source = new tinted_label("Locked to savefile", muted_colour, this);
     sex_source->setObjectName("sex_source");
     sex_source->hide();
     auto* sex_row = new QHBoxLayout;

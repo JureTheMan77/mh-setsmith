@@ -77,7 +77,7 @@ owned_page::owned_page(owned_state* shared, QWidget* parent) : QWidget(parent), 
     layout->addLayout(top);
     auto* hunter_row = new QHBoxLayout();
     hunter_row->addWidget(new tinted_label("Money", muted_colour, this));
-    money = new money_label(this);
+    money = new money_label(1.5, this);
     money->setObjectName("owned_money");
     hunter_row->addWidget(money);
     hunter_row->addSpacing(24);
@@ -305,7 +305,7 @@ void owned_page::read_save() {
                 return;
             }
             before = std::move(point);
-            error->show_notice(notice_kind::info, notices::notice_text("Read " + block->get_name(), ""), "Undo");
+            error->show_notice(notice_kind::info, notices::notice_text("Read successful", ""), "Undo");
             shown_action = notice_action::undo;
         }
         else {
@@ -466,7 +466,7 @@ void owned_page::reset() {
     hunter->clear();
     show_read_at("");
     before = std::move(point);
-    error->show_notice(notice_kind::info, notices::notice_text("Emptied Owned", ""), "Undo");
+    error->show_notice(notice_kind::info, notices::notice_text("Reset successful", ""), "Undo");
     shown_action = notice_action::undo;
 }
 

@@ -3141,9 +3141,7 @@ namespace {
                 CHECK((found != found_pairs.end()) == !sets.get_sets().empty());
                 CHECK((found == found_pairs.end()) == unreachable_pairs.contains(pair));
                 if (found != found_pairs.end() && !sets.get_sets().empty()) {
-                    const data_structures::armor_set& best = sets.get_sets().front();
-                    CHECK(found->second->get_best_defence() == best.get_final_defence());
-                    CHECK(found->second->get_also_on_set() == user_data::canonical(user_data::overview_of(best, wanted.wanted_thresholds()).get_extras()));
+                    CHECK(found->second->get_best_defence() == sets.get_sets().front().get_final_defence());
                 }
             }
         }

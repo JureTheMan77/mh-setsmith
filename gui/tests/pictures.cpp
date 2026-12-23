@@ -292,7 +292,7 @@ private Q_SLOTS:
             wait_for_extra(window);
             auto* list = child<QTreeWidget>(window, "extra_list");
             QVERIFY(list->topLevelItemCount() > 0);
-            QVERIFY(!list->isColumnHidden(4));
+            QVERIFY(!list->isColumnHidden(3));
             list->expandItem(list->topLevelItem(0));
             QCoreApplication::processEvents();
             saved = window.grab().save(QDir(pictures).filePath(dark ? "extra-dark.png" : "extra-light.png")) && saved;

@@ -22,7 +22,7 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-    enum column : int { skills_column = 0, count_column, defence_column, also_column, branches_column, next_column, add_column };
+    enum column : int { skills_column = 0, count_column, defence_column, branches_column, next_column, add_column };
 
     QStringList to_list(const std::vector<std::string>& names) {
         QStringList out;
@@ -48,12 +48,12 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent) {
     state->setObjectName("extra_state");
     next_all = new QPushButton("+1 for All Rows (Slow)", this);
     next_all->setObjectName("extra_next_all");
-    next_all->setToolTip("One skill more for every row");
+    next_all->setToolTip("Run Find Extra Skills again on every row");
     next_all->setEnabled(false);
     list = new QTreeWidget(this);
     list->setObjectName("extra_list");
-    list->setColumnCount(7);
-    list->setHeaderLabels({"Skills", "+", "Defence", "Also on the set", "Branches", "", ""});
+    list->setColumnCount(6);
+    list->setHeaderLabels({"Skills", "+", "Defence", "Branches", "", ""});
     list->setRootIsDecorated(false);
     list->setAlternatingRowColors(true);
     list->setSortingEnabled(true);
@@ -61,14 +61,11 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent) {
     list->header()->setSectionResizeMode(skills_column, QHeaderView::Stretch);
     list->header()->setSectionResizeMode(count_column, QHeaderView::ResizeToContents);
     list->header()->setSectionResizeMode(defence_column, QHeaderView::ResizeToContents);
-    list->header()->setSectionResizeMode(also_column, QHeaderView::Stretch);
     list->header()->setSectionResizeMode(branches_column, QHeaderView::ResizeToContents);
     list->setColumnHidden(branches_column, true);
     list->header()->setSectionResizeMode(next_column, QHeaderView::ResizeToContents);
     list->header()->setSectionResizeMode(add_column, QHeaderView::ResizeToContents);
     list->header()->setStretchLastSection(false);
-    auto* note = new tinted_label("Also on the set: the best set of the row only, not every combination.", muted_colour, this);
-    note->setObjectName("extra_note");
     // one row of text above the list, so that the list never moves
     auto* top = new QHBoxLayout;
     top->addWidget(for_label, 1);
@@ -85,7 +82,6 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent) {
     pages->setCurrentWidget(empty);
     show_empty();
     layout->addWidget(pages, 1);
-    layout->addWidget(note);
     // a double click or Enter adds the combination, a click only selects, a branch adds nothing
     const auto chosen = [this](const QTreeWidgetItem* item) {
         if (item->parent() == nullptr) {
@@ -188,7 +184,6 @@ void extra_skills_page::add_row(const user_data::extra_combination& combination)
     item->setTextAlignment(count_column, Qt::AlignRight | Qt::AlignVCenter);
     item->setData(defence_column, Qt::DisplayRole, combination.get_best_defence());
     item->setTextAlignment(defence_column, Qt::AlignRight | Qt::AlignVCenter);
-    item->setText(also_column, to_list(combination.get_also_on_set()).join(", "));
     QVariantList defences;
     for (const std::optional<int>& defence : combination.get_branch_defences()) {
         defences << (defence.has_value() ? QVariant(defence.value()) : QVariant());
@@ -198,7 +193,7 @@ void extra_skills_page::add_row(const user_data::extra_combination& combination)
     list->addTopLevelItem(item);
     auto* next = new QPushButton("+1");
     next->setObjectName("extra_next");
-    next->setToolTip("One skill more for this row");
+    next->setToolTip("Run Find Extra Skills again on this row");
     next->setEnabled(false);
     connect(next, &QPushButton::clicked, this, [this, item] { Q_EMIT next_round_requested(combination_of(item)); });
     list->setItemWidget(item, next_column, next);

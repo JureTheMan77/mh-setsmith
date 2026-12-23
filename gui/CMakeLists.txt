@@ -24,6 +24,8 @@ add_library(setsmith_window STATIC
         desktop_palette.h
         details_text.cpp
         details_text.h
+        edit_label.cpp
+        edit_label.h
         elided_label.cpp
         elided_label.h
         diagram_layout.cpp

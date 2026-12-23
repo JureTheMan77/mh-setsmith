@@ -1,5 +1,6 @@
 #include "find_extra.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -10,13 +11,12 @@
 #include "run_search.h"
 #include "search_logic/exclusion_filter.h"
 #include "search_logic/search.h"
-#include "set_overview.h"
 #include "user_data/threshold_choice.h"
 #include "user_data/condition_tree.h"
 
 namespace user_data {
     namespace {
-        // whether a set exists, the best one and its other thresholds are all the tab needs
+        // whether a set exists and the defence of the best one are all the tab needs
         constexpr std::uint32_t ONE_SET = 1;
 
         search_logic::search_result best_set(const data_structures::game_data& data, const search_conditions& conditions, const search_logic::threshold_group& condition,
@@ -32,21 +32,21 @@ namespace user_data {
             if (result.get_sets().empty()) {
                 return std::nullopt;
             }
-            const data_structures::armor_set& best = result.get_sets().front();
-            return extra_combination(combination, best.get_final_defence(), overview_of(best, wanted.all_names()).get_extras(), {});
+            return extra_combination(combination, result.get_sets().front().get_final_defence());
         }
 
         // a tree is reached when one of its branches is, so the branches replace the search of the whole tree and the best branch gives the row
         std::optional<extra_combination> through_branches(const data_structures::game_data& data, const search_conditions& conditions,
                                                           const std::vector<std::vector<std::string>>& branches, const std::vector<std::string>& combination,
-                                                          const search_logic::threshold_group& wanted, extra_progress& progress) {
+                                                          extra_progress& progress) {
             std::vector<std::optional<int>> branch_defences;
-            std::optional<search_logic::search_result> best_branch;
+            // an empty branch is below every defence
+            std::optional<int> best_defence;
             for (const std::vector<std::string>& branch : branches) {
                 std::vector<std::string> alone = branch;
                 alone.insert(alone.end(), combination.begin(), combination.end());
                 alone = highest_per_skill(alone, data.thresholds_of_names(alone));
-                search_logic::search_result result = best_set(data, conditions, search_logic::threshold_group::all_of(alone), progress);
+                const search_logic::search_result result = best_set(data, conditions, search_logic::threshold_group::all_of(alone), progress);
                 if (progress.should_stop()) {
                     return std::nullopt;
                 }
@@ -56,15 +56,12 @@ namespace user_data {
                 }
                 const int defence = result.get_sets().front().get_final_defence();
                 branch_defences.emplace_back(defence);
-                if (!best_branch.has_value() || defence > best_branch->get_sets().front().get_final_defence()) {
-                    best_branch = std::move(result);
-                }
+                best_defence = std::max(best_defence, std::optional(defence));
             }
-            if (!best_branch.has_value()) {
+            if (!best_defence.has_value()) {
                 return std::nullopt;
             }
-            const data_structures::armor_set& best = best_branch->get_sets().front();
-            return extra_combination(combination, best.get_final_defence(), overview_of(best, wanted.all_names()).get_extras(), std::move(branch_defences));
+            return extra_combination(combination, best_defence.value(), std::move(branch_defences));
         }
 
         // data is the game data without what the conditions leave out; the extra thresholds go on the top of the tree, a higher one replaces the lower one there
@@ -88,7 +85,7 @@ namespace user_data {
                 top.insert(top.end(), combination.begin(), combination.end());
                 top = highest_per_skill(top, data.thresholds_of_names(top));
                 const search_logic::threshold_group wanted(top, tree.get_groups(), std::nullopt);
-                std::optional<extra_combination> reachable = branches.size() > 1 ? through_branches(data, conditions, branches, combination, wanted, progress)
+                std::optional<extra_combination> reachable = branches.size() > 1 ? through_branches(data, conditions, branches, combination, progress)
                                                                                  : through_tree(data, conditions, combination, wanted, progress);
                 if (progress.should_stop()) {
                     // a stopped search may have missed its set

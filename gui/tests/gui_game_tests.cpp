@@ -1008,7 +1008,8 @@ private Q_SLOTS:
         const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
         card->toggle();
         settle();
-        QVERIFY(card->findChild<QLabel*>("hunter_money") == nullptr);
+        QCOMPARE(child<QLabel>(*card, "hunter_money")->text(), QString("—"));
+        QCOMPARE(child<QLabel>(*card, "hunter_money")->property("tone").toString(), QString());
         QVERIFY2(!card->cost_text().contains("Money"), qPrintable(card->cost_text()));
         const auto* section = child<cost_section>(*card, "cost_section");
         QVERIFY(section->get_cost().has_value());
@@ -1022,6 +1023,78 @@ private Q_SLOTS:
             QCOMPARE(label->property("tone").toString(), QString(tone));
             QVERIFY2(card->cost_text().contains("· Money " + money(static_cast<qulonglong>(held))), qPrintable(card->cost_text()));
         }
+    }
+
+    // the money typed on a card is the money of the Owned tab, also before any reading
+    void card_money_reaches_owned_page() {
+        QTemporaryDir directory;
+        owned_state owned;
+        owned_page page(&owned);
+        open_owned_page(page, directory);
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        card->toggle();
+        card->show();
+        QVERIFY(QTest::qWaitForWindowExposed(card.get()));
+        for (const auto& [typed, tone] : {std::pair(9999999, "good"), std::pair(5, "bad")}) {
+            QTest::mouseClick(child<QLabel>(*card, "hunter_money"), Qt::LeftButton);
+            auto* box = child<QSpinBox>(*card, "money_box");
+            QTest::keyClicks(box, QString::number(typed));
+            QTest::keyClick(box, Qt::Key_Return);
+            settle();
+            QVERIFY(card->findChild<QSpinBox*>("money_box") == nullptr);
+            QCOMPARE(owned.get().get_money(), std::optional<int>(typed));
+            QCOMPARE(child<QLabel>(*card, "hunter_money")->text(), money(static_cast<qulonglong>(typed)));
+            QCOMPARE(child<QLabel>(*card, "hunter_money")->property("tone").toString(), QString(tone));
+            QCOMPARE(child<QLabel>(page, "owned_money")->text(), money(static_cast<qulonglong>(typed)));
+        }
+        // the click is the money's, the card stays open
+        QVERIFY(child<cost_section>(*card, "cost_section")->isVisible());
+    }
+
+    // a click on something that takes no focus closes the box too and keeps the count, on the card and in Owned
+    void click_beside_closes_the_box() {
+        QTemporaryDir directory;
+        owned_state owned;
+        owned_page page(&owned);
+        open_owned_page(page, directory);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        auto* label = child<QLabel>(page, "owned_money");
+        auto* read_at = child<QLabel>(page, "read_at");
+        QCOMPARE(read_at->focusPolicy(), Qt::NoFocus);
+        QTest::mouseClick(label, Qt::LeftButton);
+        QTest::mouseClick(read_at, Qt::LeftButton);
+        settle();
+        QVERIFY(page.findChild<QSpinBox*>("money_box") == nullptr);
+        QCOMPARE(owned.get().get_money(), std::optional<int>());
+        QTest::mouseClick(label, Qt::LeftButton);
+        QTest::keyClicks(child<QSpinBox>(page, "money_box"), "70");
+        QTest::mouseClick(read_at, Qt::LeftButton);
+        settle();
+        QVERIFY(page.findChild<QSpinBox*>("money_box") == nullptr);
+        QCOMPARE(owned.get().get_money(), std::optional<int>(70));
+        // the label right of its own box closes it too and does not open it again
+        label->resize(label->width() + 200, label->height());
+        QTest::mouseClick(label, Qt::LeftButton);
+        QVERIFY(page.findChild<QSpinBox*>("money_box") != nullptr);
+        QTest::mouseClick(label, Qt::LeftButton, {}, QPoint(label->width() - 2, label->height() / 2));
+        settle();
+        QVERIFY(page.findChild<QSpinBox*>("money_box") == nullptr);
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        card->toggle();
+        card->show();
+        QVERIFY(QTest::qWaitForWindowExposed(card.get()));
+        open_count_box(*count_label(*card, "Firestone"))->setValue(20);
+        QTest::mouseClick(child<QLabel>(*card, "cost_total"), Qt::LeftButton);
+        settle();
+        QVERIFY(card->findChild<QSpinBox*>("have_box") == nullptr);
+        QCOMPARE(owned_lines(owned.get()), (std::vector<std::string>{"material Firestone 20", "money 70"}));
     }
 
     // money that pays only the known part of the price has no tone
@@ -2667,7 +2740,7 @@ private Q_SLOTS:
         QVERIFY(child<QLabel>(page, "extra_state")->text().startsWith("2 extra skills · "));
         const QRect list_at = list->geometry();
         for (int click = 0; click < 2; click++) {
-            qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(1), 6))->click();
+            qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(1), 5))->click();
             QApplication::processEvents();
             QVERIFY(form.conditions().wanted_thresholds() == std::vector<std::string>({"Guts", "Focus"}));
             QCOMPARE(list->geometry(), list_at);
@@ -2821,7 +2894,7 @@ private Q_SLOTS:
         const int singles = list->topLevelItemCount();
         QVERIFY(singles > 1);
         const QString first = list->topLevelItem(0)->text(0);
-        qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(0), 6))->click();
+        qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(0), 5))->click();
         const user_data::search_conditions chosen = form->conditions();
         QCOMPARE(chosen.wanted_thresholds(), std::vector<std::string>({"Attack Up (Large)", first.toStdString()}));
         next_button(list, 1)->click();
@@ -3491,7 +3564,7 @@ private Q_SLOTS:
         QCOMPARE(child<QLabel>(page, "owned_money")->text(), QString("—"));
         hunter->setCurrentIndex(1);
         page.read_save();
-        QCOMPARE(notice_sentence(page, "owned_notice"), QString("Read %1").arg(QString::fromStdString(named.at(1)->get_name())));
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString("Read successful"));
         QCOMPARE(child<QLabel>(page, "owned_money")->text(), money(static_cast<qulonglong>(named.at(1)->get_money())));
         const user_data::owned_list want = sample_owned(1);
         const auto* kinds = child<QTabWidget>(page, "owned_kinds");
@@ -3541,8 +3614,7 @@ private Q_SLOTS:
         child<QComboBox>(page, "hunter")->setCurrentIndex(1);
         page.read_save();
         const save_game::hunter_block read = save_game_test::sample_hunters(*reference()->game).at(1);
-        const std::string hunter_name = read.get_name();
-        QCOMPARE(notice_sentence(page, "owned_notice"), QString("Read %1").arg(QString::fromStdString(hunter_name)));
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString("Read successful"));
         QCOMPARE(child<QLabel>(page, "owned_money")->text(), money(static_cast<qulonglong>(read.get_money())));
         QCOMPARE(notice_action(page, "owned_notice"), QString("Undo"));
         QVERIFY(owned_lines(user_data::owned_records::open(file).load_owned()) != owned_lines(before));
@@ -3641,7 +3713,7 @@ private Q_SLOTS:
         child<QComboBox>(page, "hunter")->setCurrentIndex(1);
         page.read_save();
         child<QPushButton>(page, "owned_reset")->click();
-        QCOMPARE(notice_sentence(page, "owned_notice"), QString("Emptied Owned"));
+        QCOMPARE(notice_sentence(page, "owned_notice"), QString("Reset successful"));
         QCOMPARE(notice_action(page, "owned_notice"), QString("Undo"));
         const user_data::owned_records store = user_data::owned_records::open(file);
         QVERIFY(owned_lines(store.load_owned()).empty());
@@ -4183,8 +4255,7 @@ private Q_SLOTS:
         owned->choose_save(save);
         child<QComboBox>(*owned, "hunter")->setCurrentIndex(0);
         owned->read_save();
-        const std::string hunter_name = save_game_test::sample_hunters(*reference()->game).at(0).get_name();
-        QCOMPARE(notice_sentence(*owned, "owned_notice"), QString("Read %1").arg(QString::fromStdString(hunter_name)));
+        QCOMPARE(notice_sentence(*owned, "owned_notice"), QString("Read successful"));
         QCOMPARE(user_data::owned_records::open(files.get_user_data()).load_owned().get_materials().size(), sample_owned(0).get_materials().size());
         QCOMPARE(child<QTabWidget>(*owned, "owned_kinds")->tabText(0), QString("Materials (%1)").arg(sample_owned(0).get_materials().size()));
     }
@@ -4337,7 +4408,7 @@ private Q_SLOTS:
         QVERIFY(female->isChecked());
         QVERIFY(!male->isEnabled() && !female->isEnabled());
         QVERIFY(!source->isHidden());
-        QCOMPARE(source->text(), QString("From the save"));
+        QCOMPARE(source->text(), QString("Locked to savefile"));
         QVERIFY(!form->conditions().is_male());
         child<QPushButton>(*owned, "owned_reset")->click();
         QVERIFY(male->isEnabled() && female->isEnabled() && source->isHidden());

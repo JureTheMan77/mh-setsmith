@@ -2397,7 +2397,7 @@ private Q_SLOTS:
         QVERIFY(list->isColumnHidden(3));
         QCOMPARE(list->topLevelItem(0)->childCount(), 0);
         page.show_running("Guts");
-        page.set_branch_names({"Sharpening: Sharpness +1"});
+        page.set_branch_names({"Sharpness +1"});
         page.show_finished(user_data::extra_result({{{"Focus"}, 250, {250}}}, {}, true, true), 0.5);
         QVERIFY(list->isColumnHidden(3));
         QCOMPARE(list->topLevelItem(0)->childCount(), 0);

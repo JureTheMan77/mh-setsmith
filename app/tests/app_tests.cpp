@@ -2736,7 +2736,7 @@ namespace {
         CHECK(resolved->get_sets().size() == 2 && resolved->get_sets().at(0).has_value() && !resolved->get_sets().at(1).has_value());
     }
 
-    void branches_are_named_by_their_groups(const std::filesystem::path& file) {
+    void branches_are_named_by_their_thresholds(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
         const user_data::condition_group tree("", std::nullopt, true, {{"Attack Up (Medium)"}},
                                               {{"Sharpening", 1, true, {{"Sharpness +1"}, {"Sharp Sword"}, {"Sharpening Skl Inc"}}, {}}});
@@ -2746,20 +2746,22 @@ namespace {
             CHECK(branch.size() == 2 && std::ranges::contains(branch, std::string("Attack Up (Medium)")));
         }
         CHECK(user_data::branch_names(tree, game.get_data()) ==
-              std::vector<std::string>({"Sharpening: Sharpness +1", "Sharpening: Sharp Sword", "Sharpening: Sharpening Skl Inc"}));
+              std::vector<std::string>({"Sharpness +1", "Sharp Sword", "Sharpening Skl Inc"}));
         CHECK(user_data::branch_names(user_data::condition_group::all_of({"Guts"}), game.get_data()) == std::vector<std::string>({""}));
-        // the player's case: every branch names its groups in the order of the form, also nested ones
+        // the player's case: every branch names its thresholds in the order of the form, also of nested groups
         const user_data::condition_group two("", std::nullopt, true, {},
                                              {{"sharpness", 1, true, {{"Sharp Sword"}, {"Sharpening Skl Inc"}, {"Sharpness +1"}}, {}},
                                               {"attack", 1, true, {{"Attack Up (Large)"}, {"Reckless Abandon+3"}, {"Element Attack Up", false}}, {}}});
         CHECK(user_data::branch_names(two, game.get_data()) ==
-              std::vector<std::string>({"sharpness: Sharp Sword, attack: Attack Up (Large)", "sharpness: Sharp Sword, attack: Reckless Abandon+3",
-                                        "sharpness: Sharpening Skl Inc, attack: Attack Up (Large)", "sharpness: Sharpening Skl Inc, attack: Reckless Abandon+3",
-                                        "sharpness: Sharpness +1, attack: Attack Up (Large)", "sharpness: Sharpness +1, attack: Reckless Abandon+3"}));
+              std::vector<std::string>({"Sharp Sword, Attack Up (Large)", "Sharp Sword, Reckless Abandon+3", "Sharpening Skl Inc, Attack Up (Large)",
+                                        "Sharpening Skl Inc, Reckless Abandon+3", "Sharpness +1, Attack Up (Large)", "Sharpness +1, Reckless Abandon+3"}));
         const user_data::condition_group nested("", std::nullopt, true, {},
                                                 {{"a", 1, true, {{"Focus"}}, {{"b", std::nullopt, true, {{"Sharpness +1"}, {"Earplug"}}, {}}}}, {"c", 1, true, {{"Guts"}, {"Sharp Sword"}}, {}}});
         CHECK(user_data::branch_names(nested, game.get_data()) ==
-              std::vector<std::string>({"a: Focus, c: Guts", "a: Focus, c: Sharp Sword", "b: Sharpness +1, b: Earplug, c: Guts", "b: Sharpness +1, b: Earplug, c: Sharp Sword"}));
+              std::vector<std::string>({"Focus, Guts", "Focus, Sharp Sword", "Sharpness +1, Earplug, Guts", "Sharpness +1, Earplug, Sharp Sword"}));
+        // a threshold of two groups is named once
+        const user_data::condition_group twice("", std::nullopt, true, {}, {{"a", 1, true, {{"Focus"}}, {}}, {"b", 1, true, {{"Focus"}}, {}}});
+        CHECK(user_data::branch_names(twice, game.get_data()) == std::vector<std::string>({"Focus"}));
     }
 
     void conditions_keep_the_tree() {
@@ -3563,7 +3565,7 @@ int game_part() {
     }
     {
         RUN(test_reference_search_round_trip, database);
-        RUN(branches_are_named_by_their_groups, database);
+        RUN(branches_are_named_by_their_thresholds, database);
         RUN(test_inspect_real_game_data, database);
         RUN(run_search_matches_the_command_line, database);
         RUN(nothing_to_search_is_complete, database);

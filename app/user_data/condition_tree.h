@@ -38,7 +38,7 @@ namespace user_data {
     // the threshold names of every branch of enabled_part, in the order of condition_branches
     [[nodiscard]] std::vector<std::vector<std::string>> branch_thresholds(const condition_group& tree, const data_structures::game_data& data);
 
-    // per branch its thresholds outside the top in the order of the tree, each after the name of its group, empty when all are on the top
+    // per branch its thresholds outside the top in the order of the tree, empty when all are on the top
     [[nodiscard]] std::vector<std::string> branch_names(const condition_group& tree, const data_structures::game_data& data);
 } // user_data
 

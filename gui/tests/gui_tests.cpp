@@ -2363,25 +2363,60 @@ private Q_SLOTS:
         QVERIFY(focus != nullptr);
         QCOMPARE(focus->text(3), QString("2 of 3"));
         QCOMPARE(extra_row(list, "Guts")->text(3), QString("all"));
-        QCOMPARE(focus->childCount(), 3);
-        QCOMPARE(focus->child(0)->text(0), QString("Top only"));
+        // only the branches that reach the row, each with the extra skills first
+        QCOMPARE(focus->childCount(), 2);
+        QCOMPARE(focus->child(0)->text(0), QString("Focus"));
         QCOMPARE(focus->child(0)->data(2, Qt::DisplayRole), QVariant(510));
-        QCOMPARE(focus->child(1)->text(0), QString("B"));
-        QCOMPARE(focus->child(1)->text(2), QString::fromUtf8("–"));
-        QCOMPARE(focus->child(2)->data(2, Qt::DisplayRole), QVariant(505));
+        QCOMPARE(focus->child(1)->text(0), QString("Focus, C"));
+        QCOMPARE(focus->child(1)->data(2, Qt::DisplayRole), QVariant(505));
         list->sortByColumn(3, Qt::DescendingOrder);
         QCOMPARE(list->topLevelItem(0)->text(0), QString("Guts"));
         // the branches keep their order whatever the list sorts by and in which direction
         const auto branch_order = [list] {
-            const QTreeWidgetItem* row = extra_row(list, "Focus");
+            const QTreeWidgetItem* row = extra_row(list, "Guts");
             return QStringList({row->child(0)->text(0), row->child(1)->text(0), row->child(2)->text(0)});
         };
-        QCOMPARE(branch_order(), QStringList({"Top only", "B", "C"}));
+        QCOMPARE(branch_order(), QStringList({"Guts", "Guts, B", "Guts, C"}));
         list->sortByColumn(2, Qt::DescendingOrder);
-        QCOMPARE(branch_order(), QStringList({"Top only", "B", "C"}));
+        QCOMPARE(branch_order(), QStringList({"Guts", "Guts, B", "Guts, C"}));
         list->sortByColumn(3, Qt::AscendingOrder);
         QCOMPARE(list->topLevelItem(0)->text(0), QString("Focus"));
-        QCOMPARE(branch_order(), QStringList({"Top only", "B", "C"}));
+        QCOMPARE(branch_order(), QStringList({"Guts", "Guts, B", "Guts, C"}));
+    }
+
+    void extra_branch_rows_show_the_extra_skills_bold() {
+        extra_skills_page page;
+        page.resize(900, 400);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        page.show_running("Guts");
+        page.set_branch_names({"HHHH", "B"});
+        page.show_finished(user_data::extra_result({{{"HHHH", "HHHH"}, 250, {250, std::nullopt}}}, {}, true, true), 0.5);
+        auto* list = child<QTreeWidget>(page, "extra_list");
+        list->expandAll();
+        QTreeWidgetItem* row = list->topLevelItem(0)->child(0);
+        QCOMPARE(row->text(0), QString("HHHH, HHHH, HHHH"));
+        // the ink of the row when its first characters are bold
+        const auto ink = [list, row](const int bold_length) {
+            row->setData(0, Qt::UserRole + 3, bold_length);
+            const QImage image = list->viewport()->grab(list->visualItemRect(row)).toImage();
+            const int paper = qGray(image.pixel(0, 0));
+            qint64 sum = 0;
+            for (int y = 0; y < image.height(); y++) {
+                for (int x = 0; x < image.width(); x++) {
+                    sum += std::abs(qGray(image.pixel(x, y)) - paper);
+                }
+            }
+            return sum;
+        };
+        const int extra_length = row->data(0, Qt::UserRole + 3).toInt();
+        QCOMPARE(extra_length, 10);
+        const qint64 plain = ink(0);
+        const qint64 extra = ink(extra_length);
+        const qint64 whole = ink(static_cast<int>(row->text(0).size()));
+        // a rounded place of the text changes the ink a little too
+        const qint64 least = plain / 50;
+        QVERIFY2(plain > 0 && extra > plain + least && whole > extra + least, qPrintable(QString("%1 %2 %3").arg(plain).arg(extra).arg(whole)));
     }
 
     void extra_without_branches_hides_the_column() {

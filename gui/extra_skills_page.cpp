@@ -13,6 +13,7 @@
 #include <QVBoxLayout>
 #include <ranges>
 
+#include "branch_delegate.h"
 #include "card_colours.h"
 #include "empty_state.h"
 #include "extra_row.h"
@@ -60,6 +61,7 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent) {
     list->setHeaderLabels({"Skills", "+", "Defence", "Branches", "", ""});
     list->setRootIsDecorated(false);
     list->setAlternatingRowColors(true);
+    list->setItemDelegateForColumn(skills_column, new branch_delegate(list));
     list->setSortingEnabled(true);
     list->sortByColumn(skills_column, Qt::AscendingOrder);
     list->header()->setSectionResizeMode(skills_column, QHeaderView::Stretch);
@@ -153,16 +155,17 @@ void extra_skills_page::show_branches(QTreeWidgetItem* item) const {
     const auto reached = static_cast<int>(std::ranges::count_if(defences, [](const QVariant& defence) { return defence.isValid(); }));
     item->setText(branches_column, reached == defences.size() ? u"all"_s : u"%1 of %2"_s.arg(reached).arg(defences.size()));
     item->setData(branches_column, extra_row::SORT_ROLE, reached);
+    const QString extra = item->text(skills_column);
     for (const auto& [index, names] : std::views::enumerate(branches)) {
-        auto* branch = new extra_row(item);
-        branch->setText(skills_column, names.empty() ? u"Top only"_s : QString::fromStdString(names));
         const QVariant& defence = defences.at(index);
-        if (defence.isValid()) {
-            branch->setData(defence_column, Qt::DisplayRole, defence);
+        // the Branches cell tells how many do not reach the row
+        if (!defence.isValid()) {
+            continue;
         }
-        else {
-            branch->setText(defence_column, u"–"_s);
-        }
+        auto* branch = new extra_row(item);
+        branch->setText(skills_column, names.empty() ? extra : extra + ", " + QString::fromStdString(names));
+        branch->setData(skills_column, extra_row::BOLD_ROLE, static_cast<int>(extra.size()));
+        branch->setData(defence_column, Qt::DisplayRole, defence);
         branch->setTextAlignment(defence_column, Qt::AlignRight | Qt::AlignVCenter);
         branch->setData(skills_column, extra_row::BRANCH_ROLE, static_cast<int>(index));
     }

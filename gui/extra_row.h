@@ -13,6 +13,8 @@ public:
     static constexpr int SORT_ROLE = Qt::UserRole + 1;
     // the index of a branch row, branches keep this order in both directions
     static constexpr int BRANCH_ROLE = Qt::UserRole + 2;
+    // how many characters at the start of a branch row are bold
+    static constexpr int BOLD_ROLE = Qt::UserRole + 3;
 
     using QTreeWidgetItem::QTreeWidgetItem;
 

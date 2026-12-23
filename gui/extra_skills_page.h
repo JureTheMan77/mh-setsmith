@@ -45,7 +45,7 @@ private:
     bool first_round = true;
 
     void add_row(const user_data::extra_combination& combination);
-    // the Branches cell and a child per branch from the defences the row keeps
+    // the Branches cell and a child per branch that reaches the row, from the defences the row keeps
     void show_branches(QTreeWidgetItem* item) const;
     void show_empty();
 
@@ -61,7 +61,7 @@ public:
     // the condition of a first round as text, an empty list without branches
     void show_running(const std::string& condition);
 
-    // more than one name shows the Branches column and a child per branch under every row
+    // more than one name shows the Branches column and under every row a child per branch that reaches it
     void set_branch_names(const std::vector<std::string>& names);
 
     // a later round adds its rows to the list

@@ -486,6 +486,12 @@ void main_window::forget_extra() {
     show_extra_count();
 }
 
+void main_window::forget_extra_of_other(const user_data::search_conditions& conditions) {
+    if (session.has_extra_of_other(conditions)) {
+        forget_extra();
+    }
+}
+
 void main_window::tell_data_problem(const std::exception& failure, const notices::file_use use) {
     current_failed = false;
     data_notice->show_notice(notice_kind::error, notices::text_of(failure, notices::notice_subject::saved_data, use));
@@ -623,6 +629,7 @@ void main_window::start_search(const user_data::search_conditions& conditions) {
         const QScopedValueRollback quiet(filling_form, true);
         (void) form->set_conditions(conditions);
     }
+    forget_extra_of_other(conditions);
     session.begin_search(conditions);
     shown_game = game;
     shown_icons = icons;
@@ -852,6 +859,7 @@ void main_window::open_saved(const int id) {
         }
         shown_game = game;
         shown_icons = icons;
+        forget_extra_of_other(saved->get_conditions());
         session.show_opened(saved->get_conditions(), resolved.get_sets());
         results->show_sets(session.get_shown_sets(), saved->get_sets(), missing, shown_game, shown_icons, saved->get_conditions());
         results->set_state_text("");

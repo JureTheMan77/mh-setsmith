@@ -3465,6 +3465,63 @@ private Q_SLOTS:
     }
 
     // the rows were found on the old game data, the window forgets them with its book
+    // the rows belong to one condition, another search leaves nothing of them
+    void another_search_clears_the_extra_rows() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        auto* list = child<QTreeWidget>(window, "extra_list");
+        auto* next_all = child<QPushButton>(window, "extra_next_all");
+        const auto* tabs = child<QTabWidget>(window, "right_tabs");
+        const int tab = tabs->indexOf(child<QWidget>(window, "extra_skills_page"));
+        const user_data::search_conditions first = few_pieces_attack();
+        window.start_extra(first);
+        wait_for_extra(window);
+        const int rows = list->topLevelItemCount();
+        QVERIFY(rows > 0);
+        const auto search = [&](const user_data::condition_group& condition, const std::uint32_t max_solutions) {
+            window.start_search(user_data::search_conditions(condition, first.is_blademaster(), first.is_male(), first.get_weapon_decoration_slots(), first.get_weapon_name(),
+                                                             first.get_excluded(), first.get_max_negative_thresholds(), max_solutions));
+            QTRY_VERIFY_WITH_TIMEOUT(child<search_form>(window, "search_form")->isEnabled(), 60000);
+        };
+        // the same condition keeps them, the number of shown sets changes nothing about the extra skills
+        search(first.get_condition(), first.get_max_solutions() + 1);
+        QCOMPARE(list->topLevelItemCount(), rows);
+        QVERIFY(next_all->isEnabled());
+        search(user_data::condition_group::all_of({"Attack Up (Small)"}), first.get_max_solutions());
+        QCOMPARE(list->topLevelItemCount(), 0);
+        QVERIFY(!next_all->isEnabled());
+        QVERIFY(label_text(window, "extra_for").isEmpty());
+        QCOMPARE(tabs->tabText(tab), QString("Extra Skills"));
+    }
+
+    void opened_search_clears_the_extra_rows() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        (void) user_data::saved_searches::open(files.get_user_data()).save("2026-11-28T10:00:00Z", "Same", few_pieces_attack(), {});
+        (void) user_data::saved_searches::open(files.get_user_data()).save("2026-11-28T11:00:00Z", "Other", attack_search(), {});
+        main_window window(files, settings);
+        window.show();
+        const auto open = [&window](const int row) {
+            click_open(window, row);
+            if (auto* question = window.findChild<QMessageBox*>(); question != nullptr && question->isVisible()) {
+                open_button_of(*question)->click();
+            }
+        };
+        auto* list = child<QTreeWidget>(window, "extra_list");
+        window.start_extra(few_pieces_attack());
+        wait_for_extra(window);
+        const int rows = list->topLevelItemCount();
+        QVERIFY(rows > 0);
+        // the newest is the first row
+        open(1);
+        QCOMPARE(list->topLevelItemCount(), rows);
+        open(0);
+        QCOMPARE(list->topLevelItemCount(), 0);
+        QVERIFY(label_text(window, "extra_for").isEmpty());
+    }
+
     void new_game_data_clears_the_extra_rows() {
         const QString iso = qEnvironmentVariable("SETSMITH_ISO");
         QTemporaryDir directory;

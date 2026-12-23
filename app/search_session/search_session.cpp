@@ -127,6 +127,16 @@ namespace user_data {
         extra_conditions.reset();
     }
 
+    bool search_session::has_extra_of_other(const search_conditions& conditions) const {
+        if (!extra_conditions.has_value()) {
+            return false;
+        }
+        const search_conditions same_number(conditions.get_condition(), conditions.is_blademaster(), conditions.is_male(), conditions.get_weapon_decoration_slots(),
+                                            conditions.get_weapon_name(), conditions.get_excluded(), conditions.get_max_negative_thresholds(),
+                                            extra_conditions->get_max_solutions());
+        return same_number != extra_conditions.value();
+    }
+
     bool search_session::tell_branches(const std::size_t count) {
         if (count == 0 || count == told_branches) {
             return false;

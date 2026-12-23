@@ -79,6 +79,9 @@ namespace user_data {
 
         void forget_extra();
 
+        // the extra skills are of other conditions than these, the number of solutions changes nothing about them
+        [[nodiscard]] bool has_extra_of_other(const search_conditions& conditions) const;
+
         // true once per new count above 0 in a run
         [[nodiscard]] bool tell_branches(std::size_t count);
 

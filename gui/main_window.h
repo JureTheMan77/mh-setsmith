@@ -174,6 +174,8 @@ private:
 
     // rows found on other game data are not shown, nor extended
     void forget_extra();
+    // the Extra Skills tab holds only rows of the current search
+    void forget_extra_of_other(const user_data::search_conditions& conditions);
     void save_search();
     // every shown set that could be built, in order
     void for_each_shown(std::function_ref<void(const data_structures::armor_set&)> use) const;

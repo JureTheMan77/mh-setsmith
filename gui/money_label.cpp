@@ -76,10 +76,15 @@ void money_label::finish(const bool keep) {
     box = nullptr;
     closed->removeEventFilter(this);
     const int amount = closed->value();
+    // Enter and Escape leave the focus in the box, else something else has it and keeps it
+    const bool by_key = closed->hasFocus();
     closed->hide();
     closed->deleteLater();
-    setFocus();
-    if (keep && amount != money.value_or(-1)) {
+    if (by_key) {
+        setFocus();
+    }
+    // a box over unknown money shows 0, only Enter makes that the money
+    if (keep && amount != money.value_or(by_key ? -1 : 0)) {
         Q_EMIT money_changed(amount);
     }
 }

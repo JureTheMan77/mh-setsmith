@@ -1,6 +1,6 @@
 #include "search_card.h"
 
-#include <algorithm>
+#include <array>
 #include <utility>
 
 #include <QIcon>
@@ -126,9 +126,7 @@ QWidget* search_card::build_body(const user_data::search_summary& summary) {
     auto* name_row = new QHBoxLayout;
     auto* name = new QLineEdit(part);
     name->setObjectName("search_name");
-    // a longer name from before the limit stays whole
-    name->setMaxLength(std::max(NAME_LENGTH, static_cast<int>(name_text.size())));
-    name->setText(name_text);
+    show_whole_name(name, name_text);
     name_row->addWidget(name, 1);
     auto* remove = new QPushButton("Delete", part);
     remove->setObjectName("search_delete");
@@ -151,7 +149,7 @@ QWidget* search_card::build_body(const user_data::search_summary& summary) {
             }
             title->setText(name_text);
         }
-        name->setText(name_text);
+        show_whole_name(name, name_text);
     });
     connect(remove, &QPushButton::clicked, this, [this] { (void) searches->remove(id); });
     return part;

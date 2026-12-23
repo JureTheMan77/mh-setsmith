@@ -399,7 +399,7 @@ void main_window::show_state(const bool reload) {
         }
         pages->setCurrentWidget(welcome_page);
         // no search is shown, the window has its plain name
-        save_name->clear();
+        show_whole_name(save_name, {});
         game.reset();
         icons = game_icons::none();
         owned->set_game(nullptr, icons);
@@ -528,7 +528,7 @@ void main_window::fill_current(const user_data::form_choices& choices) {
     session.forget_shown();
     result_summary->clear();
     right_tabs->setTabText(right_tabs->indexOf(results), "Sets");
-    save_name->clear();
+    show_whole_name(save_name, {});
     results->show_search_again();
 }
 
@@ -628,7 +628,7 @@ void main_window::start_search(const user_data::search_conditions& conditions) {
     shown_icons = icons;
     run_notice->clear();
     save_current(conditions);
-    save_name->setText(QString::fromStdString(conditions.suggested_name()));
+    show_whole_name(save_name, QString::fromStdString(conditions.suggested_name()));
     save_name->setCursorPosition(0);
     progress->setRange(0, 0);
     progress->show();
@@ -863,7 +863,7 @@ void main_window::open_saved(const int id) {
             results->show_no_sets(shown_limits());
         }
         result_summary->setText(u"%1 sets · saved %2"_s.arg(session.get_shown_sets().size()).arg(local_time(saved->get_saved_at())));
-        save_name->setText(QString::fromStdString(saved->get_name()));
+        show_whole_name(save_name, QString::fromStdString(saved->get_name()));
         save_name->setCursorPosition(0);
         // the opened search becomes the current one
         save_current(highest_thresholds(saved->get_conditions(), game->get_data()));

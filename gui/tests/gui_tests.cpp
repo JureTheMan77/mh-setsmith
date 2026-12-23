@@ -85,7 +85,6 @@ private Q_SLOTS:
         QVERIFY(empty == std::vector<diagram_place>({{kind::group, {}, 0, 0, 0}, {kind::group, {0}, 0, 1, 0}, {kind::add_group, {}, 0, 1, 1}}));
     }
 
-    // a dotted line under the count says it can be changed, the rest reads as plain text
     // the money is green when it pays for the set, red when it does not, without a tone when it pays only the known part of the price
     void money_tone_compares_with_the_cost() {
         QCOMPARE(money_tone(1000, 1000, false), QString("good"));
@@ -94,6 +93,7 @@ private Q_SLOTS:
         QCOMPARE(money_tone(999, 1000, true), QString("bad"));
     }
 
+    // a dotted line under the count says it can be changed, the rest reads as plain text
     void have_label_marks_only_the_count() {
         for (const auto& [prefix, text] : {std::pair<QString, QString>("Firestone ", "Firestone 12/18"), {"", "12/18"}}) {
             have_label count(text, prefix, 12, 18, 0);

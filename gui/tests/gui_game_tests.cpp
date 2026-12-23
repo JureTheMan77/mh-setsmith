@@ -7,6 +7,7 @@
 
 #include "test_support.h"
 
+#include "goal_name_row.h"
 #include "search_logic/console_listener.h"
 #include "search_logic/result_text.h"
 #include "search_logic/search_rules.h"
@@ -42,6 +43,11 @@ namespace {
     qsizetype pieces_for(const search_logic::hunter_sex sex) {
         return std::ranges::count_if(reference()->game->get_data().get_armor_pieces(),
                                      [sex](const data_structures::armor_piece_record& record) { return search_logic::fits_sex(record, sex); });
+    }
+
+    // five long skills, whose suggested name is longer than a typed name may be
+    user_data::search_conditions long_search() {
+        return {{"Abnormal Sts Atk Up", "Art of Unsheathing", "Attack Up (Large)", "Backpacking Expert", "Carving Celebrity"}, true, true, 0, "", data_structures::exclusions(), 1000, 100};
     }
 }
 
@@ -1007,8 +1013,8 @@ private Q_SLOTS:
         const auto* section = child<cost_section>(*card, "cost_section");
         QVERIFY(section->get_cost().has_value());
         const auto total = static_cast<int>(section->get_cost()->get_total_price());
-        // as much as the set costs pays for it, one zenny less does not
-        for (const auto& [held, tone] : {std::pair(total, "good"), std::pair(total - 1, "bad")}) {
+        // as much as the set costs pays for it, one zenny less does not, 0 is money too
+        for (const auto& [held, tone] : {std::pair(total, "good"), std::pair(total - 1, "bad"), std::pair(0, "bad")}) {
             QVERIFY(owned.write([held](user_data::owned_records& store) { store.set_money(held); }));
             settle();
             const auto* label = child<QLabel>(*card, "hunter_money");
@@ -1016,6 +1022,31 @@ private Q_SLOTS:
             QCOMPARE(label->property("tone").toString(), QString(tone));
             QVERIFY2(card->cost_text().contains("· Money " + money(static_cast<qulonglong>(held))), qPrintable(card->cost_text()));
         }
+    }
+
+    // money that pays only the known part of the price has no tone
+    void card_with_an_unknown_price_has_no_good_money() {
+        const user_data::loaded_game& game = *reference()->game;
+        const data_structures::armor_costs& costs = game.get_armor_costs(false);
+        const auto& records = game.get_data().get_armor_pieces();
+        const auto head = std::ranges::find_if(records, [&costs](const data_structures::armor_piece_record& record) {
+            const data_structures::armor_piece& piece = *record.get_piece();
+            return piece.get_type() == data_structures::armor_piece_type::HELMET && record.is_male() && record.is_blademaster() && costs.knows(piece.get_id()) &&
+                costs.ways_to_get(piece.get_id()).empty();
+        });
+        QVERIFY(head != records.end());
+        const std::optional<data_structures::armor_set> set = sketch_set(head->get_piece()->get_name());
+        QVERIFY(set.has_value());
+        QTemporaryDir directory;
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        QVERIFY(owned.write([](user_data::owned_records& store) { store.set_money(9999999); }));
+        exclusion_list exclusions;
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
+        card->toggle();
+        settle();
+        QVERIFY2(card->cost_text().contains(" + ?"), qPrintable(card->cost_text()));
+        QCOMPARE(child<QLabel>(*card, "hunter_money")->property("tone").toString(), QString());
     }
 
     // the box covers its count, not the text of the next item
@@ -4198,6 +4229,37 @@ private Q_SLOTS:
         QCOMPARE(user_data::owned_records::open(file).load_owned().get_money(), std::optional<int>(5000));
     }
 
+    // unknown money stays unknown when the box only loses the focus, Enter writes the 0 it shows
+    void left_money_box_keeps_unknown_money() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        owned_page page;
+        open_owned_page(page, directory);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        auto* label = child<QLabel>(page, "owned_money");
+        auto* path = child<QLineEdit>(page, "save_path");
+        QTest::mouseClick(label, Qt::LeftButton);
+        path->setFocus();
+        settle();
+        QVERIFY(page.findChild<QSpinBox*>("money_box") == nullptr);
+        QCOMPARE(label->text(), QString("—"));
+        QCOMPARE(user_data::owned_records::open(file).load_owned().get_money(), std::optional<int>());
+        // what was clicked keeps the focus
+        QVERIFY(path->hasFocus());
+        QTest::mouseClick(label, Qt::LeftButton);
+        QTest::keyClicks(child<QSpinBox>(page, "money_box"), "50");
+        path->setFocus();
+        settle();
+        QCOMPARE(user_data::owned_records::open(file).load_owned().get_money(), std::optional<int>(50));
+        child<QPushButton>(page, "owned_reset")->click();
+        QCOMPARE(label->text(), QString("—"));
+        QTest::mouseClick(label, Qt::LeftButton);
+        QTest::keyClick(child<QSpinBox>(page, "money_box"), Qt::Key_Return);
+        settle();
+        QCOMPARE(user_data::owned_records::open(file).load_owned().get_money(), std::optional<int>(0));
+    }
+
     // typed money keeps the sex and the save of the last reading
     void typed_money_keeps_the_save() {
         const QTemporaryDir save_directory;
@@ -4668,7 +4730,6 @@ private Q_SLOTS:
         QVERIFY(!save_name(card)->isVisibleTo(&card));
     }
 
-    // the name beside Save Set, empty or blank it is the one the field suggests
     // every field for the name of a saved set or search holds 64 characters
     void name_fields_hold_64() {
         QTemporaryDir directory;
@@ -4721,6 +4782,60 @@ private Q_SLOTS:
         QCOMPARE(QString::fromStdString(searches.get().front().get_name()), long_name);
     }
 
+    // the window shows a longer name it fills in whole: of an opened saved search and the suggested one of a search, a short one holds 64 again
+    void window_fills_long_names_whole() {
+        const QString long_name = QString(70, u'x');
+        const QString suggested = QString::fromStdString(long_search().suggested_name());
+        QVERIFY(suggested.size() > 64);
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        (void) user_data::saved_searches::open(files.get_user_data()).save("2026-11-28T10:00:00Z", long_name.toStdString(), attack_search(), {});
+        main_window window(files, settings);
+        window.show();
+        auto* name = child<QLineEdit>(window, "save_name");
+        click_open(window, 0);
+        QCOMPARE(name->text(), long_name);
+        window.start_search(long_search());
+        QCOMPARE(name->text(), suggested);
+        child<QPushButton>(window, "stop_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "stop_button")->isHidden(), 300000);
+        window.start_search(attack_search());
+        QCOMPARE(name->maxLength(), 64);
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "stop_button")->isHidden(), 300000);
+    }
+
+    // an emptied name takes a longer suggested one whole, and Enter again keeps it
+    void emptied_name_keeps_a_long_suggestion() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        (void) user_data::saved_searches::open(file).save("2026-11-28T10:00:00Z", "Farm", long_search(), {});
+        saved_search_state searches;
+        searches.set_file(file);
+        search_card card(searches.get().front(), &searches);
+        card.toggle();
+        auto* search_name = child<QLineEdit>(card, "search_name");
+        const std::string suggested = long_search().suggested_name();
+        search_name->clear();
+        Q_EMIT search_name->editingFinished();
+        QCOMPARE(searches.get().front().get_name(), suggested);
+        QCOMPARE(search_name->text(), QString::fromStdString(suggested));
+        Q_EMIT search_name->editingFinished();
+        QCOMPARE(searches.get().front().get_name(), suggested);
+        const std::string fallback(70, 'y');
+        goal_state goals;
+        const user_data::resolved_goal goal = sketch_goal(directory, goals);
+        goal_name_row row(goal.get_goal().get_id(), "Sketch goal", fallback, &goals, nullptr);
+        auto* set_name = child<QLineEdit>(row, "goal_name");
+        set_name->clear();
+        Q_EMIT set_name->editingFinished();
+        QCOMPARE(goals.get().front().get_name(), fallback);
+        QCOMPARE(set_name->text(), QString::fromStdString(fallback));
+        Q_EMIT set_name->editingFinished();
+        QCOMPARE(goals.get().front().get_name(), fallback);
+    }
+
+    // the name beside Save Set, empty or blank it is the one the field suggests
     void save_set_takes_the_typed_name() {
         QTemporaryDir directory;
         goal_state goals;

@@ -88,7 +88,7 @@ It builds the program from the last commit, together with Qt and SQLite from the
 Two more scripts check the finished files:
 
 - `packaging/check-appimage.sh` starts the AppImage on Ubuntu 22.04 and Debian 12, under X11 and Wayland, and on a desktop that turns from dark to light and back.
-- `packaging/test-windows.sh <folder for Windows> <ISO>` runs the tests and the window in Windows 11 in a container ([dockur/windows](https://github.com/dockur/windows)). It needs KVM and about 30 GB of free space in the folder, and the first run downloads Windows from Microsoft. The license for that Windows is up to you.
+- `packaging/test-windows.sh <folder for Windows> <ISO>` runs the tests and the window in Windows 11 in a container ([dockur/windows](https://github.com/dockur/windows)). It needs KVM and about 30 GB of free space in the folder, and the first run downloads Windows from Microsoft. The license for that Windows is up to you. It gets half of the processor threads, `SETSMITH_WINDOWS_CORES=<number>` sets another number.
 
 ## License
 

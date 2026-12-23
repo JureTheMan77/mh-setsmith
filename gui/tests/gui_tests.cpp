@@ -2484,27 +2484,52 @@ private Q_SLOTS:
         QTRY_VERIFY(!run.is_running());
     }
 
-    // the buttons do not search the book, a round with nothing left says so
-    void extra_round_buttons_need_only_a_finished_first_round() {
+    // +1 waits for the first round, and a row whose combinations are all known has none
+    void extra_round_buttons_follow_the_book() {
         extra_skills_page page;
         page.show_running({"Attack Up (Large)"});
-        page.show_finished(user_data::extra_result({{{"Focus"}, 250, {}}}, {}, true, true), 0.5);
+        page.show_finished(user_data::extra_result({{{"Focus"}, 250, {}}, {{"Guts"}, 240, {}}, {{"Sharpness +1"}, 230, {}}}, {}, true, true), 0.5);
         auto* list = child<QTreeWidget>(page, "extra_list");
         auto* all = child<QPushButton>(page, "extra_next_all");
-        user_data::combination_book book({{3, 30, "Focus", 10}});
+        const QString none = "No new combinations";
+        const QString again = "Run Find Extra Skills again on this row";
+        const auto enabled = [&] {
+            return QList<bool>({next_button(list, 0)->isEnabled(), next_button(list, 1)->isEnabled(), next_button(list, 2)->isEnabled(), all->isEnabled()});
+        };
+        user_data::combination_book book({{3, 30, "Focus", 10}, {4, 40, "Guts", 10}, {5, 50, "Sharpness +1", 10}});
         book.record({"Focus"}, true);
+        book.record({"Guts"}, true);
+        book.record({"Sharpness +1"}, true);
         page.update_round_buttons(&book, true);
-        QVERIFY(!next_button(list, 0)->isEnabled());
-        QVERIFY(!all->isEnabled());
+        QCOMPARE(enabled(), QList<bool>({false, false, false, false}));
         book.finish_first_round();
-        QVERIFY(book.next_round({"Focus"}).empty());
         page.update_round_buttons(&book, true);
-        QVERIFY(next_button(list, 0)->isEnabled());
-        QVERIFY(all->isEnabled());
+        QCOMPARE(enabled(), QList<bool>({true, true, true, true}));
         page.update_round_buttons(&book, false);
-        QVERIFY(!next_button(list, 0)->isEnabled());
-        page.show_nothing_left();
-        QCOMPARE(child<QLabel>(page, "extra_state")->text(), QString("No new combinations"));
+        QCOMPARE(enabled(), QList<bool>({false, false, false, false}));
+        QCOMPARE(next_button(list, 0)->toolTip(), again);
+        // +1 of Focus
+        book.record({"Focus", "Guts"}, true);
+        book.record({"Focus", "Sharpness +1"}, false);
+        page.update_round_buttons(&book, true);
+        QCOMPARE(enabled(), QList<bool>({false, true, true, true}));
+        QCOMPARE(next_button(list, 0)->toolTip(), none);
+        QCOMPARE(next_button(list, 1)->toolTip(), again);
+        book.record({"Guts", "Sharpness +1"}, false);
+        page.update_round_buttons(&book, true);
+        QCOMPARE(enabled(), QList<bool>({false, false, false, false}));
+        QCOMPARE(all->toolTip(), none);
+        // the rows of a new list start again
+        page.show_running({"Attack Up (Large)"});
+        page.show_finished(user_data::extra_result({{{"Focus"}, 250, {}}, {{"Guts"}, 240, {}}, {{"Sharpness +1"}, 230, {}}}, {}, true, true), 0.5);
+        user_data::combination_book other({{3, 30, "Focus", 10}, {4, 40, "Guts", 10}});
+        other.record({"Focus"}, true);
+        other.record({"Guts"}, true);
+        other.finish_first_round();
+        page.update_round_buttons(&other, true);
+        QCOMPARE(next_button(list, 0)->isEnabled(), true);
+        QCOMPARE(all->isEnabled(), true);
+        QCOMPARE(all->toolTip(), QString("Run Find Extra Skills again on every row"));
     }
 
     void extra_add_adds_the_whole_combination() {

@@ -49,7 +49,7 @@ namespace user_data {
         return found == candidates.end() ? -1 : found->get_skill_id();
     }
 
-    std::vector<std::vector<std::string>> combination_book::next_round(const std::vector<std::string>& combination) const {
+    void combination_book::visit_next_round(const std::vector<std::string>& combination, const std::function<bool(std::vector<std::string>)>& visit) const {
         const std::vector<std::string> key = canonical(combination);
         std::set<int> skills;
         for (const std::string& name : key) {
@@ -70,7 +70,6 @@ namespace user_data {
             }
             return false;
         };
-        std::vector<std::vector<std::string>> out;
         for (const data_structures::skill_threshold& candidate : candidates) {
             const std::string& name = candidate.get_name();
             if (!reachable({name}) || std::ranges::contains(key, name) || skills.contains(candidate.get_skill_id())) {
@@ -79,11 +78,32 @@ namespace user_data {
             std::vector<std::string> next = key;
             next.push_back(name);
             next = canonical(std::move(next));
-            if (!known.contains(next) && !has_unreachable_part(name)) {
-                out.push_back(std::move(next));
+            if (!known.contains(next) && !has_unreachable_part(name) && !visit(std::move(next))) {
+                return;
             }
         }
+    }
+
+    std::vector<std::vector<std::string>> combination_book::next_round(const std::vector<std::string>& combination) const {
+        std::vector<std::vector<std::string>> out;
+        visit_next_round(combination, [&out](std::vector<std::string> next) {
+            out.push_back(std::move(next));
+            return true;
+        });
         return out;
+    }
+
+    bool combination_book::has_next_round(const std::vector<std::string>& combination) const {
+        bool found = false;
+        visit_next_round(combination, [&found](const std::vector<std::string>&) {
+            found = true;
+            return false;
+        });
+        return found;
+    }
+
+    bool combination_book::has_round_of_size(const std::size_t size) const {
+        return std::ranges::any_of(known, [&](const auto& entry) { return entry.second && entry.first.size() == size && has_next_round(entry.first); });
     }
 
     std::vector<std::vector<std::string>> combination_book::next_round_of_size(const std::size_t size) const {
@@ -103,16 +123,19 @@ namespace user_data {
     }
 
     std::size_t combination_book::size_for_all() const {
-        if (for_all_size.has_value() && !next_round_of_size(for_all_size.value()).empty()) {
+        if (for_all_size.has_value() && has_round_of_size(for_all_size.value())) {
             return for_all_size.value();
         }
-        std::size_t largest = 0;
+        std::size_t size = 0;
         for (const auto& [combination, has_set] : known) {
             if (has_set) {
-                largest = std::max(largest, combination.size());
+                size = std::max(size, combination.size());
             }
         }
-        return largest;
+        while (size > 0 && !has_round_of_size(size)) {
+            size--;
+        }
+        return size;
     }
 
     std::vector<std::vector<std::string>> combination_book::next_round_for_all() const {

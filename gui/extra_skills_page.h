@@ -78,13 +78,10 @@ public:
     // the rows found until the failure stay, the window tells why in its notice
     void show_failed(const std::vector<user_data::extra_combination>& found);
 
-    // +1 found every combination of its round searched already
-    void show_nothing_left();
-
     // a disabled list shows that a click adds nothing
     void set_list_enabled(bool enabled);
 
-    // +1 of a row and +1 for all only while idle and after a finished first round
+    // +1 of a row and +1 for all only while idle, after a finished first round and with a combination left to search
     void update_round_buttons(const user_data::combination_book* book, bool idle);
 
     // the rows, nothing before the first run

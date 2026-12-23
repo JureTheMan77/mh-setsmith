@@ -24,6 +24,10 @@ using namespace Qt::Literals::StringLiterals;
 namespace {
     enum column : int { skills_column = 0, count_column, defence_column, branches_column, next_column, add_column };
 
+    // the tooltips of the round buttons
+    constexpr const char* ALL_ROWS = "Run Find Extra Skills again on every row";
+    constexpr const char* NOTHING_LEFT = "No new combinations";
+
     QStringList to_list(const std::vector<std::string>& names) {
         QStringList out;
         for (const std::string& name : names) {
@@ -48,7 +52,7 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent) {
     state->setObjectName("extra_state");
     next_all = new QPushButton("+1 for All Rows (Slow)", this);
     next_all->setObjectName("extra_next_all");
-    next_all->setToolTip("Run Find Extra Skills again on every row");
+    next_all->setToolTip(ALL_ROWS);
     next_all->setEnabled(false);
     list = new QTreeWidget(this);
     list->setObjectName("extra_list");
@@ -235,23 +239,32 @@ void extra_skills_page::show_failed(const std::vector<user_data::extra_combinati
     state->setText("Failed");
 }
 
-void extra_skills_page::show_nothing_left() {
-    state->setText("No new combinations");
-}
-
 void extra_skills_page::set_list_enabled(const bool enabled) {
     list->setEnabled(enabled);
 }
 
 void extra_skills_page::update_round_buttons(const user_data::combination_book* book, const bool idle) {
-    // no search of the book per row, too slow after a round of pairs
     const bool can_extend = idle && book != nullptr && book->can_extend();
+    bool any = false;
     for (int row = 0; row < list->topLevelItemCount(); row++) {
-        if (auto* next = qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(row), next_column))) {
-            next->setEnabled(can_extend);
+        QTreeWidgetItem* item = list->topLevelItem(row);
+        auto* next = qobject_cast<QPushButton*>(list->itemWidget(item, next_column));
+        if (next == nullptr) {
+            continue;
         }
+        // a row with nothing left stays so, the book is not asked about it again
+        bool left = !item->data(next_column, Qt::UserRole).toBool();
+        if (can_extend && left && !book->has_next_round(combination_of(item))) {
+            left = false;
+            item->setData(next_column, Qt::UserRole, true);
+            next->setToolTip(NOTHING_LEFT);
+        }
+        next->setEnabled(can_extend && left);
+        any = any || left;
     }
-    next_all->setEnabled(can_extend);
+    next_all->setEnabled(can_extend && any);
+    // every reachable combination is a row
+    next_all->setToolTip(can_extend && !any ? NOTHING_LEFT : ALL_ROWS);
 }
 
 std::optional<std::size_t> extra_skills_page::found_count() const {

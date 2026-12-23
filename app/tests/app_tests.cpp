@@ -1442,14 +1442,39 @@ namespace {
         CHECK(book.next_round({"A1", "B"}).empty());
     }
 
-    // +1 of one row leaves the button for all with the rows of the largest size
+    // the short answer is the long one without its list, whatever is known
+    void book_tells_whether_a_round_is_left() {
+        user_data::combination_book book = made_up_book();
+        book.finish_first_round();
+        const auto agrees = [&book] {
+            for (const std::vector<std::string>& row : combinations({{"A1"}, {"B"}, {"C"}, {"A1", "B"}, {"A1", "C"}, {"B", "C"}, {"A1", "B", "C"}})) {
+                CHECK(book.has_next_round(row) == !book.next_round(row).empty());
+            }
+        };
+        agrees();
+        CHECK(book.has_next_round({"B"}));
+        book.record({"C", "B"}, false);
+        agrees();
+        CHECK(book.has_next_round({"B"}));
+        book.record({"A1", "B"}, true);
+        agrees();
+        // A1 with C is left, the triple has the unreachable pair
+        CHECK(!book.has_next_round({"B"}) && book.has_next_round({"A1"}) && !book.has_next_round({"A1", "B"}));
+        book.record({"A1", "C"}, true);
+        agrees();
+        CHECK(!book.has_next_round({"A1"}));
+    }
+
+    // +1 of one row leaves the button for all with the largest size that has something left
     void book_for_all_follows_a_row_round() {
         user_data::combination_book book = made_up_book();
         book.finish_first_round();
         book.record({"A1", "B"}, true);
         book.record({"A1", "C"}, false);
-        CHECK(book.next_round_for_all().empty());
+        CHECK(book.next_round_for_all() == combinations({{"B", "C"}}));
         book.remember_round_for_all();
+        CHECK(book.next_round_for_all() == combinations({{"B", "C"}}));
+        book.record({"B", "C"}, true);
         CHECK(book.next_round_for_all().empty());
     }
 
@@ -3705,6 +3730,7 @@ int main(const int argc, char** argv) {
     RUN(book_needs_a_finished_first_round);
     RUN(book_pairs_only_reachable_singles_of_other_skills);
     RUN(book_skips_what_is_known);
+    RUN(book_tells_whether_a_round_is_left);
     RUN(book_for_all_uses_the_largest_and_no_twins);
     RUN(book_for_all_finishes_a_stopped_round);
     RUN(book_for_all_follows_a_row_round);

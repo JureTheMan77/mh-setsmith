@@ -720,10 +720,6 @@ void main_window::start_next_round(std::vector<std::vector<std::string>> candida
     if (!session.can_extend(game != nullptr)) {
         return;
     }
-    if (candidates.empty()) {
-        extra_page->show_nothing_left();
-        return;
-    }
     session.begin_next_round();
     run_notice->clear();
     extra_page->begin_round();

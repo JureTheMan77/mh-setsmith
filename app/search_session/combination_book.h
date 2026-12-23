@@ -6,6 +6,7 @@
 #define MHFU_APP_COMBINATION_BOOK_H
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -34,6 +35,9 @@ namespace user_data {
         [[nodiscard]] bool unreachable(const std::vector<std::string>& combination) const;
         // the skill of a candidate, -1 for a name that is no candidate
         [[nodiscard]] int skill_of(const std::string& name) const;
+        // every combination of next_round in the order of the candidates, until visit gives false
+        void visit_next_round(const std::vector<std::string>& combination, const std::function<bool(std::vector<std::string>)>& visit) const;
+        [[nodiscard]] bool has_round_of_size(std::size_t size) const;
         // next_round of every reachable combination of this size, without repeats
         [[nodiscard]] std::vector<std::vector<std::string>> next_round_of_size(std::size_t size) const;
         // the size next_round_for_all extends
@@ -52,7 +56,10 @@ namespace user_data {
         // the combination with one more reachable single of another skill, not searched and without an unreachable part, canonical
         [[nodiscard]] std::vector<std::vector<std::string>> next_round(const std::vector<std::string>& combination) const;
 
-        // next_round of every reachable combination of the largest size, or of the size of a stopped round for all while it has combinations left
+        // whether next_round has any, without the rest of them; once it has none it never has again, the book only grows
+        [[nodiscard]] bool has_next_round(const std::vector<std::string>& combination) const;
+
+        // next_round of every reachable combination of the largest size that has any, or of the size of a stopped round for all while it has combinations left
         [[nodiscard]] std::vector<std::vector<std::string>> next_round_for_all() const;
 
         // a round for all begins with the combinations next_round_for_all gives

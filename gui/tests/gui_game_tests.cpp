@@ -2897,8 +2897,12 @@ private Q_SLOTS:
         qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(0), 5))->click();
         const user_data::search_conditions chosen = form->conditions();
         QCOMPARE(chosen.wanted_thresholds(), std::vector<std::string>({"Attack Up (Large)", first.toStdString()}));
+        const QString extended = list->topLevelItem(1)->text(0);
         next_button(list, 1)->click();
         wait_for_extra(window);
+        // every pair of the row is known now, the other rows still have some
+        QVERIFY(!next_button(list, list->indexOfTopLevelItem(extra_row(list, extended)))->isEnabled());
+        QVERIFY(next_button(list, list->indexOfTopLevelItem(extra_row(list, first)))->isEnabled());
         QVERIFY(form->conditions() == chosen);
         QCOMPARE(child<QLabel>(window, "extra_for")->text(), QString("For: Attack Up (Large)"));
         QVERIFY(list->topLevelItemCount() > singles);

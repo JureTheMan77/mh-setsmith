@@ -3872,13 +3872,13 @@ private Q_SLOTS:
             QTest::qWait(100);
             QCOMPARE(list->visualItemRect(second).top(), top);
         }
-        // with room for both cards the row clicked last does not move at all
+        // the row clicked last moves only as far as its card needs, with room for both cards not at all; a screen may cut the window
         window.resize(1400, 1900);
         QTreeWidgetItem* third = list->topLevelItem(2);
         QTreeWidgetItem* fourth = list->topLevelItem(3);
         first->setExpanded(false);
         second->setExpanded(false);
-        QTRY_VERIFY(list->viewport()->height() > 1500);
+        QTRY_VERIFY(list->viewport()->height() > 800);
         // the list settles between the steps of a player
         QTest::qWait(100);
         list->verticalScrollBar()->setValue(0);
@@ -3888,7 +3888,8 @@ private Q_SLOTS:
         click(fourth);
         QTRY_VERIFY_WITH_TIMEOUT(has_card(third) && has_card(fourth), 60000);
         QTRY_VERIFY(in_view(fourth));
-        QCOMPARE(list->visualItemRect(fourth).top(), place);
+        const int card_end = list->visualItemRect(fourth->child(0)).bottom() + 1 - list->visualItemRect(fourth).top();
+        QCOMPARE(list->visualItemRect(fourth).top(), std::min(place, std::max(0, list->viewport()->height() - card_end)));
     }
 
     // two groups of three make 9 branches, a list of them instead of a wall of buttons

@@ -6386,6 +6386,58 @@ private Q_SLOTS:
         QVERIFY(!reason->findChild<QTextEdit*>("reason_details")->toPlainText().isEmpty());
     }
 
+    // the leave out button stands between the icon and the name, the names of the pieces and of the weapon in one line
+    void leave_out_stands_left_of_the_name() {
+        owned_state owned;
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        found_card card(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, nullptr);
+        card.resize(980, 900);
+        card.show();
+        card.toggle();
+        QVERIFY(QTest::qWaitForWindowExposed(&card));
+        const auto label = [&card](const std::string& text) {
+            for (QLabel* found : card.findChildren<QLabel*>()) {
+                if (found->isVisible() && found->text() == QString::fromStdString(text)) {
+                    return QRect(found->mapTo(&card, QPoint()), found->size());
+                }
+            }
+            return QRect();
+        };
+        const QList<QToolButton*> buttons = card.findChildren<QToolButton*>("leave_out_piece");
+        QCOMPARE(buttons.size(), 5);
+        const QRect weapon = label("Knockout Dragonsword");
+        QVERIFY(weapon.isValid());
+        for (const auto& [index, piece] : std::views::enumerate(card_parts::pieces_of(*set))) {
+            const QRect name = label(piece->get_name());
+            const QRect button(buttons.at(index)->mapTo(&card, QPoint()), buttons.at(index)->size());
+            QVERIFY(name.isValid());
+            QVERIFY(button.right() < name.left() && name.left() - button.right() < 20);
+            QVERIFY(button.top() < name.center().y() && button.bottom() > name.center().y());
+            QCOMPARE(name.left(), weapon.left());
+        }
+        // a card without the buttons leaves no room for them
+        set_body plain(card_set(*set, {}, "", true, true, std::nullopt, {}), reference()->game, reference()->icons, nullptr, &owned, nullptr, nullptr);
+        plain.resize(980, 900);
+        plain.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&plain));
+        QCOMPARE(child<QLabel>(plain, "weapon_name")->x() - child<QLabel>(plain, "weapon_icon")->geometry().right() - 1, 10);
+        // the materials of the set stand in columns
+        const QWidget* area = nullptr;
+        for (const have_label* have : card.findChildren<have_label*>()) {
+            QVERIFY(have->toolTip().isEmpty());
+            area = area == nullptr ? have->parentWidget()->parentWidget() : area;
+        }
+        QVERIFY(area != nullptr);
+        std::map<int, int> columns;
+        for (const QWidget* item : area->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
+            columns[item->x()]++;
+        }
+        QVERIFY(columns.size() > 1);
+        const auto [least, most] = std::ranges::minmax(columns | std::views::values);
+        QVERIFY(most > 1 && most - least <= 1);
+    }
     void clicking_saved_keeps_the_card_open() {
         QTemporaryDir directory;
         goal_state goals;

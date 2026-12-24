@@ -86,6 +86,40 @@ private Q_SLOTS:
     }
 
     // the money is green when it pays for the set, red when it does not, without a tone when it pays only the known part of the price
+    // as many columns as fit, each as wide as its widest item
+    void flow_layout_aligns_columns() {
+        QWidget area;
+        auto* flow = new flow_layout(10, &area, flow_layout::rows::in_columns);
+        QList<QWidget*> items;
+        for (const int width : {50, 80, 40, 70, 30, 60, 20}) {
+            auto* item = new QWidget(&area);
+            item->setFixedSize(width, 20);
+            flow->addWidget(item);
+            items.append(item);
+        }
+        const auto places = [&](const int width) {
+            area.resize(width, flow->heightForWidth(width));
+            flow->setGeometry(area.rect());
+            QList<QPoint> out;
+            for (const QWidget* item : items) {
+                out << item->pos();
+            }
+            return out;
+        };
+        // 70 + 80 + 60 and two gaps
+        const QList<QPoint> three = {{0, 0}, {80, 0}, {170, 0}, {0, 30}, {80, 30}, {170, 30}, {0, 60}};
+        QCOMPARE(places(230), three);
+        QCOMPARE(flow->heightForWidth(230), 80);
+        // one point less leaves two columns of 50 and 80
+        const QList<QPoint> two = {{0, 0}, {60, 0}, {0, 30}, {60, 30}, {0, 60}, {60, 60}, {0, 90}};
+        QCOMPARE(places(229), two);
+        QCOMPARE(places(10).last(), QPoint(0, 180));
+        QCOMPARE(flow->heightForWidth(flow->sizeHint().width()), 20);
+        // a hidden item takes no place in the columns
+        items.at(1)->hide();
+        QCOMPARE(places(1000).at(2), QPoint(60, 0));
+    }
+
     void money_tone_compares_with_the_cost() {
         QCOMPARE(money_tone(1000, 1000, false), QString("good"));
         QCOMPARE(money_tone(999, 1000, false), QString("bad"));

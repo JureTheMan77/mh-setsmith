@@ -51,6 +51,8 @@ private:
     // every name with its label and its button
     std::vector<std::tuple<exclusion_kind, std::string, QLabel*, QToolButton*>> marks;
 
+    // without the leave out buttons the icon takes their column too, or its gap would stay
+    [[nodiscard]] int icon_span() const;
     [[nodiscard]] QToolButton* leave_out_button(exclusion_kind kind, const std::string& name, QLabel* label, QWidget* parent);
     [[nodiscard]] QWidget* jewels_row(const std::vector<int>& jewels, QWidget* parent);
     void show_exclusions();

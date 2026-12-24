@@ -28,6 +28,9 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
+    // the columns of the pieces and the weapon
+    enum column { ICON = 0, LEAVE_OUT, NAME, DEFENCE, SLOTS, JEWELS, TOGGLE, COLUMNS };
+
     // the jewels with their counts, in the order of the first one
     std::vector<std::pair<int, int>> counted_jewels(const std::vector<int>& jewels) {
         std::vector<std::pair<int, int>> counted;
@@ -63,14 +66,14 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     auto* pieces = new QGridLayout();
     pieces->setHorizontalSpacing(10);
     pieces->setVerticalSpacing(4);
-    pieces->setColumnStretch(4, 1);
+    pieces->setColumnStretch(JEWELS, 1);
     const std::array<std::shared_ptr<const data_structures::armor_piece>, 5> set_pieces = pieces_of(set);
     for (const auto& [index, piece] : std::views::enumerate(set_pieces)) {
         const int row = static_cast<int>(index);
         const std::vector<int>& jewels = placement.get_containers().at(index);
         pieces->addWidget(pixmap_label(std::bind_front(&game_icons::piece, this->icons, piece->get_type(), rarity_color(this->game->rarity_of(piece->get_id())), PIECE_ICON),
                                        u"Rarity %1"_s.arg(this->game->rarity_of(piece->get_id())), PIECE_ICON, this),
-                          row, 0);
+                          row, ICON, 1, icon_span());
         auto* name = new QHBoxLayout();
         name->setSpacing(6);
         QLabel* piece_name = text_label(QString::fromStdString(piece->get_name()), this);
@@ -82,14 +85,14 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
             name->addWidget(factor);
         }
         name->addStretch(1);
-        pieces->addLayout(name, row, 1);
+        pieces->addLayout(name, row, NAME);
         QLabel* defence = text_label(QString::number(piece->get_defence()), this);
         defence->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        pieces->addWidget(defence, row, 2);
-        pieces->addWidget(new slot_row(piece->get_decoration_slots(), slot_colours(jewels, *this->game), this->icons, this), row, 3);
-        pieces->addWidget(jewels_row(jewels, this), row, 4, Qt::AlignVCenter);
+        pieces->addWidget(defence, row, DEFENCE);
+        pieces->addWidget(new slot_row(piece->get_decoration_slots(), slot_colours(jewels, *this->game), this->icons, this), row, SLOTS);
+        pieces->addWidget(jewels_row(jewels, this), row, JEWELS, Qt::AlignVCenter);
         if (exclusions != nullptr) {
-            pieces->addWidget(leave_out_button(exclusion_kind::piece, piece->get_name(), piece_name, this), row, 5);
+            pieces->addWidget(leave_out_button(exclusion_kind::piece, piece->get_name(), piece_name, this), row, LEAVE_OUT);
         }
     }
     weapon_grid_row = static_cast<int>(set_pieces.size());
@@ -102,17 +105,17 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     weapon_jewels_row->setObjectName("weapon_jewels");
     weapon_jewels_row->setCursor(Qt::PointingHandCursor);
     weapon_jewels_row->installEventFilter(this);
-    pieces->addWidget(weapon_jewels_row, weapon_grid_row, 4, Qt::AlignVCenter);
+    pieces->addWidget(weapon_jewels_row, weapon_grid_row, JEWELS, Qt::AlignVCenter);
     weapon_toggle = new QToolButton(this);
     weapon_toggle->setObjectName("weapon_toggle");
     weapon_toggle->setText("▸");
     weapon_toggle->setAutoRaise(true);
     weapon_toggle->setCursor(Qt::PointingHandCursor);
-    pieces->addWidget(weapon_toggle, weapon_grid_row, 5);
+    pieces->addWidget(weapon_toggle, weapon_grid_row, TOGGLE);
     weapon_part = new weapon_section(cost, this->game, this->icons, this->content.is_blademaster(), set.get_weapon_decoration_slots(),
                                      this->content.get_start_weapon().has_value() ? std::nullopt : std::optional(no_weapon_name()), owned, this);
     weapon_part->hide();
-    pieces->addWidget(weapon_part, weapon_grid_row + 1, 0, 1, 6);
+    pieces->addWidget(weapon_part, weapon_grid_row + 1, 0, 1, COLUMNS);
     connect(weapon_toggle, &QToolButton::clicked, this, [this] {
         weapon_part->setVisible(weapon_part->isHidden());
         weapon_toggle->setText(weapon_part->isHidden() ? "▸" : "▾");
@@ -201,6 +204,10 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     }
 }
 
+int set_body::icon_span() const {
+    return exclusions != nullptr ? 1 : NAME - ICON;
+}
+
 QToolButton* set_body::leave_out_button(const exclusion_kind kind, const std::string& name, QLabel* label, QWidget* parent) {
     auto* button = new QToolButton(parent);
     button->setObjectName(kind == exclusion_kind::piece ? "leave_out_piece" : "leave_out_decoration");
@@ -271,9 +278,9 @@ void set_body::show_weapon() {
     QLabel* label = text_label(name, this);
     label->setObjectName("weapon_name");
     auto* slots_row = new slot_row(slots, slot_colours(weapon_jewels, *game), icons, this);
-    pieces_grid->addWidget(icon, weapon_grid_row, 0);
-    pieces_grid->addWidget(label, weapon_grid_row, 1);
-    pieces_grid->addWidget(slots_row, weapon_grid_row, 3);
+    pieces_grid->addWidget(icon, weapon_grid_row, ICON, 1, icon_span());
+    pieces_grid->addWidget(label, weapon_grid_row, NAME);
+    pieces_grid->addWidget(slots_row, weapon_grid_row, SLOTS);
     weapon_cells = {icon, label, slots_row};
     for (QWidget* cell : weapon_cells) {
         cell->setCursor(Qt::PointingHandCursor);

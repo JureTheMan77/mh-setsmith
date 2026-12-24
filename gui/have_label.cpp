@@ -14,7 +14,6 @@ using namespace Qt::Literals::StringLiterals;
 
 have_label::have_label(const QString& text, QString prefix, const int have, const int need, const int lowest, QWidget* parent)
     : edit_label(text, parent), prefix(std::move(prefix)), have(have), need(need), lowest(lowest) {
-    setToolTip("Change how many you have");
     keep_room_for_box();
 }
 

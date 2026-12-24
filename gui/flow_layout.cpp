@@ -1,10 +1,11 @@
 #include "flow_layout.h"
 
 #include <algorithm>
+#include <numeric>
 
 #include <QWidget>
 
-flow_layout::flow_layout(const int spacing, QWidget* parent) : QLayout(parent), spacing(spacing) {
+flow_layout::flow_layout(const int spacing, QWidget* parent, const rows kind) : QLayout(parent), spacing(spacing), kind(kind) {
     setContentsMargins(0, 0, 0, 0);
 }
 
@@ -72,26 +73,49 @@ void flow_layout::setGeometry(const QRect& area) {
     arrange(area, true);
 }
 
+std::vector<int> flow_layout::column_widths(const int width) const {
+    std::vector<int> hints;
+    for (const std::unique_ptr<QLayoutItem>& item : items) {
+        if (!item->isEmpty()) {
+            hints.push_back(item->sizeHint().width());
+        }
+    }
+    for (std::size_t count = hints.size(); count > 1; count--) {
+        std::vector<int> widths(count, 0);
+        for (std::size_t index = 0; index < hints.size(); index++) {
+            int& column = widths.at(index % count);
+            column = std::max(column, hints.at(index));
+        }
+        if (std::accumulate(widths.begin(), widths.end(), static_cast<int>(count - 1) * spacing) <= width) {
+            return widths;
+        }
+    }
+    return {hints.empty() ? 0 : std::ranges::max(hints)};
+}
+
 int flow_layout::arrange(const QRect& area, const bool apply) const {
     const QRect inner = area.marginsRemoved(contentsMargins());
     int x = inner.x();
     int y = inner.y();
     int row_height = 0;
+    const std::vector<int> columns = kind == rows::in_columns ? column_widths(inner.width()) : std::vector<int>();
+    std::size_t column = 0;
     for (const std::unique_ptr<QLayoutItem>& item : items) {
         // a hidden widget takes no place
         if (item->isEmpty()) {
             continue;
         }
         const QSize hint = item->sizeHint();
-        if (x > inner.x() && x + hint.width() > inner.right() + 1) {
+        if (columns.empty() ? x > inner.x() && x + hint.width() > inner.right() + 1 : column == columns.size()) {
             x = inner.x();
             y += row_height + spacing;
             row_height = 0;
+            column = 0;
         }
         if (apply) {
             item->setGeometry(QRect(QPoint(x, y), hint));
         }
-        x += hint.width() + spacing;
+        x += (columns.empty() ? hint.width() : columns.at(column++)) + spacing;
         row_height = std::max(row_height, hint.height());
     }
     return y + row_height - area.y() + contentsMargins().bottom();

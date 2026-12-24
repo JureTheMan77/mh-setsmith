@@ -41,7 +41,7 @@ namespace {
     QWidget* needs_area(const std::vector<user_data::material_need>& materials, const std::shared_ptr<const user_data::loaded_game>& game,
                         const std::shared_ptr<const game_icons>& icons, const count_changed& on_material, QWidget* parent) {
         auto* area = new QWidget(parent);
-        auto* flow = new flow_layout(10, area);
+        auto* flow = new flow_layout(10, area, flow_layout::rows::in_columns);
         if (materials.empty()) {
             flow->addWidget(plain("–", area, true));
         }

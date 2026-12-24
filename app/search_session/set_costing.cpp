@@ -103,6 +103,12 @@ namespace user_data {
             return nullptr;
         }
 
+        // the hunter's copy, or as the game hands it out
+        data_structures::bowgun_state bowgun_start(const data_structures::weapon& weapon, const owned_list& owned) {
+            const std::optional<owned_weapon> copy = owned_copy(owned, weapon);
+            return copy ? copy->get_bowgun().value_or(data_structures::bowgun_state()) : data_structures::bowgun_state();
+        }
+
         class costing {
         private:
             const owned_list& owned;
@@ -211,24 +217,14 @@ namespace user_data {
                                   std::nullopt, refit_of(weapon));
             }
 
-            // from the hunter's copy or as the game hands it out, to the player's target or the top with the same attachments
+            // from the hunter's copy or as the game hands it out
             [[nodiscard]] std::optional<bowgun_upgrade> refit_of(const data_structures::weapon& weapon) const {
-                using data_structures::bowgun_state;
                 if (!data_structures::is_bowgun(weapon.get_class())) {
                     return std::nullopt;
                 }
-                const std::optional<owned_weapon> copy = owned_copy(owned, weapon);
-                const bowgun_state from = copy ? copy->get_bowgun().value_or(bowgun_state()) : bowgun_state();
-                if (const std::optional<bowgun_state> target = choices.find_bowgun_target(weapon.get_id())) {
-                    try {
-                        return bowgun_upgrade(from, *target, data_structures::bowgun_refit::cost(weapon, from, *target).get_price());
-                    }
-                    catch (const std::invalid_argument&) {
-                        // the target is out of reach from the state the hunter has now
-                    }
-                }
-                const bowgun_state top(bowgun_state::highest_stage, from.get_attachments());
-                return bowgun_upgrade(from, top, data_structures::bowgun_refit::cost(weapon, from, top).get_price());
+                const data_structures::bowgun_state from = bowgun_start(weapon, owned);
+                const data_structures::bowgun_state to = bowgun_goal(weapon, owned, choices);
+                return bowgun_upgrade(from, to, data_structures::bowgun_refit::cost(weapon, from, to).get_price());
             }
 
             [[nodiscard]] std::vector<material_need> totals(const bool upgrade) const {
@@ -303,5 +299,23 @@ namespace user_data {
         std::vector<material_need> materials = out.totals(false);
         std::vector<material_need> upgrade_materials = out.totals(true);
         return set_cost(std::move(out.rows), std::move(materials), std::move(upgrade_materials), out.defence_before, out.defence_after);
+    }
+
+    data_structures::bowgun_state bowgun_goal(const data_structures::weapon& weapon, const owned_list& owned, const cost_choices& choices) {
+        using data_structures::bowgun_state;
+        if (!data_structures::is_bowgun(weapon.get_class())) {
+            return {};
+        }
+        const bowgun_state from = bowgun_start(weapon, owned);
+        if (const std::optional<bowgun_state> target = choices.find_bowgun_target(weapon.get_id())) {
+            try {
+                static_cast<void>(data_structures::bowgun_refit::cost(weapon, from, *target));
+                return *target;
+            }
+            catch (const std::invalid_argument&) {
+                // the target is out of reach from the state the hunter has now
+            }
+        }
+        return {bowgun_state::highest_stage, from.get_attachments()};
     }
 } // user_data

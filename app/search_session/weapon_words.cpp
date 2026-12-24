@@ -1,0 +1,47 @@
+#include "weapon_words.h"
+
+#include <array>
+#include <cstddef>
+#include <format>
+#include <stdexcept>
+#include <utility>
+
+namespace user_data {
+    namespace {
+        template <std::size_t count>
+        std::string name_at(const std::array<const char*, count>& names, const int index) {
+            if (index < 0 || static_cast<std::size_t>(index) >= count) {
+                throw std::out_of_range(std::format("The game has no weapon value {} among {}", index, count));
+            }
+            return names.at(static_cast<std::size_t>(index));
+        }
+    }
+
+    std::string attribute_name(const weapon_attribute kind) {
+        constexpr std::array names = {"Fire", "Water", "Thunder", "Dragon", "Ice", "Poison", "Para", "Sleep"};
+        return name_at(names, std::to_underlying(kind));
+    }
+
+    std::string reload_name(const int reload) {
+        constexpr std::array names = {"Slowest", "Ultra Slow", "Super Slow", "Very Slow", "Slow", "Normal", "Fast", "Very Fast", "Super Fast", "Fastest"};
+        return name_at(names, reload);
+    }
+
+    std::string recoil_name(const int recoil) {
+        constexpr std::array names = {"Strongest", "Strong", "Moderate", "Light", "Weak", "Very Weak", "Weakest"};
+        return name_at(names, recoil);
+    }
+
+    std::string shot_name(const int kind) {
+        constexpr std::array names = {"Rapid", "Scatter", "Pierce"};
+        if (kind < 0) {
+            throw std::out_of_range(std::format("The game has no bow shot {}", kind));
+        }
+        return std::format("{} {}", name_at(names, kind / 5), kind % 5 + 1);
+    }
+
+    std::string class_name(const data_structures::weapon_class kind) {
+        constexpr std::array names = {"Great Sword", "Heavy Bowgun", "Hammer", "Lance", "Sword & Shield", "Light Bowgun", "Dual Blades", "Long Sword", "Hunting Horn", "Gunlance", "Bow"};
+        return name_at(names, std::to_underlying(kind));
+    }
+} // user_data

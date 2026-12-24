@@ -64,6 +64,8 @@
 #include "search_session/combination_book.h"
 #include "search_session/decoration_placement.h"
 #include "search_session/weapon_choice.h"
+#include "search_session/weapon_in_set.h"
+#include "search_session/weapon_words.h"
 #include "user_data/weapon_paths.h"
 #include "search_session/weapon_tree_layout.h"
 #include "search_session/set_costing.h"
@@ -2339,6 +2341,192 @@ namespace {
         CHECK(barrel_row.get_refit() && barrel_row.get_refit()->get_to() == bowgun_state(4, {long_barrel}) && barrel_row.get_refit()->get_price() == 2340);
     }
 
+    // the lengths or bonuses as one line
+    template <typename Range>
+    std::string joined(const Range& numbers) {
+        std::string out;
+        for (const int number : numbers) {
+            out += (out.empty() ? "" : " ") + std::to_string(number);
+        }
+        return out;
+    }
+
+    std::string sharpness_text(const user_data::weapon_values& values) {
+        return values.get_sharpness() ? joined(*values.get_sharpness()) : "none";
+    }
+
+    std::string attribute_line(const user_data::weapon_values& values) {
+        std::string out;
+        for (const user_data::attribute_value& one : values.get_attributes()) {
+            out += (out.empty() ? "" : ", ") + user_data::attribute_name(one.get_kind()) + " " + std::to_string(one.get_value());
+        }
+        return out;
+    }
+
+    std::string bonus_line(const user_data::weapon_values& values) {
+        std::vector<int> out;
+        for (const user_data::bow_shot& shot : values.get_shots()) {
+            out.push_back(shot.get_bonus());
+        }
+        return joined(out);
+    }
+
+    // values no weapon of the game has together, for the bounds
+    void weapon_values_keep_their_bounds() {
+        using enum data_structures::weapon_class;
+        using data_structures::bowgun_attachment;
+        using data_structures::bowgun_state;
+        const std::array<int, 7> bounds = {50, 100, 150, 200, 250, 300, 450};
+        const auto blade = [&](const int level, const int affinity) {
+            return user_data::weapon_stats(great_sword, 100, 480, 0, affinity, {}, user_data::weapon_sharpness(level, bounds), std::nullopt, {});
+        };
+        // level 0 has nothing to lose and level 6 nothing to gain
+        CHECK(user_data::weapon_with_skills(blade(0, 0), {30}, {}).sharpness_change() == 0);
+        CHECK(user_data::weapon_with_skills(blade(0, 0), {30}, {}).top_colour() == 2);
+        CHECK(user_data::weapon_with_skills(blade(6, 0), {29}, {}).sharpness_change() == 0);
+        CHECK(user_data::weapon_with_skills(blade(5, 0), {29}, {}).sharpness_change() == 50);
+        // the colour adds only to an affinity above 0: green 0, blue 5, white and purple 10
+        CHECK(user_data::weapon_with_skills(blade(1, 10), {}, {}).get_plain().get_affinity() == 10);
+        CHECK(user_data::weapon_with_skills(blade(2, 10), {}, {}).get_plain().get_affinity() == 15);
+        CHECK(user_data::weapon_with_skills(blade(3, 10), {}, {}).get_plain().get_affinity() == 20);
+        CHECK(user_data::weapon_with_skills(blade(6, 10), {}, {}).get_plain().get_affinity() == 20);
+        CHECK(user_data::weapon_with_skills(blade(3, 0), {}, {}).get_plain().get_affinity() == 0);
+        CHECK(user_data::weapon_with_skills(blade(3, 0), {32}, {}).get_with_skills().get_affinity() == 20);
+        CHECK(user_data::weapon_with_skills(blade(3, 10), {35}, {}).get_with_skills().get_affinity() == 15);
+        CHECK(user_data::weapon_with_skills(blade(3, 10), {36}, {}).get_with_skills().get_affinity() == 0);
+        // the raw attack never falls below 1
+        const user_data::weapon_stats weak(great_sword, 10, 480, 0, 0, {}, user_data::weapon_sharpness(0, bounds), std::nullopt, {});
+        CHECK(user_data::weapon_with_skills(weak, {81}, {}).get_with_skills().get_attack() == 4);
+
+        const user_data::weapon_stats bowgun(light_bowgun, 100, 120, 0, 0, {}, std::nullopt, user_data::bowgun_stats(7, 4, {0, 10, 20, 30, 50}), {});
+        const user_data::weapon_values quick = user_data::weapon_with_skills(bowgun, {49, 54}, bowgun_state(0, {bowgun_attachment::silencer})).get_with_skills();
+        CHECK(quick.get_reload() == 9 && quick.get_recoil() == 6);
+        const user_data::weapon_in_set silent = user_data::weapon_with_skills(bowgun, {50}, bowgun_state(0, {bowgun_attachment::silencer}));
+        CHECK(silent.get_plain().get_recoil() == 5 && silent.get_with_skills().get_reload() == 6);
+        CHECK(user_data::weapon_with_skills(bowgun, {53, 217}, {}).get_with_skills().get_recoil() == 1);
+        // the long barrel adds a fifteenth, the shield and the scope nothing
+        CHECK(user_data::weapon_with_skills(bowgun, {}, bowgun_state(4, {bowgun_attachment::long_barrel})).get_plain().get_attack() == 187);
+        CHECK(user_data::weapon_with_skills(bowgun, {}, bowgun_state(0, {bowgun_attachment::zoom_scope})).get_plain().get_attack() == 120);
+        CHECK(silent.top_colour() == -1 && silent.sharpness_change() == 0 && !silent.get_plain().get_sharpness());
+
+        const user_data::weapon_stats piercing(bow, 100, 120, 0, 0, {}, std::nullopt, std::nullopt, {user_data::bow_shot(10, false), user_data::bow_shot(14, true)});
+        const user_data::weapon_in_set drawn = user_data::weapon_with_skills(piercing, {56, 170}, {});
+        CHECK(bonus_line(drawn.get_with_skills()) == "10 10" && bonus_line(drawn.get_plain()) == "0");
+        CHECK(drawn.get_with_skills().get_shots().back().is_from_skill() && !drawn.get_with_skills().get_shots().front().is_from_skill());
+    }
+
+    void weapon_words_name_every_value() {
+        CHECK(user_data::reload_name(0) == "Slowest" && user_data::reload_name(5) == "Normal" && user_data::reload_name(9) == "Fastest");
+        CHECK(user_data::recoil_name(0) == "Strongest" && user_data::recoil_name(2) == "Moderate" && user_data::recoil_name(6) == "Weakest");
+        CHECK(user_data::shot_name(0) == "Rapid 1" && user_data::shot_name(5) == "Scatter 1" && user_data::shot_name(14) == "Pierce 5");
+        CHECK(user_data::attribute_name(user_data::weapon_attribute::paralysis) == "Para");
+        CHECK(user_data::class_name(data_structures::weapon_class::sword_and_shield) == "Sword & Shield");
+        CHECK(user_data::class_name(data_structures::weapon_class::bow) == "Bow");
+        for (const auto& wrong : std::vector<std::function<std::string()>>{[] { return user_data::reload_name(10); }, [] { return user_data::recoil_name(7); },
+                                                                          [] { return user_data::shot_name(15); }, [] { return user_data::shot_name(-1); }}) {
+            bool thrown = false;
+            try {
+                static_cast<void>(wrong());
+            }
+            catch (const std::out_of_range&) {
+                thrown = true;
+            }
+            CHECK(thrown);
+        }
+    }
+
+    // every threshold said to change a class changes some value of it, every other one none
+    void skills_change_only_their_weapons() {
+        using enum data_structures::weapon_class;
+        const std::vector<user_data::attribute_value> both = {{user_data::weapon_attribute::fire, 20}, {user_data::weapon_attribute::poison, 20}};
+        const user_data::weapon_stats blade(dual_blades, 100, 140, 0, 10, both, user_data::weapon_sharpness(2, {80, 110, 220, 320, 380, 430, 450}), std::nullopt, {});
+        const user_data::weapon_stats bowgun(heavy_bowgun, 100, 120, 0, 10, {}, std::nullopt, user_data::bowgun_stats(4, 2, {0, 10, 20, 30, 50}), {});
+        const user_data::weapon_stats shooting(bow, 100, 120, 0, 10, {{user_data::weapon_attribute::fire, 20}}, std::nullopt, std::nullopt,
+                                               {user_data::bow_shot(0, false), user_data::bow_shot(5, false), user_data::bow_shot(10, false), user_data::bow_shot(11, true)});
+        for (const user_data::weapon_stats& stats : {blade, bowgun, shooting}) {
+            for (int threshold = 0; threshold < 256; threshold++) {
+                const user_data::weapon_in_set one = user_data::weapon_with_skills(stats, {threshold}, {});
+                CHECK((one.get_plain() != one.get_with_skills()) == user_data::changes_weapon(threshold, stats.get_class()));
+            }
+        }
+    }
+
+    void weapons_with_skills_on_real_data(const std::filesystem::path& file) {
+        using data_structures::bowgun_state;
+        using enum data_structures::bowgun_attachment;
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const auto with = [&](const std::string& name, const std::set<int>& thresholds, const bowgun_state& state = {}) {
+            return user_data::weapon_with_skills(game.weapon_stats_of(game.get_weapons().find(name).value().get_id()), thresholds, state);
+        };
+        const user_data::weapon_in_set plain = with("Knockout Dragonsword", {});
+        CHECK(plain.get_with_skills().get_attack() == 1056 && attribute_line(plain.get_plain()) == "Dragon 540");
+        CHECK(sharpness_text(plain.get_with_skills()) == "160 30 20 90 70 30 0" && plain.sharpness_change() == 0);
+        const user_data::weapon_in_set sharp = with("Knockout Dragonsword", {29, 77});
+        CHECK(sharp.get_with_skills().get_attack() == 1128 && sharpness_text(sharp.get_with_skills()) == "160 30 20 90 70 60 20");
+        CHECK(sharp.sharpness_change() == 50 && sharp.top_colour() == 6 && sharp.get_plain() == plain.get_plain());
+        const user_data::weapon_in_set blunt = with("Knockout Dragonsword", {30, 80});
+        CHECK(blunt.get_with_skills().get_attack() == 1008 && sharpness_text(blunt.get_with_skills()) == "160 30 20 90 50 0 0");
+        CHECK(blunt.sharpness_change() == -50 && blunt.top_colour() == 4);
+        CHECK(with("Knockout Dragonsword", {209, 76}).get_with_skills().get_attack() == 1152 && with("Knockout Dragonsword", {209, 76}).sharpness_change() == 50);
+        CHECK(with("Knockout Dragonsword", {209, 30}).sharpness_change() == 50);
+        CHECK(with("Knockout Dragonsword", {164, 211, 165}).get_with_skills() == plain.get_plain());
+        CHECK(sharpness_text(with("Valkyrie Blade", {29}).get_with_skills()) == "80 30 110 80 0 0 0" && with("Valkyrie Blade", {29}).top_colour() == 3);
+        CHECK(plain.get_plain().get_defence() == 0 && with("Valkyrie Blade", {}).get_plain().get_defence() == 6);
+        CHECK(with("Tigrex Great Katana", {29}).sharpness_change() == 0);
+        const auto affinity = [&](const std::string& name, const std::set<int>& thresholds) { return with(name, thresholds).get_with_skills().get_affinity(); };
+        CHECK(affinity("Akantor Broadswrd S", {}) == 40 && affinity("Akantor Broadswrd S", {29}) == 45);
+        CHECK(affinity("Akantor Broadswrd S", {32}) == 50 && affinity("Akantor Broadswrd S", {35}) == 35);
+        CHECK(affinity("Ukanlos Slicer", {29}) == -30);
+        CHECK(with("Blango Destructor", {}).get_plain().get_attack() == 864 && attribute_line(with("Blango Destructor", {}).get_plain()) == "Ice 350");
+        CHECK(affinity("Blango Destructor", {}) == 15);
+        CHECK(attribute_line(with("Melting Wail+", {67, 68}).get_with_skills()) == "Fire 210, Poison 200");
+        CHECK(attribute_line(with("Sea God Leviathan", {68}).get_with_skills()) == "Water 440");
+        CHECK(with("Bone Shooter", {}).get_plain().get_attack() == 156 && with("Bone Shooter", {}, bowgun_state(0, {power_barrel})).get_plain().get_attack() == 171);
+        CHECK(with("Raven Heirloom", {}, bowgun_state(2, {power_barrel})).get_plain().get_attack() == 326);
+        const auto handling = [&](const std::set<int>& thresholds) {
+            const user_data::weapon_values values = with("Rajang Barrage", thresholds).get_with_skills();
+            return std::make_pair(values.get_reload().value(), values.get_recoil().value());
+        };
+        CHECK(handling({}) == std::make_pair(5, 2) && handling({47, 53}) == std::make_pair(6, 4) && handling({217}) == std::make_pair(5, 1));
+        CHECK(with("Hunter's Bow I", {}).get_with_skills().get_shots().size() == 3);
+        const std::vector<user_data::bow_shot> four = with("Hunter's Bow I", {170}).get_with_skills().get_shots();
+        CHECK(four.size() == 4 && four.back().is_from_skill() && !four.at(2).is_from_skill());
+        const auto bonuses = [&](const std::string& name, const std::set<int>& thresholds) { return bonus_line(with(name, thresholds).get_with_skills()); };
+        CHECK(bonuses("Hunter's Bow I", {55}) == "10 10 10" && bonuses("Hunter's Bow I", {56}) == "0 0 0" && bonuses("Hunter's Bow I", {210}) == "10 10 10");
+        CHECK(with("Hunter's Bow I", {55}).get_with_skills().get_attack() == 96);
+        CHECK(bonuses("Blango Fur Bow I", {57}) == "0 30 0" && bonuses("Blango Fur Bow I", {55, 57}) == "10 30 10" && bonuses("Blango Fur Bow I", {210}) == "10 30 10");
+        bool thrown = false;
+        try {
+            static_cast<void>(game.weapon_stats_of(0));
+        }
+        catch (const std::out_of_range&) {
+            thrown = true;
+        }
+        CHECK(thrown);
+    }
+
+    // the state the card counts the attack with is the one the cost of the set leads to
+    void bowgun_goal_is_the_target_of_the_cost(const std::filesystem::path& file) {
+        using data_structures::bowgun_state;
+        using enum data_structures::bowgun_attachment;
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const data_structures::weapon bone = game.get_weapons().find("Bone Shooter").value();
+        const user_data::owned_list owned({}, {}, {}, {user_data::owned_weapon(true, "Bone Shooter", bowgun_state(1, {power_barrel}))});
+        CHECK(user_data::bowgun_goal(bone, nobody_owns, {}) == bowgun_state(4, {}));
+        CHECK(user_data::bowgun_goal(bone, owned, {}) == bowgun_state(4, {power_barrel}));
+        const user_data::cost_choices picked = user_data::cost_choices().with_bowgun_target(bone.get_id(), bowgun_state(2, {shield}));
+        CHECK(user_data::bowgun_goal(bone, owned, picked) == bowgun_state(2, {shield}));
+        // a target below the copy of the hunter cannot be reached
+        const user_data::cost_choices lower = user_data::cost_choices().with_bowgun_target(bone.get_id(), bowgun_state(0, {}));
+        CHECK(user_data::bowgun_goal(bone, owned, lower) == bowgun_state(4, {power_barrel}));
+        for (const user_data::cost_choices& choices : {user_data::cost_choices(), picked, lower}) {
+            const user_data::cost_row row =
+                user_data::cost_of_set(cost_set(), bone.get_id(), owned, choices, game.get_armor_costs(false), game.get_weapons(), game.get_decoration_costs()).value().get_rows().back();
+            CHECK(row.get_refit() && row.get_refit()->get_to() == user_data::bowgun_goal(bone, owned, choices));
+        }
+        CHECK(user_data::bowgun_goal(game.get_weapons().find("Valkyrie Blade").value(), owned, {}) == bowgun_state());
+    }
+
     void overview_names_penalties_and_extras() {
         const auto skills = card_skills();
         data_structures::armor_set set(card_piece(1, 1, 0, {{2, 10}}), card_piece(2, 2, 0, {{3, 10}}), card_piece(3, 3, 0, {{4, -10}}), card_piece(4, 4, 0, {}),
@@ -3827,6 +4015,8 @@ int game_part() {
         RUN(loaded_game_has_game_order, database);
         RUN(decorations_have_game_colours, database);
         RUN(weapon_properties_from_the_game, database);
+        RUN(weapons_with_skills_on_real_data, database);
+        RUN(bowgun_goal_is_the_target_of_the_cost, database);
         RUN(extra_without_groups_has_no_branches, database);
         RUN(extra_tells_the_defence_without_extras, database);
         RUN(extra_sets_match_the_rows, database);
@@ -3939,6 +4129,9 @@ int main(const int argc, char** argv) {
     RUN(path_from_takes_the_first_chain);
     RUN(placement_fills_the_big_slots_first_when_needed);
     RUN(free_slots_by_size);
+    RUN(weapon_values_keep_their_bounds);
+    RUN(weapon_words_name_every_value);
+    RUN(skills_change_only_their_weapons);
     RUN(session_starts_idle);
     RUN(import_blocks_and_defers_close);
     RUN(complete_search_can_be_saved_once);

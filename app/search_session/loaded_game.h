@@ -20,6 +20,7 @@
 #include "icon_image.h"
 #include "material_entry.h"
 #include "save_cipher_data.h"
+#include "weapon_stats.h"
 
 namespace user_data {
     class loaded_game {
@@ -37,6 +38,7 @@ namespace user_data {
         std::vector<icon_image> icons;
         std::map<int, int> decoration_colours;
         std::map<int, int> weapon_rarities;
+        std::map<int, weapon_stats> weapon_properties;
         save_cipher_data save_cipher;
         std::vector<material_entry> materials;
         std::map<std::pair<int, int>, int> pieces_by_game_index; // (type, game index) -> piece id
@@ -99,6 +101,9 @@ namespace user_data {
 
         // 0 for a weapon the data does not have
         [[nodiscard]] int weapon_rarity_of(int weapon_id) const;
+
+        // out_of_range for a weapon the data does not have
+        [[nodiscard]] const weapon_stats& weapon_stats_of(int weapon_id) const;
 
         [[nodiscard]] const save_cipher_data& get_save_cipher() const {
             return save_cipher;

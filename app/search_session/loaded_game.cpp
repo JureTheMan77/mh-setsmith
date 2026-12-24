@@ -1,13 +1,77 @@
 #include "loaded_game.h"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <format>
+#include <stdexcept>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "common/sqlite_database.h"
 #include "common/sqlite_statement.h"
 #include "db/controller.h"
 
 namespace user_data {
+    namespace {
+        // WEAPON_ATTRIBUTES.KIND
+        weapon_attribute attribute_of(const std::string& text) {
+            using enum weapon_attribute;
+            static const std::map<std::string, weapon_attribute> kinds = {{"fire", fire}, {"water", water}, {"thunder", thunder}, {"dragon", dragon},
+                                                                          {"ice", ice}, {"poison", poison}, {"paralysis", paralysis}, {"sleep", sleep}};
+            const auto found = kinds.find(text);
+            if (found == kinds.end()) {
+                throw std::runtime_error("The game data holds the unknown weapon attribute " + text);
+            }
+            return found->second;
+        }
+
+        std::map<int, weapon_stats> load_weapon_stats(const common::sqlite_database& database) {
+            std::map<int, std::vector<attribute_value>> attributes;
+            common::sqlite_statement attribute_rows = database.prepare("SELECT WEAPON_ID, KIND, VALUE FROM WEAPON_ATTRIBUTES ORDER BY WEAPON_ID, POSITION");
+            while (attribute_rows.step()) {
+                attributes[attribute_rows.column_int(0)].emplace_back(attribute_of(attribute_rows.column_text(1)), attribute_rows.column_int(2));
+            }
+            std::map<int, weapon_sharpness> sharpness;
+            common::sqlite_statement sharpness_rows = database.prepare("SELECT WEAPON_ID, LEVEL, RED, ORANGE, YELLOW, GREEN, BLUE, WHITE, PURPLE FROM WEAPON_SHARPNESS");
+            while (sharpness_rows.step()) {
+                std::array<int, 7> bounds{};
+                for (std::size_t colour = 0; colour < bounds.size(); colour++) {
+                    bounds.at(colour) = sharpness_rows.column_int(static_cast<int>(colour) + 2);
+                }
+                sharpness.emplace(sharpness_rows.column_int(0), weapon_sharpness(sharpness_rows.column_int(1), bounds));
+            }
+            std::map<int, bowgun_stats> bowguns;
+            common::sqlite_statement bowgun_rows = database.prepare("SELECT WEAPON_ID, RELOAD, RECOIL, STAGE_1, STAGE_2, STAGE_3, STAGE_4, STAGE_5 FROM WEAPON_BOWGUNS");
+            while (bowgun_rows.step()) {
+                std::array<int, 5> stages{};
+                for (std::size_t stage = 0; stage < stages.size(); stage++) {
+                    stages.at(stage) = bowgun_rows.column_int(static_cast<int>(stage) + 3);
+                }
+                bowguns.emplace(bowgun_rows.column_int(0), bowgun_stats(bowgun_rows.column_int(1), bowgun_rows.column_int(2), stages));
+            }
+            std::map<int, std::vector<bow_shot>> shots;
+            common::sqlite_statement shot_rows = database.prepare("SELECT WEAPON_ID, KIND, EXTRA FROM WEAPON_SHOTS ORDER BY WEAPON_ID, LEVEL");
+            while (shot_rows.step()) {
+                shots[shot_rows.column_int(0)].emplace_back(shot_rows.column_int(1), shot_rows.column_int(2) != 0);
+            }
+
+            const auto optional_of = [](const auto& found, const int id) {
+                const auto one = found.find(id);
+                return one != found.end() ? std::optional(one->second) : std::nullopt;
+            };
+            std::map<int, weapon_stats> out;
+            common::sqlite_statement rows = database.prepare("SELECT ID, CLASS, ATTACK, ATTACK_FACTOR, DEFENCE, AFFINITY FROM WEAPON");
+            while (rows.step()) {
+                const int id = rows.column_int(0);
+                out.emplace(id, weapon_stats(static_cast<data_structures::weapon_class>(rows.column_int(1)), rows.column_int(2), rows.column_int(3), rows.column_int(4),
+                                             rows.column_int(5), std::move(attributes[id]), optional_of(sharpness, id), optional_of(bowguns, id), std::move(shots[id])));
+            }
+            return out;
+        }
+    }
+
     loaded_game::loaded_game(data_structures::game_data data, data_structures::recipe_book recipes, data_structures::weapon_tree weapons,
                              data_structures::armor_costs male_armor_costs, data_structures::armor_costs female_armor_costs,
                              data_structures::decoration_costs decoration_costs, std::vector<std::string> default_excluded_pieces)
@@ -42,6 +106,7 @@ namespace user_data {
         while (weapons.step()) {
             out.weapon_rarities.emplace(weapons.column_int(0), weapons.column_int(1));
         }
+        out.weapon_properties = load_weapon_stats(database);
         common::sqlite_statement cipher = database.prepare("SELECT DECODE_TABLE, SEED_DEFAULT_LOW, SEED_DEFAULT_HIGH, MULTIPLIER_LOW, MODULUS_LOW, MULTIPLIER_HIGH, MODULUS_HIGH,"
                                                            " (SELECT PSP_KEY FROM SAVE_KEYS WHERE REGION = 'japan'), (SELECT SALT FROM SAVE_KEYS WHERE REGION = 'japan'),"
                                                            " (SELECT PSP_KEY FROM SAVE_KEYS WHERE REGION = 'western'), (SELECT SALT FROM SAVE_KEYS WHERE REGION = 'western') FROM SAVE_CIPHER");
@@ -93,6 +158,14 @@ namespace user_data {
     int loaded_game::weapon_rarity_of(const int weapon_id) const {
         const auto found = weapon_rarities.find(weapon_id);
         return found != weapon_rarities.end() ? found->second : 0;
+    }
+
+    const weapon_stats& loaded_game::weapon_stats_of(const int weapon_id) const {
+        const auto found = weapon_properties.find(weapon_id);
+        if (found == weapon_properties.end()) {
+            throw std::out_of_range(std::format("The game data has no weapon {}", weapon_id));
+        }
+        return found->second;
     }
 
     std::optional<int> loaded_game::piece_of_game_index(const int type, const int game_index) const {

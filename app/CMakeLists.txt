@@ -37,6 +37,17 @@ add_library(mhfu_app STATIC
         search_session/set_costing.h
         search_session/weapon_choice.cpp
         search_session/weapon_choice.h
+        search_session/attribute_value.h
+        search_session/bow_shot.h
+        search_session/bowgun_stats.h
+        search_session/weapon_attribute.h
+        search_session/weapon_in_set.cpp
+        search_session/weapon_in_set.h
+        search_session/weapon_sharpness.h
+        search_session/weapon_stats.h
+        search_session/weapon_values.h
+        search_session/weapon_words.cpp
+        search_session/weapon_words.h
         search_session/weapon_tree_layout.cpp
         search_session/weapon_tree_layout.h
         search_session/weapon_tree_node.h

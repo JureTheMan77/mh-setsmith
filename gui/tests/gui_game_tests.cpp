@@ -3850,7 +3850,8 @@ private Q_SLOTS:
         QTRY_VERIFY(in_view(second));
         // a card the player works on later does not scroll the list, also when its end is out of view
         const int room = list->viewport()->height() - list->visualItemRect(second->child(0)).bottom();
-        list->verticalScrollBar()->setValue(list->verticalScrollBar()->value() - room - 50);
+        // down, also when the card is higher than the list: the player clicks its header
+        list->verticalScrollBar()->setValue(list->verticalScrollBar()->value() - std::max(room + 50, 100));
         const int top = list->visualItemRect(second).top();
         QVERIFY(!in_view(second));
         for (int fold = 0; fold < 2; fold++) {

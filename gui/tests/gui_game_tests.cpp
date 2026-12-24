@@ -3849,7 +3849,8 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(has_card(first) && has_card(second), 60000);
         QTRY_VERIFY(in_view(second));
         // a card the player works on later does not scroll the list, also when its end is out of view
-        list->verticalScrollBar()->setValue(list->verticalScrollBar()->value() - 100);
+        const int room = list->viewport()->height() - list->visualItemRect(second->child(0)).bottom();
+        list->verticalScrollBar()->setValue(list->verticalScrollBar()->value() - room - 50);
         const int top = list->visualItemRect(second).top();
         QVERIFY(!in_view(second));
         for (int fold = 0; fold < 2; fold++) {

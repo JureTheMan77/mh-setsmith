@@ -22,7 +22,6 @@
 #include "rarity_colors.h"
 #include "search_session/goal_progress.h"
 #include "search_session/set_costing.h"
-#include "search_session/set_overview.h"
 #include "set_body.h"
 #include "user_data/goal_conversion.h"
 #include "user_data/weapon_paths.h"
@@ -61,10 +60,10 @@ goal_card::goal_card(const user_data::resolved_goal& resolved, std::shared_ptr<c
 void goal_card::build_header() {
     QWidget* header = header_widget();
     QHBoxLayout* row = header_row();
-    QLabel* defence = defence_label(QString::number(user_data::overview_of(content->get_set(), content->get_desired_thresholds()).get_defence()), false, header);
+    defence = defence_label(QString::number(content->get_set().get_final_defence() + game->weapon_defence_of(content->get_start_weapon())), false, header);
     defence->setObjectName("defence");
     row->addWidget(defence);
-    keep_header_text(defence->text());
+    keep_live_text(defence);
     goal_icons = new QHBoxLayout();
     goal_icons->setSpacing(3);
     row->addLayout(goal_icons);
@@ -183,7 +182,10 @@ QWidget* goal_card::build_body() {
     connect(cost, &cost_section::bowgun_target_chosen, this, [this](const int id, const data_structures::bowgun_state& target) {
         (void) goals->set_bowgun_target(goal, user_data::weapon_by_id(game->get_weapons(), id).get_name(), target);
     });
-    connect(cost, &cost_section::computed, this, [this] { show_progress(built->get_cost()->get_cost()); });
+    connect(cost, &cost_section::computed, this, [this] {
+        defence->setText(QString::number(built->get_defence()));
+        show_progress(built->get_cost()->get_cost());
+    });
     return built;
 }
 

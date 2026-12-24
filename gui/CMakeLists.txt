@@ -52,6 +52,16 @@ add_library(setsmith_window STATIC
         skill_icons.h
         slot_row.cpp
         sharpness_bar.cpp
+        weapon_facts.cpp
+        weapon_facts.h
+        weapon_delegate.cpp
+        weapon_delegate.h
+        weapon_dialog.cpp
+        weapon_dialog.h
+        weapon_filter.cpp
+        weapon_filter.h
+        weapon_table_model.cpp
+        weapon_table_model.h
         sharpness_bar.h
         sharpness_drawing.cpp
         sharpness_drawing.h

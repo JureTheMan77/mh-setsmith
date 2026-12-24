@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <functional>
 #include <ranges>
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -21,6 +22,8 @@
 #include "owned_state.h"
 #include "rarity_colors.h"
 #include "search_session/decoration_placement.h"
+#include "search_session/set_costing.h"
+#include "search_session/weapon_in_set.h"
 #include "slot_row.h"
 #include "user_data/weapon_paths.h"
 #include "weapon_section.h"
@@ -50,7 +53,7 @@ using namespace card_parts;
 
 set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons, exclusion_list* exclusions,
                    owned_state* owned, QWidget* top_row, QWidget* parent)
-    : QWidget(parent), content(content), game(std::move(game)), icons(or_none(std::move(icons))), exclusions(exclusions) {
+    : QWidget(parent), content(content), game(std::move(game)), icons(or_none(std::move(icons))), exclusions(exclusions), owned(owned) {
     const data_structures::armor_set& set = this->content.get_set();
     const std::map<int, data_structures::decoration>& lookup = this->game->get_decoration_lookup();
     const user_data::decoration_placement placement = user_data::place_decorations(set, lookup);
@@ -113,7 +116,8 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     weapon_toggle->setCursor(Qt::PointingHandCursor);
     pieces->addWidget(weapon_toggle, weapon_grid_row, TOGGLE);
     weapon_part = new weapon_section(cost, this->game, this->icons, this->content.is_blademaster(), set.get_weapon_decoration_slots(),
-                                     this->content.get_start_weapon().has_value() ? std::nullopt : std::optional(no_weapon_name()), owned, this);
+                                     this->content.get_start_weapon().has_value() ? std::nullopt : std::optional(no_weapon_name()),
+                                     set.get_reached_thresholds(), owned, this);
     weapon_part->hide();
     pieces->addWidget(weapon_part, weapon_grid_row + 1, 0, 1, COLUMNS);
     connect(weapon_toggle, &QToolButton::clicked, this, [this] {
@@ -151,14 +155,14 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     facts->addWidget(muted_label("Skills", this), 0, 0, Qt::AlignTop);
     facts->addWidget(skills_area, 0, 1);
 
-    auto* defence = new QLabel(u"<b>%1</b> (pieces %2, skill %3)"_s
-                                   .arg(set.get_final_defence())
-                                   .arg(set.get_sum_defence())
-                                   .arg(signed_number(set.get_defence_from_skills())),
-                               this);
+    // its two rows, filled by show_weapon
+    weapon_values.emplace(facts, 1, this);
+
+    defence = new QLabel(this);
+    defence->setObjectName("defence_line");
     defence->setTextFormat(Qt::RichText);
-    facts->addWidget(muted_label("Defence", this), 1, 0);
-    facts->addWidget(defence, 1, 1);
+    facts->addWidget(muted_label("Defence", this), 3, 0);
+    facts->addWidget(defence, 3, 1);
 
     auto* resistances = new QHBoxLayout();
     resistances->setSpacing(4);
@@ -177,13 +181,13 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
         resistances->addSpacing(8);
     }
     resistances->addStretch(1);
-    facts->addWidget(muted_label("Resistances", this), 2, 0);
-    facts->addLayout(resistances, 2, 1);
+    facts->addWidget(muted_label("Resistances", this), 4, 0);
+    facts->addLayout(resistances, 4, 1);
 
     free_label = text_label(QString(), this);
     free_label->setObjectName("free_slots");
-    facts->addWidget(muted_label("Free slots", this), 3, 0);
-    facts->addWidget(free_label, 3, 1);
+    facts->addWidget(muted_label("Free slots", this), 5, 0);
+    facts->addWidget(free_label, 5, 1);
     layout->addLayout(facts);
     layout->addWidget(rule(this));
     layout->addWidget(cost);
@@ -297,6 +301,26 @@ void set_body::show_weapon() {
         }
     }
     free_label->setText(free.isEmpty() ? u"none"_s : free.join(" · "));
+
+    const int from_weapon = game->weapon_defence_of(id);
+    defence->setText(u"<b>%1</b> (pieces %2, skill %3%4)"_s.arg(get_defence())
+                         .arg(set.get_sum_defence())
+                         .arg(signed_number(set.get_defence_from_skills()), from_weapon != 0 ? u", weapon %1"_s.arg(from_weapon) : QString()));
+    if (!chosen) {
+        weapon_values->clear();
+        return;
+    }
+    std::set<int> thresholds;
+    for (const data_structures::skill_threshold& threshold : set.get_reached_thresholds()) {
+        thresholds.insert(threshold.get_threshold_id());
+    }
+    const user_data::owned_list nothing({}, {}, {}, {});
+    const data_structures::bowgun_state state = user_data::bowgun_goal(*chosen, owned != nullptr ? owned->get() : nothing, cost->get_choices());
+    weapon_values->show(user_data::weapon_with_skills(game->weapon_stats_of(chosen->get_id()), thresholds, state));
+}
+
+int set_body::get_defence() const {
+    return content.get_set().get_final_defence() + game->weapon_defence_of(cost->get_weapon_id());
 }
 
 QString set_body::no_weapon_name() const {

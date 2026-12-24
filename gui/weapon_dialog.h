@@ -1,0 +1,57 @@
+//
+// Choose Weapon of a card: the weapons that fit the set with their values in it, to sort and filter
+//
+
+#ifndef SETSMITH_WEAPON_DIALOG_H
+#define SETSMITH_WEAPON_DIALOG_H
+
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include <QDialog>
+
+#include "data_structures/skill_threshold.h"
+#include "data_structures/weapon.h"
+#include "game_icons.h"
+#include "search_session/loaded_game.h"
+#include "user_data/cost_choices.h"
+#include "user_data/owned_list.h"
+
+class QComboBox;
+class QPushButton;
+class QTreeView;
+class weapon_filter;
+class weapon_table_model;
+
+class weapon_dialog : public QDialog {
+    Q_OBJECT
+
+private:
+    weapon_table_model* table = nullptr;
+    weapon_filter* filter = nullptr;
+    QTreeView* list = nullptr;
+    QComboBox* classes = nullptr;
+    QComboBox* attributes = nullptr;
+    QPushButton* choose = nullptr;
+    // the weapon of the card, chosen again whenever its class is shown
+    std::optional<int> current;
+
+    void show_class();
+    void show_attribute();
+    [[nodiscard]] std::optional<int> selected() const;
+    // tells the choice and closes
+    void take(std::optional<int> weapon_id);
+
+public:
+    // weapons already limited to the kind and slots of the set, at least one; thresholds are the reached ones; offer_none for a set searched without a weapon
+    weapon_dialog(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons, const std::vector<data_structures::weapon>& weapons,
+                  const std::vector<data_structures::skill_threshold>& thresholds, const user_data::owned_list& owned, const user_data::cost_choices& choices,
+                  std::optional<int> current, bool offer_none, QWidget* parent);
+
+Q_SIGNALS:
+    // nothing for no weapon
+    void chosen(std::optional<int> weapon_id);
+};
+
+#endif //SETSMITH_WEAPON_DIALOG_H

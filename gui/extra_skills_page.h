@@ -51,6 +51,8 @@ private:
     std::vector<std::string> branches;
     // the defence of the best set without extra skills, kept for the later rounds
     std::optional<int> base_defence;
+    // what the weapon of the search adds to every defence, the rows keep and sort those of the armor
+    int weapon_defence = 0;
     // nothing: the rows do not open
     std::optional<card_context> cards;
     // the panels made so far, each in the only child of its row

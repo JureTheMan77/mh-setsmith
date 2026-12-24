@@ -27,6 +27,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QTreeView>
 #include <QRadioButton>
 #include <QScrollArea>
 #include <QScopeGuard>
@@ -131,6 +132,9 @@
 #include "set_card.h"
 #include "sharpness_bar.h"
 #include "sharpness_drawing.h"
+#include "weapon_dialog.h"
+#include "weapon_facts.h"
+#include "weapon_table_model.h"
 #include "weapon_tree_view.h"
 #include "search_session/decoration_placement.h"
 #include "search_session/goal_progress.h"
@@ -139,6 +143,7 @@
 #include "search_session/set_overview.h"
 #include "search_session/set_costing.h"
 #include "search_session/weapon_choice.h"
+#include "search_session/weapon_in_set.h"
 #include "search_session/weapon_tree_layout.h"
 #include "user_data/weapon_paths.h"
 #include "user_data/owned_weapon.h"
@@ -826,26 +831,59 @@ namespace gui_test {
     }
 
 
+    // Choose Weapon of the open weapon section
+    inline weapon_dialog* open_weapon_dialog(set_card& card) {
+        auto* change = card.findChild<QPushButton*>("change_weapon");
+        if (change == nullptr) {
+            return nullptr;
+        }
+        change->click();
+        return card.findChild<weapon_dialog*>();
+    }
+
+    // the row of the shown class with this value, nothing without one
+    inline QModelIndex weapon_row(const weapon_dialog& dialog, const QVariant& value, const int role) {
+        const QAbstractItemModel* model = dialog.findChild<QTreeView*>("weapon_list")->model();
+        for (int row = 0; row < model->rowCount(); row++) {
+            if (model->index(row, 0).data(role) == value) {
+                return model->index(row, 0);
+            }
+        }
+        return {};
+    }
+
+    inline void choose_weapon_row(set_card& card, const QVariant& value, const int role) {
+        weapon_dialog* dialog = open_weapon_dialog(card);
+        QVERIFY(dialog != nullptr);
+        auto* classes = dialog->findChild<QComboBox*>("weapon_class");
+        for (int index = 0; index < classes->count(); index++) {
+            classes->setCurrentIndex(index);
+            if (const QModelIndex row = weapon_row(*dialog, value, role); row.isValid()) {
+                dialog->findChild<QTreeView*>("weapon_list")->setCurrentIndex(row);
+                dialog->findChild<QPushButton*>("choose_weapon")->click();
+                settle();
+                return;
+            }
+        }
+        dialog->reject();
+        QVERIFY2(false, qPrintable(value.toString()));
+    }
+
+    inline void choose_no_weapon(set_card& card) {
+        weapon_dialog* dialog = open_weapon_dialog(card);
+        QVERIFY(dialog != nullptr);
+        child<QPushButton>(*dialog, "no_weapon")->click();
+        settle();
+    }
+
     inline void choose_weapon(set_card& card, const QString& name) {
-        auto* box = card.findChild<QComboBox*>("weapon_choice");
-        QVERIFY(box != nullptr);
-        const int index = box->findText(name);
-        QVERIFY2(index >= 0, qPrintable(name));
-        box->setCurrentIndex(index);
-        settle();
+        choose_weapon_row(card, name, Qt::DisplayRole);
     }
 
-
-    // names are not unique, the box holds the id of each weapon
+    // names are not unique
     inline void choose_weapon_id(set_card& card, const int id) {
-        auto* box = card.findChild<QComboBox*>("weapon_choice");
-        QVERIFY(box != nullptr);
-        const int index = box->findData(id);
-        QVERIFY(index >= 0);
-        box->setCurrentIndex(index);
-        settle();
+        choose_weapon_row(card, id, weapon_table_model::ID_ROLE);
     }
-
 
     // the free slots of the card, each counted by its size
     inline int free_slot_total(const set_card& card) {

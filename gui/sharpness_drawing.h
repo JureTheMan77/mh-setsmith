@@ -11,7 +11,7 @@ class QPainter;
 // the bar alone, 2 units of the lengths take a pixel
 [[nodiscard]] QSize sharpness_bar_size();
 
-// with the room for the frame and its glow
+// with the room for the frame and its glow; none on the left, where no weapon has a frame
 [[nodiscard]] QSize sharpness_size();
 
 // The lengths of the colours, red first. The change is that of weapon_in_set: a white frame around what

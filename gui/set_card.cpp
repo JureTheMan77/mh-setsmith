@@ -49,11 +49,11 @@ set_card::set_card(QWidget* parent) : QFrame(parent) {
 }
 
 void set_card::keep_header_text(const QString& text) {
-    header_parts.append(text);
+    header_parts.emplace_back(text);
 }
 
 void set_card::keep_live_text(const QLabel* label) {
-    live_parts.push_back(label);
+    header_parts.emplace_back(label);
 }
 
 void set_card::end_header() {
@@ -69,9 +69,10 @@ QString set_card::style_sheet() {
 }
 
 QString set_card::header_text() const {
-    QStringList parts = header_parts;
-    for (const QLabel* label : live_parts) {
-        parts.append(label->text());
+    QStringList parts;
+    for (const auto& part : header_parts) {
+        const auto* label = std::get_if<const QLabel*>(&part);
+        parts.append(label != nullptr ? (*label)->text() : std::get<QString>(part));
     }
     return parts.join("  ");
 }

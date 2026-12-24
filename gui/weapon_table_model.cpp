@@ -1,0 +1,235 @@
+#include "weapon_table_model.h"
+
+#include <algorithm>
+#include <array>
+#include <iterator>
+#include <ranges>
+#include <utility>
+
+#include <QStringList>
+
+#include "card_parts.h"
+#include "icons.h"
+#include "rarity_colors.h"
+#include "search_session/set_costing.h"
+#include "search_session/weapon_words.h"
+#include "user_data/weapon_paths.h"
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+    using column = weapon_table_model::column;
+
+    cell_piece::look tone(const int value, const int plain) {
+        return value == plain ? cell_piece::look::plain : value > plain ? cell_piece::look::good : cell_piece::look::bad;
+    }
+
+    int strongest(const user_data::weapon_values& values) {
+        int out = 0;
+        for (const user_data::attribute_value& one : values.get_attributes()) {
+            out = std::max(out, one.get_value());
+        }
+        return out;
+    }
+
+    // the colour the bar reaches, then how much of it there is
+    std::pair<int, int> sharpness_rank(const user_data::weapon_in_set& weapon) {
+        const auto& lengths = weapon.get_with_skills().get_sharpness();
+        return lengths ? std::pair(weapon.top_colour(), lengths->at(static_cast<std::size_t>(weapon.top_colour()))) : std::pair(-1, 0);
+    }
+
+    int last_shot(const user_data::weapon_values& values) {
+        return values.get_shots().empty() ? -1 : values.get_shots().back().get_kind();
+    }
+
+    QString colour_name(const int colour) {
+        constexpr std::array names = {"Red", "Orange", "Yellow", "Green", "Blue", "White", "Purple"};
+        return colour < 0 ? QString() : QString(names.at(static_cast<std::size_t>(colour)));
+    }
+}
+
+weapon_table_model::weapon_table_model(std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons,
+                                       std::vector<data_structures::weapon> weapons, std::set<int> thresholds, user_data::owned_list owned, user_data::cost_choices choices,
+                                       QObject* parent)
+    : QAbstractTableModel(parent), game(std::move(game)), icons(card_parts::or_none(std::move(icons))), weapons(std::move(weapons)), thresholds(std::move(thresholds)),
+      owned(std::move(owned)), choices(std::move(choices)) {
+}
+
+void weapon_table_model::show_class(const data_structures::weapon_class kind) {
+    beginResetModel();
+    if (data_structures::is_bowgun(kind)) {
+        columns = {column::name, column::slots, column::attack, column::affinity, column::defence, column::reload, column::recoil};
+    } else {
+        columns = {column::name, column::slots, column::attack, column::attribute, column::affinity, column::defence,
+                   kind == data_structures::weapon_class::bow ? column::shots : column::sharpness};
+    }
+    entries.clear();
+    for (const data_structures::weapon& weapon : weapons) {
+        if (weapon.get_class() == kind) {
+            entries.emplace_back(weapon,
+                                 user_data::weapon_with_skills(game->weapon_stats_of(weapon.get_id()), thresholds, user_data::bowgun_goal(weapon, owned, choices)),
+                                 user_data::owned_copy(owned, weapon).has_value());
+        }
+    }
+    endResetModel();
+}
+
+std::optional<int> weapon_table_model::section_of(const column wanted) const {
+    const auto found = std::ranges::find(columns, wanted);
+    return found != columns.end() ? std::optional(static_cast<int>(found - columns.begin())) : std::nullopt;
+}
+
+std::optional<int> weapon_table_model::row_of(const int weapon_id) const {
+    const auto found = std::ranges::find_if(entries, [weapon_id](const entry& one) { return one.get_weapon().get_id() == weapon_id; });
+    return found != entries.end() ? std::optional(static_cast<int>(found - entries.begin())) : std::nullopt;
+}
+
+std::vector<cell_piece> weapon_table_model::pieces_of(const QModelIndex& index) const {
+    using look = cell_piece::look;
+    const entry& one = entry_at(index.row());
+    const user_data::weapon_values& now = one.get_values().get_with_skills();
+    const user_data::weapon_values& plain = one.get_values().get_plain();
+    switch (column_at(index.column())) {
+    case column::name:
+        return {cell_piece(QString::fromStdString(one.get_weapon().get_name()))};
+    case column::slots:
+        return {cell_piece(one.get_weapon().get_decoration_slots() > 0 ? QString(one.get_weapon().get_decoration_slots(), u'○') : u"−"_s)};
+    case column::attack:
+        return {cell_piece(QString::number(now.get_attack()), tone(now.get_attack(), plain.get_attack()))};
+    case column::attribute: {
+        std::vector<cell_piece> out;
+        for (const auto& [value, before] : std::views::zip(now.get_attributes(), plain.get_attributes())) {
+            out.emplace_back(QString::number(value.get_value()), tone(value.get_value(), before.get_value()), false, element_icon(element_of(value.get_kind())));
+        }
+        return out;
+    }
+    case column::affinity:
+        return {cell_piece(now.get_affinity() < 0 ? u"−%1%"_s.arg(-now.get_affinity()) : u"%1%"_s.arg(now.get_affinity()), tone(now.get_affinity(), plain.get_affinity()))};
+    case column::defence:
+        return {cell_piece(now.get_defence() != 0 ? card_parts::signed_number(now.get_defence()) : QString())};
+    case column::sharpness:
+        return {};
+    case column::shots: {
+        // as on the card: the last shot is the one that counts
+        std::vector<cell_piece> out;
+        const std::vector<user_data::bow_shot>& shots = now.get_shots();
+        for (std::size_t at = 0; at < shots.size(); at++) {
+            const bool last = at + 1 == shots.size();
+            const bool better = shots.at(at).is_from_skill() || shots.at(at).get_bonus() > 0;
+            out.emplace_back(QString::fromStdString(user_data::shot_name(shots.at(at).get_kind())), !last ? look::muted : better ? look::good : look::plain, last);
+            if (shots.at(at).get_bonus() > 0) {
+                out.emplace_back(u"(+%1%)"_s.arg(shots.at(at).get_bonus()), look::muted);
+            }
+            if (!last) {
+                out.emplace_back(u"·"_s, look::muted);
+            }
+        }
+        return out;
+    }
+    case column::reload:
+        return {cell_piece(QString::fromStdString(user_data::reload_name(now.get_reload().value())), tone(now.get_reload().value(), plain.get_reload().value()))};
+    case column::recoil:
+        return {cell_piece(QString::fromStdString(user_data::recoil_name(now.get_recoil().value())), tone(now.get_recoil().value(), plain.get_recoil().value()))};
+    }
+    return {};
+}
+
+std::strong_ordering weapon_table_model::compare(const int section, const int left_row, const int right_row) const {
+    const entry& left = entry_at(left_row);
+    const entry& right = entry_at(right_row);
+    const user_data::weapon_values& of_left = left.get_values().get_with_skills();
+    const user_data::weapon_values& of_right = right.get_values().get_with_skills();
+    switch (column_at(section)) {
+    case column::name:
+        return left.get_weapon().get_name() <=> right.get_weapon().get_name();
+    case column::slots:
+        return left.get_weapon().get_decoration_slots() <=> right.get_weapon().get_decoration_slots();
+    case column::attack:
+        return of_left.get_attack() <=> of_right.get_attack();
+    case column::attribute:
+        return strongest(of_left) <=> strongest(of_right);
+    case column::affinity:
+        return of_left.get_affinity() <=> of_right.get_affinity();
+    case column::defence:
+        return of_left.get_defence() <=> of_right.get_defence();
+    case column::sharpness:
+        return sharpness_rank(left.get_values()) <=> sharpness_rank(right.get_values());
+    case column::shots:
+        return last_shot(of_left) <=> last_shot(of_right);
+    case column::reload:
+        return of_left.get_reload().value() <=> of_right.get_reload().value();
+    case column::recoil:
+        return of_left.get_recoil().value() <=> of_right.get_recoil().value();
+    }
+    return std::strong_ordering::equal;
+}
+
+int weapon_table_model::rowCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : static_cast<int>(entries.size());
+}
+
+int weapon_table_model::columnCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : static_cast<int>(columns.size());
+}
+
+QVariant weapon_table_model::data(const QModelIndex& index, const int role) const {
+    if (!index.isValid()) {
+        return {};
+    }
+    const entry& one = entry_at(index.row());
+    const column kind = column_at(index.column());
+    const bool number = kind == column::attack || kind == column::affinity || kind == column::defence;
+    switch (role) {
+    case ID_ROLE:
+        return one.get_weapon().get_id();
+    case Qt::DisplayRole: {
+        QStringList texts;
+        std::ranges::transform(pieces_of(index), std::back_inserter(texts), &cell_piece::get_text);
+        return texts.join(' ');
+    }
+    case Qt::DecorationRole:
+        if (kind == column::name) {
+            QIcon icon;
+            const QColor colour = rarity_color(game->weapon_rarity_of(one.get_weapon().get_id()));
+            for (const int ratio : {1, 2}) {
+                icon.addPixmap(icons->weapon(one.get_weapon().get_class(), colour, card_parts::PIECE_ICON, ratio));
+            }
+            return icon;
+        }
+        return {};
+    case Qt::TextAlignmentRole:
+        return QVariant::fromValue(Qt::Alignment(number ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter));
+    case Qt::AccessibleTextRole:
+        if (kind == column::sharpness) {
+            return colour_name(one.get_values().top_colour());
+        }
+        if (kind == column::attribute) {
+            QStringList texts;
+            for (const user_data::attribute_value& value : one.get_values().get_with_skills().get_attributes()) {
+                texts.append(u"%1 %2"_s.arg(QString::fromStdString(user_data::attribute_name(value.get_kind()))).arg(value.get_value()));
+            }
+            return texts.join(", ");
+        }
+        return data(index, Qt::DisplayRole);
+    case Qt::ToolTipRole:
+        return kind == column::attribute ? data(index, Qt::AccessibleTextRole) : QVariant();
+    default:
+        return {};
+    }
+}
+
+QVariant weapon_table_model::headerData(const int section, const Qt::Orientation orientation, const int role) const {
+    if (orientation != Qt::Horizontal || section < 0 || section >= static_cast<int>(columns.size())) {
+        return {};
+    }
+    if (role == Qt::TextAlignmentRole) {
+        const column kind = column_at(section);
+        const bool number = kind == column::attack || kind == column::affinity || kind == column::defence;
+        return QVariant::fromValue(Qt::Alignment(number ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter));
+    }
+    if (role != Qt::DisplayRole) {
+        return {};
+    }
+    constexpr std::array names = {"Weapon", "Slots", "Attack", "Element", "Affinity", "Defence", "Sharpness", "Shots", "Reload", "Recoil"};
+    return QString(names.at(static_cast<std::size_t>(std::to_underlying(column_at(section)))));
+}

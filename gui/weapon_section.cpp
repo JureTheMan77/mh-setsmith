@@ -10,11 +10,11 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QCompleter>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QEvent>
+#include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -29,13 +29,12 @@
 #include "search_session/weapon_choice.h"
 #include "user_data/weapon_paths.h"
 #include "search_session/weapon_tree_layout.h"
+#include "weapon_dialog.h"
 #include "weapon_tree_view.h"
 
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-    constexpr int NO_WEAPON = -1;
-
     QString kind_name(const data_structures::step_kind kind) {
         return kind == data_structures::step_kind::upgrade ? u"→"_s : QString::fromStdString(user_data::start_kind_text(kind));
     }
@@ -52,8 +51,10 @@ namespace {
 }
 
 weapon_section::weapon_section(cost_section* cost, std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons,
-                               const bool blademaster, const int set_slots, const std::optional<QString>& no_weapon, owned_state* owned, QWidget* parent)
-    : QWidget(parent), cost(cost), game(std::move(game)), icons(std::move(icons)), owned(owned) {
+                               const bool blademaster, const int set_slots, const std::optional<QString>& no_weapon,
+                               const std::vector<data_structures::skill_threshold>& thresholds, owned_state* owned, QWidget* parent)
+    : QWidget(parent), cost(cost), game(std::move(game)), icons(std::move(icons)), no_weapon(no_weapon), thresholds(thresholds),
+      offered(user_data::swap_weapons(this->game->get_weapons(), !blademaster, set_slots)), owned(owned) {
     setObjectName("weapon_section");
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 4, 0, 4);
@@ -61,21 +62,16 @@ weapon_section::weapon_section(cost_section* cost, std::shared_ptr<const user_da
     auto* top = new QHBoxLayout();
     top->setSpacing(8);
     top->addWidget(new QLabel("Weapon", this));
-    choice = new QComboBox(this);
-    choice->setObjectName("weapon_choice");
-    choice->setEditable(true);
-    choice->setInsertPolicy(QComboBox::NoInsert);
-    choice->completer()->setFilterMode(Qt::MatchContains);
-    choice->completer()->setCaseSensitivity(Qt::CaseInsensitive);
-    choice->completer()->setCompletionMode(QCompleter::PopupCompletion);
-    if (no_weapon) {
-        choice->addItem(*no_weapon, NO_WEAPON);
-    }
-    for (const data_structures::weapon& weapon : user_data::swap_weapons(this->game->get_weapons(), !blademaster, set_slots)) {
-        choice->addItem(QString::fromStdString(weapon.get_name()), weapon.get_id());
-    }
-    choice->setCurrentIndex(std::max(0, choice->findData(cost->get_weapon_id().value_or(NO_WEAPON))));
-    top->addWidget(choice, 1);
+    chosen = new QLabel(this);
+    chosen->setObjectName("weapon_chosen");
+    chosen->setTextFormat(Qt::PlainText);
+    top->addWidget(chosen);
+    auto* change = new QPushButton("Change…", this);
+    change->setObjectName("change_weapon");
+    change->setAccessibleName("Change weapon");
+    connect(change, &QPushButton::clicked, this, &weapon_section::open_dialog);
+    top->addWidget(change);
+    top->addStretch(1);
     auto* limits = new QLabel(u"%1, ≥ %2 %3"_s.arg(blademaster ? "blademaster" : "gunner").arg(set_slots).arg(set_slots == 1 ? "slot" : "slots"), this);
     limits->setObjectName("weapon_limits");
     limits->setEnabled(false);
@@ -99,18 +95,32 @@ weapon_section::weapon_section(cost_section* cost, std::shared_ptr<const user_da
     connect(tree, &weapon_tree_view::clicked, this, &weapon_section::click_node);
     body->addWidget(scroll, 0, Qt::AlignTop);
     layout->addLayout(body);
-    connect(choice, &QComboBox::currentIndexChanged, this, [this](const int index) {
-        const int id = choice->itemData(index).toInt();
-        this->cost->choose_weapon(id == NO_WEAPON ? std::nullopt : std::optional(id));
-    });
+    show_name();
     connect(cost, &cost_section::computed, this, [this] {
         shown.reset();
+        show_name();
         if (isHidden()) {
             stale = true;
             return;
         }
         redraw();
     });
+}
+
+void weapon_section::show_name() {
+    const std::optional<int> id = cost->get_weapon_id();
+    chosen->setText(id ? QString::fromStdString(user_data::weapon_by_id(game->get_weapons(), *id).get_name()) : no_weapon.value_or(QString()));
+}
+
+void weapon_section::open_dialog() {
+    const user_data::owned_list nothing({}, {}, {}, {});
+    auto* dialog = new weapon_dialog(game, icons, offered, thresholds, owned != nullptr ? owned->get() : nothing, cost->get_choices(), cost->get_weapon_id(), no_weapon.has_value(), this);
+    connect(dialog, &weapon_dialog::chosen, this, [this](const std::optional<int> id) {
+        if (id != cost->get_weapon_id()) {
+            cost->choose_weapon(id);
+        }
+    });
+    dialog->open();
 }
 
 void weapon_section::setVisible(const bool visible) {
@@ -129,7 +139,7 @@ void weapon_section::redraw() {
     }
     content = new QWidget(this);
     body->addWidget(content, 1, Qt::AlignTop);
-    QStringList out = {"Weapon " + choice->currentText()};
+    QStringList out = {"Weapon " + chosen->text()};
     const std::optional<int> weapon_id = cost->get_weapon_id();
     const std::optional<user_data::set_cost>& computed = cost->get_cost();
     if (!weapon_id) {

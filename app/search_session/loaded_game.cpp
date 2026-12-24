@@ -160,6 +160,16 @@ namespace user_data {
         return found != weapon_rarities.end() ? found->second : 0;
     }
 
+    int loaded_game::weapon_defence_of(const std::optional<int> weapon_id) const {
+        const auto found = weapon_id ? weapon_properties.find(*weapon_id) : weapon_properties.end();
+        return found != weapon_properties.end() ? found->second.get_defence() : 0;
+    }
+
+    int loaded_game::weapon_defence_of(const std::string& name) const {
+        const std::optional<data_structures::weapon> named = name.empty() ? std::nullopt : weapons.find(name);
+        return named ? weapon_defence_of(named->get_id()) : 0;
+    }
+
     const weapon_stats& loaded_game::weapon_stats_of(const int weapon_id) const {
         const auto found = weapon_properties.find(weapon_id);
         if (found == weapon_properties.end()) {

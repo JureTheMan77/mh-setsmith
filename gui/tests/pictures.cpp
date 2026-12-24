@@ -170,6 +170,24 @@ private Q_SLOTS:
                 QVERIFY(holder.grab().save(QDir(pictures).filePath(QString("weapon-%1-%2.png").arg(name, dark ? "dark" : "light"))));
             }
         }
+        // Choose Weapon of a long sword, dual blades with two attributes, a bow and a bowgun, with skills for each
+        for (const bool dark : {false, true}) {
+            const auto palette = picture_palette_scope(dark);
+            for (const auto& [name, weapon, blademaster] : {std::tuple<QString, std::string, bool>("sword", "Knockout Dragonsword", true), {"dual", "Melting Wail+", true},
+                                                            {"bow", "Blango Fur Bow I", false}, {"bowgun", "Rajang Barrage", false}}) {
+                const user_data::loaded_game& all = *reference()->game;
+                const std::vector<std::string> skills = blademaster ? std::vector<std::string>{"Attack Up (Medium)", "Sharpness +1", "Element Attack Up", "Reckless Abandon+1"}
+                                                                    : std::vector<std::string>{"Attack Up (Medium)", "Capacity Up", "PelletS/ScattrBow Up", "Reloading Speed +1"};
+                auto* dialog = new weapon_dialog(reference()->game, reference()->icons, user_data::swap_weapons(all.get_weapons(), !blademaster, 0),
+                                                 all.get_data().thresholds_of_names(skills), user_data::owned_list({}, {}, {}, {}), {}, all.get_weapons().find(weapon).value().get_id(),
+                                                 name == "sword", nullptr);
+                dialog->setPalette(picture_palette(dark));
+                dialog->show();
+                QCoreApplication::processEvents();
+                QVERIFY(dialog->grab().save(QDir(pictures).filePath(QString("choose-%1-%2.png").arg(name, dark ? "dark" : "light"))));
+                dialog->close();
+            }
+        }
         // the saved sets page with a goal not started, one begun and one done, an open goal card and Save set before and after
         QTemporaryDir goal_directory;
         const std::filesystem::path goal_file = to_path(goal_directory.filePath("user-data.sqlite3"));

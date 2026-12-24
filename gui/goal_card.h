@@ -41,6 +41,7 @@ private:
     QString title_text;
     // the name an emptied name field gives
     std::string fallback_name;
+    QLabel* defence = nullptr;
     QLabel* title = nullptr;
     QLabel* progress = nullptr;
     QHBoxLayout* goal_icons = nullptr;

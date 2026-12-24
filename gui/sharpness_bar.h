@@ -7,6 +7,8 @@
 
 // the sharpness of the weapon of a card
 class sharpness_bar : public QWidget {
+    Q_OBJECT
+
 private:
     std::array<int, 7> lengths{};
     int change = 0;

@@ -807,6 +807,8 @@ private Q_SLOTS:
         QVERIFY(sharpness_size().width() > 227 && sharpness_size().height() > 11 && sharpness_size().height() <= 30);
         bar.set_sharpness({160, 30, 20, 90, 70, 60, 20}, 50);
         const QImage image = bar.grab().toImage();
+        // the edge of the bar stands where the texts of the other rows start
+        QCOMPARE(image.pixelColor(0, image.height() / 2), QColor("#8a7a50"));
         // the glow ends inside the widget
         const QColor ground = image.pixelColor(0, 0);
         for (int x = 0; x < image.width(); x++) {

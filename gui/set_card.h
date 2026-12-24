@@ -5,10 +5,11 @@
 #ifndef SETSMITH_SET_CARD_H
 #define SETSMITH_SET_CARD_H
 
+#include <variant>
 #include <vector>
 
 #include <QFrame>
-#include <QStringList>
+#include <QString>
 
 class QHBoxLayout;
 class QLabel;
@@ -19,9 +20,8 @@ class set_card : public QFrame {
 private:
     QWidget* header = nullptr;
     QHBoxLayout* header_line = nullptr;
-    QStringList header_parts;
-    // labels whose text changes, read when the header text is asked for
-    std::vector<const QLabel*> live_parts;
+    // in the order they stand, a label whose text changes is read when the header text is asked for
+    std::vector<std::variant<QString, const QLabel*>> header_parts;
     QLabel* arrow = nullptr;
     // built on the first toggle
     QWidget* body = nullptr;

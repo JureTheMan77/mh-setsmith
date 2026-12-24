@@ -102,6 +102,10 @@ namespace user_data {
         // 0 for a weapon the data does not have
         [[nodiscard]] int weapon_rarity_of(int weapon_id) const;
 
+        // what the weapon adds to the defence of the hunter, 0 without a weapon or for one the data does not have
+        [[nodiscard]] int weapon_defence_of(std::optional<int> weapon_id) const;
+        [[nodiscard]] int weapon_defence_of(const std::string& name) const;
+
         // out_of_range for a weapon the data does not have
         [[nodiscard]] const weapon_stats& weapon_stats_of(int weapon_id) const;
 

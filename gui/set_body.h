@@ -7,6 +7,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "exclusion_kind.h"
 #include "game_icons.h"
 #include "search_session/loaded_game.h"
+#include "weapon_facts.h"
 
 class QGridLayout;
 class QLabel;
@@ -36,6 +38,10 @@ private:
     // nothing: no leave out buttons
     exclusion_list* exclusions = nullptr;
     cost_section* cost = nullptr;
+    // nothing: the hunter has nothing
+    owned_state* owned = nullptr;
+    std::optional<weapon_facts> weapon_values;
+    QLabel* defence = nullptr;
     // the Owned list changed while the body was hidden
     bool stale = false;
     // the weapon row, drawn again when the weapon changes
@@ -56,7 +62,7 @@ private:
     [[nodiscard]] QToolButton* leave_out_button(exclusion_kind kind, const std::string& name, QLabel* label, QWidget* parent);
     [[nodiscard]] QWidget* jewels_row(const std::vector<int>& jewels, QWidget* parent);
     void show_exclusions();
-    // icon, name and slots of the weapon and the free slots it leaves
+    // icon, name, slots and values of the weapon, the free slots it leaves and the defence with it
     void show_weapon();
     // the name of the row without a weapon: the kind, or the name the data no longer has
     [[nodiscard]] QString no_weapon_name() const;
@@ -71,6 +77,8 @@ public:
     [[nodiscard]] cost_section* get_cost() const {
         return cost;
     }
+    // of the pieces, the skills and the weapon chosen now, as the game adds them
+    [[nodiscard]] int get_defence() const;
     [[nodiscard]] QString cost_text() const;
     // empty while the weapon section is closed
     [[nodiscard]] QString weapon_text() const;

@@ -66,10 +66,10 @@ void found_card::build_header() {
     QWidget* header = header_widget();
     QHBoxLayout* row = header_row();
 
-    QLabel* defence = defence_label(QString::number(overview.get_defence()), false, header);
+    defence = defence_label(QString::number(overview.get_defence() + game->weapon_defence_of(content.get_start_weapon())), false, header);
     defence->setObjectName("defence");
     row->addWidget(defence);
-    keep_header_text(defence->text());
+    keep_live_text(defence);
 
     auto* piece_icons = new QHBoxLayout();
     piece_icons->setSpacing(3);
@@ -108,6 +108,7 @@ void found_card::build_header() {
 
 QWidget* found_card::build_body() {
     built = new set_body(content, game, icons, exclusions, owned, nullptr, this);
+    connect(built->get_cost(), &cost_section::computed, this, [this] { defence->setText(QString::number(built->get_defence())); });
     return built;
 }
 

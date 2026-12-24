@@ -1,0 +1,38 @@
+//
+// The two rows of an open card about its weapon, with the skills of the set
+//
+
+#ifndef SETSMITH_WEAPON_FACTS_H
+#define SETSMITH_WEAPON_FACTS_H
+
+#include <vector>
+
+#include <QString>
+
+#include "search_session/weapon_in_set.h"
+
+class QGridLayout;
+class QLabel;
+class QWidget;
+
+class weapon_facts {
+private:
+    QGridLayout* grid;
+    int first_row;
+    QWidget* parent;
+    // the names of the rows and their values, made anew for every weapon
+    std::vector<QWidget*> cells;
+
+    void add_row(const QString& name, QWidget* values);
+
+public:
+    // takes this and the next row of the grid, the names stand in its first column
+    weapon_facts(QGridLayout* grid, int first_row, QWidget* parent);
+
+    // a value better than without the skills is green, a worse one red
+    void show(const user_data::weapon_in_set& weapon);
+    // no weapon, no rows
+    void clear();
+};
+
+#endif //SETSMITH_WEAPON_FACTS_H

@@ -47,7 +47,7 @@ QSize sharpness_bar_size() {
 
 QSize sharpness_size() {
     const int room = FRAME_OUTSIDE + GLOW + 1;
-    return sharpness_bar_size() + QSize(2 * room, 2 * room);
+    return sharpness_bar_size() + QSize(room, 2 * room);
 }
 
 void draw_sharpness(QPainter& painter, const QRect& bar, const std::array<int, 7>& lengths, const int change, const bool dark) {

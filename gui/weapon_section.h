@@ -7,17 +7,20 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include <QString>
 #include <QStringList>
 #include <QWidget>
 
+#include "data_structures/skill_threshold.h"
 #include "data_structures/step_kind.h"
+#include "data_structures/weapon.h"
 #include "search_session/bowgun_upgrade.h"
 #include "search_session/loaded_game.h"
 
-class QComboBox;
 class QHBoxLayout;
+class QLabel;
 class QScrollArea;
 class QVBoxLayout;
 class cost_section;
@@ -32,9 +35,14 @@ private:
     cost_section* cost;
     std::shared_ptr<const user_data::loaded_game> game;
     std::shared_ptr<const game_icons> icons;
+    // what stands for no weapon, nothing when the search named one
+    std::optional<QString> no_weapon;
+    std::vector<data_structures::skill_threshold> thresholds;
+    // what the window offers
+    std::vector<data_structures::weapon> offered;
     // nothing means the hunter has nothing and have cannot be written
     owned_state* owned;
-    QComboBox* choice = nullptr;
+    QLabel* chosen = nullptr;
     QHBoxLayout* body = nullptr;
     QScrollArea* scroll = nullptr;
     weapon_tree_view* tree = nullptr;
@@ -44,6 +52,8 @@ private:
     QString lines;
     // a hidden section draws when it is shown
     bool stale = true;
+    void show_name();
+    void open_dialog();
     void redraw();
     // the way from this weapon of the tree, have writes the weapon to the Owned list first
     void pick_start(int start_id, data_structures::step_kind kind);
@@ -57,9 +67,9 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 public:
-    // weapons of the hunter's kind with at least set_slots, no_weapon first when the data has no weapon of the search
+    // the window offers weapons of the hunter's kind with at least set_slots, and no weapon when no_weapon says what to call it; thresholds are those the set reaches
     weapon_section(cost_section* cost, std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons, bool blademaster, int set_slots, const std::optional<QString>& no_weapon,
-                   owned_state* owned, QWidget* parent = nullptr);
+                   const std::vector<data_structures::skill_threshold>& thresholds, owned_state* owned, QWidget* parent = nullptr);
     void setVisible(bool visible) override;
     // the section in lines, for the tests
     [[nodiscard]] const QString& text() const {

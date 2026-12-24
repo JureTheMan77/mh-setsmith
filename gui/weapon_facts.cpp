@@ -1,0 +1,177 @@
+#include "weapon_facts.h"
+
+#include <algorithm>
+#include <ranges>
+
+#include <QFont>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+
+#include "card_parts.h"
+#include "flow_layout.h"
+#include "icons.h"
+#include "search_session/weapon_words.h"
+#include "sharpness_bar.h"
+
+using namespace Qt::Literals::StringLiterals;
+using namespace card_parts;
+
+namespace {
+    // parts that stay together when the row wraps
+    class part {
+    private:
+        QWidget* box;
+        QHBoxLayout* line;
+
+    public:
+        explicit part(QWidget* row) : box(new QWidget(row)), line(new QHBoxLayout(box)) {
+            line->setContentsMargins(0, 0, 0, 0);
+            line->setSpacing(5);
+            row->layout()->addWidget(box);
+        }
+
+        void add(QWidget* widget) const {
+            line->addWidget(widget);
+        }
+
+        void name(const QString& text) const {
+            add(muted_label(text, box));
+        }
+
+        QLabel* value(const char* object, const QString& text) const {
+            QLabel* label = text_label(text, box);
+            label->setObjectName(object);
+            add(label);
+            return label;
+        }
+
+        QLabel* muted_value(const char* object, const QString& text) const {
+            QLabel* label = value(object, text);
+            label->setProperty("muted", true);
+            return label;
+        }
+
+        [[nodiscard]] QWidget* widget() const {
+            return box;
+        }
+    };
+
+    QWidget* new_row(QWidget* parent, const int spacing) {
+        auto* row = new QWidget(parent);
+        new flow_layout(spacing, row);
+        return row;
+    }
+
+    void make_bold(QLabel* label) {
+        QFont font = label->font();
+        font.setBold(true);
+        label->setFont(font);
+    }
+
+    void set_tone(QLabel* label, const int value, const int plain) {
+        if (value != plain) {
+            label->setProperty("tone", value > plain ? "good" : "bad");
+        }
+    }
+
+    QWidget* attack_row(const user_data::weapon_in_set& weapon, QWidget* parent) {
+        const user_data::weapon_values& plain = weapon.get_plain();
+        const user_data::weapon_values& now = weapon.get_with_skills();
+        QWidget* row = new_row(parent, 18);
+        const part attack(row);
+        QLabel* number = attack.value("weapon_attack", QString::number(now.get_attack()));
+        make_bold(number);
+        set_tone(number, now.get_attack(), plain.get_attack());
+        if (const int more = now.get_attack() - plain.get_attack(); more != 0) {
+            attack.muted_value("weapon_attack_change", u"(%1)"_s.arg(signed_number(more)));
+        }
+        for (const auto& [value, before] : std::views::zip(now.get_attributes(), plain.get_attributes())) {
+            const part one(row);
+            one.name(user_data::is_status(value.get_kind()) ? "Status" : "Element");
+            QLabel* icon = icon_label(element_icon(element_of(value.get_kind())), QString::fromStdString(user_data::attribute_name(value.get_kind())), one.widget());
+            icon->setObjectName("weapon_attribute_icon");
+            one.add(icon);
+            set_tone(one.value("weapon_attribute", QString::number(value.get_value())), value.get_value(), before.get_value());
+        }
+        const part affinity(row);
+        affinity.name("Affinity");
+        const int percent = now.get_affinity();
+        set_tone(affinity.value("weapon_affinity", percent < 0 ? u"−%1%"_s.arg(-percent) : u"%1%"_s.arg(percent)), percent, plain.get_affinity());
+        return row;
+    }
+
+    // the last shot of the chain is the one a bow is used for, the ones before it stay muted
+    QWidget* shots_row(const std::vector<user_data::bow_shot>& shots, QWidget* parent) {
+        QWidget* row = new_row(parent, 5);
+        for (std::size_t index = 0; index < shots.size(); index++) {
+            const user_data::bow_shot& shot = shots.at(index);
+            const bool last = index + 1 == shots.size();
+            const part one(row);
+            const QString name = QString::fromStdString(user_data::shot_name(shot.get_kind()));
+            QLabel* label = last ? one.value("weapon_shot", name) : one.muted_value("weapon_shot", name);
+            if (last) {
+                make_bold(label);
+                if (shot.is_from_skill() || shot.get_bonus() > 0) {
+                    label->setProperty("tone", "good");
+                }
+            }
+            if (shot.get_bonus() > 0) {
+                one.muted_value("weapon_shot_bonus", u"(+%1%)"_s.arg(shot.get_bonus()));
+            }
+            if (!last) {
+                one.name("·");
+            }
+        }
+        return row;
+    }
+
+    QWidget* handling_row(const user_data::weapon_values& now, const user_data::weapon_values& plain, QWidget* parent) {
+        QWidget* row = new_row(parent, 18);
+        const part reload(row);
+        set_tone(reload.value("weapon_reload", QString::fromStdString(user_data::reload_name(*now.get_reload()))), *now.get_reload(), *plain.get_reload());
+        const part recoil(row);
+        recoil.name("Recoil");
+        set_tone(recoil.value("weapon_recoil", QString::fromStdString(user_data::recoil_name(*now.get_recoil()))), *now.get_recoil(), *plain.get_recoil());
+        return row;
+    }
+}
+
+weapon_facts::weapon_facts(QGridLayout* grid, const int first_row, QWidget* parent) : grid(grid), first_row(first_row), parent(parent) {
+}
+
+void weapon_facts::add_row(const QString& name, QWidget* values) {
+    const int row = first_row + static_cast<int>(cells.size() / 2);
+    QLabel* label = muted_label(name, parent);
+    grid->addWidget(label, row, 0);
+    grid->addWidget(values, row, 1);
+    cells.push_back(label);
+    cells.push_back(values);
+}
+
+void weapon_facts::clear() {
+    for (QWidget* cell : cells) {
+        grid->removeWidget(cell);
+        // gone at once for whoever looks for it by name
+        cell->hide();
+        cell->setParent(nullptr);
+        cell->deleteLater();
+    }
+    cells.clear();
+}
+
+void weapon_facts::show(const user_data::weapon_in_set& weapon) {
+    clear();
+    const user_data::weapon_values& now = weapon.get_with_skills();
+    add_row("Attack", attack_row(weapon, parent));
+    if (now.get_sharpness()) {
+        auto* bar = new sharpness_bar(parent);
+        bar->setObjectName("weapon_sharpness");
+        bar->set_sharpness(*now.get_sharpness(), weapon.sharpness_change());
+        add_row("Sharpness", bar);
+    } else if (!now.get_shots().empty()) {
+        add_row("Shots", shots_row(now.get_shots(), parent));
+    } else if (now.get_reload() && now.get_recoil()) {
+        add_row("Reload", handling_row(now, weapon.get_plain(), parent));
+    }
+}

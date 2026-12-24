@@ -18,7 +18,7 @@ void sharpness_bar::set_sharpness(const std::array<int, 7>& new_lengths, const i
 void sharpness_bar::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     QRect bar(QPoint(), sharpness_bar_size());
-    bar.moveCenter(rect().center());
+    bar.moveTop((height() - bar.height()) / 2);
     const bool dark = palette().color(QPalette::Window).lightness() < palette().color(QPalette::WindowText).lightness();
     draw_sharpness(painter, bar, lengths, change, dark);
 }

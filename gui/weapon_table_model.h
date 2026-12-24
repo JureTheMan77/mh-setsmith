@@ -1,0 +1,132 @@
+//
+// The weapons of one class with their values in a set, for the window that chooses the weapon of a card
+//
+
+#ifndef SETSMITH_WEAPON_TABLE_MODEL_H
+#define SETSMITH_WEAPON_TABLE_MODEL_H
+
+#include <compare>
+#include <memory>
+#include <optional>
+#include <set>
+#include <utility>
+#include <vector>
+
+#include <QAbstractTableModel>
+#include <QIcon>
+#include <QString>
+
+#include "data_structures/weapon.h"
+#include "game_icons.h"
+#include "search_session/loaded_game.h"
+#include "search_session/weapon_in_set.h"
+#include "user_data/cost_choices.h"
+#include "user_data/owned_list.h"
+
+// a cell is drawn from these one after another
+class cell_piece {
+public:
+    enum class look { plain, muted, good, bad };
+
+private:
+    QString text;
+    look colour;
+    bool bold;
+    QIcon icon; // in front of the text, may be null
+
+public:
+    explicit cell_piece(QString text, const look colour = look::plain, const bool bold = false, QIcon icon = {})
+        : text(std::move(text)), colour(colour), bold(bold), icon(std::move(icon)) {
+    }
+
+    [[nodiscard]] const QString& get_text() const {
+        return text;
+    }
+
+    [[nodiscard]] look get_look() const {
+        return colour;
+    }
+
+    [[nodiscard]] bool is_bold() const {
+        return bold;
+    }
+
+    [[nodiscard]] const QIcon& get_icon() const {
+        return icon;
+    }
+};
+
+class weapon_table_model : public QAbstractTableModel {
+    Q_OBJECT
+
+public:
+    enum class column { name, slots, attack, attribute, affinity, defence, sharpness, shots, reload, recoil };
+
+    // the weapon id, in every column
+    static constexpr int ID_ROLE = Qt::UserRole;
+
+    class entry {
+    private:
+        data_structures::weapon weapon;
+        user_data::weapon_in_set values;
+        bool owned;
+
+    public:
+        entry(data_structures::weapon weapon, user_data::weapon_in_set values, const bool owned) : weapon(std::move(weapon)), values(std::move(values)), owned(owned) {
+        }
+
+        [[nodiscard]] const data_structures::weapon& get_weapon() const {
+            return weapon;
+        }
+
+        [[nodiscard]] const user_data::weapon_in_set& get_values() const {
+            return values;
+        }
+
+        [[nodiscard]] bool is_owned() const {
+            return owned;
+        }
+    };
+
+private:
+    std::shared_ptr<const user_data::loaded_game> game;
+    std::shared_ptr<const game_icons> icons;
+    std::vector<data_structures::weapon> weapons;
+    std::set<int> thresholds;
+    user_data::owned_list owned;
+    user_data::cost_choices choices;
+    std::vector<column> columns;
+    // only of the shown class
+    std::vector<entry> entries;
+
+public:
+    weapon_table_model(std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons, std::vector<data_structures::weapon> weapons,
+                       std::set<int> thresholds, user_data::owned_list owned, user_data::cost_choices choices, QObject* parent);
+
+    // the weapons and columns of this class
+    void show_class(data_structures::weapon_class kind);
+
+    [[nodiscard]] const entry& entry_at(const int row) const {
+        return entries.at(static_cast<std::size_t>(row));
+    }
+
+    [[nodiscard]] column column_at(const int section) const {
+        return columns.at(static_cast<std::size_t>(section));
+    }
+
+    // nothing when the shown class has no such column
+    [[nodiscard]] std::optional<int> section_of(column wanted) const;
+    [[nodiscard]] std::optional<int> row_of(int weapon_id) const;
+
+    // what the cell shows, empty for the sharpness, which is a picture
+    [[nodiscard]] std::vector<cell_piece> pieces_of(const QModelIndex& index) const;
+    // by the value of the column alone
+    [[nodiscard]] std::strong_ordering compare(int section, int left_row, int right_row) const;
+
+    [[nodiscard]] int rowCount(const QModelIndex& parent) const override;
+    [[nodiscard]] int columnCount(const QModelIndex& parent) const override;
+    [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
+    [[nodiscard]] QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
+};
+
+#endif //SETSMITH_WEAPON_TABLE_MODEL_H

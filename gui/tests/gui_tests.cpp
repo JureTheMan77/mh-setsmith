@@ -2407,6 +2407,7 @@ private Q_SLOTS:
         QSignalSpy chosen(&page, &extra_skills_page::combination_chosen);
         QVERIFY(list->isEnabled());
         QVERIFY(!list->findChild<QPushButton*>("extra_add")->isEnabled());
+        list->setFocus();
         list->setCurrentItem(list->topLevelItem(0));
         QTest::keyClick(list, Qt::Key_Return);
         QCOMPARE(chosen.count(), 0);
@@ -2443,6 +2444,7 @@ private Q_SLOTS:
         page.show_finished(user_data::extra_result({{{"Focus"}, 250, {}}}, {}, true, true), 0.5);
         auto* list = child<QTreeWidget>(page, "extra_list");
         QSignalSpy chosen(&page, &extra_skills_page::combination_chosen);
+        list->setFocus();
         list->setCurrentItem(list->topLevelItem(0));
         QTest::keyClick(list, Qt::Key_Return);
         QCOMPARE(chosen.count(), 1);

@@ -6,12 +6,14 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
 
 #include "card_colours.h"
 #include "card_parts.h"
+#include "count_box.h"
 #include "extra_sets_queue.h"
 #include "flow_layout.h"
 #include "found_card.h"
@@ -23,6 +25,10 @@ using namespace Qt::Literals::StringLiterals;
 namespace {
     // the longer label of the two rows
     const QString PENALTIES = u"Penalties"_s;
+
+    // more branches, or one with a longer text, are a list to choose from
+    constexpr std::size_t MOST_BRANCH_BUTTONS = 6;
+    constexpr qsizetype LONGEST_BRANCH_BUTTON = 50;
 
     // the chosen one is marked as the chosen part of the condition, a pressed button of a dark style looks like the others
     const QString CHOICE_STYLE = R"(
@@ -42,15 +48,19 @@ QPushButton[choice="true"]:disabled { color: %3; }
         return button;
     }
 
+    // the choices of both rows start at the same place
+    QLabel* choice_label(const QString& text, QWidget* parent) {
+        QLabel* label = card_parts::muted_label(text, parent);
+        label->setMinimumWidth(label->fontMetrics().horizontalAdvance(PENALTIES));
+        return label;
+    }
+
     // a label in front of buttons that wrap when the width runs out
     std::pair<QWidget*, flow_layout*> choice_row(const QString& label, QWidget* parent) {
         auto* line = new QWidget(parent);
         auto* layout = new QHBoxLayout(line);
         layout->setContentsMargins(0, 0, 0, 0);
-        QLabel* name = card_parts::muted_label(label, line);
-        // the buttons of both rows start at the same place
-        name->setMinimumWidth(name->fontMetrics().horizontalAdvance(PENALTIES));
-        layout->addWidget(name);
+        layout->addWidget(choice_label(label, line));
         auto* area = new QWidget(line);
         auto* buttons = new flow_layout(6, area);
         layout->addWidget(area, 1);
@@ -82,23 +92,54 @@ void extra_sets_panel::build_branches(const std::vector<std::string>& branch_nam
     }
     // an unreached branch is below every defence, the first of equal ones is chosen
     branch = static_cast<std::size_t>(std::ranges::max_element(defences) - defences.begin());
-    const auto [line, buttons] = choice_row("Branch", this);
-    auto* group = new QButtonGroup(this);
+    std::vector<std::pair<std::size_t, QString>> reached;
     for (const auto& [index, defence] : std::views::enumerate(defences)) {
         if (!defence.has_value()) {
             continue;
         }
         const auto at = static_cast<std::size_t>(index);
-        QPushButton* button = choice_button("extra_branch", group, line);
         // a branch without skills of its own asks only for the ones on the top
         const QString name = branch_names.at(at).empty() ? u"No other skill"_s : QString::fromStdString(branch_names.at(at));
         // the name of a skill may end with a number
-        button->setText(u"%1 · %2"_s.arg(name).arg(*defence));
+        reached.emplace_back(at, u"%1 · %2"_s.arg(name).arg(*defence));
+    }
+    const bool few = reached.size() <= MOST_BRANCH_BUTTONS
+                     && std::ranges::all_of(reached | std::views::values, [](const QString& text) { return text.size() <= LONGEST_BRANCH_BUTTON; });
+    rows->addWidget(few ? branch_buttons(reached) : branch_list(reached));
+}
+
+QWidget* extra_sets_panel::branch_buttons(const std::vector<std::pair<std::size_t, QString>>& reached) {
+    const auto [line, buttons] = choice_row("Branch", this);
+    auto* group = new QButtonGroup(this);
+    for (const auto& [at, text] : reached) {
+        QPushButton* button = choice_button("extra_branch", group, line);
+        button->setText(text);
         button->setChecked(at == branch);
         connect(button, &QPushButton::clicked, this, [this, at] { choose_branch(at); });
         buttons->addWidget(button);
     }
-    rows->addWidget(line);
+    return line;
+}
+
+QWidget* extra_sets_panel::branch_list(const std::vector<std::pair<std::size_t, QString>>& reached) {
+    auto* line = new QWidget(this);
+    auto* layout = new QHBoxLayout(line);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(choice_label("Branch", line));
+    auto* branches = new count_box(line);
+    branches->setObjectName("extra_branches");
+    // as wide as the panel, not as its longest text
+    branches->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    branches->setMinimumContentsLength(20);
+    for (const auto& [at, text] : reached) {
+        branches->addItem(text, QVariant::fromValue(at));
+        if (at == branch) {
+            branches->setCurrentIndex(branches->count() - 1);
+        }
+    }
+    connect(branches, &QComboBox::currentIndexChanged, this, [this, branches](const int index) { choose_branch(branches->itemData(index).value<std::size_t>()); });
+    layout->addWidget(branches, 1);
+    return line;
 }
 
 void extra_sets_panel::build_penalties() {
@@ -128,10 +169,18 @@ void extra_sets_panel::choose_branch(const std::size_t index) {
 }
 
 void extra_sets_panel::search() {
-    if (!known.contains(branch) && !std::ranges::contains(asked | std::views::values, branch)) {
+    if (!known.contains(branch) && !is_waiting()) {
         asked.emplace(queue->request(context.get_game(), context.get_conditions(), row.get_skills(), branch), branch);
     }
     show_chosen();
+}
+
+bool extra_sets_panel::is_waiting() const {
+    return std::ranges::contains(asked | std::views::values, branch);
+}
+
+void extra_sets_panel::keyPressEvent(QKeyEvent* event) {
+    event->accept();
 }
 
 void extra_sets_panel::refresh_colours() {
@@ -142,10 +191,6 @@ void extra_sets_panel::refresh_colours() {
 
 int extra_sets_panel::needed_height(const int width) const {
     return rows->hasHeightForWidth() ? rows->totalHeightForWidth(width) : rows->totalSizeHint().height();
-}
-
-QSize extra_sets_panel::sizeHint() const {
-    return {card_column::sizeHint().width(), 0};
 }
 
 void extra_sets_panel::take(const int ticket, const std::shared_ptr<const user_data::extra_sets>& sets) {
@@ -170,7 +215,7 @@ void extra_sets_panel::take(const int ticket, const std::shared_ptr<const user_d
 void extra_sets_panel::show_chosen() {
     failure->clear();
     const auto found = known.find(branch);
-    waiting->setVisible(found == known.end() && std::ranges::contains(asked | std::views::values, branch));
+    waiting->setVisible(found == known.end() && is_waiting());
     found_card* shown = nullptr;
     const bool offer = found != known.end() && found->second->has_penalties();
     if (found != known.end() && found->second->get_best().has_value()) {

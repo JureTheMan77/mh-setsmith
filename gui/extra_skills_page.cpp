@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <ranges>
+#include <utility>
 
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLocale>
 #include <QPainter>
@@ -64,7 +66,7 @@ namespace {
     }
 }
 
-extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent) {
+extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent), queue(this) {
     for_label = new QLabel(this);
     for_label->setObjectName("extra_for");
     state = new tinted_label(muted_colour, this);
@@ -106,11 +108,12 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent) {
     layout->addWidget(pages, 1);
     connect(list, &QTreeWidget::itemClicked, this, [](QTreeWidgetItem* item) { item->setExpanded(!item->isExpanded()); });
     connect(list, &QTreeWidget::itemExpanded, this, &extra_skills_page::open_row);
-    // a double click or Enter
-    connect(list, &QTreeWidget::itemActivated, this, [this](const QTreeWidgetItem* item) { choose(item); });
+    // not itemActivated, which is one click on some desktops; Enter comes through the event filter
+    connect(list, &QTreeWidget::itemDoubleClicked, this, [this](const QTreeWidgetItem* item) { choose(item); });
+    list->installEventFilter(this);
     connect(next_all, &QPushButton::clicked, this, &extra_skills_page::next_round_for_all_requested);
     place_widgets.setSingleShot(true);
-    connect(&place_widgets, &QTimer::timeout, list, &QTreeWidget::doItemsLayout);
+    connect(&place_widgets, &QTimer::timeout, this, &extra_skills_page::place_rows);
     // the panels are as wide as the list
     connect(list->header(), &QHeaderView::sectionResized, this, [this] {
         for (const auto& [panel, place] : panels) {
@@ -121,6 +124,8 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent) {
 
 void extra_skills_page::clear_rows() {
     queue.clear();
+    opened = nullptr;
+    held = nullptr;
     panels.clear();
     list->clear();
     cards.reset();
@@ -311,19 +316,75 @@ void extra_skills_page::open_row(QTreeWidgetItem* item) {
         panel->installEventFilter(this);
     }
     panel->search();
+    opened = item;
+    hold_place();
     fit(panel, place);
+    place_widgets.start();
+}
+
+bool extra_skills_page::is_in_list(const QTreeWidgetItem* item) const {
+    const QRect at = list->visualItemRect(item);
+    return at.bottom() >= 0 && at.top() < list->viewport()->height();
+}
+
+void extra_skills_page::hold_place() {
+    if (held != nullptr) {
+        return;
+    }
+    // a row scrolled away or folded since the click is not brought back
+    if (opened != nullptr && (!opened->isExpanded() || !is_in_list(opened))) {
+        opened = nullptr;
+    }
+    held = opened != nullptr ? opened : list->itemAt(0, 0);
+    held_top = held != nullptr ? list->visualItemRect(held).top() : 0;
+}
+
+void extra_skills_page::place_rows() {
+    QScrollBar* scroll = list->verticalScrollBar();
+    list->doItemsLayout();
+    if (const QTreeWidgetItem* still = std::exchange(held, nullptr); still != nullptr) {
+        scroll->setValue(scroll->value() + list->visualItemRect(still).top() - held_top);
+    }
+    if (opened == nullptr) {
+        return;
+    }
+    const int top = list->visualItemRect(opened).top();
+    const int below = list->visualItemRect(opened->child(0)).bottom() + 1 - list->viewport()->height();
+    if (top < 0 || below > 0) {
+        scroll->setValue(scroll->value() + (top < 0 ? top : std::min(top, below)));
+    }
+    const auto* panel = qobject_cast<extra_sets_panel*>(list->itemWidget(opened->child(0), skills_column));
+    if (panel == nullptr) {
+        opened = nullptr;
+        return;
+    }
+    // a card that came just now starts the timer again
+    fit(panel, opened->child(0));
+    if (!panel->is_waiting() && !place_widgets.isActive()) {
+        opened = nullptr;
+    }
 }
 
 void extra_skills_page::fit(const extra_sets_panel* panel, QTreeWidgetItem* place) {
     // a panel stands two steps in: the row and its child
     const int height = panel->needed_height(list->viewport()->width() - 2 * list->indentation());
     if (place->sizeHint(skills_column).height() != height) {
+        // before the list learns the height, it may move its rows before the timer ends
+        hold_place();
         place->setSizeHint(skills_column, QSize(0, height));
         place_widgets.start();
     }
 }
 
 bool extra_skills_page::eventFilter(QObject* watched, QEvent* event) {
+    // Enter on a button of the list climbs to the list too, but adds nothing
+    if (watched == list && event->type() == QEvent::KeyPress && list->hasFocus()) {
+        const int key = static_cast<QKeyEvent*>(event)->key();
+        if (const QTreeWidgetItem* row = list->currentItem(); row != nullptr && (key == Qt::Key_Return || key == Qt::Key_Enter)) {
+            choose(row);
+            return true;
+        }
+    }
     // a card opened, folded or got another part
     if (event->type() == QEvent::LayoutRequest) {
         if (const auto found = panels.find(qobject_cast<extra_sets_panel*>(watched)); found != panels.end()) {

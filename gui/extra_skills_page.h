@@ -61,6 +61,11 @@ private:
     bool can_add = true;
     // a new height of a row does not move the widgets of the list, one layout does it for all the changes at once
     QTimer place_widgets;
+    // the row opened last, until its card is made and in view
+    QTreeWidgetItem* opened = nullptr;
+    // the row that stays where it is while heights change, and its place
+    const QTreeWidgetItem* held = nullptr;
+    int held_top = 0;
     // the searches of the panels
     extra_sets_queue queue;
 
@@ -75,6 +80,11 @@ private:
     void open_row(QTreeWidgetItem* item);
     // the row as high as its panel needs at the width of the list
     void fit(const extra_sets_panel* panel, QTreeWidgetItem* place);
+    // remembers what stays in place until place_rows: the row opened last, else the one at the top
+    void hold_place();
+    // the widgets at the new heights of the rows, what the player reads stays in place and the card of the row opened last comes into view
+    void place_rows();
+    [[nodiscard]] bool is_in_list(const QTreeWidgetItem* item) const;
     void choose(const QTreeWidgetItem* item);
     void show_empty();
 

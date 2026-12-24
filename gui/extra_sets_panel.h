@@ -50,11 +50,18 @@ private:
     reason_line* failure = nullptr;
 
     void build_branches(const std::vector<std::string>& branch_names);
+    // the reached branches by index with their texts, as buttons or, when they are many or long, as a list
+    [[nodiscard]] QWidget* branch_buttons(const std::vector<std::pair<std::size_t, QString>>& reached);
+    [[nodiscard]] QWidget* branch_list(const std::vector<std::pair<std::size_t, QString>>& reached);
     void build_penalties();
     void choose_branch(std::size_t index);
     void take(int ticket, const std::shared_ptr<const user_data::extra_sets>& sets);
     void show_chosen();
     [[nodiscard]] found_card* card_for(const user_data::extra_sets& sets, const data_structures::armor_set& set);
+
+protected:
+    // the keys the card does not use end here, the list around the panel would add the row or move to another
+    void keyPressEvent(QKeyEvent* event) override;
 
 public:
     // branch_names has a name per branch, less than two show no Branch row
@@ -64,13 +71,13 @@ public:
     // searches the chosen branch unless it is known or asked for
     void search();
 
+    // the search of the chosen branch has not ended
+    [[nodiscard]] bool is_waiting() const;
+
     void refresh_colours() override;
 
     // the height at this width
     [[nodiscard]] int needed_height(int width) const;
-
-    // no height: a list makes a row at least as high as this, the one at the hinted width is too much for a wide row
-    [[nodiscard]] QSize sizeHint() const override;
 };
 
 #endif //SETSMITH_EXTRA_SETS_PANEL_H

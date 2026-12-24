@@ -3118,6 +3118,22 @@ namespace {
         }
     };
 
+    // stops after so many units of the search without extra thresholds, before the candidates are known
+    class stop_in_first_search : public user_data::extra_progress {
+    private:
+        std::size_t last;
+
+    public:
+        explicit stop_in_first_search(const std::size_t last) : last(last) {
+        }
+
+        void unit_done(const std::size_t done_units, std::size_t) override {
+            if (progress().second == 0 && done_units >= last) {
+                request_stop();
+            }
+        }
+    };
+
     std::optional<int> best_defence_of(const user_data::search_conditions& conditions, const user_data::loaded_game& game) {
         user_data::live_results live(1);
         const search_logic::search_result sets = user_data::run_search(conditions, game, live);
@@ -3147,6 +3163,18 @@ namespace {
         CHECK(!never.base_defence().has_value());
         user_data::extra_progress nothing;
         CHECK(!user_data::find_extra_thresholds(nothing_to_search(), game, nothing).get_base_defence().has_value());
+        // stopped during the first search, which had a set already: a better one may have come
+        bool had_a_set = false;
+        for (std::size_t units = 1; units <= 64 && !had_a_set; units *= 2) {
+            stop_in_first_search early(units);
+            const user_data::extra_result cut = user_data::find_extra_thresholds(conditions, game, early);
+            if (early.should_stop() && cut.has_base_sets()) {
+                had_a_set = true;
+                CHECK(!cut.get_base_defence().has_value());
+                CHECK(!early.base_defence().has_value());
+            }
+        }
+        CHECK(had_a_set);
     }
 
     // Attack Up (Large) takes the place of Attack Up (Medium) of the condition

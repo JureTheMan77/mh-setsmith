@@ -83,6 +83,8 @@ private:
     // buttons for the rows in view, none for the others
     void dress_rows();
     void dress_row(QTreeWidgetItem* item);
+    // before a button is disabled or goes: Qt would hand its focus on to another row, and the list would scroll there
+    void take_focus_from(const QWidget* button);
     // whether +1 finds anything for the row; a row with nothing left stays so and is not asked about again
     [[nodiscard]] bool has_next_round(QTreeWidgetItem* item) const;
     void update_next_button(QTreeWidgetItem* item);

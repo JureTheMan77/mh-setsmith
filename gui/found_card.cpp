@@ -180,6 +180,10 @@ void found_card::show_saved() {
         return;
     }
     const bool saved = goals->contains(current_content());
+    // Qt would hand the focus of a disabled button or a hidden name on to another card or row, and the list would scroll there
+    if (saved && (save_button->hasFocus() || save_name->hasFocus())) {
+        setFocus();
+    }
     save_button->setText(saved ? "Saved" : "Save Set");
     save_button->setEnabled(!saved);
     // a saved set needs no name, another one starts again from the suggestion

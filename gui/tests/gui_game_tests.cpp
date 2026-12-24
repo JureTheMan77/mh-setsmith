@@ -3718,6 +3718,41 @@ private Q_SLOTS:
     }
 
     // the keys of a card stay in the card: Enter names the set, it does not add the skills of the row
+    // Save Set is disabled and the name goes away once the set is saved, the focus stays on the card and the list where it is
+    void saving_an_extra_set_does_not_scroll() {
+        for (const bool by_enter : {false, true}) {
+            QTemporaryDir directory;
+            QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+            main_window window(copied_game_data(directory), settings);
+            window.show();
+            window.activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(&window));
+            window.start_extra(few_pieces_attack());
+            wait_for_extra(window);
+            auto* list = child<QTreeWidget>(window, "extra_list");
+            QTreeWidgetItem* row = list->topLevelItem(1);
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(row).center());
+            const QWidget* panel = list->itemWidget(row->child(0), 0);
+            QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 60000);
+            QTest::qWait(100);
+            const int place = list->verticalScrollBar()->value();
+            const QTreeWidgetItem* current = list->currentItem();
+            auto* card = panel->findChild<found_card*>();
+            if (by_enter) {
+                auto* name = panel->findChild<QLineEdit*>("save_name");
+                name->setFocus();
+                QTest::keyClick(name, Qt::Key_Return);
+            }
+            else {
+                QTest::mouseClick(save_set(*card), Qt::LeftButton);
+            }
+            QCOMPARE(save_set(*card)->text(), QString("Saved"));
+            QTest::qWait(100);
+            QCOMPARE(list->currentItem(), current);
+            QCOMPARE(list->verticalScrollBar()->value(), place);
+            QCOMPARE(QApplication::focusWidget(), card);
+        }
+    }
     void extra_card_keeps_its_keys() {
         QTemporaryDir directory;
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);

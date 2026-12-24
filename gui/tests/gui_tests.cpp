@@ -2481,6 +2481,55 @@ private Q_SLOTS:
         QTRY_VERIFY(buttons_in_view());
     }
 
+    // a button that is disabled or taken away in focus would hand the focus on to another row, and the list would scroll there
+    void extra_buttons_leave_the_focus_on_their_row() {
+        extra_skills_page page;
+        page.resize(900, 400);
+        page.show();
+        page.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&page));
+        page.show_running("Guts");
+        std::vector<user_data::extra_combination> found;
+        std::vector<data_structures::skill_threshold> candidates;
+        for (int number = 0; number < 100; number++) {
+            const std::string name = "Skill " + std::to_string(number);
+            found.push_back({{name}, 400 - number, {}});
+            candidates.push_back({number, number, name, 10});
+        }
+        user_data::combination_book book(candidates);
+        for (const user_data::extra_combination& row : found) {
+            book.record(row.get_skills(), true);
+        }
+        book.finish_first_round();
+        page.show_finished(user_data::extra_result(found, {}, true, true), 0.5);
+        page.update_round_buttons(&book, true);
+        auto* list = child<QTreeWidget>(page, "extra_list");
+        QScrollBar* scroll = list->verticalScrollBar();
+        scroll->setValue(scroll->maximum() / 2);
+        QCoreApplication::processEvents();
+        QTreeWidgetItem* row = list->itemBelow(list->itemBelow(list->itemAt(0, 0)));
+        const int place = scroll->value();
+        for (const int column : {3, 4}) {
+            QTest::mouseClick(list->itemWidget(row, column), Qt::LeftButton);
+            // the search begins and ends
+            page.set_adding_enabled(false);
+            page.update_round_buttons(&book, false);
+            QCoreApplication::processEvents();
+            QCOMPARE(list->currentItem(), row);
+            QVERIFY(list->hasFocus());
+            QCOMPARE(scroll->value(), place);
+            page.set_adding_enabled(true);
+            page.update_round_buttons(&book, true);
+        }
+        // the row scrolls away with its button in focus
+        list->itemWidget(row, 4)->setFocus();
+        scroll->setValue(0);
+        QTRY_VERIFY(list->itemWidget(row, 4) == nullptr);
+        QCOMPARE(scroll->value(), 0);
+        QCOMPARE(list->currentItem(), row);
+        QVERIFY(list->hasFocus());
+    }
+
     // while a search runs the list still scrolls and opens, only adding waits
     void extra_adding_waits() {
         extra_skills_page page;

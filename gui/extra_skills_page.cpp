@@ -339,6 +339,7 @@ void extra_skills_page::dress_rows() {
             return false;
         }
         for (const int column : {next_column, add_column}) {
+            take_focus_from(list->itemWidget(item, column));
             list->removeItemWidget(item, column);
         }
         return true;
@@ -347,6 +348,12 @@ void extra_skills_page::dress_rows() {
         if (dressed.insert(item).second) {
             dress_row(item);
         }
+    }
+}
+
+void extra_skills_page::take_focus_from(const QWidget* button) {
+    if (button->hasFocus()) {
+        list->setFocus();
     }
 }
 
@@ -522,7 +529,11 @@ void extra_skills_page::set_adding_enabled(const bool enabled) {
     }
     can_add = enabled;
     for (QTreeWidgetItem* item : dressed) {
-        list->itemWidget(item, add_column)->setEnabled(enabled);
+        QWidget* add = list->itemWidget(item, add_column);
+        if (!enabled) {
+            take_focus_from(add);
+        }
+        add->setEnabled(enabled);
     }
 }
 
@@ -555,7 +566,11 @@ bool extra_skills_page::has_next_round(QTreeWidgetItem* item) const {
 void extra_skills_page::update_next_button(QTreeWidgetItem* item) {
     QWidget* next = list->itemWidget(item, next_column);
     const bool left = has_next_round(item);
-    next->setEnabled(round_book != nullptr && left);
+    const bool enabled = round_book != nullptr && left;
+    if (!enabled) {
+        take_focus_from(next);
+    }
+    next->setEnabled(enabled);
     next->setToolTip(left ? ONE_ROW : NOTHING_LEFT);
 }
 

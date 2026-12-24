@@ -83,8 +83,6 @@ add_library(setsmith_window STATIC
         exclusion_list.h
         exclusion_picker.cpp
         exclusion_picker.h
-        branch_delegate.cpp
-        branch_delegate.h
         extra_row.cpp
         extra_row.h
         extra_runner.cpp

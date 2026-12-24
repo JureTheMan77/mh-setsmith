@@ -87,7 +87,7 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
         defence->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         pieces->addWidget(defence, row, 2);
         pieces->addWidget(new slot_row(piece->get_decoration_slots(), slot_colours(jewels, *this->game), this->icons, this), row, 3);
-        pieces->addWidget(jewels_row(jewels, this), row, 4);
+        pieces->addWidget(jewels_row(jewels, this), row, 4, Qt::AlignVCenter);
         if (exclusions != nullptr) {
             pieces->addWidget(leave_out_button(exclusion_kind::piece, piece->get_name(), piece_name, this), row, 5);
         }
@@ -102,7 +102,7 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     weapon_jewels_row->setObjectName("weapon_jewels");
     weapon_jewels_row->setCursor(Qt::PointingHandCursor);
     weapon_jewels_row->installEventFilter(this);
-    pieces->addWidget(weapon_jewels_row, weapon_grid_row, 4);
+    pieces->addWidget(weapon_jewels_row, weapon_grid_row, 4, Qt::AlignVCenter);
     weapon_toggle = new QToolButton(this);
     weapon_toggle->setObjectName("weapon_toggle");
     weapon_toggle->setText("▸");
@@ -220,21 +220,23 @@ QToolButton* set_body::leave_out_button(const exclusion_kind kind, const std::st
 
 QWidget* set_body::jewels_row(const std::vector<int>& jewels, QWidget* parent) {
     auto* row_widget = new QWidget(parent);
-    auto* row = new QHBoxLayout(row_widget);
-    row->setContentsMargins(0, 0, 0, 0);
-    row->setSpacing(2);
+    // in a narrow window the jewels wrap, each stays whole
+    auto* row = new flow_layout(10, row_widget);
     for (const auto& [id, count] : counted_jewels(jewels)) {
         const std::string& name = game->get_decoration_lookup().at(id).get_name();
-        QLabel* label = muted_label(count > 1 ? u"%1× %2"_s.arg(count).arg(QString::fromStdString(name)) : QString::fromStdString(name), row_widget);
+        auto* jewel = new QWidget(row_widget);
+        auto* parts = new QHBoxLayout(jewel);
+        parts->setContentsMargins(0, 0, 0, 0);
+        parts->setSpacing(2);
+        QLabel* label = muted_label(count > 1 ? u"%1× %2"_s.arg(count).arg(QString::fromStdString(name)) : QString::fromStdString(name), jewel);
         const QColor colour = QColor::fromRgb(static_cast<QRgb>(game->decoration_colour_of(id).value_or(0xFFFFFF)));
-        row->addWidget(pixmap_label(std::bind_front(&game_icons::decoration, icons, colour, JEWEL_ICON), QString(), JEWEL_ICON, row_widget));
-        row->addWidget(label);
+        parts->addWidget(pixmap_label(std::bind_front(&game_icons::decoration, icons, colour, JEWEL_ICON), QString(), JEWEL_ICON, jewel));
+        parts->addWidget(label);
         if (exclusions != nullptr) {
-            row->addWidget(leave_out_button(exclusion_kind::decoration, name, label, row_widget));
+            parts->addWidget(leave_out_button(exclusion_kind::decoration, name, label, jewel));
         }
-        row->addSpacing(8);
+        row->addWidget(jewel);
     }
-    row->addStretch(1);
     return row_widget;
 }
 

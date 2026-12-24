@@ -13,8 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include <QWidget>
-
+#include "card_column.h"
 #include "card_context.h"
 #include "data_structures/armor_set.h"
 #include "search_session/extra_combination.h"
@@ -27,7 +26,7 @@ class found_card;
 class reason_line;
 class tinted_label;
 
-class extra_sets_panel : public QWidget {
+class extra_sets_panel : public card_column {
     Q_OBJECT
 
 private:
@@ -64,6 +63,14 @@ public:
 
     // searches the chosen branch unless it is known or asked for
     void search();
+
+    void refresh_colours() override;
+
+    // the height at this width
+    [[nodiscard]] int needed_height(int width) const;
+
+    // no height: a list makes a row at least as high as this, the one at the hinted width is too much for a wide row
+    [[nodiscard]] QSize sizeHint() const override;
 };
 
 #endif //SETSMITH_EXTRA_SETS_PANEL_H

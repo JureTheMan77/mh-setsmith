@@ -7,6 +7,7 @@
 
 #include "test_support.h"
 
+#include "elided_label.h"
 #include "extra_sets_panel.h"
 #include "extra_sets_queue.h"
 #include "goal_name_row.h"
@@ -2852,16 +2853,16 @@ private Q_SLOTS:
         page.show_finished(user_data::extra_result({{{"Focus"}, 250, {}}, {{"Attack Up (Small)"}, 240, {}}}, {}, true, true), 0.5);
         auto* list = child<QTreeWidget>(page, "extra_list");
         QCOMPARE(list->topLevelItemCount(), 2);
-        QCOMPARE(list->topLevelItem(0)->text(0), QString("Attack Up (Small)"));
-        QCOMPARE(list->topLevelItem(0)->text(2), QString("240"));
+        QCOMPARE(list->topLevelItem(1)->text(0), QString("Attack Up (Small)"));
+        QCOMPARE(list->topLevelItem(1)->text(1), QString("240"));
         QVERIFY(child<QLabel>(page, "extra_state")->text().startsWith("2 extra skills · "));
         const QRect list_at = list->geometry();
         for (int click = 0; click < 2; click++) {
-            qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(1), 5))->click();
+            qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(0), 4))->click();
             QApplication::processEvents();
             QVERIFY(form.conditions().wanted_thresholds() == std::vector<std::string>({"Guts", "Focus"}));
             QCOMPARE(list->geometry(), list_at);
-            QCOMPARE(list->topLevelItem(1)->text(0), QString("Focus"));
+            QCOMPARE(list->topLevelItem(0)->text(0), QString("Focus"));
         }
         page.show_finished(user_data::extra_result({}, {}, true, true), 0.5);
         QCOMPARE(child<QLabel>(page, "extra_state")->text(), QString("No extra skills"));
@@ -3011,7 +3012,7 @@ private Q_SLOTS:
         const int singles = list->topLevelItemCount();
         QVERIFY(singles > 1);
         const QString first = list->topLevelItem(0)->text(0);
-        qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(0), 5))->click();
+        qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(0), 4))->click();
         const user_data::search_conditions chosen = form->conditions();
         QCOMPARE(chosen.wanted_thresholds(), std::vector<std::string>({"Attack Up (Large)", first.toStdString()}));
         const QString extended = list->topLevelItem(1)->text(0);
@@ -3024,7 +3025,7 @@ private Q_SLOTS:
         QCOMPARE(child<QLabel>(window, "extra_for")->text(), QString("For: Attack Up (Large)"));
         QVERIFY(list->topLevelItemCount() > singles);
         for (int row = 0; row < list->topLevelItemCount(); row++) {
-            const int size = list->topLevelItem(row)->data(1, Qt::DisplayRole).toInt();
+            const qsizetype size = list->topLevelItem(row)->data(0, Qt::UserRole).toStringList().size();
             QVERIFY(size == 1 || size == 2);
         }
         auto* tabs = child<QTabWidget>(window, "right_tabs");
@@ -3053,7 +3054,7 @@ private Q_SLOTS:
         QCOMPARE(QSet<QString>(rows.begin(), rows.end()).size(), rows.size());
         int pairs = 0;
         for (int row = 0; row < list->topLevelItemCount(); row++) {
-            pairs += list->topLevelItem(row)->data(1, Qt::DisplayRole).toInt() == 2 ? 1 : 0;
+            pairs += list->topLevelItem(row)->data(0, Qt::UserRole).toStringList().size() == 2 ? 1 : 0;
         }
         QVERIFY(pairs > 0);
     }
@@ -3076,8 +3077,8 @@ private Q_SLOTS:
         QCOMPARE(child<QLabel>(window, "extra_for")->text(), QString("For: Guts, Abnormal Sts Atk Up, Focus, Bullet Limit"));
         auto* list = child<QTreeWidget>(window, "extra_list");
         QCOMPARE(list->topLevelItemCount(), 2);
-        QCOMPARE(list->topLevelItem(0)->text(0), QString("TerrainDamageHalf"));
-        QCOMPARE(list->topLevelItem(1)->text(0), QString("TerrainDamageNegate"));
+        QVERIFY(extra_row(list, "TerrainDamageHalf") != nullptr);
+        QVERIFY(extra_row(list, "TerrainDamageNegate") != nullptr);
         QVERIFY(child<QLabel>(window, "extra_state")->text().startsWith("2 extra skills · "));
         // the summary belongs to the sets
         QVERIFY(child<QLabel>(window, "result_summary")->text().isEmpty());
@@ -3097,12 +3098,12 @@ private Q_SLOTS:
         QVERIFY(!form->isEnabled());
         QVERIFY(!child<leave_out_page>(window, "leave_out_page")->isEnabled());
         auto* list = child<QTreeWidget>(window, "extra_list");
-        QVERIFY(!list->isEnabled());
+        // the list can be read, only adding waits
+        QVERIFY(list->isEnabled());
         // at once, so that the run of a few seconds cannot end before the stop
         child<QPushButton>(window, "stop_button")->click();
         QTRY_VERIFY_WITH_TIMEOUT(form->isEnabled(), 30000);
         QCOMPARE(child<QLabel>(window, "extra_state")->text(), QString("Stopped"));
-        QVERIFY(list->isEnabled());
         QVERIFY(child<leave_out_page>(window, "leave_out_page")->isEnabled());
     }
 
@@ -3554,6 +3555,210 @@ private Q_SLOTS:
             }
         }
         QVERIFY(with_clean > 0 && without_clean > 0 && no_penalty > 0);
+    }
+
+    // a click opens the best set under the row, a second click folds it; several stay open
+    void extra_row_opens_its_card() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.resize(1400, 900);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* list = child<QTreeWidget>(window, "extra_list");
+        window.start_extra(few_pieces_attack());
+        wait_for_extra(window);
+        QVERIFY(list->topLevelItemCount() > 2);
+        const auto click = [list](const QTreeWidgetItem* row) {
+            list->scrollToItem(row);
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(row).center());
+        };
+        const auto card_of_row = [list](const QTreeWidgetItem* row) {
+            const QWidget* panel = list->itemWidget(row->child(0), 0);
+            return panel == nullptr ? nullptr : panel->findChild<found_card*>();
+        };
+        const std::vector<QTreeWidgetItem*> rows = {list->topLevelItem(0), list->topLevelItem(1), list->topLevelItem(2)};
+        for (QTreeWidgetItem* row : rows) {
+            QVERIFY(!row->icon(0).isNull());
+            click(row);
+            QVERIFY(row->isExpanded());
+        }
+        for (const QTreeWidgetItem* row : rows) {
+            QTRY_VERIFY_WITH_TIMEOUT(card_of_row(row) != nullptr, 60000);
+            QCOMPARE(card_of_row(row)->findChild<QLabel*>("defence")->text(), row->text(1).section(' ', 0, 0));
+            QVERIFY(card_of_row(row)->is_open());
+        }
+        // the row is as high as its panel needs, and follows it
+        const auto fits = [list](const QTreeWidgetItem* row) {
+            const QWidget* panel = list->itemWidget(row->child(0), 0);
+            const int needed = panel->layout()->totalHeightForWidth(panel->width());
+            // the widgets stand where the list draws their rows, also the button of the next row
+            QTreeWidgetItem* next = list->itemBelow(row->child(0));
+            const QWidget* add = next != nullptr && next->parent() == nullptr ? list->itemWidget(next, 4) : nullptr;
+            return std::abs(list->visualItemRect(row->child(0)).height() - needed) <= 2 && panel->height() == list->visualItemRect(row->child(0)).height()
+                && panel->y() == list->visualItemRect(row->child(0)).y() && (add == nullptr || std::abs(add->y() - list->visualItemRect(next).y()) <= 2);
+        };
+        QTRY_VERIFY(fits(rows.front()));
+        const int open_height = list->visualItemRect(rows.front()->child(0)).height();
+        card_of_row(rows.front())->toggle();
+        QTRY_VERIFY(list->visualItemRect(rows.front()->child(0)).height() < open_height / 2);
+        card_of_row(rows.front())->toggle();
+        QTRY_VERIFY(fits(rows.front()));
+        // sorting keeps the cards at their rows
+        const found_card* first = card_of_row(rows.front());
+        list->sortByColumn(0, Qt::DescendingOrder);
+        QCOMPARE(card_of_row(rows.front()), first);
+        QVERIFY(rows.front()->isExpanded());
+        // a round adds rows and leaves the open cards
+        next_button(list, list->indexOfTopLevelItem(rows.at(1)))->click();
+        wait_for_extra(window);
+        QCOMPARE(card_of_row(rows.front()), first);
+        click(rows.front());
+        QVERIFY(!rows.front()->isExpanded());
+        // opened again it is the same card
+        click(rows.front());
+        QCOMPARE(card_of_row(rows.front()), first);
+    }
+
+    // at the width the window starts with nothing is cut, neither in Sets nor under an extra skill
+    void cards_fit_the_first_window() {
+        const user_data::condition_group tree("", std::nullopt, true, {{"Attack Up (Medium)"}},
+                                              {{"Sharpening", 1, true, {{"Sharpness +1"}, {"Sharp Sword"}, {"Sharpening Skl Inc"}}, {}}});
+        const user_data::search_conditions conditions(tree, true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        const auto uncut = [](const QWidget* part) {
+            for (const QLabel* label : part->findChildren<QLabel*>()) {
+                if (label->isVisible() && dynamic_cast<const elided_label*>(label) == nullptr && !label->wordWrap() && label->width() < label->sizeHint().width()) {
+                    qWarning() << label->text() << label->width() << label->sizeHint().width();
+                    return false;
+                }
+            }
+            return true;
+        };
+        exclusion_list exclusions;
+        extra_skills_page page;
+        page.resize(632, 700);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        user_data::extra_progress progress;
+        const user_data::extra_result found = user_data::find_combinations(conditions, *reference()->game, {{"Damage Rec Speed +1"}}, progress);
+        page.show_running("Attack Up (Medium), Sharpening");
+        page.set_cards(card_context(reference()->game, reference()->icons, conditions, &exclusions, nullptr, nullptr));
+        page.set_branch_names(found.get_branch_names());
+        page.show_found(found.get_found());
+        auto* list = child<QTreeWidget>(page, "extra_list");
+        QTreeWidgetItem* row = list->topLevelItem(0);
+        row->setExpanded(true);
+        const QWidget* panel = list->itemWidget(row->child(0), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 60000);
+        QTRY_COMPARE(panel->height(), panel->layout()->totalHeightForWidth(panel->width()));
+        QCOMPARE(list->horizontalScrollBar()->maximum(), 0);
+        QVERIFY(panel->minimumSizeHint().width() <= panel->width());
+        QVERIFY(uncut(panel));
+        const reference_search* search = penalty_search();
+        results_view results(&exclusions);
+        results.resize(632, 700);
+        results.show();
+        user_data::live_results live(100);
+        results.show_result(std::make_shared<const search_logic::search_result>(user_data::run_search(conditions, *search->game, live)), search->game, search->icons, conditions);
+        const auto* scroll = results.findChild<QScrollArea*>();
+        for (set_card* card : results.findChildren<set_card*>()) {
+            card->toggle();
+            QCoreApplication::processEvents();
+            QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+            card->toggle();
+        }
+    }
+
+    // the chosen one of the buttons has a border in the highlight colour, as the chosen part of the condition
+    void chosen_branch_stands_out() {
+        for (const bool dark : {false, true}) {
+            const QPalette before = QApplication::palette();
+            const auto restore = qScopeGuard([&before] { QApplication::setPalette(before); });
+            QApplication::setPalette(picture_palette(dark));
+            exclusion_list exclusions;
+            extra_sets_queue queue;
+            extra_sets_panel panel(card_context(reference()->game, reference()->icons, one_extra_threshold(), &exclusions, nullptr, nullptr), &queue,
+                                   user_data::extra_combination({"Guts"}, 500, {500, 490}), {"A", "B"});
+            panel.show();
+            const QList<QPushButton*> buttons = panel.findChildren<QPushButton*>("extra_branch");
+            QCOMPARE(buttons.size(), 2);
+            const auto border = [](QPushButton* button) { return button->grab().toImage().pixelColor(button->width() / 2, 0); };
+            QVERIFY(buttons.front()->isChecked());
+            QCOMPARE(border(buttons.front()).rgb(), highlight_colour(QApplication::palette()).rgb());
+            QVERIFY(border(buttons.back()).rgb() != highlight_colour(QApplication::palette()).rgb());
+        }
+    }
+
+    // a double click adds the skills, as Enter does
+    void extra_row_double_click_adds() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.resize(1400, 900);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        auto* list = child<QTreeWidget>(window, "extra_list");
+        window.start_extra(few_pieces_attack());
+        wait_for_extra(window);
+        QSignalSpy chosen(child<extra_skills_page>(window, "extra_skills_page"), &extra_skills_page::combination_chosen);
+        const QPoint at = list->visualItemRect(list->topLevelItem(0)).center();
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, at);
+        QTest::mouseDClick(list->viewport(), Qt::LeftButton, {}, at);
+        QCOMPARE(chosen.count(), 1);
+    }
+
+    // rows found meanwhile come above the open card, the player keeps reading in place
+    void new_extra_rows_do_not_move_the_open_one() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        exclusion_list exclusions;
+        extra_skills_page page;
+        page.resize(900, 500);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        page.show_running("Attack Up (Large)");
+        page.set_cards(card_context(reference()->game, reference()->icons, one_extra_threshold(), &exclusions, nullptr, nullptr));
+        page.show_found({{{"Guts"}, 300, {}}});
+        auto* list = child<QTreeWidget>(page, "extra_list");
+        QTreeWidgetItem* row = list->topLevelItem(0);
+        row->setExpanded(true);
+        QTRY_VERIFY_WITH_TIMEOUT(list->itemWidget(row->child(0), 0)->findChild<found_card*>() != nullptr, 60000);
+        QTRY_VERIFY(list->verticalScrollBar()->maximum() > 0);
+        const int top = list->visualItemRect(row).top();
+        std::vector<user_data::extra_combination> found = {{{"Guts"}, 300, {}}};
+        for (const std::string skill : {"Focus", "Earplug", "Bomber"}) {
+            found.push_back({{skill}, 400, {}});
+        }
+        page.show_found(found);
+        QCOMPARE(list->indexOfTopLevelItem(row), 3);
+        QCOMPARE(list->visualItemRect(row).top(), top);
+        QVERIFY(list->verticalScrollBar()->value() > 0);
+    }
+
+    // another search, new rows and the end of the window while sets are searched
+    void extra_cards_end_with_their_rows() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.show();
+        auto* list = child<QTreeWidget>(window, "extra_list");
+        for (int run = 0; run < 2; run++) {
+            window.start_extra(few_pieces_attack());
+            wait_for_extra(window);
+            for (int row = 0; row < 5; row++) {
+                list->topLevelItem(row)->setExpanded(true);
+            }
+        }
+        QVERIFY(list->findChild<found_card*>() == nullptr);
+        window.start_search(attack_search());
+        QCOMPARE(list->topLevelItemCount(), 0);
+        child<QPushButton>(window, "stop_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(child<search_form>(window, "search_form")->isEnabled(), 60000);
+        QVERIFY(list->findChild<found_card*>() == nullptr);
+        window.start_extra(few_pieces_attack());
+        wait_for_extra(window);
+        list->topLevelItem(0)->setExpanded(true);
+        window.close();
     }
 
     void no_sets_shows_limits() {

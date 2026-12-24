@@ -447,7 +447,7 @@ namespace gui_test {
 
     // the +1 button of a row
     inline QPushButton* next_button(const QTreeWidget* list, const int row) {
-        return qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(row), 4));
+        return qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(row), 3));
     }
 
     // the row of a combination, nullptr when the list has none

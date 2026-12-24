@@ -6,12 +6,19 @@
 #define SETSMITH_EXTRA_SKILLS_PAGE_H
 
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include <QIcon>
+#include <QTimer>
 #include <QWidget>
+
+#include "card_context.h"
+#include "extra_sets_queue.h"
+#include "skill_icons.h"
 
 #include "search_session/combination_book.h"
 #include "search_session/extra_combination.h"
@@ -23,9 +30,10 @@ class QStackedWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
 class empty_state;
+class extra_sets_panel;
 class game_icons;
 
-// the Extra skills tab: one row per combination, a click adds it to the form, +1 searches one threshold more
+// the Extra skills tab: one row per combination, a click opens its best set, a double click adds it to the form, +1 searches one threshold more
 class extra_skills_page : public QWidget {
     Q_OBJECT
 
@@ -37,16 +45,37 @@ private:
     QStackedWidget* pages = nullptr;
     empty_state* empty = nullptr;
     std::shared_ptr<const game_icons> icons;
+    std::shared_ptr<const skill_icons> skills_drawn;
     // the names of the branches of the condition, none for a condition of one branch
     std::vector<std::string> branches;
+    // the defence of the best set without extra skills, kept for the later rounds
+    std::optional<int> base_defence;
+    // nothing: the rows do not open
+    std::optional<card_context> cards;
+    // the panels made so far, each in the only child of its row
+    std::map<extra_sets_panel*, QTreeWidgetItem*> panels;
     // the rows of the running round already in the list
     std::size_t shown = 0;
     bool has_run = false;
     bool first_round = true;
+    bool can_add = true;
+    // a new height of a row does not move the widgets of the list, one layout does it for all the changes at once
+    QTimer place_widgets;
+    // the searches of the panels
+    extra_sets_queue queue;
 
+    // the rows with their panels and searches
+    void clear_rows();
     void add_row(const user_data::extra_combination& combination);
-    // the Branches cell and a child per branch that reaches the row, from the defences the row keeps
+    void show_defence(QTreeWidgetItem* item) const;
+    // how many branches reach the row, when some do not
     void show_branches(QTreeWidgetItem* item) const;
+    // the icons of all the skills side by side
+    [[nodiscard]] QIcon icon_of(const std::vector<std::string>& skills) const;
+    void open_row(QTreeWidgetItem* item);
+    // the row as high as its panel needs at the width of the list
+    void fit(const extra_sets_panel* panel, QTreeWidgetItem* place);
+    void choose(const QTreeWidgetItem* item);
     void show_empty();
 
 public:
@@ -61,7 +90,7 @@ public:
     // the condition of a first round as text, an empty list without branches
     void show_running(const std::string& condition);
 
-    // more than one name shows the Branches column and under every row a child per branch that reaches it
+    // more than one name shows the Branches column
     void set_branch_names(const std::vector<std::string>& names);
 
     // a later round adds its rows to the list
@@ -78,14 +107,25 @@ public:
     // the rows found until the failure stay, the window tells why in its notice
     void show_failed(const std::vector<user_data::extra_combination>& found);
 
-    // a disabled list shows that a click adds nothing
-    void set_list_enabled(bool enabled);
+    // the icons in front of the skills, none without game data
+    void set_skill_icons(std::shared_ptr<const skill_icons> new_icons);
+
+    // the rows added from now on open into their best set, made with this; show_running and clear forget it
+    void set_cards(card_context context);
+
+    // the defence of the best set without extra skills, the rows tell how much less they have
+    void set_base_defence(int defence);
+
+    // nothing is added while the form is locked, the rows still open
+    void set_adding_enabled(bool enabled);
 
     // +1 of a row and +1 for all only while idle, after a finished first round and with a combination left to search
     void update_round_buttons(const user_data::combination_book* book, bool idle);
 
     // the rows, nothing before the first run
     [[nodiscard]] std::optional<std::size_t> found_count() const;
+
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 Q_SIGNALS:
     void combination_chosen(const std::vector<std::string>& combination);

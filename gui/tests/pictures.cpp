@@ -292,10 +292,26 @@ private Q_SLOTS:
             wait_for_extra(window);
             auto* list = child<QTreeWidget>(window, "extra_list");
             QVERIFY(list->topLevelItemCount() > 0);
-            QVERIFY(!list->isColumnHidden(3));
+            QVERIFY(!list->isColumnHidden(2));
             list->expandItem(list->topLevelItem(0));
-            QCoreApplication::processEvents();
+            QTRY_VERIFY_WITH_TIMEOUT(list->findChild<found_card*>() != nullptr, 60000);
+            // the layout settles after the card is shown
+            QTest::qWait(300);
             saved = window.grab().save(QDir(pictures).filePath(dark ? "extra-dark.png" : "extra-light.png")) && saved;
+            // a row every branch reaches, in a narrow window
+            list->collapseItem(list->topLevelItem(0));
+            const QTreeWidgetItem* all = nullptr;
+            for (int row = 0; row < list->topLevelItemCount() && all == nullptr; row++) {
+                all = list->topLevelItem(row)->text(2).isEmpty() ? list->topLevelItem(row) : nullptr;
+            }
+            QVERIFY(all != nullptr);
+            window.resize(1280, 800);
+            list->expandItem(all);
+            QTRY_VERIFY_WITH_TIMEOUT(list->itemWidget(all->child(0), 0)->findChild<found_card*>() != nullptr, 60000);
+            QTest::qWait(300);
+            list->scrollToItem(all, QAbstractItemView::PositionAtTop);
+            saved = window.grab().save(QDir(pictures).filePath(dark ? "extra-narrow-dark.png" : "extra-narrow-light.png")) && saved;
+            window.resize(1400, 900);
             if (const QString save = qEnvironmentVariable("SETSMITH_SAVE"); !save.isEmpty()) {
                 auto* owned = child<owned_page>(window, "owned_page");
                 child<QTabWidget>(window, "right_tabs")->setCurrentWidget(owned);

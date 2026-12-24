@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <ranges>
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -20,11 +21,23 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-    // one of a row of choices, the chosen one stays pressed
+    // the longer label of the two rows
+    const QString PENALTIES = u"Penalties"_s;
+
+    // the chosen one is marked as the chosen part of the condition, a pressed button of a dark style looks like the others
+    const QString CHOICE_STYLE = R"(
+QPushButton[choice="true"] { border: 1px solid %1; border-radius: 4px; padding: 3px 9px; background: transparent; }
+QPushButton[choice="true"]:hover, QPushButton[choice="true"]:focus { background: rgba(128, 128, 128, 0.2); }
+QPushButton[choice="true"]:checked { border: 2px solid %2; padding: 2px 8px; }
+QPushButton[choice="true"]:disabled { color: %3; }
+)";
+
+    // one of a row of choices
     QPushButton* choice_button(const char* name, QButtonGroup* group, QWidget* parent) {
         auto* button = new QPushButton(parent);
         button->setObjectName(name);
         button->setCheckable(true);
+        button->setProperty("choice", true);
         group->addButton(button);
         return button;
     }
@@ -34,7 +47,10 @@ namespace {
         auto* line = new QWidget(parent);
         auto* layout = new QHBoxLayout(line);
         layout->setContentsMargins(0, 0, 0, 0);
-        layout->addWidget(card_parts::muted_label(label, line));
+        QLabel* name = card_parts::muted_label(label, line);
+        // the buttons of both rows start at the same place
+        name->setMinimumWidth(name->fontMetrics().horizontalAdvance(PENALTIES));
+        layout->addWidget(name);
         auto* area = new QWidget(line);
         auto* buttons = new flow_layout(6, area);
         layout->addWidget(area, 1);
@@ -44,7 +60,8 @@ namespace {
 
 extra_sets_panel::extra_sets_panel(card_context context, extra_sets_queue* queue, user_data::extra_combination row, const std::vector<std::string>& branch_names,
                                    QWidget* parent)
-    : QWidget(parent), context(std::move(context)), queue(queue), row(std::move(row)) {
+    : card_column(parent), context(std::move(context)), queue(queue), row(std::move(row)) {
+    extra_sets_panel::refresh_colours();
     rows = new QVBoxLayout(this);
     build_branches(branch_names);
     build_penalties();
@@ -75,7 +92,8 @@ void extra_sets_panel::build_branches(const std::vector<std::string>& branch_nam
         QPushButton* button = choice_button("extra_branch", group, line);
         // a branch without skills of its own asks only for the ones on the top
         const QString name = branch_names.at(at).empty() ? u"No other skill"_s : QString::fromStdString(branch_names.at(at));
-        button->setText(u"%1 %2"_s.arg(name).arg(*defence));
+        // the name of a skill may end with a number
+        button->setText(u"%1 · %2"_s.arg(name).arg(*defence));
         button->setChecked(at == branch);
         connect(button, &QPushButton::clicked, this, [this, at] { choose_branch(at); });
         buttons->addWidget(button);
@@ -84,7 +102,7 @@ void extra_sets_panel::build_branches(const std::vector<std::string>& branch_nam
 }
 
 void extra_sets_panel::build_penalties() {
-    const auto [line, buttons] = choice_row("Penalties", this);
+    const auto [line, buttons] = choice_row(PENALTIES, this);
     penalties = line;
     auto* group = new QButtonGroup(this);
     any_button = choice_button("extra_any_penalties", group, line);
@@ -114,6 +132,20 @@ void extra_sets_panel::search() {
         asked.emplace(queue->request(context.get_game(), context.get_conditions(), row.get_skills(), branch), branch);
     }
     show_chosen();
+}
+
+void extra_sets_panel::refresh_colours() {
+    const QPalette palette = QApplication::palette();
+    setStyleSheet(set_card::style_sheet()
+                  + CHOICE_STYLE.arg(line_colour(palette).name(), highlight_colour(palette).name(), palette.color(QPalette::Disabled, QPalette::ButtonText).name()));
+}
+
+int extra_sets_panel::needed_height(const int width) const {
+    return rows->hasHeightForWidth() ? rows->totalHeightForWidth(width) : rows->totalSizeHint().height();
+}
+
+QSize extra_sets_panel::sizeHint() const {
+    return {card_column::sizeHint().width(), 0};
 }
 
 void extra_sets_panel::take(const int ticket, const std::shared_ptr<const user_data::extra_sets>& sets) {

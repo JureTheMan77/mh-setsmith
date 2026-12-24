@@ -442,7 +442,9 @@ void main_window::show_state(const bool reload) {
     if (game == nullptr) {
         icons = game_icons::none();
     }
-    form->set_skill_icons(std::make_shared<const skill_icons>(game.get(), icons));
+    const auto drawn_skills = std::make_shared<const skill_icons>(game.get(), icons);
+    form->set_skill_icons(drawn_skills);
+    extra_page->set_skill_icons(drawn_skills);
     owned->set_game(game, icons);
     results->set_icons(icons);
     extra_page->set_icons(icons);
@@ -508,7 +510,7 @@ void main_window::update_actions() {
     }
     form->setEnabled(!session.busy() && game != nullptr);
     exclusions->set_locked(session.busy() || game == nullptr);
-    extra_page->set_list_enabled(!session.busy());
+    extra_page->set_adding_enabled(!session.busy());
     extra_page->update_round_buttons(session.get_book(), idle && game != nullptr);
     save_button->setEnabled(session.can_save());
     saved_searches->set_open_enabled(idle && game != nullptr);
@@ -721,6 +723,7 @@ void main_window::start_extra(const user_data::search_conditions& conditions) {
     run_notice->clear();
     save_current(conditions);
     extra_page->show_running(user_data::condition_text(conditions.get_condition()));
+    extra_page->set_cards(card_context(game, icons, conditions, exclusions, owned_list, goal_list));
     begin_extra_run();
     extras.start(game, conditions);
 }
@@ -759,6 +762,9 @@ void main_window::show_extra_progress() {
     if (count > 0) {
         // the round names its branches before it counts its candidates
         extra_page->set_branch_names(running->branch_names());
+    }
+    if (const std::optional<int> base = running->base_defence()) {
+        extra_page->set_base_defence(*base);
     }
     extra_page->show_found(running->snapshot());
     show_extra_count();

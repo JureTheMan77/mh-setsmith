@@ -2286,7 +2286,7 @@ private Q_SLOTS:
         page.show_finished(user_data::extra_result({{{"Focus"}, 250, {}}, {{"Attack Up (Small)"}, 240, {}}}, {}, true, true), 0.5);
         auto* list = child<QTreeWidget>(page, "extra_list");
         list->setFocus();
-        list->setCurrentItem(list->topLevelItem(1));
+        list->setCurrentItem(list->topLevelItem(0));
         QTest::keyClick(list, Qt::Key_Return);
         QVERIFY(form.conditions().wanted_thresholds() == std::vector<std::string>({"Guts", "Focus"}));
     }
@@ -2332,18 +2332,16 @@ private Q_SLOTS:
         auto* list = child<QTreeWidget>(page, "extra_list");
         QCOMPARE(list->topLevelItemCount(), 2);
         QCOMPARE(list->headerItem()->text(0), QString("Skills"));
-        QCOMPARE(list->headerItem()->text(1), QString("+"));
-        QCOMPARE(list->headerItem()->text(2), QString("Defence"));
-        QCOMPARE(list->headerItem()->text(3), QString("Branches"));
-        QCOMPARE(list->columnCount(), 6);
+        QCOMPARE(list->headerItem()->text(1), QString("Defence"));
+        QCOMPARE(list->headerItem()->text(2), QString("Branches"));
+        QCOMPARE(list->columnCount(), 5);
         QCOMPARE(list->topLevelItem(0)->text(0), QString("Focus"));
-        QCOMPARE(list->topLevelItem(0)->data(1, Qt::DisplayRole), QVariant(1));
-        QCOMPARE(list->topLevelItem(0)->data(2, Qt::DisplayRole), QVariant(250));
+        QCOMPARE(list->topLevelItem(0)->text(1), QString("250"));
         QCOMPARE(list->topLevelItem(1)->text(0), QString("Focus, Guts"));
-        QCOMPARE(list->topLevelItem(1)->data(1, Qt::DisplayRole), QVariant(2));
         QCOMPARE(list->topLevelItem(1)->data(0, Qt::UserRole).toStringList(), QStringList({"Focus", "Guts"}));
-        list->sortByColumn(1, Qt::DescendingOrder);
+        list->sortByColumn(1, Qt::AscendingOrder);
         QCOMPARE(list->topLevelItem(0)->text(0), QString("Focus, Guts"));
+        list->sortByColumn(1, Qt::DescendingOrder);
         QVERIFY(next_button(list, 0) != nullptr);
         QCOMPARE(next_button(list, 0)->objectName(), QString("extra_next"));
         QCOMPARE(next_button(list, 0)->toolTip(), QString("Run Find Extra Skills again on this row"));
@@ -2357,66 +2355,65 @@ private Q_SLOTS:
         page.set_branch_names({"", "B", "C"});
         page.show_finished(user_data::extra_result({{{"Focus"}, 510, {510, std::nullopt, 505}}, {{"Guts"}, 500, {500, 490, 480}}}, {}, true, true), 0.5);
         auto* list = child<QTreeWidget>(page, "extra_list");
-        QVERIFY(!list->isColumnHidden(3));
-        QCOMPARE(list->headerItem()->text(3), QString("Branches"));
-        const QTreeWidgetItem* focus = extra_row(list, "Focus");
-        QVERIFY(focus != nullptr);
-        QCOMPARE(focus->text(3), QString("2 of 3"));
-        QCOMPARE(extra_row(list, "Guts")->text(3), QString("all"));
-        // only the branches that reach the row, each with the extra skills first
-        QCOMPARE(focus->childCount(), 2);
-        QCOMPARE(focus->child(0)->text(0), QString("Focus"));
-        QCOMPARE(focus->child(0)->data(2, Qt::DisplayRole), QVariant(510));
-        QCOMPARE(focus->child(1)->text(0), QString("Focus, C"));
-        QCOMPARE(focus->child(1)->data(2, Qt::DisplayRole), QVariant(505));
-        list->sortByColumn(3, Qt::DescendingOrder);
-        QCOMPARE(list->topLevelItem(0)->text(0), QString("Guts"));
-        // the branches keep their order whatever the list sorts by and in which direction
-        const auto branch_order = [list] {
-            const QTreeWidgetItem* row = extra_row(list, "Guts");
-            return QStringList({row->child(0)->text(0), row->child(1)->text(0), row->child(2)->text(0)});
-        };
-        QCOMPARE(branch_order(), QStringList({"Guts", "Guts, B", "Guts, C"}));
+        QVERIFY(!list->isColumnHidden(2));
+        QCOMPARE(extra_row(list, "Focus")->text(2), QString("2 of 3"));
+        // only what is missing is told
+        QCOMPARE(extra_row(list, "Guts")->text(2), QString());
         list->sortByColumn(2, Qt::DescendingOrder);
-        QCOMPARE(branch_order(), QStringList({"Guts", "Guts, B", "Guts, C"}));
-        list->sortByColumn(3, Qt::AscendingOrder);
+        QCOMPARE(list->topLevelItem(0)->text(0), QString("Guts"));
+        list->sortByColumn(2, Qt::AscendingOrder);
         QCOMPARE(list->topLevelItem(0)->text(0), QString("Focus"));
-        QCOMPARE(branch_order(), QStringList({"Guts", "Guts, B", "Guts, C"}));
     }
 
-    void extra_branch_rows_show_the_extra_skills_bold() {
+    // the best set first, equal ones by name in both directions
+    void extra_rows_are_sorted_by_defence() {
         extra_skills_page page;
-        page.resize(900, 400);
+        page.show_running("Guts");
+        page.show_finished(user_data::extra_result({{{"Focus"}, 90, {}}, {{"Earplug"}, 250, {}}, {{"Bomber"}, 100, {}}, {{"Alchemy"}, 100, {}}}, {}, true, true), 0.5);
+        auto* list = child<QTreeWidget>(page, "extra_list");
+        QCOMPARE(extra_rows(list), QStringList({"Earplug", "Alchemy", "Bomber", "Focus"}));
+        list->sortByColumn(1, Qt::AscendingOrder);
+        QCOMPARE(extra_rows(list), QStringList({"Focus", "Alchemy", "Bomber", "Earplug"}));
+    }
+
+    // what the extra skill costs beside the best set without it, also in the rows of a later round
+    void extra_rows_tell_the_lost_defence() {
+        extra_skills_page page;
+        auto* list = child<QTreeWidget>(page, "extra_list");
+        page.show_running("Guts");
+        page.show_found({{{"Focus"}, 490, {}}});
+        QCOMPARE(list->topLevelItem(0)->text(1), QString("490"));
+        page.set_base_defence(515);
+        QCOMPARE(list->topLevelItem(0)->text(1), QString::fromUtf8("490 (−25)"));
+        page.show_finished(user_data::extra_result({{{"Focus"}, 490, {}}, {{"Bomber"}, 515, {}}}, {}, true, true, {}, 515), 0.5);
+        QCOMPARE(extra_row(list, "Bomber")->text(1), QString("515 (=)"));
+        page.begin_round();
+        page.show_finished(user_data::extra_result({{{"Focus", "Bomber"}, 480, {}}}, {}, true, true), 0.5);
+        QCOMPARE(extra_row(list, "Bomber, Focus")->text(1), QString::fromUtf8("480 (−35)"));
+        page.show_running("Guts");
+        page.show_found({{{"Focus"}, 490, {}}});
+        QCOMPARE(list->topLevelItem(0)->text(1), QString("490"));
+    }
+
+    // while a search runs the list still scrolls and opens, only adding waits
+    void extra_adding_waits() {
+        extra_skills_page page;
         page.show();
         QVERIFY(QTest::qWaitForWindowExposed(&page));
         page.show_running("Guts");
-        page.set_branch_names({"HHHH", "B"});
-        page.show_finished(user_data::extra_result({{{"HHHH", "HHHH"}, 250, {250, std::nullopt}}}, {}, true, true), 0.5);
+        page.set_adding_enabled(false);
+        page.show_finished(user_data::extra_result({{{"Focus"}, 250, {}}}, {}, true, true), 0.5);
         auto* list = child<QTreeWidget>(page, "extra_list");
-        list->expandAll();
-        QTreeWidgetItem* row = list->topLevelItem(0)->child(0);
-        QCOMPARE(row->text(0), QString("HHHH, HHHH, HHHH"));
-        // the ink of the row when its first characters are bold
-        const auto ink = [list, row](const int bold_length) {
-            row->setData(0, Qt::UserRole + 3, bold_length);
-            const QImage image = list->viewport()->grab(list->visualItemRect(row)).toImage();
-            const int paper = qGray(image.pixel(0, 0));
-            qint64 sum = 0;
-            for (int y = 0; y < image.height(); y++) {
-                for (int x = 0; x < image.width(); x++) {
-                    sum += std::abs(qGray(image.pixel(x, y)) - paper);
-                }
-            }
-            return sum;
-        };
-        const int extra_length = row->data(0, Qt::UserRole + 3).toInt();
-        QCOMPARE(extra_length, 10);
-        const qint64 plain = ink(0);
-        const qint64 extra = ink(extra_length);
-        const qint64 whole = ink(static_cast<int>(row->text(0).size()));
-        // a rounded place of the text changes the ink a little too
-        const qint64 least = plain / 50;
-        QVERIFY2(plain > 0 && extra > plain + least && whole > extra + least, qPrintable(QString("%1 %2 %3").arg(plain).arg(extra).arg(whole)));
+        QSignalSpy chosen(&page, &extra_skills_page::combination_chosen);
+        QVERIFY(list->isEnabled());
+        QVERIFY(!list->findChild<QPushButton*>("extra_add")->isEnabled());
+        list->setCurrentItem(list->topLevelItem(0));
+        QTest::keyClick(list, Qt::Key_Return);
+        QCOMPARE(chosen.count(), 0);
+        page.set_adding_enabled(true);
+        QVERIFY(list->findChild<QPushButton*>("extra_add")->isEnabled());
+        QTest::keyClick(list, Qt::Key_Return);
+        QCOMPARE(chosen.count(), 1);
     }
 
     void extra_without_branches_hides_the_column() {
@@ -2424,39 +2421,18 @@ private Q_SLOTS:
         auto* list = child<QTreeWidget>(page, "extra_list");
         page.show_running("Guts");
         page.set_branch_names({"A", "B"});
-        QVERIFY(!list->isColumnHidden(3));
+        QVERIFY(!list->isColumnHidden(2));
         page.show_running("Guts");
-        QVERIFY(list->isColumnHidden(3));
+        QVERIFY(list->isColumnHidden(2));
         page.set_branch_names({});
         page.show_finished(user_data::extra_result({{{"Focus"}, 250, {}}}, {}, true, true), 0.5);
-        QVERIFY(list->isColumnHidden(3));
+        QVERIFY(list->isColumnHidden(2));
         QCOMPARE(list->topLevelItem(0)->childCount(), 0);
         page.show_running("Guts");
         page.set_branch_names({"Sharpness +1"});
         page.show_finished(user_data::extra_result({{{"Focus"}, 250, {250}}}, {}, true, true), 0.5);
-        QVERIFY(list->isColumnHidden(3));
+        QVERIFY(list->isColumnHidden(2));
         QCOMPARE(list->topLevelItem(0)->childCount(), 0);
-    }
-
-    void extra_branch_row_adds_nothing() {
-        extra_skills_page page;
-        page.resize(700, 400);
-        page.show();
-        QVERIFY(QTest::qWaitForWindowExposed(&page));
-        page.show_running("Guts");
-        page.set_branch_names({"A", "B"});
-        page.show_finished(user_data::extra_result({{{"Focus"}, 250, {250, 240}}}, {}, true, true), 0.5);
-        auto* list = child<QTreeWidget>(page, "extra_list");
-        QTreeWidgetItem* row = list->topLevelItem(0);
-        list->expandItem(row);
-        QSignalSpy chosen(&page, &extra_skills_page::combination_chosen);
-        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(row->child(1)).center());
-        list->setCurrentItem(row->child(1));
-        QTest::keyClick(list, Qt::Key_Return);
-        QCOMPARE(chosen.count(), 0);
-        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(row).center());
-        // a click only selects the row
-        QCOMPARE(chosen.count(), 0);
     }
 
     void extra_row_activate_adds() {
@@ -2579,7 +2555,7 @@ private Q_SLOTS:
         page.show_running({"Abnormal Sts Atk Up"});
         page.show_finished(user_data::extra_result({{{"Focus", "Guts"}, 240, {}}}, {}, true, true), 0.5);
         auto* list = child<QTreeWidget>(page, "extra_list");
-        qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(0), 5))->click();
+        qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(0), 4))->click();
         QCOMPARE(form.conditions().wanted_thresholds(), std::vector<std::string>({"Focus", "Guts"}));
     }
 

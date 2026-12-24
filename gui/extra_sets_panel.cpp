@@ -1,0 +1,172 @@
+#include "extra_sets_panel.h"
+
+#include <algorithm>
+#include <ranges>
+
+#include <QButtonGroup>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QVBoxLayout>
+
+#include "card_colours.h"
+#include "card_parts.h"
+#include "extra_sets_queue.h"
+#include "flow_layout.h"
+#include "found_card.h"
+#include "reason_line.h"
+#include "tinted_label.h"
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+    // one of a row of choices, the chosen one stays pressed
+    QPushButton* choice_button(const char* name, QButtonGroup* group, QWidget* parent) {
+        auto* button = new QPushButton(parent);
+        button->setObjectName(name);
+        button->setCheckable(true);
+        group->addButton(button);
+        return button;
+    }
+
+    // a label in front of buttons that wrap when the width runs out
+    std::pair<QWidget*, flow_layout*> choice_row(const QString& label, QWidget* parent) {
+        auto* line = new QWidget(parent);
+        auto* layout = new QHBoxLayout(line);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->addWidget(card_parts::muted_label(label, line));
+        auto* area = new QWidget(line);
+        auto* buttons = new flow_layout(6, area);
+        layout->addWidget(area, 1);
+        return {line, buttons};
+    }
+}
+
+extra_sets_panel::extra_sets_panel(card_context context, extra_sets_queue* queue, user_data::extra_combination row, const std::vector<std::string>& branch_names,
+                                   QWidget* parent)
+    : QWidget(parent), context(std::move(context)), queue(queue), row(std::move(row)) {
+    rows = new QVBoxLayout(this);
+    build_branches(branch_names);
+    build_penalties();
+    waiting = new tinted_label("Searching", muted_colour, this);
+    waiting->setObjectName("extra_waiting");
+    waiting->hide();
+    rows->addWidget(waiting);
+    failure = new reason_line(this);
+    failure->setObjectName("extra_failure");
+    rows->addWidget(failure);
+    connect(queue, &extra_sets_queue::found, this, &extra_sets_panel::take);
+}
+
+void extra_sets_panel::build_branches(const std::vector<std::string>& branch_names) {
+    const std::vector<std::optional<int>>& defences = row.get_branch_defences();
+    if (branch_names.size() < 2 || defences.size() != branch_names.size()) {
+        return;
+    }
+    // an unreached branch is below every defence, the first of equal ones is chosen
+    branch = static_cast<std::size_t>(std::ranges::max_element(defences) - defences.begin());
+    const auto [line, buttons] = choice_row("Branch", this);
+    auto* group = new QButtonGroup(this);
+    for (const auto& [index, defence] : std::views::enumerate(defences)) {
+        if (!defence.has_value()) {
+            continue;
+        }
+        const auto at = static_cast<std::size_t>(index);
+        QPushButton* button = choice_button("extra_branch", group, line);
+        // a branch without skills of its own asks only for the ones on the top
+        const QString name = branch_names.at(at).empty() ? u"No other skill"_s : QString::fromStdString(branch_names.at(at));
+        button->setText(u"%1 %2"_s.arg(name).arg(*defence));
+        button->setChecked(at == branch);
+        connect(button, &QPushButton::clicked, this, [this, at] { choose_branch(at); });
+        buttons->addWidget(button);
+    }
+    rows->addWidget(line);
+}
+
+void extra_sets_panel::build_penalties() {
+    const auto [line, buttons] = choice_row("Penalties", this);
+    penalties = line;
+    auto* group = new QButtonGroup(this);
+    any_button = choice_button("extra_any_penalties", group, line);
+    none_button = choice_button("extra_no_penalties", group, line);
+    for (QPushButton* button : {any_button, none_button}) {
+        buttons->addWidget(button);
+        connect(button, &QPushButton::clicked, this, [this, button] {
+            clean = button == none_button;
+            show_chosen();
+        });
+    }
+    penalties->hide();
+    rows->addWidget(penalties);
+}
+
+void extra_sets_panel::choose_branch(const std::size_t index) {
+    if (branch != index) {
+        branch = index;
+        // every branch starts with its best set
+        clean = false;
+    }
+    search();
+}
+
+void extra_sets_panel::search() {
+    if (!known.contains(branch) && !std::ranges::contains(asked | std::views::values, branch)) {
+        asked.emplace(queue->request(context.get_game(), context.get_conditions(), row.get_skills(), branch), branch);
+    }
+    show_chosen();
+}
+
+void extra_sets_panel::take(const int ticket, const std::shared_ptr<const user_data::extra_sets>& sets) {
+    const auto mine = asked.find(ticket);
+    if (mine == asked.end()) {
+        return;
+    }
+    const std::size_t found_branch = mine->second;
+    asked.erase(mine);
+    if (sets != nullptr) {
+        known.emplace(found_branch, sets);
+    }
+    if (found_branch != branch) {
+        return;
+    }
+    show_chosen();
+    if (sets == nullptr) {
+        failure->show_reason(queue->error());
+    }
+}
+
+void extra_sets_panel::show_chosen() {
+    failure->clear();
+    const auto found = known.find(branch);
+    waiting->setVisible(found == known.end() && std::ranges::contains(asked | std::views::values, branch));
+    found_card* shown = nullptr;
+    const bool offer = found != known.end() && found->second->has_penalties();
+    if (found != known.end() && found->second->get_best().has_value()) {
+        const user_data::extra_sets& sets = *found->second;
+        const std::optional<data_structures::armor_set>& without = sets.get_without_penalties();
+        if (offer) {
+            any_button->setText(u"Any %1"_s.arg(sets.get_best()->get_final_defence()));
+            none_button->setText(without.has_value() ? u"None %1"_s.arg(without->get_final_defence()) : u"None"_s);
+            none_button->setEnabled(without.has_value());
+            none_button->setToolTip(without.has_value() ? QString() : u"Every set has a penalty"_s);
+            (clean ? none_button : any_button)->setChecked(true);
+        }
+        shown = card_for(sets, clean ? *without : *sets.get_best());
+    }
+    penalties->setVisible(offer);
+    for (found_card* card : cards | std::views::values) {
+        card->setVisible(card == shown);
+    }
+}
+
+found_card* extra_sets_panel::card_for(const user_data::extra_sets& sets, const data_structures::armor_set& set) {
+    found_card*& card = cards[{branch, clean}];
+    if (card == nullptr) {
+        const user_data::search_conditions& conditions = context.get_conditions();
+        card = new found_card(set, context.get_game(), context.get_icons(), sets.get_wanted(), conditions.get_weapon_name(), conditions.is_blademaster(),
+                              conditions.is_male(), context.get_exclusions(), context.get_owned(), context.get_goals(), row.get_skills(), this);
+        rows->addWidget(card);
+        card->toggle();
+    }
+    return card;
+}

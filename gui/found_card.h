@@ -61,10 +61,10 @@ protected:
     void toggled() override;
 
 public:
-    // weapon_name is empty when the search named no weapon
+    // weapon_name is empty when the search named no weapon; extra_thresholds are the desired ones shown in green, as skills added to the search
     found_card(const data_structures::armor_set& set, std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons,
                const std::vector<std::string>& desired_thresholds, const std::string& weapon_name, bool blademaster, bool male, exclusion_list* exclusions,
-               owned_state* owned = nullptr, goal_state* goals = nullptr, QWidget* parent = nullptr);
+               owned_state* owned = nullptr, goal_state* goals = nullptr, const std::vector<std::string>& extra_thresholds = {}, QWidget* parent = nullptr);
 };
 
 #endif //SETSMITH_FOUND_CARD_H

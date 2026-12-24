@@ -89,6 +89,11 @@ add_library(setsmith_window STATIC
         extra_row.h
         extra_runner.cpp
         extra_runner.h
+        extra_sets_panel.cpp
+        extra_sets_panel.h
+        extra_sets_queue.cpp
+        extra_sets_queue.h
+        card_context.h
         extra_skills_page.cpp
         extra_skills_page.h
         leave_out_page.cpp

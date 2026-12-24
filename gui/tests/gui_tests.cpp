@@ -45,7 +45,7 @@ namespace {
 
     found_card* add_made_up_card(card_column& column, const made_up_found& found, exclusion_list* exclusions) {
         auto* card = new found_card(found.sets.at(0), found.game, std::make_shared<const game_icons>(found.game->get_icons()), found.wanted, "", false, true, exclusions,
-                                    nullptr, nullptr, &column);
+                                    nullptr, nullptr, std::vector<std::string>(), &column);
         column.layout()->addWidget(card);
         return card;
     }

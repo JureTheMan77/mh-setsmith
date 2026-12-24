@@ -7,7 +7,10 @@
 
 #include "test_support.h"
 
+#include "extra_sets_panel.h"
+#include "extra_sets_queue.h"
 #include "goal_name_row.h"
+#include "search_session/find_extra.h"
 #include "search_logic/console_listener.h"
 #include "search_logic/result_text.h"
 #include "search_logic/search_rules.h"
@@ -3369,6 +3372,188 @@ private Q_SLOTS:
         runner.stop();
         QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(1), 60000);
         QVERIFY(results.front() != nullptr && !results.front()->is_complete());
+    }
+
+    // an extra skill the search asked for is green in both places, Save Set keeps it with the wanted ones
+    void card_shows_the_extra_skill_in_green() {
+        user_data::extra_progress progress;
+        const user_data::extra_sets sets = user_data::find_extra_sets(one_extra_threshold(), *reference()->game, {"Guts"}, 0, progress);
+        QVERIFY(sets.get_best().has_value());
+        QTemporaryDir directory;
+        goal_state goals;
+        goals.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        found_card card(*sets.get_best(), reference()->game, reference()->icons, sets.get_wanted(), "", true, true, &exclusions, nullptr, &goals, {"Guts"});
+        const auto chip_of = [](const QWidget* part, const QString& skill) {
+            for (const QLabel* label : part->findChildren<QLabel*>()) {
+                if (label->text() == skill && !label->property("chip").toString().isEmpty()) {
+                    return label->property("chip").toString();
+                }
+            }
+            return QString();
+        };
+        card.toggle();
+        for (const QWidget* part : {card.findChild<QWidget*>("card_header"), static_cast<QWidget*>(card.findChild<set_body*>())}) {
+            QCOMPARE(chip_of(part, "Guts"), QString("extra"));
+            QCOMPARE(chip_of(part, "Attack Up (Large)"), QString("wanted"));
+        }
+        save_set(card)->click();
+        QCOMPARE(goals.get().size(), std::size_t(1));
+        QCOMPARE(goals.get().front().get_content().get_desired_thresholds(), std::vector<std::string>({"Attack Up (Large)", "Guts"}));
+    }
+
+    void extra_sets_come_in_the_order_asked() {
+        extra_sets_queue queue;
+        std::vector<std::pair<int, std::shared_ptr<const user_data::extra_sets>>> results;
+        QObject::connect(&queue, &extra_sets_queue::found, &queue,
+                         [&results](const int ticket, const std::shared_ptr<const user_data::extra_sets>& sets) { results.emplace_back(ticket, sets); });
+        QVERIFY(queue.is_idle());
+        const std::vector<std::string> extras = {"Guts", "Earplug", "Focus"};
+        std::vector<int> tickets;
+        for (const std::string& extra : extras) {
+            tickets.push_back(queue.request(reference()->game, one_extra_threshold(), {extra}, 0));
+        }
+        QVERIFY(!queue.is_idle());
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(3), 60000);
+        for (std::size_t index = 0; index < extras.size(); index++) {
+            QCOMPARE(results.at(index).first, tickets.at(index));
+            QVERIFY(results.at(index).second != nullptr);
+            QCOMPARE(results.at(index).second->get_wanted(), std::vector<std::string>({"Attack Up (Large)", extras.at(index)}));
+            QVERIFY(results.at(index).second->get_best().has_value());
+        }
+        QVERIFY(queue.is_idle());
+    }
+
+    // nothing of the time before clear is told, what is asked after it is
+    void cleared_extra_sets_are_forgotten() {
+        extra_sets_queue queue;
+        std::vector<int> told;
+        QObject::connect(&queue, &extra_sets_queue::found, &queue, [&told](const int ticket) { told.push_back(ticket); });
+        queue.request(reference()->game, one_extra_threshold(), {"Guts"}, 0);
+        queue.request(reference()->game, one_extra_threshold(), {"Earplug"}, 0);
+        queue.clear();
+        const int after = queue.request(reference()->game, one_extra_threshold(), {"Focus"}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(queue.is_idle(), 60000);
+        QCOMPARE(told, std::vector<int>({after}));
+    }
+
+    // a branch out of range throws on the worker, the next search still runs
+    void failed_extra_sets_do_not_block_the_queue() {
+        extra_sets_queue queue;
+        std::vector<bool> found;
+        QObject::connect(&queue, &extra_sets_queue::found, &queue,
+                         [&found](int, const std::shared_ptr<const user_data::extra_sets>& sets) { found.push_back(sets != nullptr); });
+        queue.request(reference()->game, one_extra_threshold(), {"Guts"}, 7);
+        queue.request(reference()->game, one_extra_threshold(), {"Guts"}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(found.size(), std::size_t(2), 60000);
+        QCOMPARE(found, std::vector<bool>({false, true}));
+    }
+
+    // a queue going away in the middle of a search waits for it
+    void extra_sets_queue_ends_during_a_search() {
+        for (int run = 0; run < 5; run++) {
+            extra_sets_queue queue;
+            queue.request(reference()->game, one_extra_threshold(), {"Guts"}, 0);
+            queue.request(reference()->game, one_extra_threshold(), {"Focus"}, 0);
+        }
+    }
+
+    // Attack Up (Medium) and one of three sharpness skills; a button per branch that reaches the row, the best one first
+    void extra_panel_chooses_a_branch() {
+        const user_data::condition_group tree("", std::nullopt, true, {{"Attack Up (Medium)"}},
+                                              {{"Sharpening", 1, true, {{"Sharpness +1"}, {"Sharp Sword"}, {"Sharpening Skl Inc"}}, {}}});
+        const user_data::search_conditions conditions(tree, true, true, 0, "", data_structures::exclusions(), 1000, 100);
+        user_data::extra_progress progress;
+        const user_data::extra_result found = user_data::find_combinations(conditions, *reference()->game, {{"Guts"}, {"Attack Up (Large)"}, {"Carving Celebrity"}}, progress);
+        exclusion_list exclusions;
+        bool unreached = false;
+        for (const user_data::extra_combination& row : found.get_found()) {
+            extra_sets_queue queue;
+            extra_sets_panel panel(card_context(reference()->game, reference()->icons, conditions, &exclusions, nullptr, nullptr), &queue, row, found.get_branch_names());
+            panel.show();
+            QList<QPushButton*> buttons = panel.findChildren<QPushButton*>("extra_branch");
+            const auto reached = std::ranges::count_if(row.get_branch_defences(), [](const std::optional<int>& defence) { return defence.has_value(); });
+            QCOMPARE(buttons.size(), reached);
+            unreached = unreached || reached < 3;
+            QVERIFY(panel.findChild<found_card*>() == nullptr);
+            panel.search();
+            QCOMPARE(child<QLabel>(panel, "extra_waiting")->isVisible(), true);
+            QTRY_VERIFY_WITH_TIMEOUT(panel.findChild<found_card*>() != nullptr, 60000);
+            QVERIFY(!child<QLabel>(panel, "extra_waiting")->isVisible());
+            const auto shown_defence = [&panel] {
+                for (const found_card* card : panel.findChildren<found_card*>()) {
+                    if (card->isVisible()) {
+                        return card->findChild<QLabel*>("defence")->text();
+                    }
+                }
+                return QString();
+            };
+            // the first card is the one of the row, open at once
+            QCOMPARE(shown_defence(), QString::number(row.get_best_defence()));
+            QVERIFY(panel.findChild<found_card*>()->is_open());
+            for (QPushButton* button : buttons) {
+                QVERIFY(button->isVisible());
+                button->click();
+                QTRY_COMPARE_WITH_TIMEOUT(shown_defence(), button->text().section(' ', -1), 60000);
+                QCOMPARE(std::ranges::count_if(buttons, [](const QPushButton* one) { return one->isChecked(); }), 1);
+                QVERIFY(button->isChecked());
+            }
+            // a known branch shows at once, on its old card
+            const qsizetype cards = panel.findChildren<found_card*>().size();
+            buttons.front()->click();
+            QCOMPARE(shown_defence(), buttons.front()->text().section(' ', -1));
+            QCOMPARE(panel.findChildren<found_card*>().size(), cards);
+        }
+        QVERIFY(unreached);
+    }
+
+    // every extra skill whose best set has a penalty, with and without a set that has none
+    void extra_panel_offers_sets_without_penalties() {
+        const user_data::search_conditions conditions = one_extra_threshold();
+        int with_clean = 0;
+        int without_clean = 0;
+        int no_penalty = 0;
+        exclusion_list exclusions;
+        for (const std::string& extra : user_data::extra_candidates(conditions, *reference()->game)) {
+            user_data::extra_progress progress;
+            const user_data::extra_sets sets = user_data::find_extra_sets(conditions, *reference()->game, {extra}, 0, progress);
+            if (!sets.get_best().has_value() || (!sets.has_penalties() && no_penalty > 0)) {
+                continue;
+            }
+            const int best = sets.get_best()->get_final_defence();
+            extra_sets_queue queue;
+            extra_sets_panel panel(card_context(reference()->game, reference()->icons, conditions, &exclusions, nullptr, nullptr), &queue,
+                                   user_data::extra_combination({extra}, best), {});
+            panel.show();
+            QVERIFY(panel.findChildren<QPushButton*>("extra_branch").isEmpty());
+            panel.search();
+            QTRY_VERIFY_WITH_TIMEOUT(panel.findChild<found_card*>() != nullptr, 60000);
+            auto* any = child<QPushButton>(panel, "extra_any_penalties");
+            auto* none = child<QPushButton>(panel, "extra_no_penalties");
+            QCOMPARE(any->isVisible(), sets.has_penalties());
+            QCOMPARE(none->isVisible(), sets.has_penalties());
+            if (!sets.has_penalties()) {
+                no_penalty++;
+                continue;
+            }
+            QCOMPARE(any->text(), QString("Any %1").arg(best));
+            QVERIFY(any->isChecked());
+            if (!sets.get_without_penalties().has_value()) {
+                without_clean++;
+                QVERIFY(!none->isEnabled());
+                QCOMPARE(none->text(), QString("None"));
+                continue;
+            }
+            with_clean++;
+            const QString clean = QString::number(sets.get_without_penalties()->get_final_defence());
+            QCOMPARE(none->text(), "None " + clean);
+            none->click();
+            QCOMPARE(panel.findChildren<found_card*>().size(), 2);
+            for (const found_card* card : panel.findChildren<found_card*>()) {
+                QCOMPARE(card->isVisible(), card->findChild<QLabel*>("defence")->text() == clean);
+            }
+        }
+        QVERIFY(with_clean > 0 && without_clean > 0 && no_penalty > 0);
     }
 
     void no_sets_shows_limits() {

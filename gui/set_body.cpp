@@ -131,7 +131,7 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     std::vector<std::pair<QString, const char*>> chips;
     for (const data_structures::skill_threshold& threshold : set.get_reached_thresholds()) {
         const QString name = QString::fromStdString(threshold.get_name());
-        if (std::ranges::contains(this->content.get_desired_thresholds(), threshold.get_name())) {
+        if (std::ranges::contains(this->content.get_plain_thresholds(), threshold.get_name())) {
             chips.emplace_back(name, "wanted");
         } else {
             chips.emplace_back(name, threshold.get_value() < 0 ? "penalty" : "extra");

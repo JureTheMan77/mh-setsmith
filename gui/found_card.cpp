@@ -30,12 +30,12 @@ using namespace Qt::Literals::StringLiterals;
 namespace {
     // the cost starts with the weapon the search named, when the data has it
     card_set found_content(const data_structures::armor_set& set, const user_data::loaded_game& game, const std::vector<std::string>& desired_thresholds,
-                           const std::string& weapon_name, const bool blademaster, const bool male) {
+                           const std::string& weapon_name, const bool blademaster, const bool male, const std::vector<std::string>& extra_thresholds) {
         std::optional<int> start_weapon;
         if (const std::optional<data_structures::weapon> named = weapon_name.empty() ? std::nullopt : game.get_weapons().find(weapon_name)) {
             start_weapon = named->get_id();
         }
-        return {set, desired_thresholds, weapon_name, blademaster, male, start_weapon, user_data::cost_choices()};
+        return {set, desired_thresholds, weapon_name, blademaster, male, start_weapon, user_data::cost_choices(), extra_thresholds};
     }
 }
 
@@ -43,9 +43,9 @@ using namespace card_parts;
 
 found_card::found_card(const data_structures::armor_set& set, std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons,
                        const std::vector<std::string>& desired_thresholds, const std::string& weapon_name, const bool blademaster, const bool male,
-                       exclusion_list* exclusions, owned_state* owned, goal_state* goals, QWidget* parent)
-    : set_card(parent), content(found_content(set, *game, desired_thresholds, weapon_name, blademaster, male)), game(std::move(game)), icons(or_none(std::move(icons))),
-      exclusions(exclusions), owned(owned), goals(goals) {
+                       exclusion_list* exclusions, owned_state* owned, goal_state* goals, const std::vector<std::string>& extra_thresholds, QWidget* parent)
+    : set_card(parent), content(found_content(set, *game, desired_thresholds, weapon_name, blademaster, male, extra_thresholds)), game(std::move(game)),
+      icons(or_none(std::move(icons))), exclusions(exclusions), owned(owned), goals(goals) {
     for (const auto& piece : pieces_of(set)) {
         piece_names.push_back(piece->get_name());
     }
@@ -62,7 +62,7 @@ found_card::found_card(const data_structures::armor_set& set, std::shared_ptr<co
 
 void found_card::build_header() {
     const data_structures::armor_set& set = content.get_set();
-    const user_data::set_overview overview = user_data::overview_of(set, content.get_desired_thresholds());
+    const user_data::set_overview overview = user_data::overview_of(set, content.get_plain_thresholds());
     QWidget* header = header_widget();
     QHBoxLayout* row = header_row();
 

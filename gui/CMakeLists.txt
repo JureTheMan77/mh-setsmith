@@ -51,6 +51,10 @@ add_library(setsmith_window STATIC
         skill_icons.cpp
         skill_icons.h
         slot_row.cpp
+        sharpness_bar.cpp
+        sharpness_bar.h
+        sharpness_drawing.cpp
+        sharpness_drawing.h
         icons.h
         game_icons.h
         skills_state.h

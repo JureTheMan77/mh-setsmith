@@ -4,8 +4,12 @@
 #include <QColor>
 #include <QIcon>
 
-// the element icons, drawn here; the icons of pieces, weapons and decorations come from the game (game_icons)
-enum class element { fire, water, thunder, ice, dragon };
+#include "search_session/weapon_attribute.h"
+
+// the element and status icons, drawn here; the icons of pieces, weapons and decorations come from the game (game_icons)
+enum class element { fire, water, thunder, ice, dragon, poison, paralysis, sleep };
+
+[[nodiscard]] element element_of(user_data::weapon_attribute kind);
 
 [[nodiscard]] QIcon element_icon(element kind);
 

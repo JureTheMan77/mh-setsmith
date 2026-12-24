@@ -707,9 +707,120 @@ private Q_SLOTS:
         QCOMPARE(label->size(), QSize(4, 4));
     }
 
+    void status_icons_differ() {
+        using user_data::weapon_attribute;
+        const std::map<weapon_attribute, element> kinds = {{weapon_attribute::fire, element::fire},       {weapon_attribute::water, element::water},
+                                                           {weapon_attribute::thunder, element::thunder}, {weapon_attribute::dragon, element::dragon},
+                                                           {weapon_attribute::ice, element::ice},         {weapon_attribute::poison, element::poison},
+                                                           {weapon_attribute::paralysis, element::paralysis}, {weapon_attribute::sleep, element::sleep}};
+        std::vector<QImage> images;
+        for (const auto& [attribute, kind] : kinds) {
+            QCOMPARE(element_of(attribute), kind);
+            const QImage image = element_icon(kind).pixmap(QSize(20, 20), 1.0).toImage();
+            QVERIFY(!std::ranges::contains(images, image));
+            images.push_back(image);
+        }
+        QCOMPARE(images.size(), size_t{8});
+    }
+
+    // the bar in the middle of an even ground, the colours start at x 21 and take half a pixel per unit
+    static QImage drawn_sharpness(const std::array<int, 7>& lengths, const int change, const QColor& ground, const bool dark) {
+        QImage image(267, 51, QImage::Format_RGB32);
+        image.fill(ground);
+        QPainter painter(&image);
+        draw_sharpness(painter, QRect(20, 20, 227, 11), lengths, change, dark);
+        return image;
+    }
+
+    void sharpness_bar_marks_the_change() {
+        const QColor ground(43, 43, 47);
+        const std::array<int, 7> longer = {160, 30, 20, 90, 70, 60, 20};
+        const QImage plain = drawn_sharpness(longer, 0, ground, true);
+        QCOMPARE(plain.pixelColor(30, 25), QColor("#c8283c"));
+        QCOMPARE(plain.pixelColor(21 + 200, 25), QColor("#f4f4f4"));
+        QCOMPARE(plain.pixelColor(21 + 220, 25), QColor("#b450e6"));
+        QCOMPARE(plain.pixelColor(100, 20), QColor("#8a7a50"));
+        for (int y = 0; y < plain.height(); y++) {
+            for (int x = 0; x < plain.width(); x++) {
+                if (!QRect(20, 20, 227, 11).contains(x, y)) {
+                    QCOMPARE(plain.pixelColor(x, y), ground);
+                }
+            }
+        }
+        // the brightest pixel above the bar, and the reddest one
+        const auto above = [](const QImage& image, const int from, const int to) {
+            QColor lightest(Qt::black);
+            for (int y = 14; y < 20; y++) {
+                for (int x = 21 + from / 2 + 3; x < 21 + to / 2 - 3; x++) {
+                    lightest = image.pixelColor(x, y).lightness() > lightest.lightness() ? image.pixelColor(x, y) : lightest;
+                }
+            }
+            return lightest;
+        };
+        const QImage gained = drawn_sharpness(longer, 50, ground, true);
+        QVERIFY(above(gained, 400, 450).lightness() > 230);
+        QCOMPARE(above(gained, 0, 360), ground);
+        // the colours themselves stay as they are
+        QCOMPARE(gained.pixelColor(21 + 220, 25), QColor("#b450e6"));
+        // the lost part is empty, the frame stands where it was
+        const QImage lost = drawn_sharpness({160, 30, 20, 90, 50, 0, 0}, -50, ground, true);
+        const QColor red = above(lost, 350, 400);
+        QVERIFY(red.red() > 230 && red.green() < 110);
+        QCOMPARE(lost.pixelColor(21 + 187, 25), QColor("#111111"));
+        QCOMPARE(above(lost, 0, 310), ground);
+    }
+
+    // the bars to look at, on a dark and a light ground
+    void sharpness_pictures() {
+        const QString pictures = qEnvironmentVariable("SETSMITH_PICTURES");
+        if (pictures.isEmpty()) {
+            QSKIP("only with SETSMITH_PICTURES");
+        }
+        QImage strip(2 * 280, 4 * 40, QImage::Format_ARGB32);
+        QPainter painter(&strip);
+        for (const bool dark : {true, false}) {
+            const int left = dark ? 0 : 280;
+            painter.fillRect(left, 0, 280, strip.height(), dark ? QColor(43, 43, 47) : QColor(247, 247, 248));
+            const std::vector<std::pair<std::array<int, 7>, int>> bars = {
+                {{160, 30, 20, 90, 70, 30, 0}, 0}, {{160, 30, 20, 90, 70, 60, 20}, 50}, {{160, 30, 20, 90, 50, 0, 0}, -50}, {{80, 30, 110, 80, 0, 0, 0}, 50}};
+            for (size_t row = 0; row < bars.size(); row++) {
+                draw_sharpness(painter, QRect(left + 26, static_cast<int>(row) * 40 + 15, 227, 11), bars.at(row).first, bars.at(row).second, dark);
+            }
+        }
+        painter.end();
+        QVERIFY(strip.save(QDir(pictures).filePath("sharpness.png")));
+    }
+
+    void sharpness_frame_shows_on_light() {
+        const QImage image = drawn_sharpness({160, 30, 20, 90, 70, 60, 20}, 50, Qt::white, false);
+        bool dark = false;
+        for (int y = 12; y < 20; y++) {
+            dark = dark || image.pixelColor(21 + 212, y).lightness() < 0x80;
+        }
+        QVERIFY(dark);
+    }
+
+    void sharpness_bar_has_a_name_and_room() {
+        sharpness_bar bar(nullptr);
+        QCOMPARE(bar.accessibleName(), QString("Sharpness"));
+        QCOMPARE(bar.size(), sharpness_size());
+        QVERIFY(sharpness_size().width() > 227 && sharpness_size().height() > 11 && sharpness_size().height() <= 30);
+        bar.set_sharpness({160, 30, 20, 90, 70, 60, 20}, 50);
+        const QImage image = bar.grab().toImage();
+        // the glow ends inside the widget
+        const QColor ground = image.pixelColor(0, 0);
+        for (int x = 0; x < image.width(); x++) {
+            QCOMPARE(image.pixelColor(x, 0), ground);
+            QCOMPARE(image.pixelColor(x, image.height() - 1), ground);
+        }
+        for (int y = 0; y < image.height(); y++) {
+            QCOMPARE(image.pixelColor(image.width() - 1, y), ground);
+        }
+    }
+
     void icons_are_drawn() {
         std::vector<QIcon> icons;
-        for (const element kind : {element::fire, element::water, element::thunder, element::ice, element::dragon}) {
+        for (const element kind : {element::fire, element::water, element::thunder, element::ice, element::dragon, element::poison, element::paralysis, element::sleep}) {
             icons.push_back(element_icon(kind));
         }
         for (const QIcon& icon : icons) {

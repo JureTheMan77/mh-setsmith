@@ -1,6 +1,7 @@
 #include "icons.h"
 
 #include <functional>
+#include <utility>
 
 #include <QPainter>
 #include <QPainterPath>
@@ -86,6 +87,65 @@ namespace {
             painter.drawPath(path);
         }
     }
+
+    // three bubbles, each with a light edge
+    void bubbles(QPainter& painter, const QColor& color) {
+        struct bubble {
+            QPointF centre;
+            qreal radius;
+            qreal shine; // the radius of the light arc, 0 without one
+        };
+        for (const bubble& one : {bubble{{7.5, 12.5}, 5.7, 3.3}, bubble{{15, 7.2}, 3.4, 1.6}, bubble{{8.6, 3.4}, 1.9, 0}}) {
+            QPainterPath path;
+            path.addEllipse(one.centre, one.radius, one.radius);
+            fill(painter, path, color);
+            if (one.shine > 0) {
+                painter.setPen(QPen(color.lighter(125), 1.2, Qt::SolidLine, Qt::RoundCap));
+                painter.setBrush(Qt::NoBrush);
+                painter.drawArc(QRectF(one.centre - QPointF(one.shine, one.shine), QSizeF(2 * one.shine, 2 * one.shine)), 90 * 16, 90 * 16);
+            }
+        }
+    }
+
+    // a star of eight points
+    QPainterPath spark() {
+        return polygon({{10, 1.2}, {11.76, 5.75}, {16.22, 3.78}, {14.25, 8.24}, {18.8, 10}, {14.25, 11.76}, {16.22, 16.22}, {11.76, 14.25},
+                        {10, 18.8}, {8.24, 14.25}, {3.78, 16.22}, {5.75, 11.76}, {1.2, 10}, {5.75, 8.24}, {3.78, 3.78}, {8.24, 5.75}});
+    }
+
+    void two_z(QPainter& painter, const QColor& color) {
+        QPainterPath path;
+        path.addPolygon(QPolygonF({{2.5, 9}, {9.5, 9}, {2.5, 17.5}, {9.5, 17.5}}));
+        path.addPolygon(QPolygonF({{12, 2.5}, {17, 2.5}, {12, 8.5}, {17, 8.5}}));
+        painter.setBrush(Qt::NoBrush);
+        for (const auto& [pen_colour, width] : {std::pair(color.darker(170), 3.6), std::pair(color, 2.0)}) {
+            painter.setPen(QPen(pen_colour, width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter.drawPath(path);
+        }
+    }
+}
+
+element element_of(const user_data::weapon_attribute kind) {
+    using user_data::weapon_attribute;
+    switch (kind) {
+    case weapon_attribute::fire:
+        return element::fire;
+    case weapon_attribute::water:
+        return element::water;
+    case weapon_attribute::thunder:
+        return element::thunder;
+    case weapon_attribute::dragon:
+        return element::dragon;
+    case weapon_attribute::ice:
+        return element::ice;
+    case weapon_attribute::poison:
+        return element::poison;
+    case weapon_attribute::paralysis:
+        return element::paralysis;
+    case weapon_attribute::sleep:
+        return element::sleep;
+    }
+    return element::fire;
 }
 
 QColor element_color(const element kind) {
@@ -100,6 +160,12 @@ QColor element_color(const element kind) {
         return {110, 200, 235};
     case element::dragon:
         return {150, 70, 200};
+    case element::poison:
+        return {184, 149, 198};
+    case element::paralysis:
+        return {255, 211, 93};
+    case element::sleep:
+        return {150, 181, 253};
     }
     return {128, 128, 128};
 }
@@ -122,6 +188,15 @@ QIcon element_icon(const element kind) {
             break;
         case element::dragon:
             claws(painter, color);
+            break;
+        case element::poison:
+            bubbles(painter, color);
+            break;
+        case element::paralysis:
+            fill(painter, spark(), color);
+            break;
+        case element::sleep:
+            two_z(painter, color);
             break;
         }
     });

@@ -129,6 +129,8 @@
 #include "search_runner.h"
 #include "set_body.h"
 #include "set_card.h"
+#include "sharpness_bar.h"
+#include "sharpness_drawing.h"
 #include "weapon_tree_view.h"
 #include "search_session/decoration_placement.h"
 #include "search_session/goal_progress.h"

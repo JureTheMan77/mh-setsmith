@@ -23,6 +23,7 @@
 #include <QDialogButtonBox>
 #include <QFrame>
 #include <QGridLayout>
+#include <QHeaderView>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
@@ -445,8 +446,12 @@ namespace gui_test {
         return {tree, true, true, 0, "", data_structures::exclusions(), 1000, 100};
     }
 
-    // the +1 button of a row
-    inline QPushButton* next_button(const QTreeWidget* list, const int row) {
+    // the +1 button of a row, which only the rows near the view have
+    inline QPushButton* next_button(QTreeWidget* list, const int row) {
+        if (list->itemWidget(list->topLevelItem(row), 3) == nullptr) {
+            list->scrollToItem(list->topLevelItem(row));
+            QCoreApplication::processEvents();
+        }
         return qobject_cast<QPushButton*>(list->itemWidget(list->topLevelItem(row), 3));
     }
 

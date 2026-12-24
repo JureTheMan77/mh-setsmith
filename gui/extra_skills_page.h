@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -54,6 +55,13 @@ private:
     std::optional<card_context> cards;
     // the panels made so far, each in the only child of its row
     std::map<extra_sets_panel*, QTreeWidgetItem*> panels;
+    // the rows with buttons, those in view and a few around them: the list moves every button on each layout
+    std::set<QTreeWidgetItem*> dressed;
+    QTimer dress_again;
+    // what +1 asks, nothing while no round can start
+    const user_data::combination_book* round_book = nullptr;
+    // the count of skills of the first row, a row with another one shows the + column
+    std::optional<int> first_count;
     // the rows of the running round already in the list
     std::size_t shown = 0;
     bool has_run = false;
@@ -71,7 +79,13 @@ private:
 
     // the rows with their panels and searches
     void clear_rows();
-    void add_row(const user_data::extra_combination& combination);
+    [[nodiscard]] QTreeWidgetItem* make_row(const user_data::extra_combination& combination);
+    // buttons for the rows in view, none for the others
+    void dress_rows();
+    void dress_row(QTreeWidgetItem* item);
+    // whether +1 finds anything for the row; a row with nothing left stays so and is not asked about again
+    [[nodiscard]] bool has_next_round(QTreeWidgetItem* item) const;
+    void update_next_button(QTreeWidgetItem* item);
     void show_defence(QTreeWidgetItem* item) const;
     // how many branches reach the row, when some do not
     void show_branches(QTreeWidgetItem* item) const;
@@ -90,6 +104,7 @@ private:
 
 public:
     explicit extra_skills_page(QWidget* parent = nullptr);
+    ~extra_skills_page() override;
 
     // the page as before the first run
     void clear();
@@ -129,7 +144,8 @@ public:
     // nothing is added while the form is locked, the rows still open
     void set_adding_enabled(bool enabled);
 
-    // +1 of a row and +1 for all only while idle, after a finished first round and with a combination left to search
+    // +1 of a row and +1 for all only while idle, after a finished first round and with a combination left to search;
+    // the page keeps the book until the next call, show_running or clear
     void update_round_buttons(const user_data::combination_book* book, bool idle);
 
     // the rows, nothing before the first run

@@ -85,6 +85,8 @@ add_library(setsmith_window STATIC
         exclusion_picker.h
         extra_row.cpp
         extra_row.h
+        extra_row_delegate.cpp
+        extra_row_delegate.h
         extra_runner.cpp
         extra_runner.h
         extra_sets_panel.cpp

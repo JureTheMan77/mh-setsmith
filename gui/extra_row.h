@@ -11,6 +11,8 @@ class extra_row : public QTreeWidgetItem {
 public:
     // the role of the sort key, Qt::UserRole holds the combination
     static constexpr int SORT_ROLE = Qt::UserRole + 1;
+    // rows with equal sort keys go from the highest of these down, before the skills
+    static constexpr int SECOND_ROLE = Qt::UserRole + 2;
 
     using QTreeWidgetItem::QTreeWidgetItem;
 

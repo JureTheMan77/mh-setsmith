@@ -21,6 +21,7 @@
 #include "card_colours.h"
 #include "empty_state.h"
 #include "extra_row.h"
+#include "extra_row_delegate.h"
 #include "extra_sets_panel.h"
 #include "game_icons.h"
 #include "tinted_label.h"
@@ -28,11 +29,15 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-    enum column : int { skills_column = 0, defence_column, branches_column, next_column, add_column };
+    enum column : int { skills_column = 0, defence_column, branches_column, next_column, add_column, count_column };
 
     // the tooltips of the round buttons
     constexpr const char* ALL_ROWS = "Run Find Extra Skills again on every row";
+    constexpr const char* ONE_ROW = "Run Find Extra Skills again on this row";
     constexpr const char* NOTHING_LEFT = "No new combinations";
+
+    // the rows above and below the view that have their buttons already when they scroll in
+    constexpr int ROWS_AROUND = 10;
 
     // the room between the icons of a combination
     constexpr int ICON_GAP = 2;
@@ -77,7 +82,10 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent), queue(t
     next_all->setEnabled(false);
     list = new QTreeWidget(this);
     list->setObjectName("extra_list");
-    list->setHeaderLabels({"Skills", "Defence", "Branches", "", ""});
+    list->setHeaderLabels({"Skills", "Defence", "Branches", "", "", "+"});
+    // shown right after the skills
+    list->header()->moveSection(count_column, skills_column + 1);
+    list->headerItem()->setToolTip(count_column, "Number of skills");
     list->setRootIsDecorated(false);
     list->setAlternatingRowColors(true);
     // a double click adds, the click before it opened the row
@@ -89,7 +97,9 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent), queue(t
     list->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     list->header()->setSectionResizeMode(skills_column, QHeaderView::Stretch);
     list->setColumnHidden(branches_column, true);
+    list->setColumnHidden(count_column, true);
     list->header()->setStretchLastSection(false);
+    list->setItemDelegate(new extra_row_delegate(list));
     // one row of text above the list, so that the list never moves
     auto* top = new QHBoxLayout;
     top->addWidget(for_label, 1);
@@ -114,6 +124,14 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent), queue(t
     connect(next_all, &QPushButton::clicked, this, &extra_skills_page::next_round_for_all_requested);
     place_widgets.setSingleShot(true);
     connect(&place_widgets, &QTimer::timeout, this, &extra_skills_page::place_rows);
+    // other rows came into view; not at once, the list may be in the middle of its layout
+    dress_again.setSingleShot(true);
+    connect(&dress_again, &QTimer::timeout, this, &extra_skills_page::dress_rows);
+    const auto dress_soon = [this] { dress_again.start(); };
+    connect(list->verticalScrollBar(), &QScrollBar::valueChanged, this, dress_soon);
+    connect(list->verticalScrollBar(), &QScrollBar::rangeChanged, this, dress_soon);
+    connect(list->header(), &QHeaderView::sortIndicatorChanged, this, dress_soon);
+    connect(list, &QTreeWidget::itemCollapsed, this, dress_soon);
     // the panels are as wide as the list
     connect(list->header(), &QHeaderView::sectionResized, this, [this] {
         for (const auto& [panel, place] : panels) {
@@ -122,16 +140,28 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent), queue(t
     });
 }
 
+extra_skills_page::~extra_skills_page() {
+    // the list still scrolls and resizes while it goes, its slots need the timers and the panels
+    delete list;
+}
+
 void extra_skills_page::clear_rows() {
     queue.clear();
     opened = nullptr;
     held = nullptr;
+    round_book = nullptr;
+    first_count.reset();
+    dressed.clear();
     panels.clear();
     list->clear();
     cards.reset();
     list->setRootIsDecorated(false);
     list->setIconSize(QSize(skill_icons::SIZE, skill_icons::SIZE));
     base_defence.reset();
+    if (list->sortColumn() == count_column) {
+        list->sortByColumn(defence_column, Qt::DescendingOrder);
+    }
+    list->setColumnHidden(count_column, true);
     set_branch_names({});
     shown = 0;
     first_round = true;
@@ -256,7 +286,7 @@ void extra_skills_page::show_stopping() {
     state->setText("Stopping");
 }
 
-void extra_skills_page::add_row(const user_data::extra_combination& combination) {
+QTreeWidgetItem* extra_skills_page::make_row(const user_data::extra_combination& combination) {
     auto* item = new extra_row;
     const QStringList skills = to_list(combination.get_skills());
     item->setText(skills_column, skills.join(", "));
@@ -265,6 +295,16 @@ void extra_skills_page::add_row(const user_data::extra_combination& combination)
     if (const int width = width_of_icons(combination.get_skills().size()); width > list->iconSize().width()) {
         list->setIconSize(QSize(width, skill_icons::SIZE));
     }
+    const auto count = static_cast<int>(combination.get_skills().size());
+    item->setText(count_column, QString::number(count));
+    item->setTextAlignment(count_column, Qt::AlignRight | Qt::AlignVCenter);
+    item->setData(count_column, extra_row::SORT_ROLE, count);
+    item->setData(count_column, extra_row::SECOND_ROLE, combination.get_best_defence());
+    // one count in every row tells nothing
+    if (first_count.value_or(count) != count) {
+        list->setColumnHidden(count_column, false);
+    }
+    first_count = first_count.value_or(count);
     item->setData(defence_column, extra_row::SORT_ROLE, combination.get_best_defence());
     item->setTextAlignment(defence_column, Qt::AlignRight | Qt::AlignVCenter);
     show_defence(item);
@@ -279,16 +319,44 @@ void extra_skills_page::add_row(const user_data::extra_combination& combination)
         auto* place = new QTreeWidgetItem(item);
         place->setFlags(Qt::ItemIsEnabled);
     }
-    list->addTopLevelItem(item);
-    if (cards.has_value()) {
-        item->child(0)->setFirstColumnSpanned(true);
+    return item;
+}
+
+void extra_skills_page::dress_rows() {
+    QTreeWidgetItem* top = list->itemAt(0, 0);
+    if (top != nullptr && top->parent() != nullptr) {
+        top = top->parent();
     }
+    std::set<QTreeWidgetItem*> near;
+    const int first = top != nullptr ? list->indexOfTopLevelItem(top) : 0;
+    int below = 0;
+    for (int row = std::max(0, first - ROWS_AROUND); row < list->topLevelItemCount() && below < ROWS_AROUND; row++) {
+        QTreeWidgetItem* item = list->topLevelItem(row);
+        near.insert(item);
+        below += row > first && !is_in_list(item) ? 1 : 0;
+    }
+    std::erase_if(dressed, [&](QTreeWidgetItem* item) {
+        if (near.contains(item)) {
+            return false;
+        }
+        for (const int column : {next_column, add_column}) {
+            list->removeItemWidget(item, column);
+        }
+        return true;
+    });
+    for (QTreeWidgetItem* item : near) {
+        if (dressed.insert(item).second) {
+            dress_row(item);
+        }
+    }
+}
+
+void extra_skills_page::dress_row(QTreeWidgetItem* item) {
     auto* next = new QPushButton("+1");
     next->setObjectName("extra_next");
-    next->setToolTip("Run Find Extra Skills again on this row");
-    next->setEnabled(false);
     connect(next, &QPushButton::clicked, this, [this, item] { Q_EMIT next_round_requested(combination_of(item)); });
     list->setItemWidget(item, next_column, next);
+    update_next_button(item);
     auto* add = new QPushButton("Add");
     add->setObjectName("extra_add");
     add->setToolTip("Add these skills to the search");
@@ -313,6 +381,8 @@ void extra_skills_page::open_row(QTreeWidgetItem* item) {
         panel = new extra_sets_panel(
             *cards, &queue,
             user_data::extra_combination(combination_of(item), item->data(defence_column, extra_row::SORT_ROLE).toInt(), branch_defences_of(item)), branches);
+        // here and not for every new row, each call lays the whole list out
+        place->setFirstColumnSpanned(true);
         list->setItemWidget(place, skills_column, panel);
         panels.emplace(panel, place);
         panel->installEventFilter(this);
@@ -406,13 +476,19 @@ void extra_skills_page::show_found(const std::vector<user_data::extra_combinatio
     const QTreeWidgetItem* first = reading ? list->itemAt(0, 0) : nullptr;
     const int top = first != nullptr ? list->visualItemRect(first).top() : 0;
     // the rows of a round only grow during the round
+    QList<QTreeWidgetItem*> rows;
     for (std::size_t index = shown; index < found.size(); index++) {
-        add_row(found.at(index));
+        rows.append(make_row(found.at(index)));
     }
     shown = found.size();
+    // a sorted list takes rows one by one and lays itself out after each
+    list->setSortingEnabled(false);
+    list->addTopLevelItems(rows);
+    list->setSortingEnabled(true);
     if (first != nullptr) {
         scroll->setValue(scroll->value() + list->visualItemRect(first).top() - top);
     }
+    dress_rows();
 }
 
 void extra_skills_page::show_finished(const user_data::extra_result& result, const double seconds) {
@@ -446,33 +522,42 @@ void extra_skills_page::set_adding_enabled(const bool enabled) {
         return;
     }
     can_add = enabled;
-    for (int row = 0; row < list->topLevelItemCount(); row++) {
-        list->itemWidget(list->topLevelItem(row), add_column)->setEnabled(enabled);
+    for (QTreeWidgetItem* item : dressed) {
+        list->itemWidget(item, add_column)->setEnabled(enabled);
     }
 }
 
 void extra_skills_page::update_round_buttons(const user_data::combination_book* book, const bool idle) {
     const bool can_extend = idle && book != nullptr && book->can_extend();
-    bool any = false;
-    for (int row = 0; row < list->topLevelItemCount(); row++) {
-        QTreeWidgetItem* item = list->topLevelItem(row);
-        auto* next = qobject_cast<QPushButton*>(list->itemWidget(item, next_column));
-        if (next == nullptr) {
-            continue;
-        }
-        // a row with nothing left stays so, the book is not asked about it again
-        bool left = !item->data(next_column, Qt::UserRole).toBool();
-        if (can_extend && left && !book->has_next_round(combination_of(item))) {
-            left = false;
-            item->setData(next_column, Qt::UserRole, true);
-            next->setToolTip(NOTHING_LEFT);
-        }
-        next->setEnabled(can_extend && left);
-        any = any || left;
+    round_book = can_extend ? book : nullptr;
+    for (QTreeWidgetItem* item : dressed) {
+        update_next_button(item);
     }
-    next_all->setEnabled(can_extend && any);
-    // every reachable combination is a row
+    // every reachable combination is a row, one with something left is enough
+    bool any = false;
+    for (int row = 0; can_extend && !any && row < list->topLevelItemCount(); row++) {
+        any = has_next_round(list->topLevelItem(row));
+    }
+    next_all->setEnabled(any);
     next_all->setToolTip(can_extend && !any ? NOTHING_LEFT : ALL_ROWS);
+}
+
+bool extra_skills_page::has_next_round(QTreeWidgetItem* item) const {
+    if (item->data(next_column, Qt::UserRole).toBool()) {
+        return false;
+    }
+    if (round_book != nullptr && !round_book->has_next_round(combination_of(item))) {
+        item->setData(next_column, Qt::UserRole, true);
+        return false;
+    }
+    return true;
+}
+
+void extra_skills_page::update_next_button(QTreeWidgetItem* item) {
+    QWidget* next = list->itemWidget(item, next_column);
+    const bool left = has_next_round(item);
+    next->setEnabled(round_book != nullptr && left);
+    next->setToolTip(left ? ONE_ROW : NOTHING_LEFT);
 }
 
 std::optional<std::size_t> extra_skills_page::found_count() const {

@@ -2334,7 +2334,7 @@ private Q_SLOTS:
         QCOMPARE(list->headerItem()->text(0), QString("Skills"));
         QCOMPARE(list->headerItem()->text(1), QString("Defence"));
         QCOMPARE(list->headerItem()->text(2), QString("Branches"));
-        QCOMPARE(list->columnCount(), 5);
+        QCOMPARE(list->columnCount(), 6);
         QCOMPARE(list->topLevelItem(0)->text(0), QString("Focus"));
         QCOMPARE(list->topLevelItem(0)->text(1), QString("250"));
         QCOMPARE(list->topLevelItem(1)->text(0), QString("Focus, Guts"));
@@ -2397,6 +2397,84 @@ private Q_SLOTS:
         page.show_running("Guts");
         page.show_found({{{"Focus"}, 490, {}}});
         QCOMPARE(list->topLevelItem(0)->text(1), QString("490"));
+    }
+
+    // the count of skills is a column to sort by as soon as the rows differ in it, one skill in every row tells nothing
+    void extra_rows_sort_by_the_count_of_skills() {
+        extra_skills_page page;
+        auto* list = child<QTreeWidget>(page, "extra_list");
+        page.show_running("Guts");
+        page.show_finished(user_data::extra_result({{{"Focus"}, 250, {}}, {{"Bomber"}, 300, {}}}, {}, true, true), 0.5);
+        QCOMPARE(list->headerItem()->text(5), QString("+"));
+        QCOMPARE(list->header()->visualIndex(5), 1);
+        QVERIFY(list->isColumnHidden(5));
+        page.begin_round();
+        page.show_finished(user_data::extra_result({{{"Focus", "Guts"}, 280, {}}, {{"Bomber", "Focus"}, 290, {}}}, {}, true, true), 0.5);
+        QVERIFY(!list->isColumnHidden(5));
+        QCOMPARE(extra_row(list, "Focus, Guts")->text(5), QString("2"));
+        const auto order = [list] {
+            QStringList out;
+            for (int row = 0; row < list->topLevelItemCount(); row++) {
+                out << list->topLevelItem(row)->text(0);
+            }
+            return out;
+        };
+        // rows of one count from the best defence down, both ways
+        list->sortByColumn(5, Qt::DescendingOrder);
+        QCOMPARE(order(), QStringList({"Bomber, Focus", "Focus, Guts", "Bomber", "Focus"}));
+        list->sortByColumn(5, Qt::AscendingOrder);
+        QCOMPARE(order(), QStringList({"Bomber", "Focus", "Bomber, Focus", "Focus, Guts"}));
+        // a new list starts without the column, and is not sorted by what it does not show
+        page.show_running("Guts");
+        QVERIFY(list->isColumnHidden(5));
+        QCOMPARE(list->sortColumn(), 1);
+        QCOMPARE(list->header()->sortIndicatorOrder(), Qt::DescendingOrder);
+    }
+
+    // +1 for all rows finds thousands of pairs: the window must stay free for a click on Stop, so only the rows near the view have buttons
+    void thousands_of_extra_rows_come_fast() {
+        extra_skills_page page;
+        page.resize(900, 600);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        page.show_running("Guts");
+        std::vector<user_data::extra_combination> found;
+        QElapsedTimer longest;
+        qint64 worst = 0;
+        for (int part = 0; part < 20; part++) {
+            for (int row = 0; row < 250; row++) {
+                const int number = part * 250 + row;
+                found.push_back({{"Skill " + std::to_string(number % 143), "Other " + std::to_string(number)}, 400 + number % 100, {}});
+            }
+            longest.start();
+            page.show_found(found);
+            QCoreApplication::processEvents();
+            worst = std::max(worst, longest.elapsed());
+        }
+        auto* list = child<QTreeWidget>(page, "extra_list");
+        QCOMPARE(list->topLevelItemCount(), 5000);
+        QVERIFY2(worst < 500, qPrintable(QString("%1 ms").arg(worst)));
+        const auto buttons_in_view = [list] {
+            for (QTreeWidgetItem* item = list->itemAt(0, 0); item != nullptr && list->visualItemRect(item).top() < list->viewport()->height(); item = list->itemBelow(item)) {
+                const QWidget* add = list->itemWidget(item, 4);
+                if (list->itemWidget(item, 3) == nullptr || add == nullptr || std::abs(add->y() - list->visualItemRect(item).y()) > 2) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        const int height = list->visualItemRect(list->topLevelItem(0)).height();
+        for (const int place : {0, 5000, list->verticalScrollBar()->maximum(), 40, 0}) {
+            list->verticalScrollBar()->setValue(place);
+            QTRY_VERIFY(buttons_in_view());
+            QCOMPARE(list->visualItemRect(list->itemAt(0, 0)).height(), height);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QVERIFY(list->findChildren<QPushButton*>().size() < 150);
+        }
+        list->sortByColumn(0, Qt::AscendingOrder);
+        QTRY_VERIFY(buttons_in_view());
+        page.resize(900, 1000);
+        QTRY_VERIFY(buttons_in_view());
     }
 
     // while a search runs the list still scrolls and opens, only adding waits

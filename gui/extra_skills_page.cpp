@@ -85,7 +85,7 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent), queue(t
     list->setHeaderLabels({"Skills", "Defence", "Branches", "", "", "+"});
     // shown right after the skills
     list->header()->moveSection(count_column, skills_column + 1);
-    list->headerItem()->setToolTip(count_column, "Number of skills");
+    list->headerItem()->setToolTip(count_column, "Number of skill levels");
     list->setRootIsDecorated(false);
     list->setAlternatingRowColors(true);
     // a double click adds, the click before it opened the row
@@ -150,6 +150,7 @@ void extra_skills_page::clear_rows() {
     held = nullptr;
     round_book = nullptr;
     first_count.reset();
+    levels.clear();
     dressed.clear();
     panels.clear();
     list->clear();
@@ -206,6 +207,10 @@ void extra_skills_page::set_branch_names(const std::vector<std::string>& names) 
 
 void extra_skills_page::set_skill_icons(std::shared_ptr<const skill_icons> new_icons) {
     skills_drawn = std::move(new_icons);
+}
+
+void extra_skills_page::set_levels(std::map<std::string, int> new_levels) {
+    levels = std::move(new_levels);
 }
 
 void extra_skills_page::set_cards(card_context context) {
@@ -295,7 +300,11 @@ QTreeWidgetItem* extra_skills_page::make_row(const user_data::extra_combination&
     if (const int width = width_of_icons(combination.get_skills().size()); width > list->iconSize().width()) {
         list->setIconSize(QSize(width, skill_icons::SIZE));
     }
-    const auto count = static_cast<int>(combination.get_skills().size());
+    int count = 0;
+    for (const std::string& skill : combination.get_skills()) {
+        const auto found = levels.find(skill);
+        count += found != levels.end() ? found->second : 1;
+    }
     item->setText(count_column, QString::number(count));
     item->setTextAlignment(count_column, Qt::AlignRight | Qt::AlignVCenter);
     item->setData(count_column, extra_row::SORT_ROLE, count);

@@ -2527,6 +2527,29 @@ private Q_SLOTS:
         QTRY_VERIFY(buttons_in_view());
     }
 
+    // Dragon Res +10 adds more than Dragon Res +5, beside the same skill too
+    void extra_rows_count_the_levels() {
+        extra_skills_page page;
+        auto* list = child<QTreeWidget>(page, "extra_list");
+        QCOMPARE(list->headerItem()->toolTip(5), QString("Number of skill levels"));
+        page.show_running("Guts");
+        page.set_levels({{"Dragon Res +5", 1}, {"Dragon Res +10", 2}, {"Stealth", 1}});
+        page.show_finished(user_data::extra_result({{{"Stealth"}, 300, {}}, {{"Dragon Res +5"}, 290, {}}}, {}, true, true), 0.5);
+        QVERIFY(list->isColumnHidden(5));
+        page.begin_round();
+        page.show_finished(user_data::extra_result({{{"Dragon Res +10"}, 260, {}}, {{"Dragon Res +5", "Stealth"}, 252, {}}, {{"Dragon Res +10", "Stealth"}, 200, {}}}, {}, true, true), 0.5);
+        QVERIFY(!list->isColumnHidden(5));
+        QCOMPARE(extra_row(list, "Dragon Res +10")->text(5), QString("2"));
+        QCOMPARE(extra_row(list, "Dragon Res +5, Stealth")->text(5), QString("2"));
+        QCOMPARE(extra_row(list, "Dragon Res +10, Stealth")->text(5), QString("3"));
+        list->sortByColumn(5, Qt::DescendingOrder);
+        QCOMPARE(list->topLevelItem(0)->text(0), QString("Dragon Res +10, Stealth"));
+        // another search has other levels
+        page.show_running("Dragon Res +5");
+        page.show_finished(user_data::extra_result({{{"Dragon Res +10"}, 260, {}}}, {}, true, true), 0.5);
+        QCOMPARE(list->topLevelItem(0)->text(5), QString("1"));
+    }
+
     // a button that is disabled or taken away in focus would hand the focus on to another row, and the list would scroll there
     void extra_buttons_leave_the_focus_on_their_row() {
         extra_skills_page page;

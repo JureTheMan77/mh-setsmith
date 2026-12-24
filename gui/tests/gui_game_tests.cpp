@@ -3753,6 +3753,19 @@ private Q_SLOTS:
             QCOMPARE(QApplication::focusWidget(), card);
         }
     }
+    // the window gives the page the levels of the search, the first round has more than one level of a skill
+    void extra_levels_come_from_the_search() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.start_extra(one_extra_threshold());
+        wait_for_extra(window);
+        auto* list = child<QTreeWidget>(window, "extra_list");
+        QVERIFY(!list->isColumnHidden(5));
+        QCOMPARE(extra_row(list, "Defense +20")->text(5), QString("1"));
+        QCOMPARE(extra_row(list, "Defense +30")->text(5), QString("2"));
+        QCOMPARE(extra_row(list, "Defense +40")->text(5), QString("3"));
+    }
     void extra_card_keeps_its_keys() {
         QTemporaryDir directory;
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);

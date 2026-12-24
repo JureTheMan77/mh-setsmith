@@ -34,6 +34,16 @@ namespace user_data {
         return first_round_done;
     }
 
+    std::map<std::string, int> combination_book::levels() const {
+        std::map<std::string, int> out;
+        for (const data_structures::skill_threshold& own : candidates) {
+            out[own.get_name()] = static_cast<int>(std::ranges::count_if(candidates, [&own](const data_structures::skill_threshold& other) {
+                return other.get_skill_id() == own.get_skill_id() && other.get_value() <= own.get_value();
+            }));
+        }
+        return out;
+    }
+
     bool combination_book::reachable(const std::vector<std::string>& combination) const {
         const auto found = known.find(combination);
         return found != known.end() && found->second;

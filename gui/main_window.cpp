@@ -723,6 +723,7 @@ void main_window::start_extra(const user_data::search_conditions& conditions) {
     run_notice->clear();
     save_current(conditions);
     extra_page->show_running(user_data::condition_text(conditions.get_condition()));
+    extra_page->set_levels(session.get_book()->levels());
     extra_page->set_cards(card_context(game, icons, conditions, exclusions, owned_list, goal_list));
     begin_extra_run();
     extras.start(game, conditions);

@@ -60,7 +60,9 @@ private:
     QTimer dress_again;
     // what +1 asks, nothing while no round can start
     const user_data::combination_book* round_book = nullptr;
-    // the count of skills of the first row, a row with another one shows the + column
+    // how many levels each skill adds, one for a name that is not here
+    std::map<std::string, int> levels;
+    // the count of levels of the first row, a row with another one shows the + column
     std::optional<int> first_count;
     // the rows of the running round already in the list
     std::size_t shown = 0;
@@ -139,6 +141,9 @@ public:
 
     // the rows added from now on open into their best set, made with this; show_running and clear forget it
     void set_cards(card_context context);
+
+    // the levels the rows added from now on count in the + column; show_running and clear forget them
+    void set_levels(std::map<std::string, int> new_levels);
 
     // the defence of the best set without extra skills, the rows tell how much less they have
     void set_base_defence(int defence);

@@ -1422,6 +1422,12 @@ namespace {
         CHECK(user_data::canonical({"b", "A", "a"}) == std::vector<std::string>({"A", "a", "b"}));
     }
 
+    void book_counts_the_levels() {
+        CHECK((made_up_book().levels() == std::map<std::string, int>{{"A1", 1}, {"A2", 2}, {"B", 1}, {"C", 1}}));
+        // the order of the candidates does not matter
+        CHECK((user_data::combination_book({{1, 3, "A3", 20}, {1, 1, "A1", 10}, {1, 2, "A2", 15}}).levels() == std::map<std::string, int>{{"A1", 1}, {"A2", 2}, {"A3", 3}}));
+    }
+
     void book_pairs_only_reachable_singles_of_other_skills() {
         user_data::combination_book book = made_up_book();
         book.finish_first_round();
@@ -2998,6 +3004,22 @@ namespace {
         CHECK(offered({"Attack Up (Large)"}));
     }
 
+    // Dragon Res +10 beside Stealth adds more than Dragon Res +5 does, and a level the search has already does not count
+    void extra_levels_start_above_the_search(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const auto levels = [&game](const std::vector<std::string>& chosen) {
+            return user_data::book_for({chosen, false, true, 0, "", data_structures::exclusions(), 1000, 100}, game).levels();
+        };
+        const std::map<std::string, int> free = levels({"Guts"});
+        CHECK(free.at("Dragon Res +5") == 1);
+        CHECK(free.at("Dragon Res +10") == 2);
+        CHECK(free.at("Stealth") == 1);
+        CHECK(free.at("Attack Up (Large)") == 3);
+        const std::map<std::string, int> above = levels({"Dragon Res +5"});
+        CHECK(!above.contains("Dragon Res +5"));
+        CHECK(above.at("Dragon Res +10") == 1);
+    }
+
     // the player's case: Reckless Abandon+3 in a group, a set cannot have +1 beside it
     void extra_leaves_out_lower_ones_of_a_group(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
@@ -3736,6 +3758,7 @@ int game_part() {
         RUN(live_results_hear_many_branches, database);
         RUN(extra_on_a_tree_reports_branches, database);
         RUN(extra_offers_no_threshold_of_a_group, database);
+        RUN(extra_levels_start_above_the_search, database);
         RUN(extra_leaves_out_lower_ones_of_a_group, database);
         RUN(extra_on_a_tree_searches_only_branches, database);
         RUN(game_data_has_icons, database);
@@ -3888,6 +3911,7 @@ int main(const int argc, char** argv) {
     RUN(edits_refuse_a_missing_path);
     RUN(with_leaf_keeps_one_name);
     RUN(book_needs_a_finished_first_round);
+    RUN(book_counts_the_levels);
     RUN(book_pairs_only_reachable_singles_of_other_skills);
     RUN(book_skips_what_is_known);
     RUN(book_tells_whether_a_round_is_left);

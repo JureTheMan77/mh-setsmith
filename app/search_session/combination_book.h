@@ -53,6 +53,10 @@ namespace user_data {
 
         [[nodiscard]] bool can_extend() const;
 
+        // how many levels of its skill each candidate adds to the search: with nothing chosen Dragon Res +5 is 1 and Dragon Res +10 is 2,
+        // a level the search asks for already is no candidate and does not count
+        [[nodiscard]] std::map<std::string, int> levels() const;
+
         // the combination with one more reachable single of another skill, not searched and without an unreachable part, canonical
         [[nodiscard]] std::vector<std::vector<std::string>> next_round(const std::vector<std::string>& combination) const;
 

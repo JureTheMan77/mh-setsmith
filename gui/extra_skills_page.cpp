@@ -131,7 +131,6 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent), queue(t
     connect(list->verticalScrollBar(), &QScrollBar::valueChanged, this, dress_soon);
     connect(list->verticalScrollBar(), &QScrollBar::rangeChanged, this, dress_soon);
     connect(list->header(), &QHeaderView::sortIndicatorChanged, this, dress_soon);
-    connect(list, &QTreeWidget::itemCollapsed, this, dress_soon);
     // the panels are as wide as the list
     connect(list->header(), &QHeaderView::sectionResized, this, [this] {
         for (const auto& [panel, place] : panels) {

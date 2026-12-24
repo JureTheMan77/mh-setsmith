@@ -2404,12 +2404,12 @@ private Q_SLOTS:
         extra_skills_page page;
         auto* list = child<QTreeWidget>(page, "extra_list");
         page.show_running("Guts");
-        page.show_finished(user_data::extra_result({{{"Focus"}, 250, {}}, {{"Bomber"}, 300, {}}}, {}, true, true), 0.5);
+        page.show_finished(user_data::extra_result({{{"Focus"}, 300, {}}, {{"Bomber"}, 250, {}}}, {}, true, true), 0.5);
         QCOMPARE(list->headerItem()->text(5), QString("+"));
         QCOMPARE(list->header()->visualIndex(5), 1);
         QVERIFY(list->isColumnHidden(5));
         page.begin_round();
-        page.show_finished(user_data::extra_result({{{"Focus", "Guts"}, 280, {}}, {{"Bomber", "Focus"}, 290, {}}}, {}, true, true), 0.5);
+        page.show_finished(user_data::extra_result({{{"Focus", "Guts"}, 290, {}}, {{"Bomber", "Focus"}, 280, {}}}, {}, true, true), 0.5);
         QVERIFY(!list->isColumnHidden(5));
         QCOMPARE(extra_row(list, "Focus, Guts")->text(5), QString("2"));
         const auto order = [list] {
@@ -2421,9 +2421,9 @@ private Q_SLOTS:
         };
         // rows of one count from the best defence down, both ways
         list->sortByColumn(5, Qt::DescendingOrder);
-        QCOMPARE(order(), QStringList({"Bomber, Focus", "Focus, Guts", "Bomber", "Focus"}));
+        QCOMPARE(order(), QStringList({"Focus, Guts", "Bomber, Focus", "Focus", "Bomber"}));
         list->sortByColumn(5, Qt::AscendingOrder);
-        QCOMPARE(order(), QStringList({"Bomber", "Focus", "Bomber, Focus", "Focus, Guts"}));
+        QCOMPARE(order(), QStringList({"Focus", "Bomber", "Focus, Guts", "Bomber, Focus"}));
         // a new list starts without the column, and is not sorted by what it does not show
         page.show_running("Guts");
         QVERIFY(list->isColumnHidden(5));
@@ -2464,6 +2464,8 @@ private Q_SLOTS:
             return true;
         };
         const int height = list->visualItemRect(list->topLevelItem(0)).height();
+        // a row without buttons is as high as one with them, or the list would jump while it scrolls
+        QCOMPARE(list->verticalScrollBar()->maximum(), 5000 * height - list->viewport()->height());
         for (const int place : {0, 5000, list->verticalScrollBar()->maximum(), 40, 0}) {
             list->verticalScrollBar()->setValue(place);
             QTRY_VERIFY(buttons_in_view());
@@ -2471,6 +2473,8 @@ private Q_SLOTS:
             QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
             QVERIFY(list->findChildren<QPushButton*>().size() < 150);
         }
+        // nothing of the scrolling is left to do
+        QCoreApplication::processEvents();
         list->sortByColumn(0, Qt::AscendingOrder);
         QTRY_VERIFY(buttons_in_view());
         page.resize(900, 1000);

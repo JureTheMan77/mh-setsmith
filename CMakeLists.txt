@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.1)
-project(setsmith VERSION 0.1.0)
+project(setsmith VERSION 0.2.0)
 
 if (NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)

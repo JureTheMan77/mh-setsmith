@@ -2387,6 +2387,10 @@ private Q_SLOTS:
         QCOMPARE(list->topLevelItem(0)->text(1), QString::fromUtf8("490 (−25)"));
         page.show_finished(user_data::extra_result({{{"Focus"}, 490, {}}, {{"Bomber"}, 515, {}}}, {}, true, true, {}, 515), 0.5);
         QCOMPARE(extra_row(list, "Bomber")->text(1), QString("515 (=)"));
+        // a skill such as Defense +20 raises the defence
+        page.begin_round();
+        page.show_finished(user_data::extra_result({{{"Defense +20"}, 525, {}}}, {}, true, true), 0.5);
+        QCOMPARE(extra_row(list, "Defense +20")->text(1), QString("525 (+10)"));
         page.begin_round();
         page.show_finished(user_data::extra_result({{{"Focus", "Bomber"}, 480, {}}}, {}, true, true), 0.5);
         QCOMPARE(extra_row(list, "Bomber, Focus")->text(1), QString::fromUtf8("480 (−35)"));

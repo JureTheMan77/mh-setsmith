@@ -200,8 +200,10 @@ void extra_skills_page::show_defence(QTreeWidgetItem* item) const {
         item->setText(defence_column, QString::number(defence));
         return;
     }
-    const int less = *base_defence - defence;
-    item->setText(defence_column, less == 0 ? u"%1 (=)"_s.arg(defence) : u"%1 (−%2)"_s.arg(defence).arg(less));
+    // more than without it for a skill that raises the defence itself
+    const int more = defence - *base_defence;
+    const QString difference = more == 0 ? u"="_s : more > 0 ? u"+%1"_s.arg(more) : u"−%1"_s.arg(-more);
+    item->setText(defence_column, u"%1 (%2)"_s.arg(defence).arg(difference));
 }
 
 void extra_skills_page::show_branches(QTreeWidgetItem* item) const {

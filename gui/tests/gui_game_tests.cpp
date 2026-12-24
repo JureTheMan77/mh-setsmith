@@ -3813,11 +3813,32 @@ private Q_SLOTS:
         click(second);
         QTRY_VERIFY_WITH_TIMEOUT(has_card(first) && has_card(second), 60000);
         QTRY_VERIFY(in_view(second));
-        // a card the player works on later does not scroll the list
+        // a card the player works on later does not scroll the list, also when its end is out of view
+        list->verticalScrollBar()->setValue(list->verticalScrollBar()->value() - 100);
         const int top = list->visualItemRect(second).top();
-        list->itemWidget(second->child(0), 0)->findChild<found_card*>()->toggle();
+        QVERIFY(!in_view(second));
+        for (int fold = 0; fold < 2; fold++) {
+            list->itemWidget(second->child(0), 0)->findChild<found_card*>()->toggle();
+            QTest::qWait(100);
+            QCOMPARE(list->visualItemRect(second).top(), top);
+        }
+        // with room for both cards the row clicked last does not move at all
+        window.resize(1400, 1900);
+        QTreeWidgetItem* third = list->topLevelItem(2);
+        QTreeWidgetItem* fourth = list->topLevelItem(3);
+        first->setExpanded(false);
+        second->setExpanded(false);
+        QTRY_VERIFY(list->viewport()->height() > 1500);
+        // the list settles between the steps of a player
         QTest::qWait(100);
-        QVERIFY(std::abs(list->visualItemRect(second).top() - top) <= 1 || list->verticalScrollBar()->value() == list->verticalScrollBar()->maximum());
+        list->verticalScrollBar()->setValue(0);
+        click(third);
+        QCoreApplication::processEvents();
+        const int place = list->visualItemRect(fourth).top();
+        click(fourth);
+        QTRY_VERIFY_WITH_TIMEOUT(has_card(third) && has_card(fourth), 60000);
+        QTRY_VERIFY(in_view(fourth));
+        QCOMPARE(list->visualItemRect(fourth).top(), place);
     }
 
     // two groups of three make 9 branches, a list of them instead of a wall of buttons

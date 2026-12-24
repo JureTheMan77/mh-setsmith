@@ -2,6 +2,9 @@
 
 #include <QPushButton>
 
+#include "card_colours.h"
+#include "extra_row.h"
+
 extra_row_delegate::extra_row_delegate(QObject* parent) : QStyledItemDelegate(parent), row_height(QPushButton("Add").sizeHint().height()) {
 }
 
@@ -23,4 +26,11 @@ QSize extra_row_delegate::sizeHint(const QStyleOptionViewItem& option, const QMo
         width = widths.insert(text, QStyledItemDelegate::sizeHint(option, index).width());
     }
     return {*width, row_height};
+}
+
+void extra_row_delegate::initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const {
+    QStyledItemDelegate::initStyleOption(option, index);
+    if (index.data(extra_row::MUTED_ROLE).toBool()) {
+        option->palette.setColor(QPalette::Text, muted_colour(option->palette));
+    }
 }

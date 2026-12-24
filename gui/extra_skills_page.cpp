@@ -243,8 +243,9 @@ void extra_skills_page::show_branches(QTreeWidgetItem* item) const {
         return;
     }
     const auto reached = static_cast<int>(std::ranges::count_if(defences, [](const std::optional<int>& defence) { return defence.has_value(); }));
-    item->setText(branches_column, static_cast<std::size_t>(reached) == defences.size() ? QString() : u"%1 of %2"_s.arg(reached).arg(defences.size()));
+    item->setText(branches_column, u"%1 of %2"_s.arg(reached).arg(defences.size()));
     item->setData(branches_column, extra_row::SORT_ROLE, reached);
+    item->setData(branches_column, extra_row::MUTED_ROLE, static_cast<std::size_t>(reached) == defences.size());
 }
 
 QIcon extra_skills_page::icon_of(const std::vector<std::string>& skills) const {

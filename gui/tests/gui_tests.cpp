@@ -2357,8 +2357,20 @@ private Q_SLOTS:
         auto* list = child<QTreeWidget>(page, "extra_list");
         QVERIFY(!list->isColumnHidden(2));
         QCOMPARE(extra_row(list, "Focus")->text(2), QString("2 of 3"));
-        // only what is missing is told
-        QCOMPARE(extra_row(list, "Guts")->text(2), QString());
+        QCOMPARE(extra_row(list, "Guts")->text(2), QString("3 of 3"));
+        // the rows that miss a branch stand out, the full count is muted
+        struct open_delegate : extra_row_delegate {
+            using extra_row_delegate::initStyleOption;
+        };
+        const auto text_colour = [list](const QString& skills, const int column) {
+            QStyleOptionViewItem option;
+            option.palette = list->palette();
+            open_delegate().initStyleOption(&option, list->model()->index(list->indexOfTopLevelItem(extra_row(list, skills)), column));
+            return option.palette.color(QPalette::Text);
+        };
+        QCOMPARE(text_colour("Focus", 2), list->palette().color(QPalette::Text));
+        QCOMPARE(text_colour("Guts", 2), muted_colour(list->palette()));
+        QCOMPARE(text_colour("Guts", 1), list->palette().color(QPalette::Text));
         list->sortByColumn(2, Qt::DescendingOrder);
         QCOMPARE(list->topLevelItem(0)->text(0), QString("Guts"));
         list->sortByColumn(2, Qt::AscendingOrder);

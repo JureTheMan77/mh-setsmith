@@ -109,6 +109,7 @@
 #include "exclusion_kind.h"
 #include "exclusion_list.h"
 #include "exclusion_picker.h"
+#include "extra_row_delegate.h"
 #include "extra_runner.h"
 #include "extra_skills_page.h"
 #include "skill_icons.h"

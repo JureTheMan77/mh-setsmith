@@ -302,7 +302,8 @@ private Q_SLOTS:
             list->collapseItem(list->topLevelItem(0));
             const QTreeWidgetItem* all = nullptr;
             for (int row = 0; row < list->topLevelItemCount() && all == nullptr; row++) {
-                all = list->topLevelItem(row)->text(2).isEmpty() ? list->topLevelItem(row) : nullptr;
+                const QStringList counts = list->topLevelItem(row)->text(2).split(" of ");
+                all = counts.first() == counts.last() ? list->topLevelItem(row) : nullptr;
             }
             QVERIFY(all != nullptr);
             window.resize(1280, 800);

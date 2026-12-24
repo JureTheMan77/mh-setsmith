@@ -89,7 +89,7 @@ private:
     [[nodiscard]] bool has_next_round(QTreeWidgetItem* item) const;
     void update_next_button(QTreeWidgetItem* item);
     void show_defence(QTreeWidgetItem* item) const;
-    // how many branches reach the row, when some do not
+    // how many branches reach the row, muted when all do
     void show_branches(QTreeWidgetItem* item) const;
     // the icons of all the skills side by side
     [[nodiscard]] QIcon icon_of(const std::vector<std::string>& skills) const;

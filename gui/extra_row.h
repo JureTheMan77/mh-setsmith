@@ -13,6 +13,8 @@ public:
     static constexpr int SORT_ROLE = Qt::UserRole + 1;
     // rows with equal sort keys go from the highest of these down, before the skills
     static constexpr int SECOND_ROLE = Qt::UserRole + 2;
+    // whether the text of the cell is muted
+    static constexpr int MUTED_ROLE = Qt::UserRole + 3;
 
     using QTreeWidgetItem::QTreeWidgetItem;
 

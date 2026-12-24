@@ -1,5 +1,6 @@
 //
-// Sizes the rows of the Extra skills list without measuring their texts again: every row is as high as a button, also one without buttons
+// Sizes the rows of the Extra skills list without measuring their texts again: every row is as high as a button, also one without buttons.
+// Mutes the texts of the cells that ask for it.
 //
 
 #ifndef SETSMITH_EXTRA_ROW_DELEGATE_H
@@ -23,6 +24,10 @@ public:
     explicit extra_row_delegate(QObject* parent = nullptr);
 
     [[nodiscard]] QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override;
+
+protected:
+    // the colour comes from the palette at each drawing, so it follows a change of it; a selected row keeps its own
+    void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override;
 };
 
 #endif //SETSMITH_EXTRA_ROW_DELEGATE_H

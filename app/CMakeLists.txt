@@ -47,6 +47,7 @@ add_library(mhfu_app STATIC
         search_session/extra_progress.cpp
         search_session/extra_progress.h
         search_session/extra_result.h
+        search_session/extra_sets.h
         search_session/find_extra.cpp
         search_session/find_extra.h
         search_session/form_choices.cpp

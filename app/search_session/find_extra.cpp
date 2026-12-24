@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "run_search.h"
+#include "search_logic/condition_branches.h"
 #include "search_logic/exclusion_filter.h"
 #include "search_logic/search.h"
 #include "user_data/threshold_choice.h"
@@ -20,8 +21,14 @@ namespace user_data {
         constexpr std::uint32_t ONE_SET = 1;
 
         search_logic::search_result best_set(const data_structures::game_data& data, const search_conditions& conditions, const search_logic::threshold_group& condition,
-                                             extra_progress& progress) {
-            return search_logic::search::find_solutions(data, request_of(conditions, condition).with_max_solutions(ONE_SET), 0, progress);
+                                             search_logic::search_listener& listener) {
+            return search_logic::search::find_solutions(data, request_of(conditions, condition).with_max_solutions(ONE_SET), 0, listener);
+        }
+
+        // a higher extra threshold replaces the lower one of the branch
+        std::vector<std::string> with_combination(std::vector<std::string> branch, const std::vector<std::string>& combination, const data_structures::game_data& data) {
+            branch.insert(branch.end(), combination.begin(), combination.end());
+            return highest_per_skill(branch, data.thresholds_of_names(branch));
         }
 
         // the row of a combination from the best set of the whole condition, for a condition of one branch
@@ -43,9 +50,7 @@ namespace user_data {
             // an empty branch is below every defence
             std::optional<int> best_defence;
             for (const std::vector<std::string>& branch : branches) {
-                std::vector<std::string> alone = branch;
-                alone.insert(alone.end(), combination.begin(), combination.end());
-                alone = highest_per_skill(alone, data.thresholds_of_names(alone));
+                const std::vector<std::string> alone = with_combination(branch, combination, data);
                 const search_logic::search_result result = best_set(data, conditions, search_logic::threshold_group::all_of(alone), progress);
                 if (progress.should_stop()) {
                     return std::nullopt;
@@ -75,16 +80,13 @@ namespace user_data {
             }
             progress.set_branch_names(names);
             progress.begin(candidates.size());
-            const auto stopped = [&] { return extra_result(progress.snapshot(), progress.unreachable_snapshot(), true, false, names); };
+            const auto stopped = [&] { return extra_result(progress.snapshot(), progress.unreachable_snapshot(), true, false, names, progress.base_defence()); };
             // the progress keeps what is done, the result is its last snapshot
             for (const std::vector<std::string>& combination : candidates) {
                 if (progress.should_stop()) {
                     return stopped();
                 }
-                std::vector<std::string> top = tree.get_thresholds();
-                top.insert(top.end(), combination.begin(), combination.end());
-                top = highest_per_skill(top, data.thresholds_of_names(top));
-                const search_logic::threshold_group wanted(top, tree.get_groups(), std::nullopt);
+                const search_logic::threshold_group wanted(with_combination(tree.get_thresholds(), combination, data), tree.get_groups(), std::nullopt);
                 std::optional<extra_combination> reachable = branches.size() > 1 ? through_branches(data, conditions, branches, combination, progress)
                                                                                  : through_tree(data, conditions, combination, wanted, progress);
                 if (progress.should_stop()) {
@@ -93,7 +95,7 @@ namespace user_data {
                 }
                 progress.candidate_done(combination, std::move(reachable));
             }
-            return {progress.snapshot(), progress.unreachable_snapshot(), true, true, names};
+            return {progress.snapshot(), progress.unreachable_snapshot(), true, true, names, progress.base_defence()};
         }
     }
 
@@ -108,8 +110,13 @@ namespace user_data {
 
     extra_result find_extra_thresholds(const search_conditions& conditions, const loaded_game& game, extra_progress& progress) {
         const data_structures::game_data data = search_logic::apply_exclusions(game.get_data(), game.get_recipes(), conditions.get_excluded());
-        if (best_set(data, conditions, enabled_part(conditions.get_condition()), progress).get_sets().empty()) {
+        const search_logic::search_result base = best_set(data, conditions, enabled_part(conditions.get_condition()), progress);
+        if (base.get_sets().empty()) {
             return {{}, {}, false, !progress.should_stop()};
+        }
+        if (!progress.should_stop()) {
+            // a stopped search may have missed the best set
+            progress.set_base_defence(base.get_sets().front().get_final_defence());
         }
         std::vector<std::vector<std::string>> candidates;
         for (std::string& candidate : extra_candidates(conditions, game)) {
@@ -121,5 +128,27 @@ namespace user_data {
     extra_result find_combinations(const search_conditions& conditions, const loaded_game& game, const std::vector<std::vector<std::string>>& candidates,
                                    extra_progress& progress) {
         return combinations_in(search_logic::apply_exclusions(game.get_data(), game.get_recipes(), conditions.get_excluded()), conditions, candidates, progress);
+    }
+
+    extra_sets find_extra_sets(const search_conditions& conditions, const loaded_game& game, const std::vector<std::string>& combination, const std::size_t branch,
+                               stoppable_listener& listener) {
+        const data_structures::game_data data = search_logic::apply_exclusions(game.get_data(), game.get_recipes(), conditions.get_excluded());
+        std::vector<std::string> wanted = with_combination(branch_thresholds(conditions.get_condition(), data).at(branch), combination, data);
+        const search_logic::threshold_group condition = search_logic::threshold_group::all_of(wanted);
+        const search_logic::search_result any = best_set(data, conditions, condition, listener);
+        if (listener.should_stop() || any.get_sets().empty()) {
+            return {std::move(wanted), std::nullopt, false, std::nullopt};
+        }
+        const data_structures::armor_set& best = any.get_sets().front();
+        // the search itself says what counts as a penalty
+        if (search_logic::condition_branches::of(condition, data).is_accepted(best, 0)) {
+            return {std::move(wanted), best, false, std::nullopt};
+        }
+        const search_logic::search_result clean =
+            search_logic::search::find_solutions(data, request_of(conditions, condition).with_max_solutions(ONE_SET).with_max_negative_thresholds(0), 0, listener);
+        if (listener.should_stop()) {
+            return {std::move(wanted), std::nullopt, false, std::nullopt};
+        }
+        return {std::move(wanted), best, true, clean.get_sets().empty() ? std::nullopt : std::optional(clean.get_sets().front())};
     }
 } // user_data

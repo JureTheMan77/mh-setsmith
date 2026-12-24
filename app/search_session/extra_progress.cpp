@@ -21,6 +21,16 @@ namespace user_data {
         return branches;
     }
 
+    void extra_progress::set_base_defence(const int defence) {
+        const std::scoped_lock guard(lock);
+        base = defence;
+    }
+
+    std::optional<int> extra_progress::base_defence() const {
+        const std::scoped_lock guard(lock);
+        return base;
+    }
+
     void extra_progress::candidate_done(std::vector<std::string> combination, std::optional<extra_combination> reachable) {
         {
             const std::scoped_lock guard(lock);

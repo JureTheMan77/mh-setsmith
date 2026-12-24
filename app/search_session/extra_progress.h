@@ -24,6 +24,7 @@ namespace user_data {
         std::vector<extra_combination> found_so_far;
         std::vector<std::vector<std::string>> unreachable_so_far;
         std::vector<std::string> branches;
+        std::optional<int> base;
         std::atomic<std::size_t> done = 0;
         std::atomic<std::size_t> candidates = 0;
 
@@ -38,6 +39,11 @@ namespace user_data {
         void set_branch_names(std::vector<std::string> names);
 
         [[nodiscard]] std::vector<std::string> branch_names() const;
+
+        // the final defence of the best set without extra thresholds, known before the first candidate of the first round
+        void set_base_defence(int defence);
+
+        [[nodiscard]] std::optional<int> base_defence() const;
 
         // virtual so that a test can stop at a chosen candidate; an override calls this one, the result is built from it
         virtual void candidate_done(std::vector<std::string> combination, std::optional<extra_combination> reachable);

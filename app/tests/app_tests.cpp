@@ -3118,6 +3118,124 @@ namespace {
         }
     };
 
+    std::optional<int> best_defence_of(const user_data::search_conditions& conditions, const user_data::loaded_game& game) {
+        user_data::live_results live(1);
+        const search_logic::search_result sets = user_data::run_search(conditions, game, live);
+        return sets.get_sets().empty() ? std::nullopt : std::optional<int>(sets.get_sets().front().get_final_defence());
+    }
+
+    std::optional<int> defence_of(const std::optional<data_structures::armor_set>& set) {
+        return set.has_value() ? std::optional<int>(set->get_final_defence()) : std::nullopt;
+    }
+
+    void extra_tells_the_defence_without_extras(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::search_conditions conditions = one_threshold();
+        const std::optional<int> expected = best_defence_of(conditions, game);
+        CHECK(expected.has_value());
+        user_data::extra_progress progress;
+        const user_data::extra_result result = user_data::find_extra_thresholds(conditions, game, progress);
+        CHECK(result.get_base_defence() == expected);
+        CHECK(progress.base_defence() == expected);
+        // a run stopped later still knows it
+        stop_after_three stopping;
+        const user_data::extra_result stopped = user_data::find_extra_thresholds(conditions, game, stopping);
+        CHECK(!stopped.is_complete() && stopped.get_base_defence() == expected);
+        user_data::extra_progress never;
+        never.request_stop();
+        CHECK(!user_data::find_extra_thresholds(conditions, game, never).get_base_defence().has_value());
+        CHECK(!never.base_defence().has_value());
+        user_data::extra_progress nothing;
+        CHECK(!user_data::find_extra_thresholds(nothing_to_search(), game, nothing).get_base_defence().has_value());
+    }
+
+    // Attack Up (Large) takes the place of Attack Up (Medium) of the condition
+    void extra_sets_match_the_rows(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::search_conditions conditions = sharpening_conditions();
+        user_data::extra_progress progress;
+        const user_data::extra_result rows =
+            user_data::find_combinations(conditions, game, {{"Guts"}, {"Attack Up (Large)"}, {"Attack Up (Large)", "Guts"}, {"Carving Celebrity"}}, progress);
+        CHECK(rows.get_found().size() >= 3);
+        std::size_t missing = 0;
+        for (const user_data::extra_combination& row : rows.get_found()) {
+            for (std::size_t branch = 0; branch < row.get_branch_defences().size(); branch++) {
+                const user_data::extra_sets sets = user_data::find_extra_sets(conditions, game, row.get_skills(), branch, progress);
+                CHECK(defence_of(sets.get_best()) == row.get_branch_defences().at(branch));
+                missing += sets.get_best().has_value() ? 0 : 1;
+                CHECK(std::ranges::all_of(row.get_skills(), [&](const std::string& skill) { return std::ranges::contains(sets.get_wanted(), skill); }));
+                CHECK(std::ranges::contains(sets.get_wanted(), std::string("Attack Up (Medium)")) !=
+                      std::ranges::contains(row.get_skills(), std::string("Attack Up (Large)")));
+            }
+        }
+        CHECK(missing > 0);
+        user_data::extra_progress single_progress;
+        const user_data::extra_result single = user_data::find_combinations(one_threshold(), game, {{"Guts"}}, single_progress);
+        CHECK(single.get_found().size() == 1);
+        CHECK(defence_of(user_data::find_extra_sets(one_threshold(), game, {"Guts"}, 0, single_progress).get_best()) ==
+              std::optional(single.get_found().front().get_best_defence()));
+    }
+
+    void extra_sets_offer_one_without_penalties(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const auto limited = [](const user_data::search_conditions& conditions, const int penalties) {
+            return user_data::search_conditions(conditions.get_condition(), conditions.is_blademaster(), conditions.is_male(), conditions.get_weapon_decoration_slots(), "",
+                                                conditions.get_excluded(), penalties, 1);
+        };
+        std::size_t with = 0;
+        std::size_t only_with = 0;
+        std::size_t clean = 0;
+        for (const std::string& extra : user_data::extra_candidates(one_threshold(), game)) {
+            user_data::extra_progress progress;
+            const user_data::extra_sets sets = user_data::find_extra_sets(one_threshold(), game, {extra}, 0, progress);
+            if (!sets.get_best().has_value()) {
+                continue;
+            }
+            const bool negative = std::ranges::any_of(sets.get_best()->get_reached_thresholds(), [](const auto& threshold) { return threshold.get_value() < 0; });
+            CHECK(sets.has_penalties() == negative);
+            if (!negative) {
+                clean++;
+                CHECK(!sets.get_without_penalties().has_value());
+                continue;
+            }
+            with++;
+            only_with += sets.get_without_penalties().has_value() ? 0 : 1;
+            CHECK(defence_of(sets.get_without_penalties()) == best_defence_of(limited(with_threshold(one_threshold(), extra), 0), game));
+            // the search already allows no penalties
+            CHECK(!user_data::find_extra_sets(limited(one_threshold(), 0), game, {extra}, 0, progress).has_penalties());
+        }
+        std::cout << "extra_sets_offer_one_without_penalties: " << clean << " clean, " << with << " with penalties, " << only_with << " only with\n";
+        CHECK(clean > 0 && with > 0);
+    }
+
+    // Distraction is asked for, so it is no penalty; every other negative threshold is
+    void extra_sets_count_no_wanted_negative(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::search_conditions conditions({"Attack Up (Large)", "Distraction"}, true, true, 0, "", data_structures::exclusions(), 1000, 1);
+        std::size_t only_wanted = 0;
+        for (const std::string extra : {"Guts", "Earplug", "Adrenaline +1", "Bomber", "Alchemy", "Focus"}) {
+            user_data::extra_progress progress;
+            const user_data::extra_sets sets = user_data::find_extra_sets(conditions, game, {extra}, 0, progress);
+            if (!sets.get_best().has_value()) {
+                continue;
+            }
+            const bool unwanted = std::ranges::any_of(sets.get_best()->get_reached_thresholds(), [](const auto& threshold) {
+                return threshold.get_value() < 0 && threshold.get_name() != "Distraction";
+            });
+            CHECK(sets.has_penalties() == unwanted);
+            only_wanted += unwanted ? 0 : 1;
+        }
+        CHECK(only_wanted > 0);
+    }
+
+    void extra_sets_stopped_are_empty(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        user_data::extra_progress stopped;
+        stopped.request_stop();
+        const user_data::extra_sets sets = user_data::find_extra_sets(one_threshold(), game, {"Guts"}, 0, stopped);
+        CHECK(!sets.get_best().has_value() && !sets.has_penalties() && !sets.get_without_penalties().has_value());
+    }
+
     void stop_during_a_candidate_is_not_counted(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
         stop_after_three progress;
@@ -3599,6 +3717,11 @@ int game_part() {
         RUN(loaded_game_has_game_order, database);
         RUN(decorations_have_game_colours, database);
         RUN(extra_without_groups_has_no_branches, database);
+        RUN(extra_tells_the_defence_without_extras, database);
+        RUN(extra_sets_match_the_rows, database);
+        RUN(extra_sets_offer_one_without_penalties, database);
+        RUN(extra_sets_count_no_wanted_negative, database);
+        RUN(extra_sets_stopped_are_empty, database);
         RUN(combinations_match_every_pair, database);
         RUN(owned_from_rejects_unknown_piece, database);
         RUN(made_up_save_round_trips, database);

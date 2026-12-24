@@ -244,7 +244,7 @@ namespace {
 
     // 18 icons in two sizes, each whole and with both see-through and solid pixels; the pixels themselves stay out of the tests
     // what versions 5 and 6 added: game numbers of the pieces, item icons and colours, what unlocks a save, decoration prices
-    void game_data_schema_6(const std::filesystem::path& file) {
+    void game_data_has_every_table(const std::filesystem::path& file) {
         const common::sqlite_database database = common::sqlite_database::open_read_only(file);
         const auto number = [&](const std::string& sql) {
             common::sqlite_statement query = database.prepare(sql);
@@ -304,6 +304,61 @@ namespace {
         const std::map<int, int> expected = {{0xFFFFFF, 20}, {0xFF5D5D, 17}, {0x73CB8D, 15}, {0x96B5FD, 18}, {0xFFD35D, 16},
                                              {0xB895C6, 17}, {0x9BDFF0, 17}, {0xFF985D, 15}, {0xED93A4, 14}, {0xA0A0A0, 19}};
         CHECK(counts == expected);
+    }
+
+    // the values of the game for weapons seen on its screens, and rules that hold for every weapon
+    void weapon_properties_from_the_game(const std::filesystem::path& file) {
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        // the columns of the rows, " | " between rows
+        const auto rows = [&](const std::string& columns, const std::string& table, const std::string& weapon, const std::string& order) {
+            common::sqlite_statement query =
+                database.prepare("SELECT " + columns + " FROM " + table + " WHERE " + (table == "WEAPON" ? "ID" : "WEAPON_ID") + " = (SELECT ID FROM WEAPON WHERE NAME = ?) ORDER BY " + order);
+            query.bind(1, weapon);
+            std::string out;
+            while (query.step()) {
+                out += (out.empty() ? "" : " | ") + query.column_text(0);
+            }
+            return out;
+        };
+        const auto attributes = [&](const std::string& weapon) { return rows("KIND || ' ' || VALUE", "WEAPON_ATTRIBUTES", weapon, "POSITION"); };
+        const auto shots = [&](const std::string& weapon) { return rows("LEVEL || ' ' || KIND || ' ' || EXTRA", "WEAPON_SHOTS", weapon, "LEVEL"); };
+        const auto plain = [&](const std::string& weapon) { return rows("DEFENCE || ' ' || AFFINITY || ' ' || ATTACK_FACTOR", "WEAPON", weapon, "ID"); };
+        CHECK(plain("Valkyrie Blade") == "6 0 480");
+        CHECK(plain("Akantor Broadswrd S") == "0 40 480");
+        CHECK(plain("Ukanlos Slicer") == "10 -30 480");
+        CHECK(plain("Blango Destructor") == "0 10 480");
+        CHECK(plain("Bone Shooter") == "0 0 120");
+        CHECK(rows("LEVEL || ' ' || RED || ' ' || ORANGE || ' ' || YELLOW || ' ' || GREEN || ' ' || BLUE || ' ' || WHITE || ' ' || PURPLE", "WEAPON_SHARPNESS", "Valkyrie Blade", "WEAPON_ID") ==
+              "2 80 110 220 320 380 430 450");
+        CHECK(attributes("Valkyrie Blade").empty());
+        CHECK(attributes("Ukanlos Slicer") == "ice 12");
+        CHECK(attributes("Sea God Leviathan") == "water 37");
+        CHECK(attributes("Blango Destructor") == "ice 35");
+        CHECK(attributes("Fanatic Dragonwd LS") == "paralysis 24");
+        CHECK(attributes("Volcanic Rock") == "fire 32");
+        CHECK(attributes("Melting Wail+") == "fire 18 | poison 18");
+        CHECK(attributes("Blango Fur Bow I") == "ice 6");
+        CHECK(shots("Hunter's Bow I") == "1 0 0 | 2 0 0 | 3 1 0 | 4 6 1");
+        CHECK(shots("Eraser") == "1 12 0 | 2 3 0 | 3 13 0 | 4 14 0");
+        // a bow of two levels gets only a third one
+        CHECK(shots("Akantor Chaos Bow") == "1 8 0 | 2 13 0 | 3 4 1");
+        CHECK(rows("RELOAD || ' ' || RECOIL", "WEAPON_BOWGUNS", "Bone Shooter", "WEAPON_ID") == "4 2");
+        CHECK(rows("STAGE_1 || ' ' || STAGE_2 || ' ' || STAGE_3 || ' ' || STAGE_4 || ' ' || STAGE_5", "WEAPON_BOWGUNS", "Raven Heirloom", "WEAPON_ID") == "0 20 30 40 50");
+
+        const auto number = [&](const std::string& query_text) {
+            common::sqlite_statement query = database.prepare(query_text);
+            return query.step() ? query.column_int(0) : -1;
+        };
+        CHECK(number("SELECT COUNT(*) FROM WEAPON_SHARPNESS") == 1149);
+        CHECK(number("SELECT COUNT(*) FROM WEAPON WHERE RANGED = 0") == 1149);
+        CHECK(number("SELECT COUNT(*) FROM WEAPON_BOWGUNS") == 236);
+        CHECK(number("SELECT COUNT(*) FROM WEAPON_SHOTS WHERE LEVEL = 1") == 117);
+        CHECK(number("SELECT COUNT(*) FROM WEAPON_ATTRIBUTES WHERE POSITION = 1") == 15);
+        CHECK(number("SELECT COUNT(*) FROM WEAPON_SHARPNESS WHERE RED > ORANGE OR ORANGE > YELLOW OR YELLOW > GREEN OR GREEN > BLUE OR BLUE > WHITE OR WHITE > PURPLE") == 0);
+        CHECK(number("SELECT COUNT(*) FROM WEAPON_ATTRIBUTES WHERE VALUE <= 0") == 0);
+        // 53 weapons of level 6 show their whole bar, 45 of level 0 cannot lose any
+        CHECK(number("SELECT COUNT(*) FROM WEAPON_SHARPNESS WHERE LEVEL = 6") == 53);
+        CHECK(number("SELECT COUNT(*) FROM WEAPON_SHARPNESS WHERE LEVEL = 0") == 45);
     }
 
     void loaded_game_has_save_data(const std::filesystem::path& file) {
@@ -2853,6 +2908,10 @@ namespace {
         write_empty_game_data(directory / "four.sqlite3", 4);
         CHECK(game_data_status::inspect(directory / "four.sqlite3").get_state() == game_data_status::game_data_state::other_schema);
 
+        // version 6 has no sharpness and attributes
+        write_empty_game_data(directory / "six.sqlite3", 6);
+        CHECK(game_data_status::inspect(directory / "six.sqlite3").get_state() == game_data_status::game_data_state::other_schema);
+
         write_empty_game_data(directory / "empty.sqlite3", common::SCHEMA_VERSION);
         const game_data_status::game_data_summary empty = game_data_status::inspect(directory / "empty.sqlite3");
         CHECK(empty.get_state() == game_data_status::game_data_state::ready);
@@ -3762,11 +3821,12 @@ int game_part() {
         RUN(extra_leaves_out_lower_ones_of_a_group, database);
         RUN(extra_on_a_tree_searches_only_branches, database);
         RUN(game_data_has_icons, database);
-        RUN(game_data_schema_6, database);
+        RUN(game_data_has_every_table, database);
         RUN(loaded_game_has_icons_and_colours, database);
         RUN(loaded_game_has_save_data, database);
         RUN(loaded_game_has_game_order, database);
         RUN(decorations_have_game_colours, database);
+        RUN(weapon_properties_from_the_game, database);
         RUN(extra_without_groups_has_no_branches, database);
         RUN(extra_tells_the_defence_without_extras, database);
         RUN(extra_sets_match_the_rows, database);

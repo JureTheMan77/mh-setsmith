@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <iterator>
 #include <map>
 #include <ranges>
 #include <set>
@@ -67,6 +68,21 @@ namespace {
     bool is_class_of(const bool ranged, const int weapon_class) {
         const bool ranged_class = weapon_class == heavy_bowgun_class || weapon_class == light_bowgun_class || weapon_class == bow_class;
         return weapon_class >= 0 && weapon_class <= bow_class && ranged_class == ranged;
+    }
+
+    // WEAPON_ATTRIBUTES.KIND
+    std::string attribute_text(const game::attribute_kind kind) {
+        switch (kind) {
+            case game::attribute_kind::fire: return "fire";
+            case game::attribute_kind::water: return "water";
+            case game::attribute_kind::thunder: return "thunder";
+            case game::attribute_kind::dragon: return "dragon";
+            case game::attribute_kind::ice: return "ice";
+            case game::attribute_kind::poison: return "poison";
+            case game::attribute_kind::paralysis: return "paralysis";
+            case game::attribute_kind::sleep: return "sleep";
+        }
+        throw std::logic_error("Unknown weapon attribute");
     }
 
     std::string bowgun_name(const game::data& game, const int index) {
@@ -327,7 +343,11 @@ namespace {
     }
 
     void build_weapons(context& state) {
-        model::table weapons = new_table("WEAPON", {"ID", "GAME_INDEX", "RANGED", "NAME", "RARITY", "PRICE", "ATTACK", "DECORATION_SLOTS", "CLASS"});
+        model::table weapons = new_table("WEAPON", {"ID", "GAME_INDEX", "RANGED", "NAME", "RARITY", "PRICE", "ATTACK", "DECORATION_SLOTS", "CLASS", "DEFENCE", "AFFINITY", "ATTACK_FACTOR"});
+        model::table attributes = new_table("WEAPON_ATTRIBUTES", {"WEAPON_ID", "POSITION", "KIND", "VALUE"});
+        model::table sharpness = new_table("WEAPON_SHARPNESS", {"WEAPON_ID", "LEVEL", "RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "WHITE", "PURPLE"});
+        model::table bowgun_rows = new_table("WEAPON_BOWGUNS", {"WEAPON_ID", "RELOAD", "RECOIL", "STAGE_1", "STAGE_2", "STAGE_3", "STAGE_4", "STAGE_5"});
+        model::table shots = new_table("WEAPON_SHOTS", {"WEAPON_ID", "LEVEL", "KIND", "EXTRA"});
         int next_id = 0;
         std::set<std::pair<bool, int>> bowguns;
         for (const game::weapon& weapon : state.game.weapons) {
@@ -341,8 +361,27 @@ namespace {
             state.weapon_ids.emplace(std::make_pair(weapon.ranged, weapon.index), id);
             weapons.rows.push_back({
                 value::number(id), value::number(weapon.index), value::flag(weapon.ranged), value::text(trimmed(weapon.name)), value::number(weapon.rarity), value::number(weapon.price),
-                value::number(weapon.attack), value::number(weapon.slots), value::number(weapon.weapon_class)
+                value::number(weapon.attack), value::number(weapon.slots), value::number(weapon.weapon_class), value::number(weapon.defence), value::number(weapon.affinity),
+                value::number(weapon.attack_factor)
             });
+            for (size_t position = 0; position < weapon.attributes.size(); position++) {
+                const game::weapon_attribute& one = weapon.attributes.at(position);
+                attributes.rows.push_back({value::number(id), value::number(static_cast<long long>(position)), value::text(attribute_text(one.kind)), value::number(one.value)});
+            }
+            if (weapon.sharpness) {
+                std::vector<value> row = {value::number(id), value::number(weapon.sharpness->level)};
+                std::ranges::transform(weapon.sharpness->bounds, std::back_inserter(row), [](const int bound) { return value::number(bound); });
+                sharpness.rows.push_back(std::move(row));
+            }
+            if (weapon.bowgun) {
+                std::vector<value> row = {value::number(id), value::number(weapon.bowgun->reload), value::number(weapon.bowgun->recoil)};
+                std::ranges::transform(weapon.bowgun->stage_attack, std::back_inserter(row), [](const int attack) { return value::number(attack); });
+                bowgun_rows.rows.push_back(std::move(row));
+            }
+            for (size_t level = 0; level < weapon.shots.size(); level++) {
+                shots.rows.push_back({value::number(id), value::number(static_cast<long long>(level) + 1), value::number(weapon.shots.at(level)),
+                                      value::flag(level >= static_cast<size_t>(weapon.charge_levels))});
+            }
         }
 
         model::table upgrades = new_table("WEAPON_UPGRADE", {"ID", "FROM_ID", "TO_ID"});
@@ -392,6 +431,10 @@ namespace {
         }
         note(state, std::format("weapons {}, upgrades {}, material rows {}, {} recipes of rusted weapons left out", weapons.rows.size(), upgrades.rows.size(), materials.rows.size(), state.game.buried_weapon_recipes));
         keep(state, std::move(weapons));
+        keep(state, std::move(attributes));
+        keep(state, std::move(sharpness));
+        keep(state, std::move(bowgun_rows));
+        keep(state, std::move(shots));
         keep(state, std::move(upgrades));
         keep(state, std::move(materials));
     }
@@ -565,7 +608,7 @@ const model::table& model::database::find(const std::string& name) const {
 const std::vector<std::string>& model::table_names() {
     static const std::vector<std::string> names = {
         "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "DECORATIONS", "DECORATION_SKILLS", "ITEM",
-        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "ICONS",
+        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "ICONS",
         "SAVE_KEYS", "SAVE_CIPHER",
     };
     return names;

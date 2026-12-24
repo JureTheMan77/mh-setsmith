@@ -39,7 +39,10 @@ namespace {
         game.decorations = {{2, "Attack Jewel", 1, 0xFF5D5D, {{ATTACK, 1}}, 100}, {3, "Guts Jewel", 1, 0xED93A4, {{GUTS, 1}, {MIX_SUC_RATE, -1}}, 100}};
         game.decoration_recipes = {{2, 0, {{TEST_ORE, 1}}}, {3, 0, {{TEST_ORE, 1}}}};
         // a great sword and a bow
-        game.weapons = {{false, 0, "Test Sword", 1, 1000, 100, 0, 0}, {true, 0, "Test Bow", 1, 1000, 100, 0, 10}};
+        game.weapons = {{.ranged = false, .index = 0, .name = "Test Sword", .rarity = 1, .price = 1000, .attack = 100, .slots = 0, .weapon_class = 0, .attack_factor = 480,
+                         .attributes = {{game::attribute_kind::fire, 20}}, .sharpness = game::weapon_sharpness{2, {80, 110, 220, 320, 380, 430, 450}}},
+                        {.ranged = true, .index = 0, .name = "Test Bow", .rarity = 1, .price = 1000, .attack = 100, .slots = 0, .weapon_class = 10, .attack_factor = 120,
+                         .shots = {0, 0, 1, 2}, .charge_levels = 3}};
         game.weapon_recipes = {{false, 0, {{TEST_ORE, 1}}}, {true, 0, {{TEST_ORE, 1}}}};
         // the quests that open the stages of the Felyne
         game.quests = {{10104, "First Quest"}, {10302, "Second Quest"}, {10501, "Third Quest"}};

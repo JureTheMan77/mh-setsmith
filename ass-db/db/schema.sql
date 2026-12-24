@@ -24,8 +24,9 @@
 
 -- The structure version the searcher requires, common/schema_version.h holds the same number.
 -- Version 3 added WEAPON.CLASS and QUESTS, version 4 ICONS and DECORATIONS.COLOR, version 5 ARMOR_GAME_INDEXES,
--- ITEM.ICON, ITEM.COLOR, the item icons in ICONS, SAVE_KEYS and SAVE_CIPHER, version 6 DECORATIONS.PRICE.
-PRAGMA user_version = 6;
+-- ITEM.ICON, ITEM.COLOR, the item icons in ICONS, SAVE_KEYS and SAVE_CIPHER, version 6 DECORATIONS.PRICE,
+-- version 7 WEAPON.DEFENCE, AFFINITY and ATTACK_FACTOR, WEAPON_ATTRIBUTES, WEAPON_SHARPNESS, WEAPON_BOWGUNS and WEAPON_SHOTS.
+PRAGMA user_version = 7;
 
 
 -- Armor piece types.
@@ -203,11 +204,71 @@ CREATE TABLE IF NOT EXISTS WEAPON
     ATTACK           INTEGER NOT NULL,                -- Raw attack. The game shows it multiplied by a factor of the weapon class.
     DECORATION_SLOTS INTEGER NOT NULL,                -- Number of decoration slots. A set search has to add these to the slots of the armor.
     CLASS            INTEGER NOT NULL CHECK (CLASS BETWEEN 0 AND 10), -- 0 great sword, 1 heavy bowgun, 2 hammer, 3 lance, 4 sword and shield, 5 light bowgun, 6 dual blades, 7 long sword, 8 hunting horn, 9 gunlance, 10 bow.
+    DEFENCE          INTEGER NOT NULL,                -- Defence the weapon adds.
+    AFFINITY         INTEGER NOT NULL,                -- Percent, can be negative.
+    ATTACK_FACTOR    INTEGER NOT NULL,                -- The game shows ATTACK * ATTACK_FACTOR / 100.
     PRIMARY KEY (ID),
     CONSTRAINT XAK_WEAPON_RANGED_GAME_INDEX UNIQUE (RANGED, GAME_INDEX)
 );
 
 CREATE INDEX IF NOT EXISTS XIE_WEAPON_NAME ON WEAPON (NAME);
+
+
+-- The element or status of a weapon. Some dual blades have two, every other weapon at most one.
+CREATE TABLE IF NOT EXISTS WEAPON_ATTRIBUTES
+(
+    WEAPON_ID INTEGER NOT NULL,
+    POSITION  INTEGER NOT NULL CHECK (POSITION IN (0, 1)),
+    KIND      TEXT    NOT NULL CHECK (KIND IN ('fire', 'water', 'thunder', 'dragon', 'ice', 'poison', 'paralysis', 'sleep')),
+    VALUE     INTEGER NOT NULL CHECK (VALUE > 0), -- The game shows ten times this.
+    PRIMARY KEY (WEAPON_ID, POSITION),
+    CONSTRAINT XFK_WEAPON_ATTRIBUTES_WEAPON__WEAPON FOREIGN KEY (WEAPON_ID) REFERENCES WEAPON (ID)
+);
+
+
+-- The sharpness of a blade weapon. The bar is cut at 150 + 50 * LEVEL, a colour ends at its number.
+CREATE TABLE IF NOT EXISTS WEAPON_SHARPNESS
+(
+    WEAPON_ID INTEGER NOT NULL,
+    LEVEL     INTEGER NOT NULL CHECK (LEVEL BETWEEN 0 AND 6),
+    RED       INTEGER NOT NULL,
+    ORANGE    INTEGER NOT NULL,
+    YELLOW    INTEGER NOT NULL,
+    GREEN     INTEGER NOT NULL,
+    BLUE      INTEGER NOT NULL,
+    WHITE     INTEGER NOT NULL,
+    PURPLE    INTEGER NOT NULL,
+    PRIMARY KEY (WEAPON_ID),
+    CONSTRAINT XFK_WEAPON_SHARPNESS_WEAPON__WEAPON FOREIGN KEY (WEAPON_ID) REFERENCES WEAPON (ID)
+);
+
+
+-- What only bowguns have.
+CREATE TABLE IF NOT EXISTS WEAPON_BOWGUNS
+(
+    WEAPON_ID INTEGER NOT NULL,
+    RELOAD    INTEGER NOT NULL CHECK (RELOAD BETWEEN 0 AND 9), -- 0 slowest to 9 fastest.
+    RECOIL    INTEGER NOT NULL CHECK (RECOIL BETWEEN 0 AND 6), -- 0 strongest to 6 weakest.
+    STAGE_1   INTEGER NOT NULL,                                -- Raw attack added at Mod Level 1.
+    STAGE_2   INTEGER NOT NULL,
+    STAGE_3   INTEGER NOT NULL,
+    STAGE_4   INTEGER NOT NULL,
+    STAGE_5   INTEGER NOT NULL,
+    PRIMARY KEY (WEAPON_ID),
+    CONSTRAINT XFK_WEAPON_BOWGUNS_WEAPON__WEAPON FOREIGN KEY (WEAPON_ID) REFERENCES WEAPON (ID)
+);
+
+
+-- The shot of a bow at each charge level.
+CREATE TABLE IF NOT EXISTS WEAPON_SHOTS
+(
+    WEAPON_ID INTEGER NOT NULL,
+    LEVEL     INTEGER NOT NULL CHECK (LEVEL BETWEEN 1 AND 4),
+    KIND      INTEGER NOT NULL CHECK (KIND BETWEEN 0 AND 14), -- 0 to 4 Rapid 1 to 5, 5 to 9 Scatter 1 to 5, 10 to 14 Pierce 1 to 5.
+    EXTRA     BOOLEAN NOT NULL,                               -- True for the level only Capacity Up gives.
+    PRIMARY KEY (WEAPON_ID, LEVEL),
+    CONSTRAINT XFK_WEAPON_SHOTS_WEAPON__WEAPON FOREIGN KEY (WEAPON_ID) REFERENCES WEAPON (ID)
+);
 
 
 -- One weapon upgrades into another. A weapon can have several parents.

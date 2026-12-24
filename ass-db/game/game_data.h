@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -85,6 +86,25 @@ namespace game {
         std::uint32_t price; // of the item record, the smithy charges half of it
     };
 
+    enum class attribute_kind { fire, water, thunder, dragon, ice, poison, paralysis, sleep };
+
+    // an element or a status, the game shows ten times the value
+    struct weapon_attribute {
+        attribute_kind kind;
+        int value;
+    };
+
+    struct weapon_sharpness {
+        int level; // 0 to 6, the bar shows 150 + 50 * level
+        std::array<int, 7> bounds; // where red, orange, yellow, green, blue, white and purple end
+    };
+
+    struct bowgun_stats {
+        int reload; // 0 slowest to 9 fastest
+        int recoil; // 0 strongest to 6 weakest
+        std::array<int, 5> stage_attack; // raw attack each stage adds
+    };
+
     struct weapon {
         bool ranged; // false for blade weapons, true for bows and bowguns
         int index;
@@ -94,6 +114,14 @@ namespace game {
         int attack; // raw attack, the game multiplies it by a factor of the weapon class
         int slots;
         int weapon_class; // 0 to 10 as in the game
+        int attack_factor = 0; // of the class, the game shows attack * factor / 100
+        int defence = 0;
+        int affinity = 0; // in percent, can be negative
+        std::vector<weapon_attribute> attributes{}; // two only for some dual blades
+        std::optional<weapon_sharpness> sharpness{}; // blade weapons
+        std::optional<bowgun_stats> bowgun{};
+        std::vector<int> shots{}; // of a bow by charge level, 0 to 4 Rapid 1 to 5, then Scatter and Pierce
+        int charge_levels = 0; // of a bow, a shot past them needs Capacity Up
     };
 
     struct material {

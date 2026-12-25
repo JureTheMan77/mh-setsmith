@@ -48,10 +48,10 @@ void user_data::owned_records::replace_owned(const save_source& source, const ow
 void user_data::owned_records::restore_owned(const std::optional<save_source>& source, const owned_list& owned) {
     in_transaction(database, [&] {
         database.execute("DELETE FROM SAVE_SOURCE; DELETE FROM OWNED_MATERIALS; DELETE FROM OWNED_DECORATIONS; DELETE FROM OWNED_ARMOR; DELETE FROM OWNED_WEAPONS; "
-                         "DELETE FROM OWNED_HUNTER");
-        // the sex comes with the money of a reading, without money it is not kept
+                         "DELETE FROM OWNED_HUNTER; DELETE FROM OWNED_OBTAINED");
+        // the sex and the progress come with the money of a reading, without money they are not kept
         if (owned.get_money().has_value()) {
-            common::sqlite_statement hunter = database.prepare("INSERT INTO OWNED_HUNTER (ID, MONEY, SEX) VALUES (1, ?, ?)");
+            common::sqlite_statement hunter = database.prepare("INSERT INTO OWNED_HUNTER (ID, MONEY, SEX, LEVEL) VALUES (1, ?, ?, ?)");
             hunter.bind(1, *owned.get_money());
             if (owned.get_sex().has_value()) {
                 hunter.bind(2, *owned.get_sex() == search_logic::hunter_sex::male ? 0 : 1);
@@ -59,7 +59,18 @@ void user_data::owned_records::restore_owned(const std::optional<save_source>& s
             else {
                 hunter.bind_null(2);
             }
+            if (owned.get_progress().has_value()) {
+                hunter.bind(3, owned.get_progress()->get_level());
+            }
+            else {
+                hunter.bind_null(3);
+            }
             run(std::move(hunter));
+            for (const std::string& name : owned.get_progress().has_value() ? owned.get_progress()->get_obtained() : std::vector<std::string>()) {
+                common::sqlite_statement obtained = database.prepare("INSERT INTO OWNED_OBTAINED (NAME) VALUES (?)");
+                obtained.bind(1, name);
+                run(std::move(obtained));
+            }
         }
         if (source.has_value()) {
             common::sqlite_statement where = database.prepare("INSERT INTO SAVE_SOURCE (ID, PATH, HUNTER, HUNTER_NAME, READ_AT) VALUES (1, ?, ?, ?, ?)");
@@ -111,13 +122,22 @@ user_data::owned_list user_data::owned_records::load_owned() const {
     }
     std::optional<int> money;
     std::optional<search_logic::hunter_sex> sex;
-    if (common::sqlite_statement hunter = database.prepare("SELECT MONEY, SEX FROM OWNED_HUNTER WHERE ID = 1"); hunter.step()) {
+    std::optional<hunter_progress> progress;
+    if (common::sqlite_statement hunter = database.prepare("SELECT MONEY, SEX, LEVEL FROM OWNED_HUNTER WHERE ID = 1"); hunter.step()) {
         money = hunter.column_int(0);
         if (!hunter.column_is_null(1)) {
             sex = hunter.column_int(1) == 0 ? search_logic::hunter_sex::male : search_logic::hunter_sex::female;
         }
+        if (!hunter.column_is_null(2)) {
+            std::vector<std::string> obtained;
+            common::sqlite_statement names = database.prepare("SELECT NAME FROM OWNED_OBTAINED");
+            while (names.step()) {
+                obtained.push_back(names.column_text(0));
+            }
+            progress.emplace(std::move(obtained), hunter.column_int(2));
+        }
     }
-    return {std::move(materials), std::move(decorations), std::move(armor), std::move(weapons), money, sex};
+    return {std::move(materials), std::move(decorations), std::move(armor), std::move(weapons), money, sex, std::move(progress)};
 }
 
 std::optional<user_data::save_source> user_data::owned_records::load_save_source() const {

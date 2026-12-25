@@ -1,10 +1,11 @@
 //
-// One of the three hunters of an unlocked save: name, sex, money, item box, pouch and equipment box.
+// One of the three hunters of an unlocked save: name, sex, money, item box, pouch, equipment box and progress.
 //
 
 #ifndef MHFU_APP_HUNTER_BLOCK_H
 #define MHFU_APP_HUNTER_BLOCK_H
 
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -27,16 +28,31 @@ namespace save_game {
         std::vector<std::pair<int, int>> pouch;
         std::vector<box_entry> equipment; // the used entries
         search_logic::hunter_sex sex; // the game gives armor by it
+        std::set<int> obtained; // every item the hunter has ever had
+        int level; // the progress level, grows with the quests of common/felyne_quests.h
         ////
 
     public:
         hunter_block(const int slot, std::string name, const int money, std::vector<std::pair<int, int>> item_box, std::vector<std::pair<int, int>> pouch,
-                     std::vector<box_entry> equipment, const search_logic::hunter_sex sex)
-            : slot(slot), name(std::move(name)), money(money), item_box(std::move(item_box)), pouch(std::move(pouch)), equipment(std::move(equipment)), sex(sex) {
+                     std::vector<box_entry> equipment, const search_logic::hunter_sex sex, std::set<int> obtained, const int level)
+            : slot(slot), name(std::move(name)), money(money), item_box(std::move(item_box)), pouch(std::move(pouch)), equipment(std::move(equipment)), sex(sex),
+              obtained(std::move(obtained)), level(level) {
         }
 
         [[nodiscard]] search_logic::hunter_sex get_sex() const {
             return sex;
+        }
+
+        [[nodiscard]] const std::set<int>& get_obtained() const {
+            return obtained;
+        }
+
+        [[nodiscard]] bool has_obtained(const int item) const {
+            return obtained.contains(item);
+        }
+
+        [[nodiscard]] int get_level() const {
+            return level;
         }
 
         [[nodiscard]] int get_slot() const {

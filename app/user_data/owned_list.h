@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "hunter_progress.h"
 #include "owned_armor.h"
 #include "owned_decoration.h"
 #include "owned_material.h"
@@ -26,16 +27,23 @@ namespace user_data {
         std::vector<owned_weapon> weapons;
         std::optional<int> money; // zenny, from a save or typed
         std::optional<search_logic::hunter_sex> sex; // known only from a save, with the money
+        std::optional<hunter_progress> progress; // as the sex
         ////
 
     public:
         owned_list(std::vector<owned_material> materials, std::vector<owned_decoration> decorations, std::vector<owned_armor> armor, std::vector<owned_weapon> weapons,
-                   const std::optional<int> money = std::nullopt, const std::optional<search_logic::hunter_sex> sex = std::nullopt)
-            : materials(std::move(materials)), decorations(std::move(decorations)), armor(std::move(armor)), weapons(std::move(weapons)), money(money), sex(sex) {
+                   const std::optional<int> money = std::nullopt, const std::optional<search_logic::hunter_sex> sex = std::nullopt,
+                   std::optional<hunter_progress> progress = std::nullopt)
+            : materials(std::move(materials)), decorations(std::move(decorations)), armor(std::move(armor)), weapons(std::move(weapons)), money(money), sex(sex),
+              progress(std::move(progress)) {
         }
 
         [[nodiscard]] std::optional<search_logic::hunter_sex> get_sex() const {
             return sex;
+        }
+
+        [[nodiscard]] const std::optional<hunter_progress>& get_progress() const {
+            return progress;
         }
 
         [[nodiscard]] const std::vector<owned_material>& get_materials() const {

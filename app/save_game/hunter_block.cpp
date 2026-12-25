@@ -13,6 +13,7 @@ namespace {
     constexpr std::size_t name_units = 8;
     // 0 for a male hunter, anything else female
     constexpr std::size_t sex_at = 0x4B3;
+    constexpr std::size_t level_at = 0x4B8;
     constexpr std::size_t item_box_at = 0x3428;
     constexpr std::size_t pouch_at = 0x43C8;
     constexpr std::size_t pouch_entries = 24;
@@ -21,6 +22,7 @@ namespace {
     constexpr std::size_t money_at = 0x696F0;
     // one bit per item the hunter has ever had, two of them each add a page of 100 to both boxes
     constexpr std::size_t obtained_bits = 0x6AC54;
+    constexpr unsigned most_items = 0x800;
     constexpr std::array<unsigned, 2> page_items = {0x33D, 0x33E};
 
     unsigned u8(const std::string& block, const std::size_t at) {
@@ -52,10 +54,20 @@ namespace {
         return out;
     }
 
-    std::size_t capacity_of(const std::string& block) {
+    std::set<int> obtained_of(const std::string& block) {
+        std::set<int> out;
+        for (unsigned item = 1; item < most_items; item++) {
+            if (((u8(block, obtained_bits + (item >> 3)) >> (item & 7)) & 1) != 0) {
+                out.insert(static_cast<int>(item));
+            }
+        }
+        return out;
+    }
+
+    std::size_t capacity_of(const std::set<int>& obtained) {
         std::size_t pages = 8;
         for (const unsigned item : page_items) {
-            pages += (u8(block, obtained_bits + (item >> 5) * 4 + ((item & 31) >> 3)) >> (item & 7)) & 1;
+            pages += obtained.contains(static_cast<int>(item)) ? 1 : 0;
         }
         return pages * 100;
     }
@@ -99,10 +111,12 @@ std::vector<save_game::hunter_block> save_game::hunters_of(const unlocked_save& 
     std::vector<hunter_block> out;
     for (std::size_t slot = 0; slot < block_offsets.size(); slot++) {
         const std::string block = data.substr(block_offsets.at(slot), block_size);
-        const std::size_t capacity = capacity_of(block);
+        std::set<int> obtained = obtained_of(block);
+        const std::size_t capacity = capacity_of(obtained);
         const int money = static_cast<int>(u16(block, money_at) | u16(block, money_at + 2) << 16);
         out.emplace_back(static_cast<int>(slot), name_of(block), money, items_at(block, item_box_at, capacity), items_at(block, pouch_at, pouch_entries),
-                         equipment_of(block, capacity), u8(block, sex_at) == 0 ? search_logic::hunter_sex::male : search_logic::hunter_sex::female);
+                         equipment_of(block, capacity), u8(block, sex_at) == 0 ? search_logic::hunter_sex::male : search_logic::hunter_sex::female,
+                         std::move(obtained), static_cast<int>(u16(block, level_at)));
     }
     return out;
 }

@@ -108,6 +108,7 @@ add_library(mhfu_app STATIC
         user_data/goal_records.cpp
         user_data/goal_records.h
         user_data/goal_set.h
+        user_data/hunter_progress.h
         user_data/missing_name.h
         user_data/named_choices.cpp
         user_data/named_choices.h

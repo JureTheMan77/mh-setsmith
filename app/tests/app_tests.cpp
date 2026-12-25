@@ -209,10 +209,13 @@ namespace {
     constexpr char user_schema_7_sql[] = {
 #embed "../user_schema_7.sql"
     };
+    constexpr char user_schema_8_sql[] = {
+#embed "../user_schema_8.sql"
+    };
 
     // gives an empty user file the structure of an older version
     void write_version(common::sqlite_database& database, const int version) {
-        const std::array<std::string, 7> steps = {
+        const std::array<std::string, 8> steps = {
             std::string(user_schema_sql, sizeof user_schema_sql),
             std::string(user_schema_2_sql, sizeof user_schema_2_sql),
             std::string(user_schema_3_sql, sizeof user_schema_3_sql),
@@ -220,6 +223,7 @@ namespace {
             std::string(user_schema_5_sql, sizeof user_schema_5_sql),
             std::string(user_schema_6_sql, sizeof user_schema_6_sql),
             std::string(user_schema_7_sql, sizeof user_schema_7_sql),
+            std::string(user_schema_8_sql, sizeof user_schema_8_sql),
         };
         for (int step = 0; step < version; step++) {
             database.execute(steps.at(step));
@@ -824,7 +828,7 @@ namespace {
             (void) user_data::user_file::open(directory / "new.sqlite3");
         }
         CHECK(count_rows(directory / "new.sqlite3", "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
-        CHECK(user_data::user_file::VERSION == 8);
+        CHECK(user_data::user_file::VERSION == 9);
         // opening again keeps what is there
         {
             user_data::saved_searches again = user_data::saved_searches::open(directory / "new.sqlite3");
@@ -835,7 +839,7 @@ namespace {
         const std::filesystem::path newer = directory / "newer.sqlite3";
         {
             common::sqlite_database database = common::sqlite_database::create_new(newer);
-            database.execute("CREATE TABLE FUTURE (ID INTEGER); PRAGMA user_version = 9");
+            database.execute("CREATE TABLE FUTURE (ID INTEGER); PRAGMA user_version = 10");
         }
         const std::string before = bytes_of(newer);
         int version = 0;
@@ -845,7 +849,7 @@ namespace {
         catch (const user_data::newer_file_error& error) {
             version = error.get_version();
         }
-        CHECK(version == 9);
+        CHECK(version == 10);
         CHECK(bytes_of(newer) == before);
 
         const std::filesystem::path garbage = directory / "garbage.sqlite3";
@@ -1101,9 +1105,24 @@ namespace {
             database.execute("INSERT INTO OWNED_MONEY VALUES (1, 1026)");
         }
         const user_data::owned_records owned_rows = user_data::owned_records::open(file);
-        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == 8);
+        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
         const user_data::owned_list owned = owned_rows.load_owned();
         CHECK(owned.get_money() == 1026 && !owned.get_sex().has_value());
+    }
+
+    // the list of a version 8 file stays, what the hunter obtained is not known until the next reading
+    void file_of_version_8_has_no_progress() {
+        const std::filesystem::path file = fresh_directory("upgrade-8") / "user-data.sqlite3";
+        {
+            common::sqlite_database database = common::sqlite_database::create_new(file);
+            write_version(database, 8);
+            database.execute("INSERT INTO OWNED_HUNTER VALUES (1, 1026, 1)");
+            database.execute("INSERT INTO OWNED_MATERIALS VALUES ('Iron Ore', 4)");
+        }
+        const user_data::owned_list owned = user_data::owned_records::open(file).load_owned();
+        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
+        CHECK(owned.get_money() == 1026 && owned.get_sex() == search_logic::hunter_sex::female && owned.get_materials().size() == 1);
+        CHECK(!owned.get_progress().has_value());
     }
 
     // the Torso Inc set of two_sets with every kind of choice
@@ -1232,6 +1251,12 @@ namespace {
         if (owned.get_money()) {
             out.push_back("money " + std::to_string(*owned.get_money()));
         }
+        if (owned.get_progress()) {
+            out.push_back("level " + std::to_string(owned.get_progress()->get_level()));
+            for (const std::string& name : owned.get_progress()->get_obtained()) {
+                out.push_back("obtained " + name);
+            }
+        }
         return out;
     }
 
@@ -1244,7 +1269,32 @@ namespace {
                  {true, "Shooter's Barrel", data_structures::bowgun_state(2, {bowgun_attachment::zoom_scope, bowgun_attachment::long_barrel, bowgun_attachment::shield})},
                  {true, "Valkyrie Fire", data_structures::bowgun_state()}},
                 242842,
-                search_logic::hunter_sex::female};
+                search_logic::hunter_sex::female,
+                user_data::hunter_progress({"Iron Ore", "Machalite Ore", "Rathalos Plate"}, 5)};
+    }
+
+    void progress_is_kept_with_the_owned_list() {
+        const std::filesystem::path file = fresh_directory("progress") / "user-data.sqlite3";
+        user_data::owned_records store = user_data::owned_records::open(file);
+        CHECK(!store.load_owned().get_progress().has_value());
+        const user_data::save_source source("/saves/MHP2NDG.BIN", 1, "Papac", "2026-11-16T10:00:00Z");
+        store.replace_owned(source, sample_owned());
+        const std::optional<user_data::hunter_progress> kept = sample_owned().get_progress();
+        CHECK(store.load_owned().get_progress() == kept);
+        // the edits of the owned page leave it alone, a material that ran out too
+        store.set_money(7);
+        store.set_material("Iron Ore", 0);
+        CHECK(store.load_owned().get_progress() == kept);
+        // another reading replaces it, the undo brings it back
+        const user_data::owned_list before = store.load_owned();
+        const user_data::hunter_progress fresh({}, 0);
+        store.replace_owned(source, user_data::owned_list({}, {}, {}, {}, 0, search_logic::hunter_sex::male, fresh));
+        CHECK(store.load_owned().get_progress() == fresh);
+        store.restore_owned(source, before);
+        CHECK(store.load_owned().get_progress() == kept);
+        store.restore_owned(std::nullopt, user_data::owned_list({}, {}, {}, {}));
+        CHECK(!store.load_owned().get_progress().has_value());
+        CHECK(count_rows(file, "SELECT COUNT(*) + 0 * ? FROM OWNED_OBTAINED", 0) == 0);
     }
 
     void owned_round_trip() {
@@ -1321,7 +1371,8 @@ namespace {
         const user_data::owned_records second = user_data::owned_records::open(file);
         CHECK(owned_lines(second.load_owned()) ==
               (std::vector<std::string>{"material Earth Crystal 3", "material Machalite Ore 12", "armor 2 Bone Mail 4", "weapon 0 Iron Katana",
-                                        "weapon 1 Shooter's Barrel stage 2 1 3 4", "weapon 1 Valkyrie Fire stage 1 0", "money 242842"}));
+                                        "weapon 1 Shooter's Barrel stage 2 1 3 4", "weapon 1 Valkyrie Fire stage 1 0", "money 242842",
+                                                                        "level 5", "obtained Iron Ore", "obtained Machalite Ore", "obtained Rathalos Plate"}));
     }
 
     // the window shows only the best sets while a weak cut finds them by the billion
@@ -3903,6 +3954,38 @@ namespace {
         CHECK(reason_of([&] { (void) save_game::hunters_of(cut.save()); }) == save_game::save_error::reason::not_a_save);
     }
 
+    void progress_comes_from_the_save(const std::filesystem::path& database) {
+        const user_data::loaded_game game = user_data::loaded_game::load(database);
+        std::set<int> materials;
+        for (const user_data::material_entry& material : game.get_materials()) {
+            materials.insert(material.get_item_id());
+        }
+        const int first = *materials.begin();
+        const int last = *materials.rbegin();
+        int no_material = 1;
+        while (materials.contains(no_material)) {
+            no_material++;
+        }
+        CHECK(first != last && game.item_name(no_material).has_value());
+        fake_unlocked save;
+        for (const int item : {first, last, no_material}) {
+            save.obtained(1, static_cast<unsigned>(item));
+        }
+        save.u16(1, 0x4B8, 4);
+        const std::vector<save_game::hunter_block> hunters = save_game::hunters_of(save.save());
+        CHECK(hunters.at(1).has_obtained(first) && hunters.at(1).has_obtained(no_material) && !hunters.at(0).has_obtained(first));
+        CHECK(hunters.at(1).get_level() == 4 && hunters.at(0).get_level() == 0);
+        std::vector<std::string> names = {*game.item_name(first), *game.item_name(last)};
+        std::ranges::sort(names);
+        CHECK(save_game::owned_from(hunters.at(1), game).get_progress() == user_data::hunter_progress(names, 4));
+        CHECK(save_game::owned_from(hunters.at(0), game).get_progress() == user_data::hunter_progress({}, 0));
+        // no level is above the last quest, the other hunters of such a save can still be read
+        save.u16(1, 0x4B8, 15);
+        const std::vector<save_game::hunter_block> broken = save_game::hunters_of(save.save());
+        CHECK(reason_of([&] { (void) save_game::owned_from(broken.at(1), game); }) == save_game::save_error::reason::damaged);
+        CHECK(save_game::owned_from(broken.at(0), game).get_progress().has_value());
+    }
+
     void owned_from_rejects_unknown_piece(const std::filesystem::path& database) {
         const user_data::loaded_game game = user_data::loaded_game::load(database);
         fake_unlocked save;
@@ -3922,7 +4005,7 @@ namespace {
             return std::make_tuple(entry.get_kind(), entry.get_id(), entry.get_field4(), entry.get_decorations());
         };
         return left.get_slot() == right.get_slot() && left.get_name() == right.get_name() && left.get_money() == right.get_money() && left.get_sex() == right.get_sex() &&
-               left.get_item_box() == right.get_item_box() &&
+               left.get_level() == right.get_level() && left.get_obtained() == right.get_obtained() && left.get_item_box() == right.get_item_box() &&
                left.get_pouch() == right.get_pouch() && std::ranges::equal(left.get_equipment(), right.get_equipment(), {}, entry_fields, entry_fields);
     }
 
@@ -4096,6 +4179,7 @@ int game_part() {
         RUN(extra_sets_stopped_are_empty, database);
         RUN(combinations_match_every_pair, database);
         RUN(owned_from_rejects_unknown_piece, database);
+        RUN(progress_comes_from_the_save, database);
         RUN(made_up_save_round_trips, database);
     }
 
@@ -4147,6 +4231,8 @@ int main(const int argc, char** argv) {
     RUN(version_5_file_upgrades_to_6);
     RUN(version_6_file_upgrades_to_7);
     RUN(version_7_file_upgrades_to_8);
+    RUN(file_of_version_8_has_no_progress);
+    RUN(progress_is_kept_with_the_owned_list);
     RUN(felyne_stage_follows_the_level);
     RUN(goal_round_trip_keeps_everything);
     RUN(goals_are_newest_first);

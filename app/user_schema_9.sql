@@ -1,0 +1,7 @@
+-- version 9: what the hunter has ever obtained and the progress level, read from the same save; LEVEL is NULL while neither is known
+CREATE TABLE OWNED_OBTAINED (NAME TEXT PRIMARY KEY);
+ALTER TABLE OWNED_HUNTER ADD COLUMN LEVEL INTEGER CHECK (LEVEL BETWEEN 0 AND 14);
+-- the search leaves out what the hunter cannot get yet
+ALTER TABLE SAVED_SEARCHES ADD COLUMN ONLY_REACHABLE INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE CURRENT_SEARCH ADD COLUMN ONLY_REACHABLE INTEGER NOT NULL DEFAULT 0;
+PRAGMA user_version = 9;

@@ -216,6 +216,7 @@ void main_window::build_search_page() {
     progress->setTextVisible(false);
     progress->hide();
     progress_text = named_label("progress_text", new tinted_label(muted_colour, right));
+    progress_text->setWordWrap(false);
     progress_text->hide();
     stop_button = new QPushButton("Stop", right);
     stop_button->setObjectName("stop_button");

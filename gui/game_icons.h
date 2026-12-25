@@ -56,4 +56,7 @@ public:
     [[nodiscard]] QPixmap material(const QColor& colour, int size, qreal ratio) const;
 };
 
+// the picture in the middle of a square of 20, with whole pixels at both sizes; a null one leaves the square empty
+[[nodiscard]] QIcon whole_pixel_icon(const QImage& image);
+
 #endif //SETSMITH_GAME_ICONS_H

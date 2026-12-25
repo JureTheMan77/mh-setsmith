@@ -722,6 +722,31 @@ private Q_SLOTS:
         QCOMPARE(images.size(), size_t{5});
     }
 
+    // like the marks of the statuses: whole pixels of 12 by 16 in the middle of the square, black around, nothing half transparent
+    void elements_are_drawn_like_the_marks_of_the_game() {
+        for (const element kind : {element::fire, element::water, element::thunder, element::ice, element::dragon}) {
+            const QImage image = element_icon(kind).pixmap(QSize(20, 20), 1.0).toImage().convertToFormat(QImage::Format_ARGB32);
+            QImage twice = element_icon(kind).pixmap(QSize(20, 20), 2.0).toImage().convertToFormat(QImage::Format_ARGB32);
+            twice.setDevicePixelRatio(1.0);
+            QCOMPARE(image.size(), QSize(20, 20));
+            QCOMPARE(twice, image.scaled(40, 40));
+            const QRect mark(4, 2, 12, 16);
+            for (int y = 0; y < image.height(); y++) {
+                for (int x = 0; x < image.width(); x++) {
+                    const QColor here = image.pixelColor(x, y);
+                    QVERIFY(here.alpha() == 0 || here.alpha() == 255);
+                    QVERIFY(here.alpha() == 0 || mark.contains(x, y));
+                    if (here.alpha() == 0 || here == QColor(Qt::black)) {
+                        continue;
+                    }
+                    for (const QPoint& step : {QPoint(1, 0), QPoint(-1, 0), QPoint(0, 1), QPoint(0, -1)}) {
+                        QCOMPARE(image.pixelColor(QPoint(x, y) + step).alpha(), 255);
+                    }
+                }
+            }
+        }
+    }
+
     // made-up marks of 12 by 16 in one colour each, whole pixels in the middle of the square
     void statuses_are_the_marks_of_the_game() {
         using user_data::weapon_attribute;

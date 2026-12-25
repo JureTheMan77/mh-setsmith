@@ -32,7 +32,7 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
     // the columns of the pieces and the weapon
-    enum column { ICON = 0, LEAVE_OUT, NAME, DEFENCE, SLOTS, JEWELS, TOGGLE, COLUMNS };
+    enum column { ICON = 0, LEAVE_OUT, NAME, DEFENCE, SLOTS, JEWELS, COLUMNS };
 
     // the jewels with their counts, in the order of the first one
     std::vector<std::pair<int, int>> counted_jewels(const std::vector<int>& jewels) {
@@ -111,10 +111,19 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     pieces->addWidget(weapon_jewels_row, weapon_grid_row, JEWELS, Qt::AlignVCenter);
     weapon_toggle = new QToolButton(this);
     weapon_toggle->setObjectName("weapon_toggle");
-    weapon_toggle->setText("▸");
+    weapon_toggle->setText("Details ▸");
     weapon_toggle->setAutoRaise(true);
     weapon_toggle->setCursor(Qt::PointingHandCursor);
-    pieces->addWidget(weapon_toggle, weapon_grid_row, TOGGLE);
+    weapon_name_row = new QWidget(this);
+    weapon_name_row->setCursor(Qt::PointingHandCursor);
+    weapon_name_row->installEventFilter(this);
+    auto* name_line = new QHBoxLayout(weapon_name_row);
+    name_line->setContentsMargins(0, 0, 0, 0);
+    name_line->setSpacing(10);
+    name_line->addWidget(weapon_toggle);
+    name_line->addStretch(1);
+    // a weapon has no defence in this column
+    pieces->addWidget(weapon_name_row, weapon_grid_row, NAME, 1, SLOTS - NAME);
     weapon_part = new weapon_section(cost, this->game, this->icons, this->content.is_blademaster(), set.get_weapon_decoration_slots(),
                                      this->content.get_start_weapon().has_value() ? std::nullopt : std::optional(no_weapon_name()),
                                      set.get_reached_thresholds(), owned, this);
@@ -122,7 +131,7 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     pieces->addWidget(weapon_part, weapon_grid_row + 1, 0, 1, COLUMNS);
     connect(weapon_toggle, &QToolButton::clicked, this, [this] {
         weapon_part->setVisible(weapon_part->isHidden());
-        weapon_toggle->setText(weapon_part->isHidden() ? "▸" : "▾");
+        weapon_toggle->setText(weapon_part->isHidden() ? "Details ▸" : "Details ▾");
     });
     connect(cost, &cost_section::computed, this, &set_body::show_weapon);
     layout->addLayout(pieces);
@@ -264,7 +273,7 @@ void set_body::show_exclusions() {
 
 void set_body::show_weapon() {
     for (QWidget* cell : weapon_cells) {
-        pieces_grid->removeWidget(cell);
+        cell->parentWidget()->layout()->removeWidget(cell);
         cell->hide();
         cell->deleteLater();
     }
@@ -279,11 +288,11 @@ void set_body::show_weapon() {
     const int slots = chosen ? chosen->get_decoration_slots() : set.get_weapon_decoration_slots();
     QLabel* icon = pixmap_label(std::bind_front(&game_icons::weapon, icons, weapon_class, colour, PIECE_ICON), name, PIECE_ICON, this);
     icon->setObjectName("weapon_icon");
-    QLabel* label = text_label(name, this);
+    QLabel* label = text_label(name, weapon_name_row);
     label->setObjectName("weapon_name");
     auto* slots_row = new slot_row(slots, slot_colours(weapon_jewels, *game), icons, this);
     pieces_grid->addWidget(icon, weapon_grid_row, ICON, 1, icon_span());
-    pieces_grid->addWidget(label, weapon_grid_row, NAME);
+    qobject_cast<QHBoxLayout*>(weapon_name_row->layout())->insertWidget(0, label);
     pieces_grid->addWidget(slots_row, weapon_grid_row, SLOTS);
     weapon_cells = {icon, label, slots_row};
     for (QWidget* cell : weapon_cells) {
@@ -350,7 +359,7 @@ void set_body::catch_up() {
 
 bool set_body::eventFilter(QObject* watched, QEvent* event) {
     if (event->type() == QEvent::MouseButtonRelease && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton
-        && (std::ranges::contains(weapon_cells, watched) || watched == weapon_jewels_row)) {
+        && (std::ranges::contains(weapon_cells, watched) || watched == weapon_jewels_row || watched == weapon_name_row)) {
         weapon_toggle->click();
         return true;
     }

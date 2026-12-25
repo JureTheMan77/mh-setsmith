@@ -54,6 +54,8 @@ private:
     weapon_section* weapon_part = nullptr;
     std::vector<QWidget*> weapon_cells;
     QWidget* weapon_jewels_row = nullptr;
+    // the name and the button behind it
+    QWidget* weapon_name_row = nullptr;
     // every name with its label and its button
     std::vector<std::tuple<exclusion_kind, std::string, QLabel*, QToolButton*>> marks;
 

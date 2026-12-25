@@ -29,7 +29,7 @@ QLabel[tone="good"] { color: %2; font-weight: bold; }
 QLabel[tone="bad"] { color: %4; font-weight: bold; }
 QFrame#card_rule { border: none; border-top: 1px dashed rgba(128, 128, 128, 0.45); }
 QLabel[covered="true"] { color: %2; }
-QToolButton#by_piece { border: none; padding: 0px; color: %3; }
+QToolButton#by_piece, QToolButton#weapon_toggle { border: none; padding: 0px; color: %3; }
 QFrame#cost_table_rule { border: none; border-top: 1px solid rgba(128, 128, 128, 0.25); }
 )";
 }

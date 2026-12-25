@@ -84,22 +84,25 @@ QPixmap game_icons::item(const int icon, const QColor& colour, const int size, c
     return draw(std::format("item_{}", icon), colour, size, ratio);
 }
 
-QIcon game_icons::status(const std::string& name) const {
+QIcon whole_pixel_icon(const QImage& image) {
     constexpr int square = 20;
-    const auto found = images.find({name, 16});
     QIcon icon;
-    // whole pixels at both sizes
     for (const int scale : {1, 2}) {
         QPixmap pixmap(square * scale, square * scale);
         pixmap.fill(Qt::transparent);
-        if (found != images.end()) {
-            const QSize size = found->second.size() * scale;
+        if (!image.isNull()) {
+            const QSize size = image.size() * scale;
             QPainter painter(&pixmap);
-            painter.drawImage(QRect((pixmap.width() - size.width()) / 2, (pixmap.height() - size.height()) / 2, size.width(), size.height()), found->second);
+            painter.drawImage(QRect((pixmap.width() - size.width()) / 2, (pixmap.height() - size.height()) / 2, size.width(), size.height()), image);
         }
         icon.addPixmap(pixmap);
     }
     return icon;
+}
+
+QIcon game_icons::status(const std::string& name) const {
+    const auto found = images.find({name, 16});
+    return whole_pixel_icon(found != images.end() ? found->second : QImage());
 }
 
 QPixmap game_icons::material(const QColor& colour, const int size, const qreal ratio) const {

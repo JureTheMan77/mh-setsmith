@@ -97,11 +97,17 @@ namespace {
             icon->setObjectName("weapon_attribute_icon");
             one.add(icon);
             set_tone(one.value("weapon_attribute", QString::number(value.get_value())), value.get_value(), before.get_value());
+            if (const int more = value.get_value() - before.get_value(); more != 0) {
+                one.muted_value("weapon_attribute_change", u"(%1)"_s.arg(signed_number(more)));
+            }
         }
         const part affinity(row);
         affinity.name("Affinity");
         const int percent = now.get_affinity();
         set_tone(affinity.value("weapon_affinity", percent < 0 ? u"−%1%"_s.arg(-percent) : u"%1%"_s.arg(percent)), percent, plain.get_affinity());
+        if (const int more = percent - plain.get_affinity(); more != 0) {
+            affinity.muted_value("weapon_affinity_change", u"(%1%)"_s.arg(signed_number(more)));
+        }
         return row;
     }
 

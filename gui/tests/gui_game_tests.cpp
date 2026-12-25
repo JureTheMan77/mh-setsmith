@@ -544,6 +544,51 @@ private Q_SLOTS:
         QCOMPARE(fact(card, "defence"), QString::number(armor + 6));
     }
 
+    // what the skills add stands beside the affinity and the element as beside the attack
+    void changed_affinity_and_element_tell_by_how_much() {
+        QWidget holder;
+        weapon_facts facts(reference()->icons, new QGridLayout(&holder), 1, &holder);
+        // Sharpness +1: Gaelic Flame goes from blue to white, Imperial Sword from green to blue, Last Gaelic Flame is white without it
+        facts.show(in_set("Gaelic Flame", {29}));
+        QCOMPARE(fact(holder, "weapon_affinity"), QString("20%"));
+        QCOMPARE(fact(holder, "weapon_affinity_change"), QString("(+5%)"));
+        QVERIFY(holder.findChild<QLabel*>("weapon_affinity_change")->property("muted").toBool());
+        facts.show(in_set("Imperial Sword", {29}));
+        QCOMPARE(fact(holder, "weapon_affinity"), QString("15%"));
+        QCOMPARE(fact(holder, "weapon_affinity_change"), QString("(+5%)"));
+        facts.show(in_set("Last Gaelic Flame", {29}));
+        QCOMPARE(fact(holder, "weapon_affinity"), QString("20%"));
+        QCOMPARE(fact(holder, "weapon_affinity_change"), std::nullopt);
+        QCOMPARE(fact(holder, "weapon_attribute_change"), std::nullopt);
+        // Reckless Abandon backwards takes 5 and the element skill adds a fifth
+        facts.show(in_set("Knockout Dragonsword", {35, 68}));
+        QCOMPARE(fact(holder, "weapon_affinity_change"), QString("(−5%)"));
+        QCOMPARE(fact(holder, "weapon_attribute"), QString("640"));
+        QCOMPARE(fact(holder, "weapon_attribute_change"), QString("(+100)"));
+    }
+
+    // the button that opens the weapon stands right behind its name and says what it does
+    void weapon_details_stand_beside_the_name() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::unique_ptr<set_card> card = sketch_card(*sketch_set(), &exclusions, &owned);
+        card->resize(1000, 700);
+        card->show();
+        card->toggle();
+        settle();
+        const auto* name = child<QLabel>(*card, "weapon_name");
+        auto* toggle = child<QToolButton>(*card, "weapon_toggle");
+        const auto left_of = [&card](const QWidget* widget) { return widget->mapTo(card.get(), QPoint()).x(); };
+        QCOMPARE(toggle->text(), QString("Details ▸"));
+        const int gap = left_of(toggle) - (left_of(name) + name->width());
+        QVERIFY2(gap >= 0 && gap <= 16, qPrintable(QString::number(gap)));
+        toggle->click();
+        settle();
+        QCOMPARE(toggle->text(), QString("Details ▾"));
+        choose_weapon(*card, "Valkyrie Blade");
+        QVERIFY(left_of(toggle) >= left_of(child<QLabel>(*card, "weapon_name")) + child<QLabel>(*card, "weapon_name")->width());
+    }
+
     // the upgrade starts from the defence the card shows, with the skill, the hunter and the weapon
     void upgrade_starts_from_the_shown_defence() {
         const user_data::condition_group tree("", std::nullopt, true, {{"Attack Up (Medium)"}}, {});
@@ -2445,6 +2490,28 @@ private Q_SLOTS:
         window.start_search(user_data::search_conditions({"Attack Up (Large)"}, true, true, 3, "", data_structures::exclusions(), 1000, 1000000));
         auto* text = child<QLabel>(window, "progress_text");
         QTRY_VERIFY_WITH_TIMEOUT(!text->isHidden() && text->text().contains(" s"), 10000);
+        child<QPushButton>(window, "stop_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(text->isHidden(), 30000);
+    }
+
+    // minutes make the line long, it stays one line and takes no room from the window
+    void progress_text_stays_on_one_line() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.resize(1000, 700);
+        window.show();
+        window.start_search(user_data::search_conditions({"Attack Up (Large)"}, true, true, 3, "", data_structures::exclusions(), 1000, 1000000));
+        auto* text = child<QLabel>(window, "progress_text");
+        QTRY_VERIFY_WITH_TIMEOUT(!text->isHidden() && text->text().contains(" s"), 10000);
+        const QSize before = window.size();
+        text->setText("50% · 12 min 55 s · 12 min 55 s left");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+        QVERIFY2(text->width() >= text->fontMetrics().horizontalAdvance(text->text()), qPrintable(QString::number(text->width())));
+        QVERIFY(text->sizeHint().height() < 2 * text->fontMetrics().height());
+        QCOMPARE(window.size(), before);
+        const auto* right = child<QTabWidget>(window, "right_tabs");
+        QVERIFY(child<QPushButton>(window, "save_button")->geometry().right() <= right->geometry().right());
         child<QPushButton>(window, "stop_button")->click();
         QTRY_VERIFY_WITH_TIMEOUT(text->isHidden(), 30000);
     }
@@ -7141,7 +7208,7 @@ private Q_SLOTS:
         plain.resize(980, 900);
         plain.show();
         QVERIFY(QTest::qWaitForWindowExposed(&plain));
-        QCOMPARE(child<QLabel>(plain, "weapon_name")->x() - child<QLabel>(plain, "weapon_icon")->geometry().right() - 1, 10);
+        QCOMPARE(child<QLabel>(plain, "weapon_name")->mapTo(&plain, QPoint()).x() - child<QLabel>(plain, "weapon_icon")->geometry().right() - 1, 10);
         // the materials of the set stand in columns
         const QWidget* area = nullptr;
         for (const have_label* have : card.findChildren<have_label*>()) {

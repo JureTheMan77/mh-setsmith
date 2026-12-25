@@ -317,7 +317,12 @@ void set_body::show_weapon() {
     }
     const user_data::owned_list nothing({}, {}, {}, {});
     const data_structures::bowgun_state state = user_data::bowgun_goal(*chosen, owned != nullptr ? owned->get() : nothing, cost->get_choices());
-    weapon_values->show(user_data::weapon_with_skills(game->weapon_stats_of(chosen->get_id()), thresholds, state));
+    weapon_values->show(user_data::weapon_with_skills(game->weapon_stats_of(chosen->get_id()), thresholds, state),
+                        data_structures::is_bowgun(chosen->get_class()) ? std::optional(state.get_stage()) : std::nullopt);
+}
+
+void set_body::keep_weapon() {
+    weapon_part->keep_weapon();
 }
 
 int set_body::get_defence() const {

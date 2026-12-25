@@ -56,8 +56,9 @@ results_view::results_view(exclusion_list* exclusions, owned_state* owned, goal_
 
 void results_view::show_sets(const std::vector<std::optional<data_structures::armor_set>>& sets, const std::vector<user_data::saved_set>& saved,
                              const std::vector<user_data::missing_name>& missing, std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> shown_icons,
-                             const user_data::search_conditions& conditions) {
+                             const user_data::search_conditions& conditions, const bool live) {
     clear_cards();
+    this->live = live;
     this->result.reset();
     this->sets = sets;
     this->saved = saved;
@@ -83,6 +84,7 @@ void results_view::show_missing(const std::vector<user_data::missing_name>& miss
 void results_view::show_result(std::shared_ptr<const search_logic::search_result> result, std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> shown_icons,
                                const user_data::search_conditions& conditions) {
     clear_cards();
+    live = false;
     this->result = std::move(result);
     sets.clear();
     saved.clear();
@@ -116,8 +118,12 @@ void results_view::add_cards() {
         const data_structures::armor_set* set = set_at(index);
         set_card* card = nullptr;
         if (set != nullptr) {
-            card = new found_card(*set, game, card_icons, conditions->wanted_thresholds(), conditions->get_weapon_name(), conditions->is_blademaster(), conditions->is_male(),
-                                  exclusions, owned, goals);
+            auto* found = new found_card(*set, game, card_icons, conditions->wanted_thresholds(), conditions->get_weapon_name(), conditions->is_blademaster(), conditions->is_male(),
+                                         exclusions, owned, goals);
+            if (live) {
+                found->keep_weapon();
+            }
+            card = found;
         }
         else {
             card = new missing_card(saved.at(index), missing, card_icons);

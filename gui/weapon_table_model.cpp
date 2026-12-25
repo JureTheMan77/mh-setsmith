@@ -66,8 +66,8 @@ void weapon_table_model::show_class(const data_structures::weapon_class kind) {
     entries.clear();
     for (const data_structures::weapon& weapon : weapons) {
         if (weapon.get_class() == kind) {
-            entries.emplace_back(weapon,
-                                 user_data::weapon_with_skills(game->weapon_stats_of(weapon.get_id()), thresholds, user_data::bowgun_goal(weapon, owned, choices)),
+            const data_structures::bowgun_state state = user_data::bowgun_goal(weapon, owned, choices);
+            entries.emplace_back(weapon, user_data::weapon_with_skills(game->weapon_stats_of(weapon.get_id()), thresholds, state), state.get_stage(),
                                  user_data::owned_copy(owned, weapon).has_value());
         }
     }
@@ -84,6 +84,12 @@ std::optional<int> weapon_table_model::row_of(const int weapon_id) const {
     return found != entries.end() ? std::optional(static_cast<int>(found - entries.begin())) : std::nullopt;
 }
 
+bool weapon_table_model::has_attribute(const user_data::weapon_attribute kind) const {
+    return std::ranges::any_of(entries, [kind](const entry& one) {
+        return std::ranges::contains(one.get_values().get_plain().get_attributes(), kind, &user_data::attribute_value::get_kind);
+    });
+}
+
 std::vector<cell_piece> weapon_table_model::pieces_of(const QModelIndex& index) const {
     using look = cell_piece::look;
     const entry& one = entry_at(index.row());
@@ -94,8 +100,15 @@ std::vector<cell_piece> weapon_table_model::pieces_of(const QModelIndex& index) 
         return {cell_piece(QString::fromStdString(one.get_weapon().get_name()))};
     case column::slots:
         return {cell_piece(one.get_weapon().get_decoration_slots() > 0 ? QString(one.get_weapon().get_decoration_slots(), u'○') : u"−"_s)};
-    case column::attack:
-        return {cell_piece(QString::number(now.get_attack()), tone(now.get_attack(), plain.get_attack()))};
+    case column::attack: {
+        std::vector<cell_piece> out;
+        // the header names the highest stage
+        if (data_structures::is_bowgun(one.get_weapon().get_class()) && one.get_stage() != data_structures::bowgun_state::highest_stage) {
+            out.emplace_back(u"(Mod %1)"_s.arg(one.get_stage() + 1), look::muted);
+        }
+        out.emplace_back(QString::number(now.get_attack()), tone(now.get_attack(), plain.get_attack()));
+        return out;
+    }
     case column::attribute: {
         std::vector<cell_piece> out;
         for (const auto& [value, before] : std::views::zip(now.get_attributes(), plain.get_attributes())) {
@@ -231,5 +244,9 @@ QVariant weapon_table_model::headerData(const int section, const Qt::Orientation
         return {};
     }
     constexpr std::array names = {"Weapon", "Slots", "Attack", "Element", "Affinity", "Defence", "Sharpness", "Shots", "Reload", "Recoil"};
+    // the bowgun columns are the ones with the reload
+    if (column_at(section) == column::attack && section_of(column::reload)) {
+        return u"Attack (Mod %1)"_s.arg(data_structures::bowgun_state::highest_stage + 1);
+    }
     return QString(names.at(static_cast<std::size_t>(std::to_underlying(column_at(section)))));
 }

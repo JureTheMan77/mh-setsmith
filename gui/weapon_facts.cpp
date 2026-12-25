@@ -76,7 +76,7 @@ namespace {
         }
     }
 
-    QWidget* attack_row(const user_data::weapon_in_set& weapon, const game_icons& icons, QWidget* parent) {
+    QWidget* attack_row(const user_data::weapon_in_set& weapon, const std::optional<int> stage, const game_icons& icons, QWidget* parent) {
         const user_data::weapon_values& plain = weapon.get_plain();
         const user_data::weapon_values& now = weapon.get_with_skills();
         QWidget* row = new_row(parent, 18);
@@ -86,6 +86,9 @@ namespace {
         set_tone(number, now.get_attack(), plain.get_attack());
         if (const int more = now.get_attack() - plain.get_attack(); more != 0) {
             attack.muted_value("weapon_attack_change", u"(%1)"_s.arg(signed_number(more)));
+        }
+        if (stage) {
+            attack.muted_value("weapon_mod", u"(Mod %1)"_s.arg(*stage + 1));
         }
         for (const auto& [value, before] : std::views::zip(now.get_attributes(), plain.get_attributes())) {
             const part one(row);
@@ -162,10 +165,10 @@ void weapon_facts::clear() {
     cells.clear();
 }
 
-void weapon_facts::show(const user_data::weapon_in_set& weapon) {
+void weapon_facts::show(const user_data::weapon_in_set& weapon, const std::optional<int> stage) {
     clear();
     const user_data::weapon_values& now = weapon.get_with_skills();
-    add_row("Attack", attack_row(weapon, *icons, parent));
+    add_row("Attack", attack_row(weapon, stage, *icons, parent));
     if (now.get_sharpness()) {
         auto* bar = new sharpness_bar(parent);
         bar->setObjectName("weapon_sharpness");

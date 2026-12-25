@@ -133,7 +133,10 @@ void cost_section::refresh() {
     facts->addWidget(needs_area(cost.get_materials(), game, icons, material_writer(owned), fresh), 1, 1);
     out.append("Materials " + needs_text(cost.get_materials()));
 
-    const QString upgrade = u"%1  defence %2 → %3"_s.arg(money_text(cost.get_upgrade_price())).arg(cost.get_defence_before()).arg(cost.get_defence_after());
+    // from the defence the card shows
+    const int beside_pieces = set.get_defence_from_skills() + game->defence_beside_armor(weapon_id);
+    const QString upgrade = u"%1  defence %2 → %3"_s.arg(money_text(cost.get_upgrade_price())).arg(cost.get_defence_before() + beside_pieces)
+                                .arg(cost.get_defence_after() + beside_pieces);
     facts->addWidget(plain("Upgrade", fresh, true), 2, 0);
     facts->addWidget(plain(upgrade, fresh), 2, 1);
     facts->addWidget(needs_area(cost.get_upgrade_materials(), game, icons, material_writer(owned), fresh), 3, 1);

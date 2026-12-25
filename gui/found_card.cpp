@@ -108,6 +108,9 @@ void found_card::build_header() {
 
 QWidget* found_card::build_body() {
     built = new set_body(content, game, icons, exclusions, owned, nullptr, this);
+    if (weapon_kept) {
+        built->keep_weapon();
+    }
     connect(built->get_cost(), &cost_section::computed, this, [this] { defence->setText(QString::number(built->get_defence())); });
     return built;
 }

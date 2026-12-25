@@ -77,6 +77,8 @@ public:
     [[nodiscard]] cost_section* get_cost() const {
         return cost;
     }
+    // turns Change of the weapon off
+    void keep_weapon();
     // of the pieces, the skills and the weapon chosen now, as the game adds them
     [[nodiscard]] int get_defence() const;
     [[nodiscard]] QString cost_text() const;

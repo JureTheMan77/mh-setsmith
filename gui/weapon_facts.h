@@ -6,6 +6,7 @@
 #define SETSMITH_WEAPON_FACTS_H
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <QString>
@@ -33,7 +34,8 @@ public:
     weapon_facts(std::shared_ptr<const game_icons> icons, QGridLayout* grid, int first_row, QWidget* parent);
 
     // a value better than without the skills is green, a worse one red
-    void show(const user_data::weapon_in_set& weapon);
+    // stage is of a bowgun, counted from 0
+    void show(const user_data::weapon_in_set& weapon, std::optional<int> stage = std::nullopt);
     // no weapon, no rows
     void clear();
 };

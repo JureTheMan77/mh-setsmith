@@ -669,7 +669,7 @@ void main_window::show_live_results() {
     show_progress(done, count);
     const std::vector<data_structures::armor_set> best = live->snapshot();
     if (session.take_live(best)) {
-        results->show_sets(session.get_shown_sets(), {}, {}, shown_game, shown_icons, *session.get_shown_conditions());
+        results->show_sets(session.get_shown_sets(), {}, {}, shown_game, shown_icons, *session.get_shown_conditions(), true);
     }
 }
 
@@ -680,6 +680,8 @@ void main_window::search_finished(const std::shared_ptr<const search_logic::sear
     stop_button->hide();
     if (result == nullptr) {
         run_notice->show_notice(notice_kind::error, searcher.error());
+        // the sets found before the error stay, no longer live
+        results->show_sets(session.get_shown_sets(), {}, {}, shown_game, shown_icons, *session.get_shown_conditions());
         results->set_state_text("");
         tell_not_saved();
     }

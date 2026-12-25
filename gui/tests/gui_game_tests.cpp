@@ -191,7 +191,7 @@ private Q_SLOTS:
         QVERIFY2(text.contains("decorations " + money(3 * 375)), qPrintable(text));
         QVERIFY2(text.contains(money(222220 + 3 * 375 + 281350)), qPrintable(text));
         QVERIFY2(text.contains(money(347715)), qPrintable(text));
-        QVERIFY2(text.contains("515 → 575"), qPrintable(text));
+        QVERIFY2(text.contains("defence 516 → 576"), qPrintable(text));
         QVERIFY2(QRegularExpression("HvyFatalisCrmShl \\d+/\\d+").match(text).hasMatch(), qPrintable(text));
     }
 
@@ -544,6 +544,42 @@ private Q_SLOTS:
         QCOMPARE(fact(card, "defence"), QString::number(armor + 6));
     }
 
+    // the upgrade starts from the defence the card shows, with the skill, the hunter and the weapon
+    void upgrade_starts_from_the_shown_defence() {
+        const user_data::condition_group tree("", std::nullopt, true, {{"Attack Up (Medium)"}}, {});
+        const user_data::search_conditions conditions(tree, true, true, 1, "", data_structures::exclusions(), 1000, 100);
+        user_data::extra_progress progress;
+        const user_data::extra_result found = user_data::find_combinations(conditions, *reference()->game, {{"Defense +20"}}, progress);
+        QCOMPARE(found.get_found().size(), size_t{1});
+        exclusion_list exclusions;
+        extra_skills_page page;
+        page.resize(1000, 700);
+        page.show();
+        page.show_running("Attack Up (Medium)");
+        page.set_cards(card_context(reference()->game, reference()->icons, conditions, &exclusions, nullptr, nullptr));
+        page.set_branch_names(found.get_branch_names());
+        page.show_found(found.get_found());
+        QTreeWidgetItem* row = child<QTreeWidget>(page, "extra_list")->topLevelItem(0);
+        row->setExpanded(true);
+        const QWidget* panel = child<QTreeWidget>(page, "extra_list")->itemWidget(row->child(0), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 60000);
+        found_card* card = panel->findChild<found_card*>();
+        if (!card->is_open()) {
+            card->toggle();
+        }
+        card->findChild<QToolButton*>("weapon_toggle")->click();
+        settle();
+        QVERIFY2(!fact(*card, "defence_line")->contains("skill 0") && fact(*card, "defence_line")->contains("skill +"), qPrintable(*fact(*card, "defence_line")));
+        for (const char* weapon : {"Valkyrie Blade", "Knockout Dragonsword"}) {
+            choose_weapon(*card, weapon);
+            const int shown = fact(*card, "defence")->toInt();
+            const QRegularExpressionMatch upgrade = QRegularExpression("defence (\\d+) → (\\d+)").match(card->cost_text());
+            QVERIFY2(upgrade.hasMatch(), qPrintable(card->cost_text()));
+            QCOMPARE(upgrade.captured(1).toInt(), shown);
+            QVERIFY(upgrade.captured(2).toInt() > shown);
+        }
+    }
+
     // the list, the buttons and the cards of Extra Skills count the weapon of the search alike
     void extra_defence_counts_the_weapon() {
         const auto conditions_with = [](const std::string& weapon) {
@@ -669,7 +705,7 @@ private Q_SLOTS:
         QVERIFY(child<QPushButton>(*dialog, "choose_weapon")->isEnabled() && child<QPushButton>(*dialog, "choose_weapon")->isDefault());
         QVERIFY(dialog->findChild<QPushButton*>("no_weapon") == nullptr);
         // a skill no weapon cares about leaves the line out
-        QVERIFY(made_dialog(true, {"Guts"}, "")->findChild<QLabel*>("weapon_skills") == nullptr);
+        QVERIFY(child<QLabel>(*made_dialog(true, {"Guts"}, ""), "weapon_skills")->isHidden());
     }
 
     // no column is cut, and the window is as wide as they need or as the screen lets it be
@@ -742,7 +778,7 @@ private Q_SLOTS:
         auto* shots = child<QTreeView>(*gunner, "weapon_list");
         shots->sortByColumn(section_of(*gunner, "Shots"), Qt::AscendingOrder);
         show_weapon_class(*gunner, "Light Bowgun");
-        QCOMPARE(shots->header()->sortIndicatorSection(), section_of(*gunner, "Attack"));
+        QCOMPARE(shots->header()->sortIndicatorSection(), section_of(*gunner, "Attack (Mod 5)"));
         QCOMPARE(shots->header()->sortIndicatorOrder(), Qt::DescendingOrder);
     }
 
@@ -772,7 +808,8 @@ private Q_SLOTS:
         QCOMPARE(model->index(0, 0).data().toString(), QString("Knockout Dragonsword"));
         only_owned->setChecked(false);
         auto* attributes = child<QComboBox>(*dialog, "weapon_attributes");
-        QCOMPARE(attributes->count(), 9);
+        // any and seven, no Long Sword has sleep
+        QCOMPARE(attributes->count(), 8);
         attributes->setCurrentIndex(attributes->findText("Poison"));
         // the filter stays for the next class, both attributes of a weapon count
         show_weapon_class(*dialog, "Dual Blades");
@@ -781,6 +818,164 @@ private Q_SLOTS:
         QVERIFY(!weapon_row(*dialog, "Twin Nails", Qt::DisplayRole).isValid());
         QVERIFY(!choose->isEnabled());
         QVERIFY(!child<QCheckBox>(*made_dialog(true, {}, ""), "owned_only")->isEnabled());
+    }
+
+    static QString chosen_name(const weapon_dialog& dialog) {
+        const QModelIndexList rows = child<QTreeView>(dialog, "weapon_list")->selectionModel()->selectedRows();
+        return rows.isEmpty() ? QString() : rows.front().data().toString();
+    }
+
+    // a filter chooses no weapon by itself, and brings the chosen one back into view
+    void weapon_dialog_filter_keeps_the_choice() {
+        const user_data::owned_list owned({}, {}, {}, {user_data::owned_weapon(false, "Iron Katana", std::nullopt)});
+        const auto fresh = [&owned] { return made_dialog(true, {}, "Knockout Dragonsword", owned); };
+        const auto nothing_chosen = [](const weapon_dialog& dialog) {
+            return chosen_name(dialog).isEmpty() && !child<QTreeView>(dialog, "weapon_list")->currentIndex().isValid() && !child<QPushButton>(dialog, "choose_weapon")->isEnabled();
+        };
+        const auto chosen_in_view = [](const weapon_dialog& dialog, const QString& name) {
+            const auto* list = child<QTreeView>(dialog, "weapon_list");
+            const QModelIndex row = weapon_row(dialog, name, Qt::DisplayRole);
+            return chosen_name(dialog) == name && list->viewport()->rect().contains(list->visualRect(row).center()) && child<QPushButton>(dialog, "choose_weapon")->isEnabled();
+        };
+        std::unique_ptr<weapon_dialog> dialog = fresh();
+        auto* name = child<QLineEdit>(*dialog, "find_weapon");
+        name->setText("Ukanlos");
+        QVERIFY(rows_of(*dialog)->rowCount() > 0);
+        QVERIFY(nothing_chosen(*dialog));
+        name->setText("e");
+        QVERIFY(nothing_chosen(*dialog));
+        name->setText("o");
+        QVERIFY(chosen_in_view(*dialog, "Knockout Dragonsword"));
+
+        dialog = fresh();
+        auto* attributes = child<QComboBox>(*dialog, "weapon_attributes");
+        attributes->setCurrentIndex(attributes->findText("Fire"));
+        QVERIFY(nothing_chosen(*dialog));
+        attributes->setCurrentIndex(0);
+        QVERIFY(chosen_in_view(*dialog, "Knockout Dragonsword"));
+
+        dialog = fresh();
+        auto* only_owned = child<QCheckBox>(*dialog, "owned_only");
+        only_owned->setChecked(true);
+        QCOMPARE(rows_of(*dialog)->rowCount(), 1);
+        QVERIFY(nothing_chosen(*dialog));
+        only_owned->setChecked(false);
+        QVERIFY(chosen_in_view(*dialog, "Knockout Dragonsword"));
+
+        // the last choice of the player counts, not the weapon of the card
+        auto* list = child<QTreeView>(*dialog, "weapon_list");
+        list->setCurrentIndex(weapon_row(*dialog, "Iron Katana", Qt::DisplayRole));
+        child<QLineEdit>(*dialog, "find_weapon")->setText("Dragonsword");
+        QVERIFY(nothing_chosen(*dialog));
+        child<QLineEdit>(*dialog, "find_weapon")->clear();
+        QVERIFY(chosen_in_view(*dialog, "Iron Katana"));
+        show_weapon_class(*dialog, "Hammer");
+        QVERIFY(nothing_chosen(*dialog));
+        show_weapon_class(*dialog, "Long Sword");
+        QVERIFY(chosen_in_view(*dialog, "Iron Katana"));
+    }
+
+    // Ctrl takes the selection away before the double click arrives
+    void weapon_dialog_control_never_takes_the_weapon_away() {
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Knockout Dragonsword");
+        std::vector<std::optional<int>> heard;
+        connect(dialog.get(), &weapon_dialog::chosen, this, [&heard](const std::optional<int> id) { heard.push_back(id); });
+        auto* list = child<QTreeView>(*dialog, "weapon_list");
+        const QModelIndex row = weapon_row(*dialog, "Knockout Dragonsword", Qt::DisplayRole);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::ControlModifier, list->visualRect(row).center());
+        QTest::mouseDClick(list->viewport(), Qt::LeftButton, Qt::ControlModifier, list->visualRect(row).center());
+        QVERIFY(!dialog->isVisible());
+        QCOMPARE(heard, (std::vector<std::optional<int>>{row.data(weapon_table_model::ID_ROLE).toInt()}));
+        dialog->show();
+        list->selectionModel()->clear();
+        Q_EMIT child<QDialogButtonBox>(*dialog, "weapon_buttons")->accepted();
+        QCOMPARE(heard.size(), std::size_t{1});
+    }
+
+    // the filter offers what the weapons of the class have
+    void weapon_dialog_offers_the_attributes_of_the_class() {
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(false, {}, "Hunter's Bow I");
+        const auto* attributes = child<QComboBox>(*dialog, "weapon_attributes");
+        QStringList offered;
+        for (int index = 0; index < attributes->count(); index++) {
+            offered.append(attributes->itemText(index));
+        }
+        QCOMPARE(offered.join(", "), QString("Any element, Fire, Water, Thunder, Ice, Dragon"));
+        // no Long Sword of the game has sleep, so the filter goes back to any
+        const std::unique_ptr<weapon_dialog> blades = made_dialog(true, {}, "Iron Gunlance");
+        const auto* kinds = child<QComboBox>(*blades, "weapon_attributes");
+        child<QComboBox>(*blades, "weapon_attributes")->setCurrentIndex(kinds->findText("Sleep"));
+        show_weapon_class(*blades, "Hammer");
+        QCOMPARE(kinds->currentText(), QString("Sleep"));
+        const int with_sleep = rows_of(*blades)->rowCount();
+        show_weapon_class(*blades, "Long Sword");
+        QCOMPARE(kinds->findText("Sleep"), -1);
+        QCOMPARE(kinds->currentText(), QString("Any element"));
+        QVERIFY(rows_of(*blades)->rowCount() > 100 && with_sleep < 100);
+    }
+
+    // bowguns are counted with their attachments, which the game does not show on a new one
+    void bowgun_attack_names_its_mod() {
+        const int id = reference()->game->get_weapons().find("Bone Shooter").value().get_id();
+        const user_data::cost_choices choices = user_data::cost_choices().with_bowgun_target(id, data_structures::bowgun_state(1, {}));
+        weapon_table_model model(reference()->game, reference()->icons, user_data::swap_weapons(reference()->game->get_weapons(), true, 0), {},
+                                 user_data::owned_list({}, {}, {}, {}), choices, nullptr);
+        model.show_class(data_structures::weapon_class::heavy_bowgun);
+        const int attack = model.section_of(weapon_table_model::column::attack).value();
+        QCOMPARE(model.headerData(attack, Qt::Horizontal, Qt::DisplayRole).toString(), QString("Attack (Mod 5)"));
+        const int target = model.row_of(id).value();
+        QVERIFY(model.index(target, attack).data().toString().startsWith("(Mod 2) "));
+        QVERIFY(!model.index(target == 0 ? 1 : 0, attack).data().toString().contains("Mod"));
+        model.show_class(data_structures::weapon_class::bow);
+        QCOMPARE(model.headerData(attack, Qt::Horizontal, Qt::DisplayRole).toString(), QString("Attack"));
+
+        exclusion_list exclusions;
+        owned_state owned;
+        found_card gun(*sketch_set(), reference()->game, reference()->icons, std::vector<std::string>{}, "Raven Heirloom", false, true, &exclusions, &owned);
+        open_weapon_section(gun);
+        QCOMPARE(fact(gun, "weapon_mod"), QString("(Mod 5)"));
+        auto* mod = gun.findChild<QComboBox*>("mod_target");
+        mod->setCurrentIndex(mod->findText("Mod 2"));
+        settle();
+        QCOMPARE(fact(gun, "weapon_mod"), QString("(Mod 2)"));
+        const std::unique_ptr<set_card> blade = sketch_card(*sketch_set(), &exclusions, &owned);
+        open_weapon_section(*blade);
+        QCOMPARE(fact(*blade, "weapon_mod"), std::nullopt);
+    }
+
+    // the cards of a running search are made anew, a weapon chosen on one would be lost
+    void live_cards_do_not_change_the_weapon() {
+        const reference_search* found = reference();
+        exclusion_list exclusions;
+        results_view view(&exclusions);
+        const auto change = [&view] {
+            set_card* card = view.findChildren<set_card*>().front();
+            card->toggle();
+            return child<QPushButton>(*card, "change_weapon");
+        };
+        view.show_sets(optional_sets(found->sets), {}, {}, found->game, found->icons, found->conditions, true);
+        QVERIFY(!change()->isEnabled());
+        view.show_sets(optional_sets(found->sets), {}, {}, found->game, found->icons, found->conditions);
+        QVERIFY(change()->isEnabled());
+    }
+
+    void weapon_changes_after_the_search() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.show();
+        window.start_search(user_data::search_conditions({"Attack Up (Large)"}, true, true, 3, "", data_structures::exclusions(), 1000, 1000000));
+        const auto* results = child<results_view>(window, "results");
+        QTRY_VERIFY_WITH_TIMEOUT(!results->findChildren<found_card*>().empty(), 30000);
+        QVERIFY(!child<QPushButton>(window, "stop_button")->isHidden());
+        found_card* live = results->findChildren<found_card*>().front();
+        live->toggle();
+        QVERIFY(!child<QPushButton>(*live, "change_weapon")->isEnabled());
+        child<QPushButton>(window, "stop_button")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "stop_button")->isHidden(), 30000);
+        found_card* final = results->findChildren<found_card*>().front();
+        final->toggle();
+        QVERIFY(child<QPushButton>(*final, "change_weapon")->isEnabled());
     }
 
     // the card, the table and the filter show the same icon for an attribute, a status the mark of the game
@@ -819,14 +1014,15 @@ private Q_SLOTS:
             }
             return out.join(' ');
         };
-        // what only changes blades is not named
-        QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("With Reloading Speed +1, NormalS/RapidBow Up, Capacity Up"));
+        // only what changes the shown class is named
+        QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("With NormalS/RapidBow Up, Capacity Up"));
         QCOMPARE(names(), QString("Weapon Slots Attack Element Affinity Defence Shots"));
         QCOMPARE(cell(*dialog, "Hunter's Bow I", "Shots"), QString("Rapid 1 (+10%) · Rapid 1 (+10%) · Rapid 2 (+10%) · Scatter 2"));
         QVERIFY(child<QComboBox>(*dialog, "weapon_attributes")->isVisible());
         child<QComboBox>(*dialog, "weapon_attributes")->setCurrentIndex(1);
         show_weapon_class(*dialog, "Heavy Bowgun");
-        QCOMPARE(names(), QString("Weapon Slots Attack Affinity Defence Reload Recoil"));
+        QCOMPARE(names(), QString("Weapon Slots Attack (Mod 5) Affinity Defence Reload Recoil"));
+        QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("With Reloading Speed +1"));
         QVERIFY(!child<QComboBox>(*dialog, "weapon_attributes")->isVisible());
         // the element chosen for bows hides no bowgun
         QVERIFY(rows_of(*dialog)->rowCount() > 50);

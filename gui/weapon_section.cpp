@@ -66,7 +66,7 @@ weapon_section::weapon_section(cost_section* cost, std::shared_ptr<const user_da
     chosen->setObjectName("weapon_chosen");
     chosen->setTextFormat(Qt::PlainText);
     top->addWidget(chosen);
-    auto* change = new QPushButton("Change…", this);
+    change = new QPushButton("Change…", this);
     change->setObjectName("change_weapon");
     change->setAccessibleName("Change weapon");
     connect(change, &QPushButton::clicked, this, &weapon_section::open_dialog);
@@ -121,6 +121,11 @@ void weapon_section::open_dialog() {
         }
     });
     dialog->open();
+}
+
+void weapon_section::keep_weapon() {
+    change->setEnabled(false);
+    change->setToolTip("After the search");
 }
 
 void weapon_section::setVisible(const bool visible) {

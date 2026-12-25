@@ -12,7 +12,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QScreen>
+#include <QSignalBlocker>
 #include <QStyle>
 #include <QTreeView>
 #include <QVBoxLayout>
@@ -32,11 +34,11 @@ namespace {
     using data_structures::weapon_class;
     using user_data::weapon_attribute;
 
-    // the names of the skills that change a weapon of these classes
-    QStringList names_of(const std::vector<data_structures::skill_threshold>& thresholds, const std::set<weapon_class>& kinds) {
+    // the names of the skills that change a weapon of this class
+    QStringList names_of(const std::vector<data_structures::skill_threshold>& thresholds, const weapon_class kind) {
         QStringList out;
         for (const data_structures::skill_threshold& threshold : thresholds) {
-            if (std::ranges::any_of(kinds, [&](const weapon_class kind) { return user_data::changes_weapon(threshold.get_threshold_id(), kind); })) {
+            if (user_data::changes_weapon(threshold.get_threshold_id(), kind)) {
                 out.append(QString::fromStdString(threshold.get_name()));
             }
         }
@@ -47,7 +49,7 @@ namespace {
 weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,
                              const std::vector<data_structures::weapon>& weapons, const std::vector<data_structures::skill_threshold>& thresholds,
                              const user_data::owned_list& owned, const user_data::cost_choices& choices, const std::optional<int> current, const bool offer_none, QWidget* parent)
-    : QDialog(parent), current(current) {
+    : QDialog(parent), icons(card_parts::or_none(icons)), thresholds(thresholds), picked(current) {
     setWindowTitle("Choose Weapon");
     setAttribute(Qt::WA_DeleteOnClose);
     std::set<int> ids;
@@ -62,13 +64,11 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     }
 
     auto* layout = new QVBoxLayout(this);
-    if (const QStringList names = names_of(thresholds, kinds); !names.isEmpty()) {
-        auto* skills = new QLabel("With " + names.join(", "), this);
-        skills->setObjectName("weapon_skills");
-        skills->setTextFormat(Qt::PlainText);
-        skills->setWordWrap(true);
-        layout->addWidget(skills);
-    }
+    skills = new QLabel(this);
+    skills->setObjectName("weapon_skills");
+    skills->setTextFormat(Qt::PlainText);
+    skills->setWordWrap(true);
+    layout->addWidget(skills);
 
     auto* filters = new QHBoxLayout();
     auto* name = new QLineEdit(this);
@@ -81,9 +81,8 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     classes->setObjectName("weapon_class");
     classes->setAccessibleName("Class");
     classes->setIconSize(QSize(card_parts::PIECE_ICON, card_parts::PIECE_ICON));
-    const std::shared_ptr<const game_icons> drawn = card_parts::or_none(icons);
     for (const weapon_class kind : kinds) {
-        classes->addItem(QIcon(drawn->weapon(kind, rarity_color(1), card_parts::PIECE_ICON, devicePixelRatioF())), QString::fromStdString(user_data::class_name(kind)),
+        classes->addItem(QIcon(this->icons->weapon(kind, rarity_color(1), card_parts::PIECE_ICON, devicePixelRatioF())), QString::fromStdString(user_data::class_name(kind)),
                          std::to_underlying(kind));
         if (std::ranges::any_of(weapons, [&](const data_structures::weapon& weapon) { return weapon.get_id() == current && weapon.get_class() == kind; })) {
             classes->setCurrentIndex(classes->count() - 1);
@@ -93,11 +92,6 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     attributes = new QComboBox(this);
     attributes->setObjectName("weapon_attributes");
     attributes->setAccessibleName("Element");
-    attributes->addItem("Any element", -1);
-    for (const weapon_attribute kind : {weapon_attribute::fire, weapon_attribute::water, weapon_attribute::thunder, weapon_attribute::ice, weapon_attribute::dragon,
-                                        weapon_attribute::poison, weapon_attribute::paralysis, weapon_attribute::sleep}) {
-        attributes->addItem(attribute_icon(kind, *drawn), QString::fromStdString(user_data::attribute_name(kind)), std::to_underlying(kind));
-    }
     filters->addWidget(attributes);
     auto* only_owned = new QCheckBox("Owned only", this);
     only_owned->setObjectName("owned_only");
@@ -134,17 +128,23 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     }
     layout->addWidget(buttons);
 
-    connect(name, &QLineEdit::textChanged, filter, &weapon_filter::set_name);
-    connect(only_owned, &QCheckBox::toggled, filter, &weapon_filter::set_only_owned);
+    connect(name, &QLineEdit::textChanged, this, [this](const QString& text) { change_rows([&] { filter->set_name(text); }); });
+    connect(only_owned, &QCheckBox::toggled, this, [this](const bool only) { change_rows([&] { filter->set_only_owned(only); }); });
     connect(attributes, &QComboBox::currentIndexChanged, this, &weapon_dialog::show_attribute);
     connect(classes, &QComboBox::currentIndexChanged, this, &weapon_dialog::show_class);
-    const auto update_choose = [this] { choose->setEnabled(selected().has_value()); };
-    connect(list->selectionModel(), &QItemSelectionModel::selectionChanged, this, update_choose);
-    // rows that go take their selection with them without a word
-    connect(filter, &QAbstractItemModel::rowsRemoved, this, update_choose);
-    connect(filter, &QAbstractItemModel::modelReset, this, update_choose);
-    connect(list, &QTreeView::doubleClicked, this, [this] { take(selected()); });
-    connect(buttons, &QDialogButtonBox::accepted, this, [this] { take(selected()); });
+    connect(list->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
+        if (!rows_change) {
+            picked = selected();
+            choose->setEnabled(picked.has_value());
+        }
+    });
+    // the row under the mouse, with Ctrl it is no longer selected
+    connect(list, &QTreeView::doubleClicked, this, [this](const QModelIndex& index) { take(index.data(weapon_table_model::ID_ROLE).toInt()); });
+    connect(buttons, &QDialogButtonBox::accepted, this, [this] {
+        if (const std::optional<int> id = selected()) {
+            take(id);
+        }
+    });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 
     resize(fontMetrics().averageCharWidth() * 78, fontMetrics().height() * 34);
@@ -158,12 +158,17 @@ void weapon_dialog::show_class() {
     const std::optional<weapon_table_model::column> sorted =
         first ? std::nullopt : std::optional(table->column_at(std::clamp(filter->sortColumn(), 0, table->columnCount({}) - 1)));
     const Qt::SortOrder order = filter->sortOrder();
-    table->show_class(kind);
-    // the same column as before, by the attack when this class does not have it
-    const std::optional<int> section = sorted ? table->section_of(*sorted) : std::nullopt;
-    list->sortByColumn(section.value_or(*table->section_of(weapon_table_model::column::attack)), section ? order : Qt::DescendingOrder);
-    attributes->setVisible(!data_structures::is_bowgun(kind));
-    show_attribute();
+    const QStringList names = names_of(thresholds, kind);
+    skills->setText("With " + names.join(", "));
+    skills->setVisible(!names.isEmpty());
+    change_rows([&] {
+        table->show_class(kind);
+        // the same column as before, by the attack when this class does not have it
+        const std::optional<int> section = sorted ? table->section_of(*sorted) : std::nullopt;
+        list->sortByColumn(section.value_or(*table->section_of(weapon_table_model::column::attack)), section ? order : Qt::DescendingOrder);
+        fill_attributes(kind);
+        show_attribute();
+    });
     int wanted = 0;
     for (int column = 0; column < table->columnCount({}); column++) {
         list->resizeColumnToContents(column);
@@ -175,10 +180,38 @@ void weapon_dialog::show_class() {
     const QMargins edges = layout()->contentsMargins();
     wanted += edges.left() + edges.right() + 2 * list->frameWidth() + style()->pixelMetric(QStyle::PM_ScrollBarExtent) + fontMetrics().averageCharWidth();
     resize(std::max(width(), std::min(wanted, screen()->availableGeometry().width() * 9 / 10)), height());
-    if (const std::optional<int> row = current ? table->row_of(*current) : std::nullopt) {
-        if (const QModelIndex index = filter->mapFromSource(table->index(*row, 0)); index.isValid()) {
+}
+
+void weapon_dialog::fill_attributes(const weapon_class kind) {
+    attributes->setVisible(!data_structures::is_bowgun(kind));
+    if (data_structures::is_bowgun(kind)) {
+        // the choice stays for the next class
+        return;
+    }
+    const QVariant before = attributes->currentData();
+    const QSignalBlocker quiet(attributes);
+    attributes->clear();
+    attributes->addItem("Any element", -1);
+    for (const weapon_attribute one : {weapon_attribute::fire, weapon_attribute::water, weapon_attribute::thunder, weapon_attribute::ice, weapon_attribute::dragon,
+                                       weapon_attribute::poison, weapon_attribute::paralysis, weapon_attribute::sleep}) {
+        if (table->has_attribute(one)) {
+            attributes->addItem(attribute_icon(one, *icons), QString::fromStdString(user_data::attribute_name(one)), std::to_underlying(one));
+        }
+    }
+    attributes->setCurrentIndex(std::max(0, attributes->findData(before)));
+}
+
+void weapon_dialog::change_rows(const std::function<void()>& change) {
+    {
+        const QScopedValueRollback quiet(rows_change, true);
+        change();
+        const std::optional<int> row = picked ? table->row_of(*picked) : std::nullopt;
+        if (const QModelIndex index = row ? filter->mapFromSource(table->index(*row, 0)) : QModelIndex(); index.isValid()) {
             list->setCurrentIndex(index);
             list->scrollTo(index, QAbstractItemView::PositionAtCenter);
+        } else {
+            // the view selects a neighbour of a row that goes
+            list->selectionModel()->clear();
         }
     }
     choose->setEnabled(selected().has_value());
@@ -188,7 +221,7 @@ void weapon_dialog::show_attribute() {
     const int kind = attributes->currentData().toInt();
     // bowguns have none, their filter is hidden
     const bool bowgun = data_structures::is_bowgun(static_cast<weapon_class>(classes->currentData().toInt()));
-    filter->set_attribute(kind < 0 || bowgun ? std::nullopt : std::optional(static_cast<weapon_attribute>(kind)));
+    change_rows([&] { filter->set_attribute(kind < 0 || bowgun ? std::nullopt : std::optional(static_cast<weapon_attribute>(kind))); });
 }
 
 std::optional<int> weapon_dialog::selected() const {

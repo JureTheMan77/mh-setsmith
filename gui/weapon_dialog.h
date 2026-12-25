@@ -5,6 +5,7 @@
 #ifndef SETSMITH_WEAPON_DIALOG_H
 #define SETSMITH_WEAPON_DIALOG_H
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "user_data/owned_list.h"
 
 class QComboBox;
+class QLabel;
 class QPushButton;
 class QTreeView;
 class weapon_filter;
@@ -34,11 +36,20 @@ private:
     QComboBox* classes = nullptr;
     QComboBox* attributes = nullptr;
     QPushButton* choose = nullptr;
-    // the weapon of the card, chosen again whenever its class is shown
-    std::optional<int> current;
+    QLabel* skills = nullptr;
+    std::shared_ptr<const game_icons> icons;
+    std::vector<data_structures::skill_threshold> thresholds;
+    // the last choice of the player, at first the weapon of the card, chosen again whenever it is shown
+    std::optional<int> picked;
+    // the rows change, what gets selected meanwhile is no choice of the player
+    bool rows_change = false;
 
     void show_class();
+    // the elements and statuses the weapons of the class have
+    void fill_attributes(data_structures::weapon_class kind);
     void show_attribute();
+    // changes the rows and selects the last choice when it is still there, nothing when not
+    void change_rows(const std::function<void()>& change);
     [[nodiscard]] std::optional<int> selected() const;
     // tells the choice and closes
     void take(std::optional<int> weapon_id);

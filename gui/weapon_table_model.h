@@ -19,6 +19,7 @@
 #include "data_structures/weapon.h"
 #include "game_icons.h"
 #include "search_session/loaded_game.h"
+#include "search_session/weapon_attribute.h"
 #include "search_session/weapon_in_set.h"
 #include "user_data/cost_choices.h"
 #include "user_data/owned_list.h"
@@ -69,10 +70,12 @@ public:
     private:
         data_structures::weapon weapon;
         user_data::weapon_in_set values;
+        int stage; // of a bowgun, 0 for the rest
         bool owned;
 
     public:
-        entry(data_structures::weapon weapon, user_data::weapon_in_set values, const bool owned) : weapon(std::move(weapon)), values(std::move(values)), owned(owned) {
+        entry(data_structures::weapon weapon, user_data::weapon_in_set values, const int stage, const bool owned)
+            : weapon(std::move(weapon)), values(std::move(values)), stage(stage), owned(owned) {
         }
 
         [[nodiscard]] const data_structures::weapon& get_weapon() const {
@@ -81,6 +84,10 @@ public:
 
         [[nodiscard]] const user_data::weapon_in_set& get_values() const {
             return values;
+        }
+
+        [[nodiscard]] int get_stage() const {
+            return stage;
         }
 
         [[nodiscard]] bool is_owned() const {
@@ -118,6 +125,7 @@ public:
     [[nodiscard]] std::optional<int> section_of(column wanted) const;
     [[nodiscard]] std::optional<int> row_of(int weapon_id) const;
 
+    [[nodiscard]] bool has_attribute(user_data::weapon_attribute kind) const;
     // what the cell shows, empty for the sharpness, which is a picture
     [[nodiscard]] std::vector<cell_piece> pieces_of(const QModelIndex& index) const;
     // by the value of the column alone

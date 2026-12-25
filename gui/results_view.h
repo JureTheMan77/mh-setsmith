@@ -42,6 +42,8 @@ private:
     std::shared_ptr<const game_icons> card_icons;
     std::optional<user_data::search_conditions> conditions;
     std::vector<set_card*> cards;
+    // the next sets of a running search replace the cards
+    bool live = false;
     exclusion_list* exclusions;
     owned_state* owned;
     goal_state* goals;
@@ -63,10 +65,11 @@ private:
 
 public:
     explicit results_view(exclusion_list* exclusions, owned_state* owned = nullptr, goal_state* goals = nullptr, QWidget* parent = nullptr);
-    // one entry per set, nothing where the saved set cannot be built; saved is empty for a new search and as long as sets for an opened one
+    // one entry per set, nothing where the saved set cannot be built; saved is empty for a new search and as long as sets for an opened one;
+    // the cards of a running search are live
     void show_sets(const std::vector<std::optional<data_structures::armor_set>>& sets, const std::vector<user_data::saved_set>& saved,
                    const std::vector<user_data::missing_name>& missing, std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> shown_icons,
-                   const user_data::search_conditions& conditions);
+                   const user_data::search_conditions& conditions, bool live = false);
     // the names a search used that the game data does not have, an empty list hides the notice
     void show_missing(const std::vector<user_data::missing_name>& missing);
     // the sets of a finished search, the view keeps the result

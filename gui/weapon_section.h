@@ -22,6 +22,7 @@
 class QHBoxLayout;
 class QLabel;
 class QScrollArea;
+class QPushButton;
 class QVBoxLayout;
 class cost_section;
 class game_icons;
@@ -43,6 +44,7 @@ private:
     // nothing means the hunter has nothing and have cannot be written
     owned_state* owned;
     QLabel* chosen = nullptr;
+    QPushButton* change = nullptr;
     QHBoxLayout* body = nullptr;
     QScrollArea* scroll = nullptr;
     weapon_tree_view* tree = nullptr;
@@ -71,6 +73,8 @@ public:
     weapon_section(cost_section* cost, std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons, bool blademaster, int set_slots, const std::optional<QString>& no_weapon,
                    const std::vector<data_structures::skill_threshold>& thresholds, owned_state* owned, QWidget* parent = nullptr);
     void setVisible(bool visible) override;
+    // turns Change off, the window over a card goes with the card
+    void keep_weapon();
     // the section in lines, for the tests
     [[nodiscard]] const QString& text() const {
         return lines;

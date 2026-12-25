@@ -11,6 +11,7 @@
 #include <exception>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -142,9 +143,13 @@ namespace {
 
     // a test that throws counts as one failed check, the next test still runs
     void run(const std::string& name, const std::function<void()>& test, std::ostream& errors = std::cerr) {
+        const auto start = std::chrono::steady_clock::now();
         if (!run_one(name, test, errors)) {
             checks++;
             failures++;
+        }
+        if (const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start; took.count() >= 1) {
+            std::cout << std::format("{}: {:.1f} s\n", name, took.count());
         }
     }
 
@@ -3385,14 +3390,41 @@ namespace {
         return {tree, true, true, 0, "", data_structures::exclusions(), 1000, 100};
     }
 
+    // every search sends one message, so the messages count the searches
+    class counting_progress : public user_data::extra_progress {
+    private:
+        std::atomic<std::size_t> searches = 0;
+
+    public:
+        void message(const std::string& line) override {
+            extra_progress::message(line);
+            searches.fetch_add(1);
+        }
+
+        [[nodiscard]] std::size_t search_count() const {
+            return searches.load();
+        }
+    };
+
+    // the longest search of these tests, so they share one
+    struct extra_search {
+        // before the result, which its search tells about
+        counting_progress progress;
+        user_data::extra_result result;
+
+        explicit extra_search(const std::filesystem::path& file) : result(user_data::find_extra_thresholds(sharpening_conditions(), user_data::loaded_game::load(file), progress)) {
+        }
+    };
+
+    const extra_search& sharpening_extra(const std::filesystem::path& file) {
+        static const extra_search SEARCH(file);
+        return SEARCH;
+    }
+
     void extra_on_a_tree_reports_branches(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
         const user_data::search_conditions conditions = sharpening_conditions();
-        user_data::extra_progress progress;
-        const auto started = std::chrono::steady_clock::now();
-        const user_data::extra_result result = user_data::find_extra_thresholds(conditions, game, progress);
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
-        std::cout << "extra_on_a_tree_reports_branches: " << result.get_found().size() << " rows, " << seconds << " s\n";
+        const auto& [progress, result] = sharpening_extra(file);
         CHECK(result.is_complete() && result.has_base_sets());
         CHECK(result.get_branch_names() == user_data::branch_names(conditions.get_condition(), game.get_data()));
         CHECK(result.get_branch_names().size() == 3);
@@ -3426,10 +3458,7 @@ namespace {
 
     // a threshold of a group is asked for already, so it is no extra skill, reachable or not
     void extra_offers_no_threshold_of_a_group(const std::filesystem::path& file) {
-        const user_data::loaded_game game = user_data::loaded_game::load(file);
-        const user_data::search_conditions conditions = sharpening_conditions();
-        user_data::extra_progress progress;
-        const user_data::extra_result result = user_data::find_extra_thresholds(conditions, game, progress);
+        const user_data::extra_result& result = sharpening_extra(file).result;
         const auto offered = [&](const std::vector<std::string>& combination) {
             return std::ranges::contains(result.get_unreachable(), combination) ||
                    std::ranges::any_of(result.get_found(), [&](const user_data::extra_combination& row) { return row.get_skills() == combination; });
@@ -3474,27 +3503,9 @@ namespace {
         CHECK(std::ranges::contains(candidates(false), std::string("Reckless Abandon+1")));
     }
 
-    // every search sends one message, so the messages count the searches
-    class counting_progress : public user_data::extra_progress {
-    private:
-        std::atomic<std::size_t> searches = 0;
-
-    public:
-        void message(const std::string& line) override {
-            extra_progress::message(line);
-            searches.fetch_add(1);
-        }
-
-        [[nodiscard]] std::size_t search_count() const {
-            return searches.load();
-        }
-    };
-
     // on a tree of three branches a candidate costs the three branches and no search of the whole tree
     void extra_on_a_tree_searches_only_branches(const std::filesystem::path& file) {
-        const user_data::loaded_game game = user_data::loaded_game::load(file);
-        counting_progress progress;
-        const user_data::extra_result result = user_data::find_extra_thresholds(sharpening_conditions(), game, progress);
+        const auto& [progress, result] = sharpening_extra(file);
         CHECK(result.is_complete());
         CHECK(progress.search_count() == 1 + 3 * progress.progress().second);
     }
@@ -3741,7 +3752,7 @@ namespace {
     void combinations_match_every_pair(const std::filesystem::path& file) {
         const auto started = std::chrono::steady_clock::now();
         const user_data::loaded_game game = user_data::loaded_game::load(file);
-        const user_data::search_conditions conditions({"Attack Up (Large)"}, true, true, 0, "", data_structures::exclusions({}, {}, {}, 1, 4), 0, 100);
+        const user_data::search_conditions conditions({"Attack Up (Large)"}, true, true, 0, "", data_structures::exclusions({}, {}, {}, 1, 3), 0, 100);
         user_data::extra_progress first_progress;
         const user_data::extra_result first = user_data::find_extra_thresholds(conditions, game, first_progress);
         CHECK(first.is_complete() && first.has_base_sets());

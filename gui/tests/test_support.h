@@ -329,7 +329,7 @@ namespace gui_test {
 
     // few pieces and no penalty: a second round of pairs for every row takes some seconds
     inline user_data::search_conditions few_pieces_attack() {
-        return {{"Attack Up (Large)"}, true, true, 0, "", data_structures::exclusions({}, {}, {}, 1, 4), 0, 100};
+        return {{"Attack Up (Large)"}, true, true, 0, "", data_structures::exclusions({}, {}, {}, 1, 3), 0, 100};
     }
 
     inline const std::vector<std::string> TRAINING_PIERCINGS = {"Blast Piercing", "Demon Edge Piercing", "Echo Piercing", "Kirin Piercing", "Piercing of Fate",

@@ -225,9 +225,13 @@ set_tests_properties(setsmith_gui_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=o
 add_executable(setsmith_gui_game_tests tests/gui_game_tests.cpp tests/test_support.h)
 target_compile_options(setsmith_gui_game_tests PRIVATE -Wall -Wextra)
 target_link_libraries(setsmith_gui_game_tests PRIVATE setsmith_window mhfu_test_support Qt6::Test)
-add_test(NAME setsmith_gui_game_tests COMMAND setsmith_gui_game_tests)
-set_tests_properties(setsmith_gui_game_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SETSMITH_DB=${GAME_DATA_FOR_TESTS}" FIXTURES_REQUIRED game_data
-                     SKIP_RETURN_CODE 77)
+# by far the longest test, so ctest -j runs its parts side by side
+set(GUI_GAME_TEST_PARTS 4)
+foreach (part RANGE 1 ${GUI_GAME_TEST_PARTS})
+    add_test(NAME setsmith_gui_game_tests_${part} COMMAND setsmith_gui_game_tests --part ${part}/${GUI_GAME_TEST_PARTS})
+    set_tests_properties(setsmith_gui_game_tests_${part} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SETSMITH_DB=${GAME_DATA_FOR_TESTS}"
+                         FIXTURES_REQUIRED game_data SKIP_RETURN_CODE 77)
+endforeach ()
 
 if (WIN32)
     # the code page of setsmith

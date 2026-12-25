@@ -7928,6 +7928,29 @@ private Q_SLOTS:
 // ctest reads this exit code as a skipped test
 constexpr int SKIPPED = 77;
 
+// the tests of one of several processes: --part 2/4 leaves every fourth test from the second on, empty when the part is none
+QStringList tests_of_part(const QMetaObject& tests, const QString& part) {
+    static const QRegularExpression FORM("^([1-9][0-9]?)/([1-9][0-9]?)$");
+    const QRegularExpressionMatch match = FORM.match(part);
+    const int number = match.captured(1).toInt();
+    const int parts = match.captured(2).toInt();
+    if (!match.hasMatch() || number > parts) {
+        return {};
+    }
+    static const QStringList NOT_TESTS = {"initTestCase", "cleanupTestCase", "init", "cleanup"};
+    QStringList names;
+    int index = 0;
+    for (int method = tests.methodOffset(); method < tests.methodCount(); method++) {
+        const QMetaMethod slot = tests.method(method);
+        const QString name = slot.name();
+        if (slot.methodType() == QMetaMethod::Slot && slot.access() == QMetaMethod::Private && slot.parameterCount() == 0 && !NOT_TESTS.contains(name)
+            && !name.endsWith("_data") && index++ % parts == number - 1) {
+            names.append(name);
+        }
+    }
+    return names;
+}
+
 // the game data ctest builds from the ISO and the ISO itself, without them every test here is skipped
 int main(int argc, char** argv) {
     if (!QFileInfo::exists(qEnvironmentVariable("SETSMITH_DB")) || !QFileInfo::exists(qEnvironmentVariable("SETSMITH_ISO"))) {
@@ -7938,8 +7961,18 @@ int main(int argc, char** argv) {
     app.setAttribute(Qt::AA_Use96Dpi, true);
     gui_game_tests tests;
     QTEST_SET_MAIN_SOURCE_PATH
+    QStringList arguments = QApplication::arguments();
+    if (const qsizetype at = arguments.indexOf("--part"); at >= 0) {
+        const QStringList names = tests_of_part(gui_game_tests::staticMetaObject, arguments.value(at + 1));
+        if (names.isEmpty()) {
+            std::cerr << "--part is a number of all, as 2/4\n";
+            return 2;
+        }
+        arguments.remove(at, 2);
+        arguments.append(names);
+    }
     // qExec returns the number of failed tests, 77 of them must not read as skipped
-    const int failed = QTest::qExec(&tests, argc, argv);
+    const int failed = QTest::qExec(&tests, arguments);
     return failed == SKIPPED ? SKIPPED + 1 : failed;
 }
 

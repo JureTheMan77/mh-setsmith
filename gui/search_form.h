@@ -61,6 +61,8 @@ private:
     QSpinBox* min_rarity = nullptr;
     QSpinBox* max_rarity = nullptr;
     QCheckBox* only_reachable = nullptr;
+    // it was ticked when the progress was forgotten, Undo of Reset ticks it again
+    bool reach_wanted = false;
     QSpinBox* max_solutions = nullptr;
     exclusion_list* exclusions = nullptr;
     // the names of the game data, a name outside them is missing

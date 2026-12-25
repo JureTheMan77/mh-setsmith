@@ -25,7 +25,8 @@
 -- The structure version the searcher requires, common/schema_version.h holds the same number.
 -- Version 3 added WEAPON.CLASS and QUESTS, version 4 ICONS and DECORATIONS.COLOR, version 5 ARMOR_GAME_INDEXES,
 -- ITEM.ICON, ITEM.COLOR, the item icons in ICONS, SAVE_KEYS and SAVE_CIPHER, version 6 DECORATIONS.PRICE,
--- version 7 WEAPON.DEFENCE, AFFINITY and ATTACK_FACTOR, WEAPON_ATTRIBUTES, WEAPON_SHARPNESS, WEAPON_BOWGUNS and WEAPON_SHOTS.
+-- version 7 WEAPON.DEFENCE, AFFINITY and ATTACK_FACTOR, WEAPON_ATTRIBUTES, WEAPON_SHARPNESS, WEAPON_BOWGUNS and WEAPON_SHOTS,
+-- version 8 KEY_MATERIAL and RULE of the three tables of materials.
 PRAGMA user_version = 8;
 
 

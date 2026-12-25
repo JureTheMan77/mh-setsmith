@@ -303,10 +303,15 @@ search_logic::hunter_sex search_form::sex() const {
 
 void search_form::set_reach_known(const bool is_known) {
     if (!is_known) {
+        reach_wanted = reach_wanted || only_reachable->isChecked();
         only_reachable->setChecked(false);
     }
+    else if (reach_wanted) {
+        reach_wanted = false;
+        only_reachable->setChecked(true);
+    }
     only_reachable->setEnabled(is_known);
-    only_reachable->setToolTip(is_known ? QString() : "Read a save in Owned first");
+    only_reachable->setToolTip(is_known ? QString() : "Read the save in Owned");
 }
 
 user_data::search_conditions search_form::as_filled(const user_data::search_conditions& wanted) const {
@@ -358,6 +363,7 @@ std::vector<user_data::missing_name> search_form::set_conditions(const user_data
     max_rarity->setValue(excluded.get_max_rarity());
     select_penalties(filled.get_max_negative_thresholds());
     max_solutions->setValue(static_cast<int>(filled.get_max_solutions()));
+    reach_wanted = false;
     only_reachable->setChecked(filled.is_only_reachable());
     // only a whole new tree sizes the diagram, while choosing the list stays under the pointer
     fit_diagram();

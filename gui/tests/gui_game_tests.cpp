@@ -6152,7 +6152,7 @@ private Q_SLOTS:
         auto* box = child<QCheckBox>(*form, "only_reachable");
         QCOMPARE(box->text(), QString("Only gear the hunter can get"));
         QVERIFY(!box->isEnabled() && !box->isChecked());
-        QCOMPARE(box->toolTip(), QString("Read a save in Owned first"));
+        QCOMPARE(box->toolTip(), QString("Read the save in Owned"));
         auto* owned = child<owned_page>(window, "owned_page");
         owned->choose_save(save);
         child<QComboBox>(*owned, "hunter")->setCurrentIndex(1);
@@ -6163,6 +6163,11 @@ private Q_SLOTS:
         QVERIFY(form->conditions().is_only_reachable());
         child<QPushButton>(*owned, "owned_reset")->click();
         QVERIFY(!box->isEnabled() && !box->isChecked() && !form->conditions().is_only_reachable());
+        child<QPushButton>(*child<notice_bar>(*owned, "owned_notice"), "notice_action")->click();
+        QVERIFY(box->isEnabled() && box->isChecked() && form->conditions().is_only_reachable());
+        // a search filled in between has its own choice
+        child<QPushButton>(*owned, "owned_reset")->click();
+        (void) form->set_conditions(attack_search());
         child<QPushButton>(*child<notice_bar>(*owned, "owned_notice"), "notice_action")->click();
         QVERIFY(box->isEnabled() && !box->isChecked());
     }
@@ -6260,10 +6265,13 @@ private Q_SLOTS:
         main_window window(files, settings);
         window.show();
         click_open(window, 0);
-        QCOMPARE(notice_sentence(window, "run_notice"), QString("Only gear the hunter can get is off, no save has been read."));
+        QCOMPARE(notice_sentence(window, "run_notice"), QString("Only gear the hunter can get is off, read the save in Owned."));
         const auto* form = child<search_form>(window, "search_form");
         QCOMPARE(form->conditions().wanted_thresholds(), std::vector<std::string>({"Attack Up (Large)"}));
         QVERIFY(!form->conditions().is_only_reachable());
+        // the next start shows the form as the player last saw it
+        const auto current = user_data::current_search::open(files.get_user_data()).load_current();
+        QVERIFY(current.has_value() && !current->is_only_reachable());
     }
 
     // a label that shows this thing in a window of its own, with the tips of the reference game data
@@ -6473,6 +6481,15 @@ private Q_SLOTS:
         QVERIFY(!tip_over(*label).isEmpty());
         QWheelEvent wheel(QPointF(2, 2), label->mapToGlobal(QPointF(2, 2)), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QApplication::sendEvent(label, &wheel);
+        QVERIFY(shown_tip() == nullptr);
+    }
+
+    // a search that finds better sets draws the cards again under the mouse
+    void tip_goes_with_what_it_tells_of() {
+        const std::unique_ptr<QWidget> window = tip_window(piece_ref("Chrome Metal Boots"), nullptr);
+        auto* label = child<QLabel>(*window, "here");
+        QVERIFY(!tip_over(*label).isEmpty());
+        delete label;
         QVERIFY(shown_tip() == nullptr);
     }
 

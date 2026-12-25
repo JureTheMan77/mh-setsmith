@@ -893,7 +893,7 @@ void main_window::open_saved(const int id) {
         forget_extra_of_other(effective(saved->get_conditions()));
         run_notice->clear();
         if (saved->get_conditions().is_only_reachable() && !form->conditions().is_only_reachable()) {
-            run_notice->show_notice(notice_kind::warning, notices::notice_text("Only gear the hunter can get is off, no save has been read.", ""));
+            run_notice->show_notice(notice_kind::warning, notices::notice_text("Only gear the hunter can get is off, read the save in Owned.", ""));
         }
         session.show_opened(saved->get_conditions(), resolved.get_sets());
         results->show_sets(session.get_shown_sets(), saved->get_sets(), missing, shown_game, shown_icons, saved->get_conditions());
@@ -904,8 +904,8 @@ void main_window::open_saved(const int id) {
         result_summary->setText(u"%1 sets · saved %2"_s.arg(session.get_shown_sets().size()).arg(local_time(saved->get_saved_at())));
         show_whole_name(save_name, QString::fromStdString(saved->get_name()));
         save_name->setCursorPosition(0);
-        // the opened search becomes the current one
-        save_current(highest_thresholds(saved->get_conditions(), game->get_data()));
+        // the opened search becomes the current one, with the filter as the form shows it
+        save_current(highest_thresholds(saved->get_conditions(), game->get_data()).with_only_reachable(form->conditions().is_only_reachable()));
         save_name->show();
         save_button->show();
         save_reason->clear();

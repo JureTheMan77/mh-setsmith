@@ -206,9 +206,9 @@ public:
     void start_search(const user_data::search_conditions& conditions);
     // the thresholds that can be added to these conditions, in the Extra skills tab
     void start_extra(const user_data::search_conditions& conditions);
-    // a later round of the Extra skills list, the form stays as it is
     // the conditions the searchers get: with everything the hunter cannot get left out when the search asks for that
     [[nodiscard]] user_data::search_conditions effective(const user_data::search_conditions& conditions) const;
+    // a later round of the Extra skills list, the form stays as it is
     void start_next_round(std::vector<std::vector<std::string>> candidates);
     // the form, the sets and the current search become the saved search, the history starts again
     void open_saved(int id);

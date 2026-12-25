@@ -368,7 +368,6 @@ private Q_SLOTS:
         }
     }
 
-    // the window built in the light palette, then switched to dark and back, as a desktop does when its theme changes
     // the Limits box before and after a save told what the hunter can get
     void reach_pictures() {
         const QString pictures = qEnvironmentVariable("SETSMITH_PICTURES");
@@ -454,6 +453,7 @@ private Q_SLOTS:
         }
     }
 
+    // the window built in the light palette, then switched to dark and back, as a desktop does when its theme changes
     void palette_switch_pictures() {
         const reference_search* found = reference();
         const QString pictures = qEnvironmentVariable("SETSMITH_PICTURES");

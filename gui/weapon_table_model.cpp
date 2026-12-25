@@ -43,6 +43,10 @@ namespace {
         return values.get_shots().empty() ? -1 : values.get_shots().back().get_kind();
     }
 
+    bool is_number(const column kind) {
+        return kind == column::attack || kind == column::damage || kind == column::affinity || kind == column::defence;
+    }
+
     QString colour_name(const int colour) {
         constexpr std::array names = {"Red", "Orange", "Yellow", "Green", "Blue", "White", "Purple"};
         return colour < 0 ? QString() : QString(names.at(static_cast<std::size_t>(colour)));
@@ -59,9 +63,9 @@ weapon_table_model::weapon_table_model(std::shared_ptr<const user_data::loaded_g
 void weapon_table_model::show_class(const data_structures::weapon_class kind) {
     beginResetModel();
     if (data_structures::is_bowgun(kind)) {
-        columns = {column::name, column::slots, column::attack, column::affinity, column::defence, column::reload, column::recoil};
+        columns = {column::name, column::slots, column::attack, column::damage, column::affinity, column::defence, column::reload, column::recoil};
     } else {
-        columns = {column::name, column::slots, column::attack, column::attribute, column::affinity, column::defence,
+        columns = {column::name, column::slots, column::attack, column::damage, column::attribute, column::affinity, column::defence,
                    kind == data_structures::weapon_class::bow ? column::shots : column::sharpness};
     }
     entries.clear();
@@ -110,6 +114,8 @@ std::vector<cell_piece> weapon_table_model::pieces_of(const QModelIndex& index) 
         out.emplace_back(QString::number(now.get_attack()), tone(now.get_attack(), plain.get_attack()));
         return out;
     }
+    case column::damage:
+        return {cell_piece(QString::number(now.get_damage()), tone(now.get_damage(), plain.get_damage()))};
     case column::attribute: {
         std::vector<cell_piece> out;
         for (const auto& [value, before] : std::views::zip(now.get_attributes(), plain.get_attributes())) {
@@ -160,6 +166,8 @@ std::strong_ordering weapon_table_model::compare(const int section, const int le
         return left.get_weapon().get_decoration_slots() <=> right.get_weapon().get_decoration_slots();
     case column::attack:
         return of_left.get_attack() <=> of_right.get_attack();
+    case column::damage:
+        return of_left.get_damage() <=> of_right.get_damage();
     case column::attribute:
         return strongest(of_left) <=> strongest(of_right);
     case column::affinity:
@@ -192,7 +200,6 @@ QVariant weapon_table_model::data(const QModelIndex& index, const int role) cons
     }
     const entry& one = entry_at(index.row());
     const column kind = column_at(index.column());
-    const bool number = kind == column::attack || kind == column::affinity || kind == column::defence;
     switch (role) {
     case ID_ROLE:
         return one.get_weapon().get_id();
@@ -214,7 +221,7 @@ QVariant weapon_table_model::data(const QModelIndex& index, const int role) cons
         }
         return {};
     case Qt::TextAlignmentRole:
-        return QVariant::fromValue(Qt::Alignment(number ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter));
+        return QVariant::fromValue(Qt::Alignment(is_number(kind) ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter));
     case Qt::AccessibleTextRole:
         if (kind == column::sharpness) {
             return colour_name(one.get_values().top_colour());
@@ -239,14 +246,17 @@ QVariant weapon_table_model::headerData(const int section, const Qt::Orientation
         return {};
     }
     if (role == Qt::TextAlignmentRole) {
-        const column kind = column_at(section);
-        const bool number = kind == column::attack || kind == column::affinity || kind == column::defence;
-        return QVariant::fromValue(Qt::Alignment(number ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter));
+        return QVariant::fromValue(Qt::Alignment(is_number(column_at(section)) ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter));
+    }
+    if (role == Qt::ToolTipRole && column_at(section) == column::damage) {
+        return section_of(column::reload)  ? u"100 shots of Normal S Lv2 from the critical distance, no resistances"_s
+               : section_of(column::shots) ? u"100 shots at the best charge from the critical distance, no resistances"_s
+                                           : u"100 hits with an average attack, no resistances"_s;
     }
     if (role != Qt::DisplayRole) {
         return {};
     }
-    constexpr std::array names = {"Weapon", "Slots", "Attack", "Element", "Affinity", "Defence", "Sharpness", "Shots", "Reload", "Recoil"};
+    constexpr std::array names = {"Weapon", "Slots", "Attack", "Damage", "Element", "Affinity", "Defence", "Sharpness", "Shots", "Reload", "Recoil"};
     // the bowgun columns are the ones with the reload
     if (column_at(section) == column::attack && section_of(column::reload)) {
         return u"Attack (Mod %1)"_s.arg(data_structures::bowgun_state::highest_stage + 1);

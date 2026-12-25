@@ -61,7 +61,7 @@ class weapon_table_model : public QAbstractTableModel {
     Q_OBJECT
 
 public:
-    enum class column { name, slots, attack, attribute, affinity, defence, sharpness, shots, reload, recoil };
+    enum class column { name, slots, attack, damage, attribute, affinity, defence, sharpness, shots, reload, recoil };
 
     // the weapon id, in every column
     static constexpr int ID_ROLE = Qt::UserRole;

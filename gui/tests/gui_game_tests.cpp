@@ -821,6 +821,37 @@ private Q_SLOTS:
         QCOMPARE(shots->header()->sortIndicatorOrder(), Qt::DescendingOrder);
     }
 
+    void weapon_dialog_shows_the_damage() {
+        const auto tip_of = [](const weapon_dialog& dialog) { return rows_of(dialog)->headerData(section_of(dialog, "Damage"), Qt::Horizontal, Qt::ToolTipRole).toString(); };
+        const std::unique_ptr<weapon_dialog> plain = made_dialog(true, {}, "Teostra del Sol");
+        QCOMPARE(cell(*plain, "Teostra del Sol", "Damage"), QString("27883"));
+        QCOMPARE(tip_of(*plain), QString("100 hits with an average attack, no resistances"));
+        const std::unique_ptr<weapon_dialog> sharp = made_dialog(true, {"Sharpness +1"}, "Teostra del Sol");
+        QCOMPARE(cell(*sharp, "Teostra del Sol", "Damage"), QString("29900"));
+        const QAbstractItemModel* model = rows_of(*sharp);
+        const int section = section_of(*sharp, "Damage");
+        QCOMPARE(Qt::Alignment(model->headerData(section, Qt::Horizontal, Qt::TextAlignmentRole).toInt()), Qt::AlignRight | Qt::AlignVCenter);
+        QCOMPARE(Qt::Alignment(model->index(0, section).data(Qt::TextAlignmentRole).toInt()), Qt::AlignRight | Qt::AlignVCenter);
+        child<QTreeView>(*sharp, "weapon_list")->sortByColumn(section, Qt::DescendingOrder);
+        for (int row = 1; row < model->rowCount(); row++) {
+            QVERIFY(model->index(row - 1, section).data().toInt() >= model->index(row, section).data().toInt());
+        }
+        QVERIFY(model->index(0, section).data().toInt() > model->index(model->rowCount() - 1, section).data().toInt());
+
+        weapon_table_model table(reference()->game, reference()->icons, {reference()->game->get_weapons().find("Teostra del Sol").value()}, {29},
+                                 user_data::owned_list({}, {}, {}, {}), {}, nullptr);
+        table.show_class(reference()->game->get_weapons().find("Teostra del Sol").value().get_class());
+        const std::vector<cell_piece> pieces = table.pieces_of(table.index(0, table.section_of(weapon_table_model::column::damage).value()));
+        QCOMPARE(pieces.size(), std::size_t{1});
+        QCOMPARE(pieces.front().get_look(), cell_piece::look::good);
+
+        const std::unique_ptr<weapon_dialog> gunner = made_dialog(false, {}, "Dragonhead Harp III");
+        QCOMPARE(cell(*gunner, "Dragonhead Harp III", "Damage"), QString("13710"));
+        QCOMPARE(tip_of(*gunner), QString("100 shots at the best charge from the critical distance, no resistances"));
+        show_weapon_class(*gunner, "Light Bowgun");
+        QCOMPARE(tip_of(*gunner), QString("100 shots of Normal S Lv2 from the critical distance, no resistances"));
+    }
+
     void weapon_dialog_filters() {
         const user_data::owned_list owned({}, {}, {}, {user_data::owned_weapon(false, "Knockout Dragonsword", std::nullopt)});
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Knockout Dragonsword", owned);
@@ -1060,12 +1091,12 @@ private Q_SLOTS:
         };
         // only what changes the shown class is named
         QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("With NormalS/RapidBow Up, Capacity Up"));
-        QCOMPARE(names(), QString("Weapon Slots Attack Element Affinity Defence Shots"));
+        QCOMPARE(names(), QString("Weapon Slots Attack Damage Element Affinity Defence Shots"));
         QCOMPARE(cell(*dialog, "Hunter's Bow I", "Shots"), QString("Rapid 1 (+10%) · Rapid 1 (+10%) · Rapid 2 (+10%) · Scatter 2"));
         QVERIFY(child<QComboBox>(*dialog, "weapon_attributes")->isVisible());
         child<QComboBox>(*dialog, "weapon_attributes")->setCurrentIndex(1);
         show_weapon_class(*dialog, "Heavy Bowgun");
-        QCOMPARE(names(), QString("Weapon Slots Attack (Mod 5) Affinity Defence Reload Recoil"));
+        QCOMPARE(names(), QString("Weapon Slots Attack (Mod 5) Damage Affinity Defence Reload Recoil"));
         QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("With Reloading Speed +1, NormalS/RapidBow Up"));
         QVERIFY(!child<QComboBox>(*dialog, "weapon_attributes")->isVisible());
         // the element chosen for bows hides no bowgun

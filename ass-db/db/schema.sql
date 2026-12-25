@@ -27,7 +27,7 @@
 -- ITEM.ICON, ITEM.COLOR, the item icons in ICONS, SAVE_KEYS and SAVE_CIPHER, version 6 DECORATIONS.PRICE,
 -- version 7 WEAPON.DEFENCE, AFFINITY and ATTACK_FACTOR, WEAPON_ATTRIBUTES, WEAPON_SHARPNESS, WEAPON_BOWGUNS and WEAPON_SHOTS,
 -- version 8 KEY_MATERIAL and RULE of the three tables of materials.
-PRAGMA user_version = 9;
+PRAGMA user_version = 10;
 
 
 -- Armor piece types.

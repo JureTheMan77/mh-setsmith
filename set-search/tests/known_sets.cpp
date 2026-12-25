@@ -867,6 +867,13 @@ namespace {
             }
             check(rejected, "Rusted Great Sword can be forged");
         }
+        // the fourth and fifth weapon a record of the game upgrades into
+        for (const auto& [from, to] : {std::pair("Executioner", "Sword of the Diablos"), {"Kut-Ku Jaw", "Venom Monster"}, {"War Mace", "Bone Axe"}, {"Long Tusk", "Blade Stinger"},
+                                       {"Red Saber", "Flame Syphos"}}) {
+            const std::vector<std::vector<int>> chains = tree.chains_to(tree.find(to)->get_id());
+            check(chains.front().size() > 1 && std::ranges::any_of(chains, [&](const std::vector<int>& chain) { return chain.at(chain.size() - 2) == tree.find(from)->get_id(); }),
+                  std::string(from) + " does not upgrade into " + to);
+        }
         for (const data_structures::weapon& one : tree.get_weapons()) {
             const std::vector<std::vector<int>> chains = tree.chains_to(one.get_id());
             check(!chains.empty(), one.get_name() + " has no chain");

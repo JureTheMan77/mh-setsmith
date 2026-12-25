@@ -426,7 +426,8 @@ namespace {
                 const std::vector<std::uint16_t> record = words(binary, base + index * upgrade_record, 14);
                 const std::optional<game::recipe> materials = material_pairs(record, 0, out.item_names.size());
                 std::vector<int> children;
-                for (size_t position = 8; position <= 10; position++) {
+                // up to six weapons follow the four materials
+                for (size_t position = 8; position < 14; position++) {
                     const std::uint16_t child = record.at(position);
                     if (child > 0 && child <= count) {
                         children.push_back(child);

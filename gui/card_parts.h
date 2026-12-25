@@ -50,8 +50,8 @@ namespace card_parts {
 
     [[nodiscard]] QLabel* icon_label(const QIcon& icon, const QString& tip, QWidget* parent);
 
-    // stands behind the name of what the hunter cannot get yet, hidden at first
-    [[nodiscard]] QLabel* locked_label(const std::string& name, QWidget* parent);
+    // the lock in the corner of the icon of what the hunter cannot get yet, hidden at first
+    [[nodiscard]] QLabel* lock_on(QLabel* icon, const std::string& name);
 
     [[nodiscard]] QString decos_text(int count);
 

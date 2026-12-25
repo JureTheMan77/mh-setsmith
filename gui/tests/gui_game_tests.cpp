@@ -1762,7 +1762,7 @@ private Q_SLOTS:
         QVERIFY(card->cost_text() != before);
     }
 
-    // what the smithy does not offer yet is told in words, by the progress of the hunter
+    // a lock lies on the icon of what the smithy does not offer yet, by the progress of the hunter
     void locked_gear_is_marked() {
         QTemporaryDir directory;
         const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
@@ -1776,36 +1776,35 @@ private Q_SLOTS:
         QVERIFY(set.has_value());
         const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
         card->show();
-        const auto* badge = card->findChild<QLabel*>("locked_badge");
-        QVERIFY(badge != nullptr && badge->isHidden());
-        // no progress known, nothing is told
-        user_data::owned_records::open(file).replace_owned(source, hunter({}, std::nullopt));
-        owned.set_file(file);
-        QVERIFY(badge->isHidden());
-        user_data::owned_records::open(file).replace_owned(source, hunter({}, user_data::hunter_progress({"Iron Ore"}, 4)));
-        QVERIFY(owned.reload());
-        QVERIFY(!badge->isHidden());
-        QCOMPARE(badge->toolTip(), QString("Fatalis Hide Z\nFatalis Claw Z\nFatalis Spine Z\nFatalis Feet Z\nFierce Jewel"));
-        card->toggle();
-        const auto marked = [&card] {
+        const auto locked = [&card] {
             std::map<QString, int> out;
-            for (const QLabel* mark : card->findChildren<QLabel*>("locked_mark")) {
-                if (!mark->isHidden()) {
-                    out[mark->text() + mark->property("gear").toString()]++;
+            for (const QLabel* lock : card->findChildren<QLabel*>("lock_mark")) {
+                if (!lock->isHidden()) {
+                    out[lock->property("gear").toString()]++;
                 }
             }
             return out;
         };
+        QVERIFY(locked().empty());
+        // no progress known, nothing is told
+        user_data::owned_records::open(file).replace_owned(source, hunter({}, std::nullopt));
+        owned.set_file(file);
+        QVERIFY(locked().empty());
+        user_data::owned_records::open(file).replace_owned(source, hunter({}, user_data::hunter_progress({"Iron Ore"}, 4)));
+        QVERIFY(owned.reload());
+        // the closed card has the icons of the pieces
+        const std::map<QString, int> closed{{"Fatalis Hide Z", 1}, {"Fatalis Claw Z", 1}, {"Fatalis Spine Z", 1}, {"Fatalis Feet Z", 1}};
+        QCOMPARE(locked(), closed);
+        card->toggle();
         const int jewels = static_cast<int>(card->findChildren<QToolButton*>("leave_out_decoration").size());
         QVERIFY(jewels > 0);
-        QCOMPARE(marked()["(Locked)Fierce Jewel"], jewels);
-        QCOMPARE(marked()["(Locked)Fatalis Hide Z"], 1);
-        QCOMPARE(marked()["(Locked)Fatalis Head Z"], 0);
-        QCOMPARE(marked().size(), std::size_t{5});
+        QCOMPARE(locked(), (std::map<QString, int>{{"Fatalis Hide Z", 2}, {"Fatalis Claw Z", 2}, {"Fatalis Spine Z", 2}, {"Fatalis Feet Z", 2}, {"Fierce Jewel", jewels}}));
+        for (const QLabel* lock : card->findChildren<QLabel*>("lock_mark")) {
+            QVERIFY(lock->parentWidget()->rect().contains(lock->geometry()));
+        }
         // what the hunter has is not locked
         QVERIFY(owned.set_decoration("Fierce Jewel", 5));
-        QCOMPARE(marked()["(Locked)Fierce Jewel"], 0);
-        QCOMPARE(badge->toolTip(), QString("Fatalis Hide Z\nFatalis Claw Z\nFatalis Spine Z\nFatalis Feet Z"));
+        QCOMPARE(locked().count("Fierce Jewel"), std::size_t{0});
     }
 
     // the Have box of a card is the box of the Owned tab

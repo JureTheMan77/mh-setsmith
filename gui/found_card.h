@@ -42,7 +42,8 @@ private:
     // the skills in the header, hidden while the open card lists them below
     std::vector<QLabel*> skill_chips;
     QLabel* defence = nullptr;
-    QLabel* locked_badge = nullptr;
+    // on the icons of the pieces, in the order of the names
+    std::vector<QLabel*> locks;
     QLabel* left_out_badge = nullptr;
     set_body* built = nullptr;
     // made with the body, which holds the cost it saves
@@ -53,7 +54,7 @@ private:
 
     void build_header();
     void show_exclusions();
-    void show_locked();
+    void show_locks();
     // the open card as a goal, with its weapon and ways now
     [[nodiscard]] user_data::goal_content current_content() const;
     // Save set or Saved

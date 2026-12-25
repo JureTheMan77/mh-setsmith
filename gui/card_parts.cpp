@@ -1,6 +1,7 @@
 #include "card_parts.h"
 
 
+#include <functional>
 #include <utility>
 
 #include <QFont>
@@ -9,6 +10,7 @@
 #include <QLabel>
 #include <QPainter>
 
+#include "icons.h"
 #include "ratio_label.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -78,10 +80,15 @@ namespace card_parts {
         return pixmap_label([icon](const qreal ratio) { return icon.pixmap(QSize(20, 20), ratio); }, tip, 20, parent);
     }
 
-    QLabel* locked_label(const std::string& name, QWidget* parent) {
-        QLabel* label = muted_label("(Locked)", parent);
-        label->setObjectName("locked_mark");
+    QLabel* lock_on(QLabel* icon, const std::string& name) {
+        const bool little = icon->width() < PIECE_ICON;
+        QLabel* label = pixmap_label(std::bind_front(&lock_mark, little), QString(), 16, icon);
+        label->setObjectName("lock_mark");
         label->setProperty("gear", QString::fromStdString(name));
+        label->setFixedSize(little ? LITTLE_LOCK_WIDTH : LOCK_MARK_WIDTH, 16);
+        label->move(icon->width() - label->width(), icon->height() - label->height());
+        // the tooltip and the click stay with the icon
+        label->setAttribute(Qt::WA_TransparentForMouseEvents);
         label->hide();
         return label;
     }

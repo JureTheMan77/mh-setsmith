@@ -78,14 +78,13 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
         QLabel* icon = pixmap_label(std::bind_front(&game_icons::piece, this->icons, piece->get_type(), rarity_color(this->game->rarity_of(piece->get_id())), PIECE_ICON),
                                     u"Rarity %1"_s.arg(this->game->rarity_of(piece->get_id())), PIECE_ICON, this);
         show_gear(icon, user_data::gear_ref(user_data::gear_kind::piece, piece->get_id()));
+        locks.emplace_back(exclusion_kind::piece, piece->get_name(), lock_on(icon, piece->get_name()), icon, icon->toolTip());
         pieces->addWidget(icon, row, ICON, 1, icon_span());
         auto* name = new QHBoxLayout();
         name->setSpacing(6);
         QLabel* piece_name = text_label(QString::fromStdString(piece->get_name()), this);
         show_gear(piece_name, user_data::gear_ref(user_data::gear_kind::piece, piece->get_id()));
         name->addWidget(piece_name);
-        locked_marks.emplace_back(exclusion_kind::piece, piece->get_name(), locked_label(piece->get_name(), this));
-        name->addWidget(std::get<QLabel*>(locked_marks.back()));
         if (index == 1 && set.has_torso_inc()) {
             QLabel* factor = badge_label(u"×%1"_s.arg(set.get_torso_inc_factor()), "warn", this);
             factor->setObjectName("torso_inc_factor");
@@ -213,8 +212,8 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
         show_exclusions();
     }
     if (owned != nullptr) {
-        connect(owned, &owned_state::changed, this, &set_body::show_locked);
-        show_locked();
+        connect(owned, &owned_state::changed, this, &set_body::show_locks);
+        show_locks();
         connect(owned, &owned_state::changed, this, [this] {
             if (!isHidden()) {
                 cost->refresh();
@@ -259,11 +258,10 @@ QWidget* set_body::jewels_row(const std::vector<int>& jewels, QWidget* parent) {
         parts->setSpacing(2);
         QLabel* label = muted_label(count > 1 ? u"%1× %2"_s.arg(count).arg(QString::fromStdString(name)) : QString::fromStdString(name), jewel);
         const QColor colour = QColor::fromRgb(static_cast<QRgb>(game->decoration_colour_of(id).value_or(0xFFFFFF)));
-        parts->addWidget(pixmap_label(std::bind_front(&game_icons::decoration, icons, colour, JEWEL_ICON), QString(), JEWEL_ICON, jewel));
+        QLabel* icon = pixmap_label(std::bind_front(&game_icons::decoration, icons, colour, JEWEL_ICON), QString(), JEWEL_ICON, jewel);
+        locks.emplace_back(exclusion_kind::decoration, name, lock_on(icon, name), jewel, QString());
+        parts->addWidget(icon);
         parts->addWidget(label);
-        locked_marks.emplace_back(exclusion_kind::decoration, name, locked_label(name, jewel));
-        std::get<QLabel*>(locked_marks.back())->setContentsMargins(3, 0, 0, 0);
-        parts->addWidget(std::get<QLabel*>(locked_marks.back()));
         if (exclusions != nullptr) {
             parts->addWidget(leave_out_button(exclusion_kind::decoration, name, label, jewel));
         }
@@ -283,10 +281,12 @@ void set_body::show_exclusions() {
     }
 }
 
-void set_body::show_locked() {
+void set_body::show_locks() {
     const search_logic::hunter_sex sex = content.is_male() ? search_logic::hunter_sex::male : search_logic::hunter_sex::female;
-    for (const auto& [kind, name, mark] : locked_marks) {
-        mark->setVisible(owned->is_locked(game, kind, name, sex));
+    for (const auto& [kind, name, lock, tipped, tip] : locks) {
+        const bool locked = owned->is_locked(game, kind, name, sex);
+        lock->setVisible(locked);
+        tipped->setToolTip(!locked ? tip : tip.isEmpty() ? u"Locked"_s : tip + ", locked");
     }
 }
 

@@ -71,6 +71,8 @@ add_library(mhfu_app STATIC
         search_session/loaded_game.h
         search_session/material_entry.h
         search_session/name_group.h
+        search_session/out_of_reach.cpp
+        search_session/out_of_reach.h
         search_session/run_search.cpp
         search_session/run_search.h
         search_session/save_cipher_data.h

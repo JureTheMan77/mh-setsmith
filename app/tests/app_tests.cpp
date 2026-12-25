@@ -77,6 +77,7 @@
 #include "search_session/form_choices.h"
 #include "search_session/live_results.h"
 #include "search_session/loaded_game.h"
+#include "search_session/out_of_reach.h"
 #include "search_session/run_search.h"
 #include "search_session/search_session.h"
 #include "search_session/set_overview.h"
@@ -3986,6 +3987,63 @@ namespace {
         CHECK(save_game::owned_from(broken.at(0), game).get_progress().has_value());
     }
 
+    void recipe_shows_by_the_rule_of_the_game() {
+        using enum user_data::smithy_rule;
+        const std::vector<data_structures::material_amount> materials = {{1, "Hard Ticket", 1}, {2, "Dragonite Ore", 2}, {3, "Iron Ore", 3}};
+        const user_data::smithy_recipe by_keys(materials, {1, 2}, keys);
+        CHECK(!user_data::is_shown(by_keys, {}, {}, 0));
+        CHECK(!user_data::is_shown(by_keys, {1}, {}, 14));
+        CHECK(!user_data::is_shown(by_keys, {1, 3}, {}, 14));
+        CHECK(user_data::is_shown(by_keys, {1, 2}, {}, 0));
+        // enough of everything shows it without the keys, one short does not
+        CHECK(user_data::is_shown(by_keys, {}, {{1, 1}, {2, 2}, {3, 3}}, 0));
+        CHECK(!user_data::is_shown(by_keys, {}, {{1, 1}, {2, 2}, {3, 2}}, 0));
+        CHECK(!user_data::is_shown(by_keys, {}, {{1, 1}, {2, 2}}, 0));
+        CHECK(user_data::is_shown(user_data::smithy_recipe(materials, {}, always), {}, {}, 0));
+        // the last quest counts even against a full box
+        const user_data::smithy_recipe late(materials, {}, last_quest);
+        CHECK(!user_data::is_shown(late, {1, 2, 3}, {{1, 9}, {2, 9}, {3, 9}}, 13));
+        CHECK(user_data::is_shown(late, {}, {}, 14));
+    }
+
+    void owned_and_sold_gear_is_in_reach(const std::filesystem::path& database) {
+        using search_logic::hunter_sex;
+        const user_data::loaded_game game = user_data::loaded_game::load(database);
+        struct hunter {
+            std::vector<user_data::owned_material> materials{};
+            std::vector<user_data::owned_decoration> decorations{};
+            std::vector<user_data::owned_armor> armor{};
+            std::vector<std::string> obtained{};
+            int level = 0;
+        };
+        const auto out_of = [&](const hunter& one, const hunter_sex sex = hunter_sex::male) {
+            return user_data::find_out_of_reach(game, user_data::owned_list(one.materials, one.decorations, one.armor, {}, 0, sex, user_data::hunter_progress(one.obtained, one.level)), sex);
+        };
+        const auto lacks_piece = [](const user_data::out_of_reach& out, const std::string& name) { return std::ranges::contains(out.get_pieces(), name); };
+        const auto lacks_jewel = [](const user_data::out_of_reach& out, const std::string& name) { return std::ranges::contains(out.get_decorations(), name); };
+
+        const user_data::out_of_reach fresh = out_of({});
+        CHECK(lacks_piece(fresh, "Velociprey Helm S") && lacks_piece(fresh, "Silver Metal Boots") && lacks_piece(fresh, "Pink Metal Boots") && lacks_jewel(fresh, "Attack Jewel"));
+        // always shown and always sold
+        CHECK(!lacks_piece(fresh, "Chain Helm") && !lacks_piece(fresh, "Leather Helm"));
+        // one key material had once, or typed on the owned page
+        CHECK(!lacks_piece(out_of({.obtained = {"Velociprey Scle+"}}), "Velociprey Helm S"));
+        CHECK(!lacks_piece(out_of({.materials = {{"Velociprey Scle+", 1}}}), "Velociprey Helm S"));
+        CHECK(lacks_piece(out_of({.materials = {{"Carbalite Ore", 9}}}), "Velociprey Helm S"));
+        CHECK(!lacks_jewel(out_of({.obtained = {"Suiko Jewel"}}), "Attack Jewel"));
+        // the piece itself, of its type only
+        CHECK(!lacks_piece(out_of({.armor = {{1, "Velociprey Helm S", 0}}}), "Velociprey Helm S"));
+        CHECK(lacks_piece(out_of({.armor = {{2, "Velociprey Helm S", 0}}}), "Velociprey Helm S"));
+        CHECK(!lacks_jewel(out_of({.decorations = {{"Attack Jewel", 1, 0}}}), "Attack Jewel"));
+        CHECK(!lacks_jewel(out_of({.decorations = {{"Attack Jewel", 0, 1}}}), "Attack Jewel"));
+        // the Felyne sells it from the second stage on, some pieces to women only
+        CHECK(lacks_piece(out_of({.level = 3}), "Silver Metal Boots") && !lacks_piece(out_of({.level = 4}), "Silver Metal Boots"));
+        CHECK(lacks_piece(out_of({.level = 14}), "Pink Metal Boots") && !lacks_piece(out_of({.level = 4}, hunter_sex::female), "Pink Metal Boots"));
+        CHECK(std::ranges::is_sorted(fresh.get_pieces()) && std::ranges::is_sorted(fresh.get_decorations()));
+
+        CHECK(throws([&] { (void) user_data::find_out_of_reach(game, user_data::owned_list({}, {}, {}, {}), hunter_sex::male); }));
+    }
+
     void owned_from_rejects_unknown_piece(const std::filesystem::path& database) {
         const user_data::loaded_game game = user_data::loaded_game::load(database);
         fake_unlocked save;
@@ -4180,6 +4238,7 @@ int game_part() {
         RUN(combinations_match_every_pair, database);
         RUN(owned_from_rejects_unknown_piece, database);
         RUN(progress_comes_from_the_save, database);
+        RUN(owned_and_sold_gear_is_in_reach, database);
         RUN(made_up_save_round_trips, database);
     }
 
@@ -4233,6 +4292,7 @@ int main(const int argc, char** argv) {
     RUN(version_7_file_upgrades_to_8);
     RUN(file_of_version_8_has_no_progress);
     RUN(progress_is_kept_with_the_owned_list);
+    RUN(recipe_shows_by_the_rule_of_the_game);
     RUN(felyne_stage_follows_the_level);
     RUN(goal_round_trip_keeps_everything);
     RUN(goals_are_newest_first);

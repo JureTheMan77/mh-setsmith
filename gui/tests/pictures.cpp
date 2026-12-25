@@ -142,13 +142,13 @@ private Q_SLOTS:
                 settle();
             }
         }
-        // the open weapon section: the sketch weapon, a node that can only be had, a bowgun, the widest tree and a card without a weapon
+        // the open weapon section: the sketch weapon, a node that can only be had, a bowgun, the widest tree, an element with a status and a card without a weapon
         owned_state nothing_owned;
         for (const bool dark : {false, true}) {
             const auto palette = picture_palette_scope(dark);
             for (const auto& [name, weapon, blademaster, node] :
                  {std::tuple<QString, std::string, bool, std::string>("sketch", "Knockout Dragonsword", true, ""), {"have-only", "Knockout Dragonsword", true, "Red Dragonsword"},
-                  {"bowgun", "Bone Shooter", false, ""}, {"widest", "Violet Pincer", true, ""}, {"none", "", true, ""}}) {
+                  {"bowgun", "Bone Shooter", false, ""}, {"widest", "Violet Pincer", true, ""}, {"status", "Melting Wail+", true, ""}, {"none", "", true, ""}}) {
                 QWidget holder;
                 holder.setPalette(picture_palette(dark));
                 holder.setAutoFillBackground(true);

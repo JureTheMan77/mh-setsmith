@@ -14,6 +14,11 @@ namespace {
     constexpr std::uint32_t sprite_table = 0x089366F0;
     constexpr size_t sprite_record = 12;
     constexpr int icon_page = 11;
+    constexpr int status_page = 0;
+    // u16 sprite per status of a hunter, FUN_08841ad0 draws them beside the names of the players: poison, sleep, paralysis, then others
+    constexpr std::uint32_t status_sprites = 0x08938134;
+    constexpr int status_width = 12;
+    constexpr int status_height = 16;
     // u16 sprite per item icon, the small ones 0x70 bytes later
     constexpr std::uint32_t item_icon_sprites = 0x08938014;
     constexpr std::uint32_t small_item_icons = 0x70;
@@ -51,11 +56,11 @@ namespace {
         int image;
     };
 
-    sprite sprite_of(const std::string& eboot, const int id) {
+    sprite sprite_of(const std::string& eboot, const int id, const int wanted_page = icon_page) {
         const size_t at = offset_of(sprite_table) + static_cast<size_t>(id) * sprite_record;
         const int page = bytes::u16(eboot, at + 10);
-        if (page != icon_page) {
-            throw std::runtime_error(std::format("Sprite {} is on page {}, not on the icon page", id, page));
+        if (page != wanted_page) {
+            throw std::runtime_error(std::format("Sprite {} is on page {}, not on page {}", id, page, wanted_page));
         }
         return {bytes::u16(eboot, at), bytes::u16(eboot, at + 2), bytes::u16(eboot, at + 4), bytes::u16(eboot, at + 6), bytes::u16(eboot, at + 8) & 1};
     }
@@ -194,6 +199,21 @@ std::vector<game::icon> game::read_item_icons(const std::string& eboot, const st
         out.push_back({std::format("item_{}", number), 16, cut(sheet, sprite_of(eboot, small), small)});
     }
     check_sizes(out);
+    return out;
+}
+
+std::vector<game::icon> game::read_status_icons(const std::string& eboot, const std::vector<rgba_image>& sheet) {
+    std::vector<icon> out;
+    std::uint32_t at = status_sprites;
+    for (const char* name : {"poison", "sleep", "paralysis"}) {
+        const int id = bytes::u16(eboot, offset_of(at));
+        out.push_back({name, status_height, cut(sheet, sprite_of(eboot, id, status_page), id)});
+        const rgba_image& image = out.back().image;
+        if (image.width != status_width || image.height != status_height) {
+            throw std::runtime_error(std::format("The {} icon is {} by {}", name, image.width, image.height));
+        }
+        at += 2;
+    }
     return out;
 }
 

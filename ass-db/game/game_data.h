@@ -206,7 +206,7 @@ namespace game {
         std::vector<felyne_piece> felyne_pieces;
         std::vector<felyne_weapon> felyne_weapons;
         std::vector<quest> quests;
-        std::vector<icon> icons; // the 36 of read_icons, then item_<n> for every icon an item has
+        std::vector<icon> icons; // the 36 of read_icons, the 3 of read_status_icons, then item_<n> for every icon an item has
         std::vector<item_look> item_looks; // index as item_names
         save_cipher save;
         // rusted weapons have to be dug up and point past the name list, so they stay out of the model

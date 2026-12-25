@@ -99,7 +99,7 @@ std::vector<cell_piece> weapon_table_model::pieces_of(const QModelIndex& index) 
     case column::attribute: {
         std::vector<cell_piece> out;
         for (const auto& [value, before] : std::views::zip(now.get_attributes(), plain.get_attributes())) {
-            out.emplace_back(QString::number(value.get_value()), tone(value.get_value(), before.get_value()), false, element_icon(element_of(value.get_kind())));
+            out.emplace_back(QString::number(value.get_value()), tone(value.get_value(), before.get_value()), false, attribute_icon(value.get_kind(), *icons));
         }
         return out;
     }

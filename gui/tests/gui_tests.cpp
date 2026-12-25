@@ -707,20 +707,52 @@ private Q_SLOTS:
         QCOMPARE(label->size(), QSize(4, 4));
     }
 
-    void status_icons_differ() {
+    void elements_keep_their_drawn_icons() {
         using user_data::weapon_attribute;
-        const std::map<weapon_attribute, element> kinds = {{weapon_attribute::fire, element::fire},       {weapon_attribute::water, element::water},
+        const std::map<weapon_attribute, element> kinds = {{weapon_attribute::fire, element::fire}, {weapon_attribute::water, element::water},
                                                            {weapon_attribute::thunder, element::thunder}, {weapon_attribute::dragon, element::dragon},
-                                                           {weapon_attribute::ice, element::ice},         {weapon_attribute::poison, element::poison},
-                                                           {weapon_attribute::paralysis, element::paralysis}, {weapon_attribute::sleep, element::sleep}};
+                                                           {weapon_attribute::ice, element::ice}};
         std::vector<QImage> images;
         for (const auto& [attribute, kind] : kinds) {
-            QCOMPARE(element_of(attribute), kind);
-            const QImage image = element_icon(kind).pixmap(QSize(20, 20), 1.0).toImage();
+            const QImage image = attribute_icon(attribute, *game_icons::none()).pixmap(QSize(20, 20), 1.0).toImage();
+            QCOMPARE(image, element_icon(kind).pixmap(QSize(20, 20), 1.0).toImage());
             QVERIFY(!std::ranges::contains(images, image));
             images.push_back(image);
         }
-        QCOMPARE(images.size(), size_t{8});
+        QCOMPARE(images.size(), size_t{5});
+    }
+
+    // made-up marks of 12 by 16 in one colour each, whole pixels in the middle of the square
+    void statuses_are_the_marks_of_the_game() {
+        using user_data::weapon_attribute;
+        const std::string marks[] = {std::string("\x10\x20\x30\xff", 4), std::string("\x40\x50\x60\xff", 4), std::string("\x70\x80\x90\xff", 4)};
+        std::vector<user_data::icon_image> made;
+        for (const auto& [name, pixel] : std::views::zip(std::array{"poison", "sleep", "paralysis"}, marks)) {
+            std::string pixels;
+            for (int count = 0; count < 12 * 16; count++) {
+                pixels += pixel;
+            }
+            made.emplace_back(name, 16, 12, 16, pixels);
+        }
+        const game_icons icons(made);
+        const std::map<weapon_attribute, QColor> colours = {{weapon_attribute::poison, QColor(0x10, 0x20, 0x30)}, {weapon_attribute::sleep, QColor(0x40, 0x50, 0x60)},
+                                                            {weapon_attribute::paralysis, QColor(0x70, 0x80, 0x90)}};
+        for (const auto& [kind, colour] : colours) {
+            for (const int ratio : {1, 2}) {
+                const QImage image = attribute_icon(kind, icons).pixmap(QSize(20, 20), ratio).toImage().convertToFormat(QImage::Format_ARGB32);
+                QCOMPARE(image.size(), QSize(20, 20) * ratio);
+                const QRect mark(4 * ratio, 2 * ratio, 12 * ratio, 16 * ratio);
+                for (int y = 0; y < image.height(); y++) {
+                    for (int x = 0; x < image.width(); x++) {
+                        QCOMPARE(image.pixelColor(x, y), mark.contains(x, y) ? colour : QColor(0, 0, 0, 0));
+                    }
+                }
+            }
+            // no game, no mark, but the place stays
+            const QImage blank = attribute_icon(kind, *game_icons::none()).pixmap(QSize(20, 20), 1.0).toImage();
+            QCOMPARE(blank.size(), QSize(20, 20));
+            QCOMPARE(qAlpha(blank.pixel(10, 10)), 0);
+        }
     }
 
     // the bar in the middle of an even ground, the colours start at x 21 and take half a pixel per unit
@@ -822,7 +854,7 @@ private Q_SLOTS:
 
     void icons_are_drawn() {
         std::vector<QIcon> icons;
-        for (const element kind : {element::fire, element::water, element::thunder, element::ice, element::dragon, element::poison, element::paralysis, element::sleep}) {
+        for (const element kind : {element::fire, element::water, element::thunder, element::ice, element::dragon}) {
             icons.push_back(element_icon(kind));
         }
         for (const QIcon& icon : icons) {

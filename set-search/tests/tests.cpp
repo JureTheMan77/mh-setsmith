@@ -3587,6 +3587,34 @@ namespace {
         CHECK((pixel("item_7", 16) == std::string{40, 24, 0, static_cast<char>(255)}));
     }
 
+    // the game names the sprites of its status marks in the order poison, sleep, paralysis; they lie in the second image of page 0
+    void status_icons_cut_from_sprites() {
+        fake_eboot eboot;
+        const std::array<std::uint16_t, 3> sprites = {0x17, 0x14, 0x15};
+        const std::array<int, 3> lefts = {24, 0, 12};
+        for (std::size_t bit = 0; bit < 3; bit++) {
+            eboot.u16(0x08938134 + 2 * static_cast<std::uint32_t>(bit), sprites.at(bit));
+            eboot.sprite(sprites.at(bit), lefts.at(bit), 20, 12, 0x8001, 0);
+            eboot.u16(0x089366F0 + 12 * static_cast<std::uint32_t>(sprites.at(bit)) + 6, 16);
+        }
+        const std::vector<game::icon> icons = game::read_status_icons(eboot.bytes, marked_sheet());
+        CHECK(icons.size() == 3);
+        const auto corner = [&](const std::string& name) {
+            const auto found = std::ranges::find(icons, name, &game::icon::name);
+            CHECK(found != icons.end() && found->size == 16 && found->image.width == 12 && found->image.height == 16);
+            return found == icons.end() ? std::array<unsigned char, 4>{} : pixel_at(found->image, 0, 0);
+        };
+        CHECK((corner("poison") == std::array<unsigned char, 4>{24, 20, 1, 255}));
+        CHECK((corner("sleep") == std::array<unsigned char, 4>{0, 20, 1, 255}));
+        CHECK((corner("paralysis") == std::array<unsigned char, 4>{12, 20, 1, 255}));
+        fake_eboot other_page = eboot;
+        other_page.u16(0x089366F0 + 12 * 0x14 + 10, 11);
+        CHECK(throws([&] { (void) game::read_status_icons(other_page.bytes, marked_sheet()); }));
+        fake_eboot other_size = eboot;
+        other_size.u16(0x089366F0 + 12 * 0x14 + 6, 12);
+        CHECK(throws([&] { (void) game::read_status_icons(other_size.bytes, marked_sheet()); }));
+    }
+
     // an EBOOT of zeros and a PRELOAD.BIN of zeros with the code and data read_save_cipher reads, at the game's addresses
     class fake_save_code {
     private:
@@ -4615,6 +4643,7 @@ int main() {
     RUN(item_look_reads_icon_and_colour);
     RUN(decoration_price_from_item_record);
     RUN(item_icons_cut_from_sprites);
+    RUN(status_icons_cut_from_sprites);
     RUN(save_cipher_from_code);
     RUN(save_cipher_rejects_odd_code);
     RUN(test_quests_in_reads_records);

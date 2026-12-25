@@ -666,6 +666,7 @@ game::data game::read(const iso::iso_image& image) {
     read_quests(image, out);
     const std::vector<rgba_image> sheet = tmh_images(iso::data_bin::subfile(image, icon_subfile));
     out.icons = read_icons(binary, sheet);
+    std::ranges::move(read_status_icons(binary, tmh_images(iso::data_bin::subfile(image, status_subfile))), std::back_inserter(out.icons));
     std::set<int> item_icons;
     for (size_t item = 0; item < out.item_names.size(); item++) {
         out.item_looks.push_back(item_look_of(binary, static_cast<int>(item)));

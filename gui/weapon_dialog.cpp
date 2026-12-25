@@ -96,7 +96,7 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     attributes->addItem("Any element", -1);
     for (const weapon_attribute kind : {weapon_attribute::fire, weapon_attribute::water, weapon_attribute::thunder, weapon_attribute::ice, weapon_attribute::dragon,
                                         weapon_attribute::poison, weapon_attribute::paralysis, weapon_attribute::sleep}) {
-        attributes->addItem(element_icon(element_of(kind)), QString::fromStdString(user_data::attribute_name(kind)), std::to_underlying(kind));
+        attributes->addItem(attribute_icon(kind, *drawn), QString::fromStdString(user_data::attribute_name(kind)), std::to_underlying(kind));
     }
     filters->addWidget(attributes);
     auto* only_owned = new QCheckBox("Owned only", this);

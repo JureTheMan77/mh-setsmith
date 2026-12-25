@@ -4,6 +4,8 @@
 #include <format>
 #include <utility>
 
+#include <QPainter>
+
 namespace {
     // the game draws the 16 pixel icons below 21 pixels
     constexpr int SMALL_BELOW = 21;
@@ -80,6 +82,24 @@ QPixmap game_icons::decoration(const QColor& colour, const int size, const qreal
 
 QPixmap game_icons::item(const int icon, const QColor& colour, const int size, const qreal ratio) const {
     return draw(std::format("item_{}", icon), colour, size, ratio);
+}
+
+QIcon game_icons::status(const std::string& name) const {
+    constexpr int square = 20;
+    const auto found = images.find({name, 16});
+    QIcon icon;
+    // whole pixels at both sizes
+    for (const int scale : {1, 2}) {
+        QPixmap pixmap(square * scale, square * scale);
+        pixmap.fill(Qt::transparent);
+        if (found != images.end()) {
+            const QSize size = found->second.size() * scale;
+            QPainter painter(&pixmap);
+            painter.drawImage(QRect((pixmap.width() - size.width()) / 2, (pixmap.height() - size.height()) / 2, size.width(), size.height()), found->second);
+        }
+        icon.addPixmap(pixmap);
+    }
+    return icon;
 }
 
 QPixmap game_icons::material(const QColor& colour, const int size, const qreal ratio) const {

@@ -19,7 +19,7 @@ namespace game {
         std::string pixels;
     };
 
-    // name helmet to leggings, no_weapon, weapon_0 to weapon_10 by weapon class, decoration; size 24 or 16
+    // name helmet to leggings, no_weapon, weapon_0 to weapon_10 by weapon class, decoration, poison, sleep, paralysis; size 24 or 16
     struct icon {
         std::string name;
         int size;
@@ -28,6 +28,9 @@ namespace game {
 
     // the subfile of DATA.BIN with the icon texture, as iso::data_bin::subfile counts
     constexpr size_t icon_subfile = 5322;
+
+    // the one with the marks of the quest screen
+    constexpr size_t status_subfile = 17;
 
     // every image of a TMH0.14 file, runtime_error on anything else
     std::vector<rgba_image> tmh_images(const std::string& file);
@@ -46,6 +49,9 @@ namespace game {
 
     // icons item_<n> of sizes 24 and 16 for the given item icon numbers
     std::vector<icon> read_item_icons(const std::string& eboot, const std::vector<rgba_image>& sheet, const std::set<int>& icons);
+
+    // poison, sleep and paralysis in the colours of the game, 12 by 16, cut from the images of the status subfile
+    std::vector<icon> read_status_icons(const std::string& eboot, const std::vector<rgba_image>& sheet);
 
     // the colour 0xRRGGBB the game gives the icon of a decoration item, runtime_error when it is no decoration icon
     int decoration_colour(const std::string& eboot, int item);

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include <QColor>
+#include <QIcon>
 #include <QImage>
 #include <QPixmap>
 
@@ -47,6 +48,9 @@ public:
 
     // the item icon of this number, ITEM.ICON
     [[nodiscard]] QPixmap item(int icon, const QColor& colour, int size, qreal ratio) const;
+
+    // the mark of poison, sleep or paralysis in the colours of the game, in the middle of a square of 20 like the drawn icons
+    [[nodiscard]] QIcon status(const std::string& name) const;
 
     // an ore, the icon that stands for all materials
     [[nodiscard]] QPixmap material(const QColor& colour, int size, qreal ratio) const;

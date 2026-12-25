@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <ranges>
+#include <utility>
 
 #include <QFont>
 #include <QGridLayout>
@@ -75,7 +76,7 @@ namespace {
         }
     }
 
-    QWidget* attack_row(const user_data::weapon_in_set& weapon, QWidget* parent) {
+    QWidget* attack_row(const user_data::weapon_in_set& weapon, const game_icons& icons, QWidget* parent) {
         const user_data::weapon_values& plain = weapon.get_plain();
         const user_data::weapon_values& now = weapon.get_with_skills();
         QWidget* row = new_row(parent, 18);
@@ -89,7 +90,7 @@ namespace {
         for (const auto& [value, before] : std::views::zip(now.get_attributes(), plain.get_attributes())) {
             const part one(row);
             one.name(user_data::is_status(value.get_kind()) ? "Status" : "Element");
-            QLabel* icon = icon_label(element_icon(element_of(value.get_kind())), QString::fromStdString(user_data::attribute_name(value.get_kind())), one.widget());
+            QLabel* icon = icon_label(attribute_icon(value.get_kind(), icons), QString::fromStdString(user_data::attribute_name(value.get_kind())), one.widget());
             icon->setObjectName("weapon_attribute_icon");
             one.add(icon);
             set_tone(one.value("weapon_attribute", QString::number(value.get_value())), value.get_value(), before.get_value());
@@ -137,7 +138,8 @@ namespace {
     }
 }
 
-weapon_facts::weapon_facts(QGridLayout* grid, const int first_row, QWidget* parent) : grid(grid), first_row(first_row), parent(parent) {
+weapon_facts::weapon_facts(std::shared_ptr<const game_icons> icons, QGridLayout* grid, const int first_row, QWidget* parent)
+    : icons(or_none(std::move(icons))), grid(grid), first_row(first_row), parent(parent) {
 }
 
 void weapon_facts::add_row(const QString& name, QWidget* values) {
@@ -163,7 +165,7 @@ void weapon_facts::clear() {
 void weapon_facts::show(const user_data::weapon_in_set& weapon) {
     clear();
     const user_data::weapon_values& now = weapon.get_with_skills();
-    add_row("Attack", attack_row(weapon, parent));
+    add_row("Attack", attack_row(weapon, *icons, parent));
     if (now.get_sharpness()) {
         auto* bar = new sharpness_bar(parent);
         bar->setObjectName("weapon_sharpness");

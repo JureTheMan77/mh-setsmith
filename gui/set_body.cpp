@@ -156,7 +156,7 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     facts->addWidget(skills_area, 0, 1);
 
     // its two rows, filled by show_weapon
-    weapon_values.emplace(facts, 1, this);
+    weapon_values.emplace(this->icons, facts, 1, this);
 
     defence = new QLabel(this);
     defence->setObjectName("defence_line");

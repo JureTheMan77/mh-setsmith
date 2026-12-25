@@ -5,10 +5,12 @@
 #ifndef SETSMITH_WEAPON_FACTS_H
 #define SETSMITH_WEAPON_FACTS_H
 
+#include <memory>
 #include <vector>
 
 #include <QString>
 
+#include "game_icons.h"
 #include "search_session/weapon_in_set.h"
 
 class QGridLayout;
@@ -17,6 +19,7 @@ class QWidget;
 
 class weapon_facts {
 private:
+    std::shared_ptr<const game_icons> icons;
     QGridLayout* grid;
     int first_row;
     QWidget* parent;
@@ -27,7 +30,7 @@ private:
 
 public:
     // takes this and the next row of the grid, the names stand in its first column
-    weapon_facts(QGridLayout* grid, int first_row, QWidget* parent);
+    weapon_facts(std::shared_ptr<const game_icons> icons, QGridLayout* grid, int first_row, QWidget* parent);
 
     // a value better than without the skills is green, a worse one red
     void show(const user_data::weapon_in_set& weapon);

@@ -431,7 +431,7 @@ private Q_SLOTS:
         for (const auto& [thresholds, attack, change, colour] : {std::tuple<std::set<int>, QString, QString, QString>({29, 77}, "1128", "(+72)", "good"),
                                                                  {{30, 80}, "1008", "(−48)", "bad"}}) {
             QWidget holder;
-            weapon_facts facts(new QGridLayout(&holder), 1, &holder);
+            weapon_facts facts(reference()->icons, new QGridLayout(&holder), 1, &holder);
             facts.show(in_set("Knockout Dragonsword", thresholds));
             QCOMPARE(fact(holder, "weapon_attack"), attack);
             QCOMPARE(fact(holder, "weapon_attack_change"), change);
@@ -441,7 +441,7 @@ private Q_SLOTS:
             QCOMPARE(tone(holder, "weapon_attribute"), QString());
         }
         QWidget holder;
-        weapon_facts facts(new QGridLayout(&holder), 1, &holder);
+        weapon_facts facts(reference()->icons, new QGridLayout(&holder), 1, &holder);
         facts.show(in_set("Melting Wail+", {67, 68}));
         QCOMPARE(fact(holder, "weapon_attribute"), QString("210 200"));
         QCOMPARE(tone(holder, "weapon_attribute"), QString("good"));
@@ -463,7 +463,7 @@ private Q_SLOTS:
     // the last shot of the chain is the one a bow is used for
     void card_names_the_shots_of_a_bow() {
         QWidget holder;
-        weapon_facts facts(new QGridLayout(&holder), 1, &holder);
+        weapon_facts facts(reference()->icons, new QGridLayout(&holder), 1, &holder);
         const auto shots = [&holder] { return holder.findChildren<QLabel*>("weapon_shot"); };
         facts.show(in_set("Hunter's Bow I", {}));
         QCOMPARE(fact(holder, "weapon_shot"), QString("Rapid 1 Rapid 1 Rapid 2"));
@@ -486,7 +486,7 @@ private Q_SLOTS:
     // only the values of the kind of weapon stay after each change
     void card_weapon_facts_follow_the_weapon() {
         QWidget holder;
-        weapon_facts facts(new QGridLayout(&holder), 1, &holder);
+        weapon_facts facts(reference()->icons, new QGridLayout(&holder), 1, &holder);
         const auto shown = [&holder] {
             QStringList out;
             for (const char* name : {"weapon_attack", "weapon_attribute", "weapon_sharpness", "weapon_shot", "weapon_reload", "weapon_recoil"}) {
@@ -781,6 +781,33 @@ private Q_SLOTS:
         QVERIFY(!weapon_row(*dialog, "Twin Nails", Qt::DisplayRole).isValid());
         QVERIFY(!choose->isEnabled());
         QVERIFY(!child<QCheckBox>(*made_dialog(true, {}, ""), "owned_only")->isEnabled());
+    }
+
+    // the card, the table and the filter show the same icon for an attribute, a status the mark of the game
+    void statuses_show_the_marks_of_the_game() {
+        using user_data::weapon_attribute;
+        const auto image_of = [](const QIcon& icon) { return icon.pixmap(QSize(20, 20), 1.0).toImage(); };
+        const QImage fire = image_of(attribute_icon(weapon_attribute::fire, *reference()->icons));
+        const QImage poison = image_of(attribute_icon(weapon_attribute::poison, *reference()->icons));
+        QVERIFY(poison != image_of(attribute_icon(weapon_attribute::poison, *game_icons::none())));
+        exclusion_list exclusions;
+        owned_state owned;
+        found_card card(*sketch_set(), reference()->game, reference()->icons, std::vector<std::string>{}, "Melting Wail+", true, true, &exclusions, &owned);
+        open_weapon_section(card);
+        const QList<QLabel*> labels = card.findChildren<QLabel*>("weapon_attribute_icon");
+        QCOMPARE(labels.size(), 2);
+        QCOMPARE(labels.at(0)->pixmap().toImage(), fire);
+        QCOMPARE(labels.at(1)->pixmap().toImage(), poison);
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Melting Wail+");
+        auto* attributes = child<QComboBox>(*dialog, "weapon_attributes");
+        QCOMPARE(image_of(attributes->itemIcon(attributes->findText("Poison"))), poison);
+        weapon_table_model model(reference()->game, reference()->icons, {reference()->game->get_weapons().find("Melting Wail+").value()}, {},
+                                 user_data::owned_list({}, {}, {}, {}), {}, nullptr);
+        model.show_class(data_structures::weapon_class::dual_blades);
+        const std::vector<cell_piece> pieces = model.pieces_of(model.index(0, model.section_of(weapon_table_model::column::attribute).value()));
+        QCOMPARE(pieces.size(), std::size_t{2});
+        QCOMPARE(image_of(pieces.at(0).get_icon()), fire);
+        QCOMPARE(image_of(pieces.at(1).get_icon()), poison);
     }
 
     void weapon_dialog_columns_fit_the_class() {

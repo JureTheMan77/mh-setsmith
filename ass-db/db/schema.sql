@@ -359,11 +359,11 @@ CREATE TABLE IF NOT EXISTS QUESTS
 -- from the player's own copy of the game and never go into the repository.
 CREATE TABLE IF NOT EXISTS ICONS
 (
-    NAME   TEXT    NOT NULL,                       -- helmet to leggings, no_weapon, weapon_0 to weapon_10 by WEAPON.CLASS, decoration, item_<ITEM.ICON>.
-    SIZE   INTEGER NOT NULL CHECK (SIZE IN (16, 24)), -- The game draws 24 by 24 and, below 21 pixels, 16 by 16.
+    NAME   TEXT    NOT NULL,                       -- helmet to leggings, no_weapon, weapon_0 to weapon_10 by WEAPON.CLASS, decoration, item_<ITEM.ICON>, poison, sleep, paralysis.
+    SIZE   INTEGER NOT NULL CHECK (SIZE IN (16, 24)), -- The game draws 24 by 24 and, below 21 pixels, 16 by 16. The three statuses are 12 by 16 only.
     WIDTH  INTEGER NOT NULL,
     HEIGHT INTEGER NOT NULL,
-    PIXELS BLOB    NOT NULL,                       -- RGBA, row after row, white and grey, the window gives the colour.
+    PIXELS BLOB    NOT NULL,                       -- RGBA, row after row, white and grey, the window gives the colour. The statuses have their own.
     PRIMARY KEY (NAME, SIZE)
 );
 

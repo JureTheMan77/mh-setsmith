@@ -158,7 +158,7 @@ void extra_skills_page::clear_rows() {
     list->setRootIsDecorated(false);
     list->setIconSize(QSize(skill_icons::SIZE, skill_icons::SIZE));
     base_defence.reset();
-    weapon_defence = 0;
+    beside_armor = 0;
     if (list->sortColumn() == count_column) {
         list->sortByColumn(defence_column, Qt::DescendingOrder);
     }
@@ -216,7 +216,7 @@ void extra_skills_page::set_levels(std::map<std::string, int> new_levels) {
 
 void extra_skills_page::set_cards(card_context context) {
     cards = std::move(context);
-    weapon_defence = cards->get_game()->weapon_defence_of(cards->get_conditions().get_weapon_name());
+    beside_armor = cards->get_game()->defence_beside_armor(cards->get_conditions().get_weapon_name());
     list->setRootIsDecorated(true);
 }
 
@@ -233,13 +233,13 @@ void extra_skills_page::set_base_defence(const int defence) {
 void extra_skills_page::show_defence(QTreeWidgetItem* item) const {
     const int defence = item->data(defence_column, extra_row::SORT_ROLE).toInt();
     if (!base_defence.has_value()) {
-        item->setText(defence_column, QString::number(defence + weapon_defence));
+        item->setText(defence_column, QString::number(defence + beside_armor));
         return;
     }
     // more than without it for a skill that raises the defence itself
     const int more = defence - *base_defence;
     const QString difference = more == 0 ? u"="_s : more > 0 ? u"+%1"_s.arg(more) : u"−%1"_s.arg(-more);
-    item->setText(defence_column, u"%1 (%2)"_s.arg(defence + weapon_defence).arg(difference));
+    item->setText(defence_column, u"%1 (%2)"_s.arg(defence + beside_armor).arg(difference));
 }
 
 void extra_skills_page::show_branches(QTreeWidgetItem* item) const {

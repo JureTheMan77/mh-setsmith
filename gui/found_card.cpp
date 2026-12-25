@@ -66,7 +66,7 @@ void found_card::build_header() {
     QWidget* header = header_widget();
     QHBoxLayout* row = header_row();
 
-    defence = defence_label(QString::number(overview.get_defence() + game->weapon_defence_of(content.get_start_weapon())), false, header);
+    defence = defence_label(QString::number(overview.get_defence() + game->defence_beside_armor(content.get_start_weapon())), false, header);
     defence->setObjectName("defence");
     row->addWidget(defence);
     keep_live_text(defence);

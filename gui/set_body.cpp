@@ -303,7 +303,8 @@ void set_body::show_weapon() {
     free_label->setText(free.isEmpty() ? u"none"_s : free.join(" · "));
 
     const int from_weapon = game->weapon_defence_of(id);
-    defence->setText(u"<b>%1</b> (pieces %2, skill %3%4)"_s.arg(get_defence())
+    defence->setText(u"<b>%1</b> (base %2, pieces %3, skill %4%5)"_s.arg(get_defence())
+                         .arg(user_data::loaded_game::HUNTER_DEFENCE)
                          .arg(set.get_sum_defence())
                          .arg(signed_number(set.get_defence_from_skills()), from_weapon != 0 ? u", weapon %1"_s.arg(from_weapon) : QString()));
     if (!chosen) {
@@ -320,7 +321,7 @@ void set_body::show_weapon() {
 }
 
 int set_body::get_defence() const {
-    return content.get_set().get_final_defence() + game->weapon_defence_of(cost->get_weapon_id());
+    return content.get_set().get_final_defence() + game->defence_beside_armor(cost->get_weapon_id());
 }
 
 QString set_body::no_weapon_name() const {

@@ -57,8 +57,8 @@ private:
     void choose_branch(std::size_t index);
     void take(int ticket, const std::shared_ptr<const user_data::extra_sets>& sets);
     void show_chosen();
-    // what the weapon of the search adds to every defence
-    [[nodiscard]] int weapon_defence() const;
+    // what the hunter and the weapon of the search add to every defence
+    [[nodiscard]] int defence_beside_armor() const;
     [[nodiscard]] found_card* card_for(const user_data::extra_sets& sets, const data_structures::armor_set& set);
 
 protected:

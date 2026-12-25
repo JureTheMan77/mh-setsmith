@@ -523,13 +523,13 @@ private Q_SLOTS:
         QVERIFY(none.findChild<sharpness_bar*>() == nullptr);
     }
 
-    // the game adds the defence of the weapon to that of the pieces, so do the card and its folded line
-    void card_defence_counts_the_weapon() {
+    // the game adds the base of the hunter and the defence of the weapon to that of the pieces, so do the card and its folded line
+    void card_defence_counts_the_hunter_and_the_weapon() {
         exclusion_list exclusions;
         owned_state owned;
         const std::optional<data_structures::armor_set> set = sketch_set();
         QVERIFY(set.has_value());
-        const int armor = set->get_final_defence();
+        const int armor = set->get_final_defence() + 1;
         found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, "Valkyrie Blade", true, true, &exclusions, &owned);
         QCOMPARE(fact(card, "defence"), QString::number(armor + 6));
         QVERIFY(card.header_text().startsWith(QString::number(armor + 6)));
@@ -538,7 +538,8 @@ private Q_SLOTS:
         choose_weapon(card, "Knockout Dragonsword");
         QCOMPARE(fact(card, "defence"), QString::number(armor));
         QVERIFY(card.header_text().startsWith(QString::number(armor)));
-        QVERIFY(fact(card, "defence_line")->contains(u"<b>%1</b>"_s.arg(armor)) && !fact(card, "defence_line")->contains("weapon"));
+        QVERIFY(fact(card, "defence_line")->contains(u"<b>%1</b> (base 1, pieces %2, "_s.arg(armor).arg(set->get_sum_defence())) &&
+                !fact(card, "defence_line")->contains("weapon"));
         choose_weapon(card, "Valkyrie Blade");
         QCOMPARE(fact(card, "defence"), QString::number(armor + 6));
     }
@@ -554,7 +555,9 @@ private Q_SLOTS:
         user_data::extra_progress progress;
         const user_data::extra_result found = user_data::find_combinations(conditions, *reference()->game, {{"Guts"}}, progress);
         QCOMPARE(found.get_found().size(), size_t{1});
-        const int armor = found.get_found().front().get_best_defence();
+        const int pieces = found.get_found().front().get_best_defence();
+        // with the base of the hunter
+        const int armor = pieces + 1;
         exclusion_list exclusions;
         extra_skills_page page;
         page.resize(1000, 700);
@@ -562,7 +565,7 @@ private Q_SLOTS:
         page.show_running("Attack Up (Medium), Sharpening");
         page.set_cards(card_context(reference()->game, reference()->icons, conditions, &exclusions, nullptr, nullptr));
         page.set_branch_names(found.get_branch_names());
-        page.set_base_defence(armor + 10);
+        page.set_base_defence(pieces + 10);
         page.show_found(found.get_found());
         QTreeWidgetItem* row = child<QTreeWidget>(page, "extra_list")->topLevelItem(0);
         QCOMPARE(row->text(1), u"%1 (−10)"_s.arg(armor + 50));
@@ -2400,7 +2403,7 @@ private Q_SLOTS:
         const std::vector<QString> headers = view.shown_headers();
         QCOMPARE(headers.size(), std::size_t(100));
         for (size_t index = 0; index < headers.size(); index++) {
-            QVERIFY2(headers.at(index).startsWith(QString::number(found->sets.at(index).get_final_defence()) + " "), qPrintable(headers.at(index)));
+            QVERIFY2(headers.at(index).startsWith(QString::number(found->sets.at(index).get_final_defence() + 1) + " "), qPrintable(headers.at(index)));
         }
     }
 
@@ -3964,7 +3967,7 @@ private Q_SLOTS:
                 return QString();
             };
             // the first card is the one of the row, open at once
-            QCOMPARE(shown_defence(), QString::number(row.get_best_defence()));
+            QCOMPARE(shown_defence(), QString::number(row.get_best_defence() + 1));
             QVERIFY(panel.findChild<found_card*>()->is_open());
             for (QPushButton* button : buttons) {
                 QVERIFY(button->isVisible());
@@ -4016,7 +4019,7 @@ private Q_SLOTS:
                 no_penalty++;
                 continue;
             }
-            QCOMPARE(any->text(), QString("Any %1").arg(best));
+            QCOMPARE(any->text(), QString("Any %1").arg(best + 1));
             QVERIFY(any->isChecked());
             if (!sets.get_without_penalties().has_value()) {
                 without_clean++;
@@ -4025,7 +4028,7 @@ private Q_SLOTS:
                 continue;
             }
             with_clean++;
-            const QString clean = QString::number(sets.get_without_penalties()->get_final_defence());
+            const QString clean = QString::number(sets.get_without_penalties()->get_final_defence() + 1);
             QCOMPARE(none->text(), "None " + clean);
             none->click();
             QCOMPARE(panel.findChildren<found_card*>().size(), 2);
@@ -4386,7 +4389,7 @@ private Q_SLOTS:
         QVERIFY(panel.findChildren<QPushButton*>("extra_branch").isEmpty());
         auto* branches = child<QComboBox>(panel, "extra_branches");
         QCOMPARE(branches->count(), reached);
-        QCOMPARE(branches->currentText().section(' ', -1), QString::number(row.get_best_defence()));
+        QCOMPARE(branches->currentText().section(' ', -1), QString::number(row.get_best_defence() + 1));
         QVERIFY(panel.needed_height(576) < 120);
         QVERIFY(panel.minimumSizeHint().width() <= 576);
         panel.search();

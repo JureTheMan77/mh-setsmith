@@ -101,7 +101,7 @@ void extra_sets_panel::build_branches(const std::vector<std::string>& branch_nam
         // a branch without skills of its own asks only for the ones on the top
         const QString name = branch_names.at(at).empty() ? u"No other skill"_s : QString::fromStdString(branch_names.at(at));
         // the name of a skill may end with a number
-        reached.emplace_back(at, u"%1 · %2"_s.arg(name).arg(*defence + weapon_defence()));
+        reached.emplace_back(at, u"%1 · %2"_s.arg(name).arg(*defence + defence_beside_armor()));
     }
     const bool few = reached.size() <= MOST_BRANCH_BUTTONS
                      && std::ranges::all_of(reached | std::views::values, [](const QString& text) { return text.size() <= LONGEST_BRANCH_BUTTON; });
@@ -222,8 +222,8 @@ void extra_sets_panel::show_chosen() {
         const user_data::extra_sets& sets = *found->second;
         const std::optional<data_structures::armor_set>& without = sets.get_without_penalties();
         if (offer) {
-            any_button->setText(u"Any %1"_s.arg(sets.get_best()->get_final_defence() + weapon_defence()));
-            none_button->setText(without.has_value() ? u"None %1"_s.arg(without->get_final_defence() + weapon_defence()) : u"None"_s);
+            any_button->setText(u"Any %1"_s.arg(sets.get_best()->get_final_defence() + defence_beside_armor()));
+            none_button->setText(without.has_value() ? u"None %1"_s.arg(without->get_final_defence() + defence_beside_armor()) : u"None"_s);
             none_button->setEnabled(without.has_value());
             none_button->setToolTip(without.has_value() ? QString() : u"Every set has a penalty"_s);
             (clean ? none_button : any_button)->setChecked(true);
@@ -236,8 +236,8 @@ void extra_sets_panel::show_chosen() {
     }
 }
 
-int extra_sets_panel::weapon_defence() const {
-    return context.get_game()->weapon_defence_of(context.get_conditions().get_weapon_name());
+int extra_sets_panel::defence_beside_armor() const {
+    return context.get_game()->defence_beside_armor(context.get_conditions().get_weapon_name());
 }
 
 found_card* extra_sets_panel::card_for(const user_data::extra_sets& sets, const data_structures::armor_set& set) {

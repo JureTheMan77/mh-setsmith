@@ -165,9 +165,13 @@ namespace user_data {
         return found != weapon_properties.end() ? found->second.get_defence() : 0;
     }
 
-    int loaded_game::weapon_defence_of(const std::string& name) const {
-        const std::optional<data_structures::weapon> named = name.empty() ? std::nullopt : weapons.find(name);
-        return named ? weapon_defence_of(named->get_id()) : 0;
+    int loaded_game::defence_beside_armor(const std::optional<int> weapon_id) const {
+        return HUNTER_DEFENCE + weapon_defence_of(weapon_id);
+    }
+
+    int loaded_game::defence_beside_armor(const std::string& weapon_name) const {
+        const std::optional<data_structures::weapon> named = weapon_name.empty() ? std::nullopt : weapons.find(weapon_name);
+        return defence_beside_armor(named ? std::optional<int>(named->get_id()) : std::nullopt);
     }
 
     const weapon_stats& loaded_game::weapon_stats_of(const int weapon_id) const {

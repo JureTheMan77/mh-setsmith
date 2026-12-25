@@ -2509,7 +2509,12 @@ private Q_SLOTS:
         const QSize before = window.size();
         text->setText("50% · 12 min 55 s · 12 min 55 s left");
         QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
-        QVERIFY2(text->width() >= text->fontMetrics().horizontalAdvance(text->text()), qPrintable(QString::number(text->width())));
+        // failed once in a whole run, the widths beside it tell why the next time
+        const auto width_of = [&window](const char* name) { return QString("%1 %2").arg(name).arg(child<QWidget>(window, name)->width()); };
+        const QString widths = QStringList({width_of("progress_text"), width_of("progress"), width_of("stop_button"), width_of("result_summary"), width_of("right_tabs"),
+                                            QString("needs %1").arg(text->fontMetrics().horizontalAdvance(text->text()))})
+                                   .join(", ");
+        QVERIFY2(text->width() >= text->fontMetrics().horizontalAdvance(text->text()), qPrintable(widths));
         QVERIFY(text->sizeHint().height() < 2 * text->fontMetrics().height());
         QCOMPARE(window.size(), before);
         const auto* right = child<QTabWidget>(window, "right_tabs");
@@ -3221,6 +3226,101 @@ private Q_SLOTS:
         auto* question = window.findChild<QMessageBox*>("open_question");
         QVERIFY(question == nullptr || question->isHidden());
         QCOMPARE(child<search_form>(window, "search_form")->conditions().wanted_thresholds(), std::vector<std::string>({"Guts"}));
+    }
+
+    // after a restart the form holds what the game data knows of a saved search, that is no search of its own
+    void restart_does_not_ask_about_missing_names() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        int old = 0;
+        {
+            user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
+            (void) store.save("2026-11-28T10:00:00Z", "Attack", attack_search(), {});
+            old = store.save("2026-11-28T11:00:00Z", "Old", search_with_missing_names(), {});
+        }
+        {
+            main_window window(files, settings);
+            window.open_saved(old);
+        }
+        main_window window(files, settings);
+        window.show();
+        QCOMPARE(child<search_form>(window, "search_form")->conditions().wanted_thresholds(), std::vector<std::string>({"Guts"}));
+        click_open(window, 1);
+        settle();
+        const auto* question = window.findChild<QMessageBox*>("open_question");
+        QVERIFY(question == nullptr || question->isHidden());
+        QCOMPARE(child<search_form>(window, "search_form")->conditions().wanted_thresholds(), std::vector<std::string>({"Attack Up (Large)"}));
+    }
+
+    void open_still_asks_about_an_unsaved_search() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        int old = 0;
+        {
+            user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
+            (void) store.save("2026-11-28T10:00:00Z", "Attack", attack_search(), {});
+            old = store.save("2026-11-28T11:00:00Z", "Old", search_with_missing_names(), {});
+        }
+        {
+            main_window window(files, settings);
+            window.open_saved(old);
+            child<search_form>(window, "search_form")->add_skills({"Attack Up (Small)"});
+        }
+        main_window window(files, settings);
+        window.show();
+        click_open(window, 1);
+        const auto* question = window.findChild<QMessageBox*>("open_question");
+        QVERIFY(question != nullptr);
+        QTRY_VERIFY(question->isVisible());
+    }
+
+    // a search saved for a woman fills the form of a man whose save is read, with his sex
+    void restart_does_not_ask_about_a_locked_sex() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        write_new_hunter(files);
+        int female = 0;
+        {
+            user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
+            (void) store.save("2026-11-28T10:00:00Z", "Attack", attack_search(), {});
+            female = store.save("2026-11-28T11:00:00Z", "Guts",
+                                user_data::search_conditions({"Guts"}, true, false, 0, "", data_structures::exclusions(), 1000, 100), {});
+        }
+        {
+            main_window window(files, settings);
+            window.open_saved(female);
+        }
+        main_window window(files, settings);
+        window.show();
+        QVERIFY(child<search_form>(window, "search_form")->conditions().is_male());
+        click_open(window, 1);
+        settle();
+        const auto* question = window.findChild<QMessageBox*>("open_question");
+        QVERIFY(question == nullptr || question->isHidden());
+    }
+
+    void as_filled_matches_the_form() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        main_window window(files, settings);
+        auto* form = child<search_form>(window, "search_form");
+        const user_data::search_conditions gunner({"Guts"}, false, false, 2, "", data_structures::exclusions({"Leather Helm"}, {}, {}, 3, 8), 0, 50);
+        const user_data::search_conditions armed({"Guts"}, true, true, 0, "Knockout Dragonsword", data_structures::exclusions(), 1000, 100);
+        for (const std::optional<search_logic::hunter_sex> locked : {std::optional<search_logic::hunter_sex>(), std::optional(search_logic::hunter_sex::male)}) {
+            for (const bool reach_known : {false, true}) {
+                form->set_hunter_sex(locked);
+                form->set_reach_known(reach_known);
+                for (const user_data::search_conditions& wanted : {attack_search(), search_with_missing_names(), gunner, armed, gunner.with_only_reachable(true)}) {
+                    const user_data::search_conditions filled = form->as_filled(wanted);
+                    (void) form->set_conditions(wanted);
+                    QVERIFY(form->conditions() == filled);
+                }
+            }
+        }
     }
 
     // the form of an opened search without the names the game data lacks comes back by opening it again

@@ -309,28 +309,43 @@ void search_form::set_reach_known(const bool is_known) {
     only_reachable->setToolTip(is_known ? QString() : "Read a save in Owned first");
 }
 
+user_data::search_conditions search_form::as_filled(const user_data::search_conditions& wanted) const {
+    const user_data::condition_group& asked = wanted.get_condition();
+    const user_data::condition_group known_tree =
+        user_data::highest_in_each_group(user_data::without_leaves_named(asked, unknown_thresholds(user_data::leaf_names(asked))), threshold_levels);
+    const data_structures::exclusions& excluded = wanted.get_excluded();
+    exclusion_lists lists;
+    (void) keep_known(exclusion_kind::piece, excluded.get_piece_names(), lists);
+    (void) keep_known(exclusion_kind::decoration, excluded.get_decoration_names(), lists);
+    (void) keep_known(exclusion_kind::material, excluded.get_material_names(), lists);
+    const bool is_male = locked_sex.has_value() ? *locked_sex == search_logic::hunter_sex::male : wanted.is_male();
+    const auto weapon = wanted.get_weapon_name().empty() ? weapons.end() : std::ranges::find(weapons, wanted.get_weapon_name(), &data_structures::weapon::get_name);
+    const bool armed = weapon != weapons.end();
+    return user_data::search_conditions(
+        known_tree, armed ? !weapon->is_ranged() : wanted.is_blademaster(), is_male, armed ? weapon->get_decoration_slots() : wanted.get_weapon_decoration_slots(),
+        armed ? weapon->get_name() : std::string(),
+        data_structures::exclusions(lists.at(static_cast<std::size_t>(exclusion_kind::piece)), lists.at(static_cast<std::size_t>(exclusion_kind::decoration)),
+                                    lists.at(static_cast<std::size_t>(exclusion_kind::material)), excluded.get_min_rarity(), excluded.get_max_rarity()),
+        wanted.get_max_negative_thresholds(), wanted.get_max_solutions()
+    ).with_only_reachable(wanted.is_only_reachable() && only_reachable->isEnabled());
+}
+
 std::vector<user_data::missing_name> search_form::set_conditions(const user_data::search_conditions& wanted) {
+    const user_data::search_conditions filled = as_filled(wanted);
     std::vector<user_data::missing_name> missing;
-    const std::vector<std::string> unknown = skills->set_chosen(user_data::leaf_names(wanted.get_condition()));
-    add_missing(missing, "skill threshold", unknown);
-    change_tree(user_data::without_leaves_named(wanted.get_condition(), unknown), {}, "set skills");
-    (locked_sex.value_or(wanted.is_male() ? search_logic::hunter_sex::male : search_logic::hunter_sex::female) == search_logic::hunter_sex::male ? male : female)
-        ->setChecked(true);
-    int weapon_index = wanted.is_blademaster() ? 0 : 1;
-    if (!wanted.get_weapon_name().empty()) {
-        const int found = weapon_box->findText(QString::fromStdString(wanted.get_weapon_name()), Qt::MatchExactly);
-        if (found >= PSEUDO_WEAPONS) {
-            weapon_index = found;
-        }
-        else {
-            missing.emplace_back("weapon", wanted.get_weapon_name());
-        }
+    add_missing(missing, "skill threshold", unknown_thresholds(user_data::leaf_names(wanted.get_condition())));
+    change_tree(filled.get_condition(), {}, "set skills");
+    (filled.is_male() ? male : female)->setChecked(true);
+    int weapon_index = filled.is_blademaster() ? 0 : 1;
+    if (!filled.get_weapon_name().empty()) {
+        weapon_index = weapon_box->findText(QString::fromStdString(filled.get_weapon_name()), Qt::MatchExactly);
+    }
+    else if (!wanted.get_weapon_name().empty()) {
+        missing.emplace_back("weapon", wanted.get_weapon_name());
     }
     weapon_box->setCurrentIndex(weapon_index);
     weapon_chosen(weapon_index);
-    if (weapon_index < PSEUDO_WEAPONS) {
-        weapon_slots->setValue(wanted.get_weapon_decoration_slots());
-    }
+    weapon_slots->setValue(filled.get_weapon_decoration_slots());
     const data_structures::exclusions& excluded = wanted.get_excluded();
     exclusion_lists lists;
     add_missing(missing, "armor piece", keep_known(exclusion_kind::piece, excluded.get_piece_names(), lists));
@@ -341,9 +356,9 @@ std::vector<user_data::missing_name> search_form::set_conditions(const user_data
     max_rarity->setValue(10);
     min_rarity->setValue(excluded.get_min_rarity());
     max_rarity->setValue(excluded.get_max_rarity());
-    select_penalties(wanted.get_max_negative_thresholds());
-    max_solutions->setValue(static_cast<int>(wanted.get_max_solutions()));
-    only_reachable->setChecked(wanted.is_only_reachable() && only_reachable->isEnabled());
+    select_penalties(filled.get_max_negative_thresholds());
+    max_solutions->setValue(static_cast<int>(filled.get_max_solutions()));
+    only_reachable->setChecked(filled.is_only_reachable());
     // only a whole new tree sizes the diagram, while choosing the list stays under the pointer
     fit_diagram();
     return missing;
@@ -413,6 +428,11 @@ void search_form::show_condition() {
     }
     search_button->setEnabled(ready);
     extra_button->setEnabled(ready);
+}
+
+std::vector<std::string> search_form::unknown_thresholds(std::vector<std::string> names) const {
+    std::erase_if(names, [this](const std::string& name) { return std::ranges::contains(threshold_levels, name, &data_structures::skill_threshold::get_name); });
+    return names;
 }
 
 std::vector<std::string> search_form::keep_known(const exclusion_kind kind, const std::vector<std::string>& wanted, exclusion_lists& lists) const {

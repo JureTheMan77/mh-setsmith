@@ -907,7 +907,7 @@ void main_window::open_saved(const int id) {
         right_tabs->setCurrentWidget(results);
         // the hunter, the limits and the sets changed too, the history would undo only a part
         form->clear_history();
-        session.remember_opened(highest_thresholds(form->conditions(), game->get_data()));
+        session.remember_opened(form->conditions());
     }
     catch (const std::exception& error) {
         tell_data_problem(error, notices::file_use::read);
@@ -919,11 +919,11 @@ void main_window::ask_to_open(const int id) {
     if (!session.can_start(game != nullptr)) {
         return;
     }
-    const user_data::search_conditions typed = highest_thresholds(form->conditions(), game->get_data());
+    const user_data::search_conditions typed = form->conditions();
     const std::vector<user_data::search_summary>& listed = search_list->get();
     // switched off skills count too, they are part of the tree Open replaces
     const bool kept = user_data::leaf_names(form->conditions().get_condition()).empty() || session.is_opened_form(typed) || std::ranges::any_of(listed, [this, &typed](const user_data::search_summary& summary) {
-        return highest_thresholds(summary.get_conditions(), game->get_data()) == typed;
+        return form->as_filled(summary.get_conditions()) == typed;
     });
     const auto asked = std::ranges::find(listed, id, &user_data::search_summary::get_id);
     if (kept || asked == listed.end()) {

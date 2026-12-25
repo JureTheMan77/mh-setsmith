@@ -1070,6 +1070,11 @@ namespace gui_test {
         return {{"Attack Up (Medium)", "Attack Up (Large)"}, true, true, 0, "", data_structures::exclusions(), 1000, 100};
     }
 
+    // Guts and a skill, a piece and a weapon no game data has, as of a search saved with other game data
+    inline user_data::search_conditions search_with_missing_names() {
+        return {{"Guts", "Nope"}, true, true, 0, "No Such Sword", data_structures::exclusions({"Leather Helm", "No Such Helm"}, {}, {}, 1, 10), 1000, 100};
+    }
+
     // the text of the tab that shows the named page
     inline QString tab_text(const QWidget& window, const char* page) {
         const QWidget* shown = child<QWidget>(window, page);

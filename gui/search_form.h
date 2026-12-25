@@ -83,6 +83,7 @@ private:
 
     void weapon_chosen(int index);
     void select_penalties(int value);
+    [[nodiscard]] std::vector<std::string> unknown_thresholds(std::vector<std::string> names) const;
     // the names of the game data go into the list of their kind, returns the others
     [[nodiscard]] std::vector<std::string> keep_known(exclusion_kind kind, const std::vector<std::string>& wanted, exclusion_lists& lists) const;
     void show_leave_out_count();
@@ -112,6 +113,9 @@ public:
     void set_skill_icons(std::shared_ptr<const skill_icons> icons);
 
     [[nodiscard]] user_data::search_conditions conditions() const;
+
+    // what conditions() gives after set_conditions(wanted), the form stays as it is
+    [[nodiscard]] user_data::search_conditions as_filled(const user_data::search_conditions& wanted) const;
 
     // names the choices do not have are left out and returned with their kind, the top is selected; a locked sex stays
     std::vector<user_data::missing_name> set_conditions(const user_data::search_conditions& wanted);

@@ -209,8 +209,8 @@ target_compile_options(setsmith PRIVATE -Wall -Wextra)
 target_compile_definitions(setsmith PRIVATE SETSMITH_VERSION="${PROJECT_VERSION}")
 target_link_libraries(setsmith PRIVATE setsmith_window)
 if (WIN32)
-    # the icon in Explorer, and no console window beside the window
-    target_sources(setsmith PRIVATE setsmith.rc)
+    # the icon in Explorer, messages of the system in UTF-8, and no console window beside the window
+    target_sources(setsmith PRIVATE setsmith.rc ${PROJECT_SOURCE_DIR}/common/utf8.rc)
     set_target_properties(setsmith PROPERTIES WIN32_EXECUTABLE ON)
 endif ()
 
@@ -228,6 +228,12 @@ target_link_libraries(setsmith_gui_game_tests PRIVATE setsmith_window mhfu_test_
 add_test(NAME setsmith_gui_game_tests COMMAND setsmith_gui_game_tests)
 set_tests_properties(setsmith_gui_game_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SETSMITH_DB=${GAME_DATA_FOR_TESTS}" FIXTURES_REQUIRED game_data
                      SKIP_RETURN_CODE 77)
+
+if (WIN32)
+    # the code page of setsmith
+    target_sources(setsmith_gui_tests PRIVATE ${PROJECT_SOURCE_DIR}/common/utf8.rc)
+    target_sources(setsmith_gui_game_tests PRIVATE ${PROJECT_SOURCE_DIR}/common/utf8.rc)
+endif ()
 
 # with LTO, MinGW's ld takes the implicit destructor of a class with two bases for defined twice when a test and the
 # class's moc file both have it

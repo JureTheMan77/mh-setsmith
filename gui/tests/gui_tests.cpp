@@ -2,10 +2,19 @@
 // The window tests that need no game data.
 //
 
+#include <system_error>
+
+#include <QStringDecoder>
+
 #include "cost_text.h"
 #include "desktop_palette.h"
+#include "notices/text_of.h"
 #include "program_icon.h"
 #include "test_support.h"
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 using namespace gui_test;
 
@@ -2221,6 +2230,32 @@ private Q_SLOTS:
         const QPoint centre = title->mapTo(&state, title->rect().center());
         QVERIFY2(std::abs(centre.x() - 400) <= 10, qPrintable(QString::number(centre.x())));
         QVERIFY2(std::abs(centre.y() - 300) <= 30, qPrintable(QString::number(centre.y())));
+    }
+
+    // the window reads what the system says as UTF-8, Windows says it in the code page of the program
+    void system_messages_are_utf8() {
+#ifdef Q_OS_WIN
+        QCOMPARE(GetACP(), UINT(CP_UTF8));
+#endif
+        const auto valid = [](const std::string& text) {
+            QStringDecoder decoder(QStringDecoder::Utf8);
+            (void) QString(decoder(QByteArrayView(text)));
+            return !decoder.hasError();
+        };
+        for (int code = 0; code < 16000; code++) {
+            const std::string text = std::system_category().message(code);
+            QVERIFY2(valid(text), qPrintable(QString("%1: %2").arg(code).arg(QString::fromLocal8Bit(text))));
+        }
+        QTemporaryDir directory;
+        const std::filesystem::path missing = to_path(directory.filePath("čšž")) / "none";
+        try {
+            (void) std::filesystem::file_size(missing);
+            QFAIL("the file is not there");
+        }
+        catch (const std::filesystem::filesystem_error& failure) {
+            const std::string details = notices::text_of(failure, notices::notice_subject::saved_data).get_details();
+            QVERIFY2(valid(details) && details.contains("čšž"), details.c_str());
+        }
     }
 
     // every role reaches its minimum on every ground of the palette

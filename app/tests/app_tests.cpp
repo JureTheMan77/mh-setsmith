@@ -67,6 +67,7 @@
 #include "search_session/decoration_placement.h"
 #include "search_session/weapon_choice.h"
 #include "search_session/weapon_damage.h"
+#include "search_session/weapon_ways.h"
 #include "search_session/weapon_in_set.h"
 #include "search_session/weapon_words.h"
 #include "user_data/weapon_paths.h"
@@ -2754,6 +2755,64 @@ namespace {
         CHECK(thrown);
     }
 
+    void weapon_ways_on_real_data(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const data_structures::weapon_tree& tree = game.get_weapons();
+        const auto armor = game.get_armor_costs(false);
+        const auto decorations = game.get_decoration_costs();
+        const auto row_of = [&](const int id, const user_data::owned_list& owned) {
+            return user_data::cost_of_set(cost_set(), id, owned, {}, armor, tree, decorations).value().get_rows().back();
+        };
+        const auto id_of = [&](const std::string& name) { return tree.find(name).value().get_id(); };
+        const user_data::owned_list nothing({}, {}, {}, {});
+
+        const std::vector<user_data::weapon_way> pincer = user_data::weapon_ways(tree, row_of(id_of("Grand Pincer"), nothing), nothing);
+        CHECK(pincer.size() == 19);
+        std::set<std::string> starts;
+        for (const user_data::weapon_way& way : pincer) {
+            starts.insert(way.get_start());
+        }
+        CHECK(starts.size() == 9);
+        CHECK(pincer.front().get_start() == "Violet Pincer" && pincer.front().get_how() == "forge" && pincer.front().get_steps() == 1);
+        CHECK(pincer.front().get_price() == 200000 && pincer.front().get_through().empty());
+        CHECK(std::ranges::any_of(pincer, [](const user_data::weapon_way& way) { return !way.get_through().empty(); }));
+        CHECK(pincer.front().count_missing() == static_cast<int>(pincer.front().get_materials().size()) && !pincer.front().get_materials().empty());
+
+        int several = 0;
+        for (const data_structures::weapon& weapon : tree.get_weapons()) {
+            const user_data::cost_row row = row_of(weapon.get_id(), nothing);
+            const std::vector<user_data::weapon_way> ways = user_data::weapon_ways(tree, row, nothing);
+            CHECK(ways.size() == row.get_options().size());
+            if (ways.empty()) {
+                continue;
+            }
+            several += ways.size() > 1 ? 1 : 0;
+            CHECK(ways.front().get_path() == std::get<user_data::weapon_path>(row.get_options().at(row.get_chosen().value()).get_way()));
+            CHECK(ways.front().get_materials().size() == row.get_materials().size());
+            std::set<std::tuple<std::string, std::string, std::string>> seen;
+            std::map<std::pair<std::string, std::string>, int> same;
+            bool drawn = false;
+            for (const user_data::weapon_way& way : ways) {
+                CHECK(seen.emplace(way.get_start(), way.get_through(), way.get_how()).second);
+                same[{way.get_start(), way.get_how()}]++;
+                const bool draw = way.get_path().get_start() == data_structures::step_kind::draw;
+                CHECK(draw || !drawn);
+                drawn = draw;
+            }
+            for (const user_data::weapon_way& way : ways) {
+                CHECK(way.get_through().empty() == (same.at({way.get_start(), way.get_how()}) == 1));
+            }
+        }
+        CHECK(several == 793);
+
+        // a weapon on the way starts it for less, the weapon itself leaves nothing to choose
+        const user_data::owned_list half({}, {}, {}, {user_data::owned_weapon(false, "Violet Pincer", std::nullopt)});
+        const std::vector<user_data::weapon_way> from_half = user_data::weapon_ways(tree, row_of(id_of("Grand Pincer"), half), half);
+        CHECK(from_half.size() == 20 && from_half.front().get_how() == "owned" && from_half.front().get_start() == "Violet Pincer");
+        const user_data::owned_list whole({}, {}, {}, {user_data::owned_weapon(false, "Grand Pincer", std::nullopt)});
+        CHECK(user_data::weapon_ways(tree, row_of(id_of("Grand Pincer"), whole), whole).empty());
+    }
+
     // the state the card counts the attack with is the one the cost of the set leads to
     void bowgun_goal_is_the_target_of_the_cost(const std::filesystem::path& file) {
         using data_structures::bowgun_state;
@@ -4364,6 +4423,7 @@ int game_part() {
         RUN(decorations_have_game_colours, database);
         RUN(weapon_properties_from_the_game, database);
         RUN(weapons_with_skills_on_real_data, database);
+        RUN(weapon_ways_on_real_data, database);
         RUN(bowgun_goal_is_the_target_of_the_cost, database);
         RUN(extra_without_groups_has_no_branches, database);
         RUN(extra_tells_the_defence_without_extras, database);

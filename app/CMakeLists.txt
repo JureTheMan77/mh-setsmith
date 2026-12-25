@@ -48,6 +48,9 @@ add_library(mhfu_app STATIC
         search_session/weapon_sharpness.h
         search_session/weapon_stats.h
         search_session/weapon_values.h
+        search_session/weapon_way.h
+        search_session/weapon_ways.cpp
+        search_session/weapon_ways.h
         search_session/weapon_words.cpp
         search_session/weapon_words.h
         search_session/weapon_tree_layout.cpp

@@ -1,4 +1,5 @@
 #include "game_data.h"
+#include "weapon_properties.h"
 
 #include <algorithm>
 #include <bit>
@@ -57,18 +58,6 @@ namespace {
     constexpr size_t weapon_class_table = 1523512;
     // from this index on the game takes the class from another table, the weapons of the game end below it
     constexpr size_t first_index_of_other_class_table = 0x5DD;
-    // a pointer of the EBOOT minus this is its place in the file
-    constexpr std::uint32_t eboot_base = 0x08801A4C;
-    constexpr size_t attack_factor_table = 0x1366B8; // u32 by class
-    constexpr size_t sharpness_table = 0x174CEC; // a pointer by class to rows of seven s16
-    constexpr size_t sharpness_row = 14;
-    constexpr size_t two_attribute_table = 0x175208; // the dual blades with two attributes, up to weapon -1
-    constexpr size_t two_attribute_record = 10;
-    constexpr size_t most_two_attribute_records = 100;
-    constexpr size_t bowgun_stage_table = 0x174EF8; // four pointers to a row by stage
-    constexpr size_t bowgun_stage_row = 0x18;
-    constexpr size_t shot_table = 0x1748E8; // rows of four u8
-
     constexpr size_t decoration_table = 1520800;
     constexpr int first_decoration_item = 948;
     constexpr size_t decoration_record = 16;
@@ -326,115 +315,8 @@ namespace {
         }
     }
 
-    size_t pointer_at(const std::string& binary, const size_t offset) {
-        const std::uint32_t address = bytes::u32(binary, offset);
-        if (address < eboot_base) {
-            throw std::runtime_error(std::format("The pointer {:#x} at {:#x} points outside the game program", address, offset));
-        }
-        return address - eboot_base;
-    }
-
-    // the element or status of a weapon record: a kind from 1 on and its value, both 0 without one
-    void add_attribute(game::weapon& weapon, const std::vector<game::attribute_kind>& kinds, const int kind, const int value) {
-        if (kind == 0 && value == 0) {
-            return;
-        }
-        if (kind < 1 || static_cast<size_t>(kind) > kinds.size() || value < 1) {
-            throw std::runtime_error(std::format("Weapon {} has the attribute {} with the value {}, which the game does not have", weapon.name, kind, value));
-        }
-        weapon.attributes.push_back({kinds.at(kind - 1), value});
-    }
-
-    const std::vector<game::attribute_kind> elements = {game::attribute_kind::fire, game::attribute_kind::water, game::attribute_kind::thunder, game::attribute_kind::dragon,
-                                                        game::attribute_kind::ice};
-    const std::vector<game::attribute_kind> statuses = {game::attribute_kind::poison, game::attribute_kind::paralysis, game::attribute_kind::sleep};
-
-    // the dual blades with two attributes, by weapon index; their own records hold none
-    std::map<int, std::vector<game::weapon_attribute>> read_two_attributes(const std::string& binary) {
-        using enum game::attribute_kind;
-        const std::map<int, game::attribute_kind> bits = {{0x1, sleep}, {0x2, poison}, {0x4, paralysis}, {0x10, fire}, {0x20, water}, {0x40, thunder}, {0x80, ice}, {0x100, dragon}};
-        std::map<int, std::vector<game::weapon_attribute>> out;
-        for (size_t number = 0; number < most_two_attribute_records; number++) {
-            const size_t offset = two_attribute_table + number * two_attribute_record;
-            const std::uint16_t weapon = bytes::u16(binary, offset);
-            if (weapon == 0xFFFF) {
-                return out;
-            }
-            std::vector<game::weapon_attribute> both;
-            for (const size_t at : {offset + 2, offset + 6}) {
-                const auto kind = bits.find(bytes::u16(binary, at));
-                const int value = static_cast<std::int16_t>(bytes::u16(binary, at + 2));
-                if (kind == bits.end() || value < 1) {
-                    throw std::runtime_error(std::format("Weapon {} of the table of two attributes has one the game does not have", weapon));
-                }
-                both.push_back({kind->second, value});
-            }
-            out.emplace(weapon, std::move(both));
-        }
-        throw std::runtime_error("The table of weapons with two attributes has no end");
-    }
-
-    void read_blade_properties(const std::string& binary, const size_t offset, const std::map<int, std::vector<game::weapon_attribute>>& two_attributes, game::weapon& weapon) {
-        weapon.defence = bytes::u8(binary, offset + 12);
-        weapon.affinity = bytes::s8(binary, offset + 13);
-        add_attribute(weapon, elements, bytes::u8(binary, offset + 14), bytes::u8(binary, offset + 15));
-        add_attribute(weapon, statuses, bytes::u8(binary, offset + 16), bytes::u8(binary, offset + 17));
-        if (const auto both = two_attributes.find(weapon.index); both != two_attributes.end()) {
-            weapon.attributes.insert(weapon.attributes.end(), both->second.begin(), both->second.end());
-        }
-        if (weapon.attributes.size() > 2) {
-            throw std::runtime_error(std::format("Weapon {} has {} attributes", weapon.name, weapon.attributes.size()));
-        }
-        game::weapon_sharpness sharpness{};
-        sharpness.level = bytes::u8(binary, offset + 9);
-        const size_t row = pointer_at(binary, sharpness_table + 4 * static_cast<size_t>(weapon.weapon_class)) + bytes::u8(binary, offset + 8) * sharpness_row;
-        for (size_t colour = 0; colour < sharpness.bounds.size(); colour++) {
-            sharpness.bounds.at(colour) = static_cast<std::int16_t>(bytes::u16(binary, row + 2 * colour));
-        }
-        if (sharpness.level > 6 || sharpness.bounds.front() < 0 || !std::ranges::is_sorted(sharpness.bounds)) {
-            throw std::runtime_error(std::format("Weapon {} has a sharpness the game does not have", weapon.name));
-        }
-        weapon.sharpness = sharpness;
-    }
-
-    void read_ranged_properties(const std::string& binary, const size_t offset, game::weapon& weapon) {
-        constexpr int bow = 10;
-        weapon.defence = bytes::u8(binary, offset + 26);
-        weapon.affinity = bytes::s8(binary, offset + 29);
-        const int recoil_or_levels = bytes::u8(binary, offset + 27);
-        if (weapon.weapon_class == bow) {
-            add_attribute(weapon, elements, bytes::u8(binary, offset + 33), bytes::u8(binary, offset + 34));
-            weapon.charge_levels = recoil_or_levels;
-            if (weapon.charge_levels < 2 || weapon.charge_levels > 4) {
-                throw std::runtime_error(std::format("Bow {} has {} charge levels", weapon.name, weapon.charge_levels));
-            }
-            // Capacity Up adds one level, four are the most
-            const int reachable = std::min(weapon.charge_levels + 1, 4);
-            for (int level = 0; level < reachable; level++) {
-                const int kind = bytes::u8(binary, shot_table + 4 * static_cast<size_t>(bytes::u8(binary, offset + 32)) + level);
-                if (kind > 14) {
-                    throw std::runtime_error(std::format("Bow {} has the shot {}, which the game does not have", weapon.name, kind));
-                }
-                weapon.shots.push_back(kind);
-            }
-            return;
-        }
-        game::bowgun_stats bowgun{};
-        bowgun.reload = bytes::s8(binary, offset + 35) + 3;
-        bowgun.recoil = recoil_or_levels;
-        const int stages = bytes::u8(binary, offset + 19);
-        if (bowgun.reload < 0 || bowgun.reload > 9 || bowgun.recoil > 6 || stages > 3) {
-            throw std::runtime_error(std::format("Bowgun {} has a reload, recoil or stage table the game does not have", weapon.name));
-        }
-        const size_t row = pointer_at(binary, bowgun_stage_table + 4 * static_cast<size_t>(stages));
-        for (size_t stage = 0; stage < bowgun.stage_attack.size(); stage++) {
-            bowgun.stage_attack.at(stage) = static_cast<std::int16_t>(bytes::u16(binary, row + stage * bowgun_stage_row));
-        }
-        weapon.bowgun = bowgun;
-    }
-
     void read_weapons(const std::string& binary, const iso::text_archive& archive, game::data& out) {
-        const std::map<int, std::vector<game::weapon_attribute>> two_attributes = read_two_attributes(binary);
+        const game::two_attributes pairs = game::read_two_attributes(binary);
         for (const bool ranged : {false, true}) {
             const std::vector<std::string> names = archive.strings(ranged ? ranged_section : melee_section);
             // index 0 is the empty weapon, in the game "Nothing equipped"
@@ -455,15 +337,16 @@ namespace {
                 // read at +19 is a bowgun only field: it is 0 for 87 of the 89 bows
                 weapon.slots = bytes::u8(binary, offset + (ranged ? 28 : 18));
                 weapon.weapon_class = bytes::u8(binary, weapon_class_table + bytes::u16(binary, offset + (ranged ? ranged_game_record : 0)));
-                weapon.attack_factor = static_cast<int>(bytes::u32(binary, attack_factor_table + 4 * static_cast<size_t>(weapon.weapon_class)));
+                weapon.attack_factor = game::read_attack_factor(binary, weapon.weapon_class);
                 if (ranged) {
-                    read_ranged_properties(binary, offset, weapon);
+                    game::read_ranged_properties(binary, offset, weapon);
                 } else {
-                    read_blade_properties(binary, offset, two_attributes, weapon);
+                    game::read_blade_properties(binary, offset, pairs, weapon);
                 }
                 out.weapons.push_back(std::move(weapon));
             }
         }
+        game::check_two_attributes(pairs, out.weapons);
     }
 
     void read_piece_recipes(const std::string& binary, game::data& out) {

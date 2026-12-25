@@ -19,6 +19,7 @@ add_library(mhfu_ass_db_model STATIC
         game/quest_file.cpp
         game/icon_sheet.cpp
         game/save_keys.cpp
+        game/weapon_properties.cpp
         game/game_reader.cpp
         model/model.cpp)
 target_include_directories(mhfu_ass_db_model PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

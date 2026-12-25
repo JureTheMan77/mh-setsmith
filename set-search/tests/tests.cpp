@@ -68,6 +68,7 @@
 #include "game/game_data.h"
 #include "game/icon_sheet.h"
 #include "game/save_keys.h"
+#include "game/weapon_properties.h"
 #include "model/model.h"
 #include "common/string_tools.h"
 #include "sql/database.h"
@@ -3587,6 +3588,144 @@ namespace {
         CHECK((pixel("item_7", 16) == std::string{40, 24, 0, static_cast<char>(255)}));
     }
 
+    // the tables of the weapon properties at the addresses of the game; a record stands at 0
+    constexpr std::uint32_t WEAPON_BASE = 0x08801A4C;
+    constexpr std::uint32_t WEAPON_PAIRS = WEAPON_BASE + 0x175208;
+
+    void put(fake_eboot& eboot, const std::uint32_t offset, const int value) {
+        eboot.u8(WEAPON_BASE + offset, static_cast<unsigned char>(value));
+    }
+
+    void put_pair(fake_eboot& eboot, const std::uint32_t row, const std::array<std::uint16_t, 5>& values) {
+        for (std::uint32_t at = 0; at < 5; at++) {
+            eboot.u16(WEAPON_PAIRS + 10 * row + 2 * at, values.at(at));
+        }
+    }
+
+    game::weapon weapon_of_class(const int weapon_class, const int index = 1) {
+        return {.ranged = weapon_class == 1 || weapon_class == 5 || weapon_class == 10, .index = index, .name = "Made up", .rarity = 1, .price = 1, .attack = 100, .slots = 0,
+                .weapon_class = weapon_class};
+    }
+
+    // whether it throws with this one byte of a good record changed
+    template <typename Read>
+    bool refuses(const fake_eboot& good, const std::uint32_t offset, const int value, const Read& read) {
+        fake_eboot broken = good;
+        put(broken, offset, value);
+        return throws([&] { (void) read(broken.bytes); });
+    }
+
+    void attack_factor_has_to_be_a_factor() {
+        fake_eboot eboot;
+        eboot.u16(WEAPON_BASE + 0x1366B8 + 4 * 7, 480);
+        CHECK(game::read_attack_factor(eboot.bytes, 7) == 480);
+        CHECK(throws([&] { (void) game::read_attack_factor(eboot.bytes, 6); }));
+        eboot.u16(WEAPON_BASE + 0x1366B8 + 4 * 6, 1001);
+        CHECK(throws([&] { (void) game::read_attack_factor(eboot.bytes, 6); }));
+        eboot.u16(WEAPON_BASE + 0x1366B8 + 4 * 6 + 2, 0xFFFF);
+        CHECK(throws([&] { (void) game::read_attack_factor(eboot.bytes, 6); }));
+    }
+
+    void two_attributes_stop_at_the_end_mark() {
+        fake_eboot eboot;
+        put_pair(eboot, 0, {5, 0x10, 18, 0x2, 12});
+        put_pair(eboot, 1, {0xFFFF, 0, 0, 0, 0});
+        const game::two_attributes pairs = game::read_two_attributes(eboot.bytes);
+        CHECK(pairs.size() == 1 && pairs.at(5).size() == 2);
+        CHECK(pairs.at(5).at(0).kind == game::attribute_kind::fire && pairs.at(5).at(0).value == 18);
+        CHECK(pairs.at(5).at(1).kind == game::attribute_kind::poison && pairs.at(5).at(1).value == 12);
+        const auto read = [](const std::string& bytes) { return game::read_two_attributes(bytes); };
+        CHECK(refuses(eboot, 0x175208 + 2, 0x3, read)); // two kinds in one
+        CHECK(refuses(eboot, 0x175208 + 8, 0, read)); // no value
+        for (std::uint32_t row = 1; row < 100; row++) {
+            put_pair(eboot, row, {static_cast<std::uint16_t>(5 + row), 0x10, 18, 0x2, 12});
+        }
+        CHECK(throws([&] { (void) game::read_two_attributes(eboot.bytes); }));
+        // the weapon has to be there and has to be a pair of dual blades
+        CHECK(!throws([&] { game::check_two_attributes(pairs, {weapon_of_class(6, 5)}); }));
+        CHECK(throws([&] { game::check_two_attributes(pairs, {weapon_of_class(6, 4)}); }));
+        CHECK(throws([&] { game::check_two_attributes(pairs, {weapon_of_class(7, 5)}); }));
+        CHECK(throws([&] { game::check_two_attributes(pairs, {weapon_of_class(10, 5)}); }));
+    }
+
+    void blade_properties_reject_what_the_game_lacks() {
+        fake_eboot eboot;
+        // class 7 points at a row of seven bounds, here at 0x100
+        eboot.u16(WEAPON_BASE + 0x174CEC + 4 * 7, static_cast<std::uint16_t>((WEAPON_BASE + 0x100) & 0xFFFF));
+        eboot.u16(WEAPON_BASE + 0x174CEC + 4 * 7 + 2, static_cast<std::uint16_t>((WEAPON_BASE + 0x100) >> 16));
+        for (int colour = 0; colour < 7; colour++) {
+            put(eboot, 0x100 + 14 + 2 * colour, 10 * (colour + 1));
+        }
+        for (const auto& [offset, value] : std::vector<std::pair<int, int>>{{8, 1}, {9, 6}, {12, 8}, {13, 0xF6}, {14, 4}, {15, 54}, {16, 3}, {17, 20}}) {
+            put(eboot, offset, value);
+        }
+        const auto read = [](const std::string& bytes) {
+            game::weapon weapon = weapon_of_class(7);
+            game::read_blade_properties(bytes, 0, {}, weapon);
+            return weapon;
+        };
+        const game::weapon good = read(eboot.bytes);
+        CHECK(good.defence == 8 && good.affinity == -10 && good.attributes.size() == 2);
+        CHECK(good.attributes.at(0).kind == game::attribute_kind::dragon && good.attributes.at(0).value == 54);
+        CHECK(good.attributes.at(1).kind == game::attribute_kind::sleep && good.attributes.at(1).value == 20);
+        CHECK(good.sharpness->level == 6 && (good.sharpness->bounds == std::array<int, 7>{10, 20, 30, 40, 50, 60, 70}));
+        CHECK(refuses(eboot, 14, 6, read)); // no sixth element
+        CHECK(refuses(eboot, 14, 0, read)); // a value without an element
+        CHECK(refuses(eboot, 15, 0, read)); // an element without a value
+        CHECK(refuses(eboot, 16, 4, read)); // no fourth status
+        CHECK(refuses(eboot, 9, 7, read)); // no such level
+        CHECK(refuses(eboot, 0x100 + 14 + 2 * 3, 1, read)); // a colour ends before the one below it
+        CHECK(refuses(eboot, 0x100 + 14 + 1, 0xFF, read)); // below 0
+        CHECK(refuses(eboot, 0x174CEC + 4 * 7 + 3, 0, read)); // the pointer lies before the program
+        CHECK(throws([&] {
+            game::weapon weapon = weapon_of_class(7, 5);
+            game::read_blade_properties(eboot.bytes, 0, {{5, good.attributes}}, weapon);
+        }));
+    }
+
+    void ranged_properties_reject_what_the_game_lacks() {
+        fake_eboot eboot;
+        for (const auto& [offset, value] : std::vector<std::pair<int, int>>{{26, 5}, {27, 3}, {29, 20}, {32, 2}, {33, 5}, {34, 12}}) {
+            put(eboot, offset, value);
+        }
+        for (int level = 0; level < 4; level++) {
+            put(eboot, 0x1748E8 + 8 + level, 11 + level);
+        }
+        const auto bow = [](const std::string& bytes) {
+            game::weapon weapon = weapon_of_class(10);
+            game::read_ranged_properties(bytes, 0, weapon);
+            return weapon;
+        };
+        const game::weapon good = bow(eboot.bytes);
+        CHECK(good.defence == 5 && good.affinity == 20 && good.charge_levels == 3 && (good.shots == std::vector<int>{11, 12, 13, 14}));
+        CHECK(good.attributes.size() == 1 && good.attributes.front().kind == game::attribute_kind::ice);
+        CHECK(refuses(eboot, 27, 1, bow));
+        CHECK(refuses(eboot, 27, 5, bow));
+        CHECK(refuses(eboot, 0x1748E8 + 8 + 3, 15, bow)); // also the shot Capacity Up adds
+        CHECK(refuses(eboot, 33, 6, bow));
+
+        fake_eboot gun;
+        for (const auto& [offset, value] : std::vector<std::pair<int, int>>{{19, 3}, {27, 6}, {35, 6}}) {
+            put(gun, offset, value);
+        }
+        gun.u16(WEAPON_BASE + 0x174EF8 + 4 * 3, static_cast<std::uint16_t>((WEAPON_BASE + 0x100) & 0xFFFF));
+        gun.u16(WEAPON_BASE + 0x174EF8 + 4 * 3 + 2, static_cast<std::uint16_t>((WEAPON_BASE + 0x100) >> 16));
+        for (int stage = 0; stage < 5; stage++) {
+            put(gun, 0x100 + 0x18 * stage, 10 * stage);
+        }
+        const auto bowgun = [](const std::string& bytes) {
+            game::weapon weapon = weapon_of_class(1);
+            game::read_ranged_properties(bytes, 0, weapon);
+            return weapon;
+        };
+        const game::weapon made = bowgun(gun.bytes);
+        CHECK(made.bowgun->reload == 9 && made.bowgun->recoil == 6 && (made.bowgun->stage_attack == std::array<int, 5>{0, 10, 20, 30, 40}));
+        CHECK(refuses(gun, 35, 7, bowgun));
+        CHECK(refuses(gun, 35, 0xFC, bowgun)); // -4
+        CHECK(refuses(gun, 27, 7, bowgun));
+        CHECK(refuses(gun, 19, 4, bowgun));
+    }
+
     // the game names the sprites of its status marks in the order poison, sleep, paralysis; they lie in the second image of page 0
     void status_icons_cut_from_sprites() {
         fake_eboot eboot;
@@ -4644,6 +4783,10 @@ int main() {
     RUN(decoration_price_from_item_record);
     RUN(item_icons_cut_from_sprites);
     RUN(status_icons_cut_from_sprites);
+    RUN(attack_factor_has_to_be_a_factor);
+    RUN(two_attributes_stop_at_the_end_mark);
+    RUN(blade_properties_reject_what_the_game_lacks);
+    RUN(ranged_properties_reject_what_the_game_lacks);
     RUN(save_cipher_from_code);
     RUN(save_cipher_rejects_odd_code);
     RUN(test_quests_in_reads_records);

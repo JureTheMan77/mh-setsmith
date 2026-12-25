@@ -1,5 +1,5 @@
 ﻿# Runs in Windows from the shared folder: the tests of the Windows release with the programs and libraries of the zip,
-# then the window itself. Writes PASS or FAIL for each into results\summary.txt and 0 or 1 into results\exit-code.txt.
+# then the window itself. Writes PASS or FAIL for each and how long it took into results\summary.txt and 0 or 1 into results\exit-code.txt.
 # packaging/test-windows.sh prepares the folder and reads the results.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
@@ -11,25 +11,27 @@ $results = Join-Path $share 'results'
 $summary = Join-Path $results 'summary.txt'
 $release = (Get-ChildItem -LiteralPath $share -Directory -Filter 'setsmith *' | Select-Object -First 1).FullName
 $work = Join-Path $env:TEMP 'setsmith-tests'
+$logs = Join-Path $work 'logs'
 $database = Join-Path $work 'game.sqlite3'
 $script:failed = 0
 
-function Write-Result([string]$name, [string]$problem) {
+function Write-Result([string]$name, [string]$problem, [TimeSpan]$took) {
     $line = "PASS $name"
     if ($problem) {
         $line = "FAIL $name ($problem)"
         $script:failed = 1
     }
-    [IO.File]::AppendAllText($summary, "$line`n")
+    [IO.File]::AppendAllText($summary, ("{0}, {1:0} s`n" -f $line, $took.TotalSeconds))
 }
 
-# starts a program with its output in results\<name>.txt and results\<name>-errors.txt
+# starts a program with its output in <name>.txt and <name>-errors.txt of the logs, on the disk of Windows:
+# in the shared folder every line written costs a trip over the network
 function Start-Logged([string]$name, [string]$program, [string[]]$arguments) {
     $options = @{
         FilePath = $program
         WorkingDirectory = $work
-        RedirectStandardOutput = Join-Path $results "$name.txt"
-        RedirectStandardError = Join-Path $results "$name-errors.txt"
+        RedirectStandardOutput = Join-Path $logs "$name.txt"
+        RedirectStandardError = Join-Path $logs "$name-errors.txt"
         PassThru = $true
     }
     if ($arguments) {
@@ -41,21 +43,37 @@ function Start-Logged([string]$name, [string]$program, [string[]]$arguments) {
     return $process
 }
 
-# a test passes with exit code 0, and only when it was not skipped
-function Invoke-Test([string]$name, [string]$program, [string[]]$arguments) {
-    $process = Start-Logged $name $program $arguments
-    $problem = ''
-    if (-not $process.WaitForExit(20 * 60 * 1000)) {
-        $process.Kill()
-        $problem = 'still running after 20 minutes'
-    } elseif ($process.ExitCode -eq 77) {
-        $problem = 'skipped'
-    } elseif ($process.ExitCode -ne 0) {
-        $problem = 'exit code {0} (0x{0:X8})' -f $process.ExitCode
-    } elseif (Select-String -Quiet -CaseSensitive -Pattern 'SKIPPED' -LiteralPath (Join-Path $results "$name.txt"), (Join-Path $results "$name-errors.txt")) {
-        $problem = 'skipped'
+function Copy-Logs([string]$name) {
+    foreach ($log in "$name.txt", "$name-errors.txt") {
+        Copy-Item -LiteralPath (Join-Path $logs $log) -Destination $results
     }
-    Write-Result $name $problem
+}
+
+# a test started with the environment of now, for Complete-Tests
+function Start-Test([string]$name, [string]$program, [string[]]$arguments) {
+    return [PSCustomObject]@{ Name = $name; Process = (Start-Logged $name $program $arguments); Watch = [Diagnostics.Stopwatch]::StartNew() }
+}
+
+# waits for the tests that run side by side; one passes with exit code 0, and only when it was not skipped
+function Complete-Tests([object[]]$running) {
+    foreach ($test in $running) {
+        $process = $test.Process
+        $problem = ''
+        $left = [Math]::Max(0, 20 * 60 * 1000 - $test.Watch.ElapsedMilliseconds)
+        if (-not $process.WaitForExit([int]$left)) {
+            $process.Kill()
+            $process.WaitForExit()
+            $problem = 'still running after 20 minutes'
+        } elseif ($process.ExitCode -eq 77) {
+            $problem = 'skipped'
+        } elseif ($process.ExitCode -ne 0) {
+            $problem = 'exit code {0} (0x{0:X8})' -f $process.ExitCode
+        } elseif (Select-String -Quiet -CaseSensitive -Pattern 'SKIPPED' -LiteralPath (Join-Path $logs "$($test.Name).txt"), (Join-Path $logs "$($test.Name)-errors.txt")) {
+            $problem = 'skipped'
+        }
+        Copy-Logs $test.Name
+        Write-Result $test.Name $problem ($process.ExitTime - $process.StartTime)
+    }
 }
 
 # the window tests need more room than the screen Windows starts with
@@ -158,7 +176,7 @@ function Test-Window {
     if (-not (Test-Path -LiteralPath (Join-Path $release 'data') -PathType Container)) {
         return 'no data folder beside setsmith.exe'
     }
-    $log = Join-Path $results 'window-errors.txt'
+    $log = Join-Path $logs 'window-errors.txt'
     if (Select-String -Quiet -Pattern 'loadPlugin failed', 'Cannot load library', 'could not be loaded' -LiteralPath $log) {
         return 'a Qt plugin does not load, see window-errors.txt'
     }
@@ -174,7 +192,7 @@ try {
     if (Test-Path -LiteralPath $work) {
         Remove-Item -LiteralPath $work -Recurse -Force
     }
-    $null = New-Item -ItemType Directory -Path $work
+    $null = New-Item -ItemType Directory -Path $work, $logs
     $path = $env:PATH
     Set-ScreenSize 1920 1080
 
@@ -183,26 +201,41 @@ try {
     $env:QT_PLUGIN_PATH = $release
     $env:SETSMITH_ISO = $iso
     $cmake = Join-Path $tests 'cmake\bin\cmake.exe'
-    Invoke-Test 'mhfu_tests' (Join-Path $tests 'mhfu_tests.exe') @()
-    Invoke-Test 'mhfu_app_tests' (Join-Path $tests 'mhfu_app_tests.exe') @()
-    Invoke-Test 'setsmith_gui_tests' (Join-Path $tests 'setsmith_gui_tests.exe') @()
-    Invoke-Test 'game_data' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$database", '-P', "$tests\import_game_data.cmake")
+    $running = @(
+        Start-Test 'mhfu_tests' (Join-Path $tests 'mhfu_tests.exe') @()
+        Start-Test 'mhfu_app_tests' (Join-Path $tests 'mhfu_app_tests.exe') @()
+        Start-Test 'game_data' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$database", '-P', "$tests\import_game_data.cmake")
+    )
     # the command line programs with a path that the code page of Windows does not hold
-    $env:SETSMITH_DB = Join-Path $work 'čšž\game.sqlite3'
-    $null = New-Item -ItemType Directory -Path (Split-Path $env:SETSMITH_DB)
-    Invoke-Test 'import_other_letters' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$env:SETSMITH_DB", '-P', "$tests\import_game_data.cmake")
-    Invoke-Test 'search_other_letters' $cmake @("-DPROGRAM=$release\setsmith-search.exe", '-P', "$tests\both_signs.cmake")
+    $other = Join-Path $work 'čšž\game.sqlite3'
+    $null = New-Item -ItemType Directory -Path (Split-Path $other)
+    $running += Start-Test 'import_other_letters' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$other", '-P', "$tests\import_game_data.cmake")
+    Complete-Tests $running
+    # the window tests share the screen and the focus, so each has Windows for itself
+    Complete-Tests @(Start-Test 'setsmith_gui_tests' (Join-Path $tests 'setsmith_gui_tests.exe') @())
+    # these read the databases of the imports
+    $env:SETSMITH_DB = $other
+    $running = @(Start-Test 'search_other_letters' $cmake @("-DPROGRAM=$release\setsmith-search.exe", '-P', "$tests\both_signs.cmake"))
     $env:SETSMITH_DB = $database
-    Invoke-Test 'mhfu_known_sets' (Join-Path $tests 'mhfu_known_sets.exe') @()
-    Invoke-Test 'setsmith_search_both_signs' $cmake @("-DPROGRAM=$release\setsmith-search.exe", '-P', "$tests\both_signs.cmake")
-    Invoke-Test 'mhfu_app_game_tests' (Join-Path $tests 'mhfu_app_tests.exe') @('--game')
-    Invoke-Test 'setsmith_gui_game_tests' (Join-Path $tests 'setsmith_gui_game_tests.exe') @()
+    $running += Start-Test 'mhfu_known_sets' (Join-Path $tests 'mhfu_known_sets.exe') @()
+    $running += Start-Test 'setsmith_search_both_signs' $cmake @("-DPROGRAM=$release\setsmith-search.exe", '-P', "$tests\both_signs.cmake")
+    $running += Start-Test 'mhfu_app_game_tests' (Join-Path $tests 'mhfu_app_tests.exe') @('--game')
+    Complete-Tests $running
+    Complete-Tests @(Start-Test 'setsmith_gui_game_tests' (Join-Path $tests 'setsmith_gui_game_tests.exe') @())
 
     $env:PATH = $path
     Remove-Item Env:QT_PLUGIN_PATH, Env:SETSMITH_ISO, Env:SETSMITH_DB
-    Write-Result 'libraries' (Test-Libraries)
-    Write-Result 'window' (Test-Window)
+    foreach ($check in 'libraries', 'window') {
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        $problem = if ($check -eq 'libraries') { Test-Libraries } else { Test-Window }
+        Write-Result $check $problem $watch.Elapsed
+    }
+    Copy-Logs 'window'
 } catch {
-    Write-Result 'run-tests.ps1' "$_ $($_.InvocationInfo.PositionMessage)"
+    Write-Result 'run-tests.ps1' "$_ $($_.InvocationInfo.PositionMessage)" ([TimeSpan]::Zero)
+    # what the tests wrote until then
+    if (Test-Path -LiteralPath $logs) {
+        Copy-Item -Path (Join-Path $logs '*') -Destination $results -ErrorAction SilentlyContinue
+    }
 }
 [IO.File]::WriteAllText((Join-Path $results 'exit-code.txt'), "$script:failed`n")

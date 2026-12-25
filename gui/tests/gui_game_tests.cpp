@@ -1330,6 +1330,8 @@ private Q_SLOTS:
             QCoreApplication::processEvents();
         };
         QApplication::setPalette(picture_palette(true));
+        // in Windows the theme icons keep the colour an earlier test drew them in
+        QIcon::setFallbackThemeName(QIcon::fallbackThemeName());
         QTemporaryDir fresh_directory;
         QSettings fresh_settings(fresh_directory.filePath("settings.ini"), QSettings::IniFormat);
         main_window fresh(copied_game_data(fresh_directory), fresh_settings);

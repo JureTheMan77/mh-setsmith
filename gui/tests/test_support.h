@@ -562,6 +562,18 @@ namespace gui_test {
         return {picture_palette(false), picture_palette(true), low_contrast_dark_palette()};
     }
 
+    // the window of one tone with lists of the other, as some desktop themes have it
+    inline QPalette mixed_palette(const bool dark_window) {
+        QPalette palette = picture_palette(dark_window);
+        const QPalette lists = picture_palette(!dark_window);
+        for (const QPalette::ColorRole role : {QPalette::Base, QPalette::AlternateBase, QPalette::Text, QPalette::PlaceholderText}) {
+            for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+                palette.setColor(group, role, lists.color(group, role));
+            }
+        }
+        return palette;
+    }
+
     // the palette of a picture on the whole application, as a desktop has it, until the guard ends
     [[nodiscard]] inline auto picture_palette_scope(const bool dark) {
         const QPalette before = QApplication::palette();

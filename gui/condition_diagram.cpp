@@ -62,7 +62,7 @@ namespace {
     void mark_node(QFrame* frame, const bool group, const bool selected, const bool invalid, const bool dimmed) {
         const QPalette palette = QApplication::palette();
         const QColor border = invalid ? bad_colour(palette) : selected ? highlight_colour(palette) : line_colour(palette);
-        const QColor text = dimmed ? palette.color(QPalette::Disabled, QPalette::Text) : palette.color(QPalette::Text);
+        const QColor text = dimmed ? palette.color(QPalette::Disabled, QPalette::WindowText) : palette.color(QPalette::WindowText);
         frame->setStyleSheet(u"QFrame#%1 { border: %2px solid %3; border-radius: %4px; } QLabel, QLineEdit { color: %5; background: transparent; border: none; }"_s
                                  .arg(frame->objectName())
                                  .arg(selected || invalid ? 2 : 1)

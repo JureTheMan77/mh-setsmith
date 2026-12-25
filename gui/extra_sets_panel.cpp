@@ -71,6 +71,9 @@ QPushButton[choice="true"]:disabled { color: %3; }
 extra_sets_panel::extra_sets_panel(card_context context, extra_sets_queue* queue, user_data::extra_combination row, const std::vector<std::string>& branch_names,
                                    QWidget* parent)
     : card_column(parent), context(std::move(context)), queue(queue), row(std::move(row)) {
+    // the list under it has another colour, the cards are made for the window
+    setBackgroundRole(QPalette::Window);
+    setAutoFillBackground(true);
     extra_sets_panel::refresh_colours();
     rows = new QVBoxLayout(this);
     build_branches(branch_names);

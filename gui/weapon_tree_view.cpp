@@ -38,7 +38,7 @@ namespace {
     void style_node(QFrame* frame, const mark how) {
         const QPalette palette = QApplication::palette();
         const QColor border = how == mark::start ? highlight_colour(palette) : how == mark::target ? good_colour(palette) : line_colour(palette);
-        const QColor text = how == mark::other ? palette.color(QPalette::Disabled, QPalette::Text) : palette.color(QPalette::Text);
+        const QColor text = how == mark::other ? palette.color(QPalette::Disabled, QPalette::WindowText) : palette.color(QPalette::WindowText);
         frame->setStyleSheet(u"QFrame#%1 { border: %2px solid %3; border-radius: 4px; } QLabel { color: %4; background: transparent; border: none; }"_s
                                  .arg(frame->objectName())
                                  .arg(how == mark::other ? 1 : 2)

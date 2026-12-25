@@ -491,7 +491,8 @@ private Q_SLOTS:
             QSKIP("needs SETSMITH_DB and SETSMITH_PICTURES");
         }
         const QPalette before = QApplication::palette();
-        const std::vector<std::pair<QString, QPalette>> palettes = {{"light", picture_palette(false)}, {"dark", picture_palette(true)}, {"sweet", low_contrast_dark_palette()}};
+        const std::vector<std::pair<QString, QPalette>> palettes = {{"light", picture_palette(false)}, {"dark", picture_palette(true)}, {"sweet", low_contrast_dark_palette()},
+                                                                   {"mixed", mixed_palette(true)}};
         for (const auto& [tone, palette] : palettes) {
             QApplication::setPalette(palette);
             const auto restore = qScopeGuard([before] { QApplication::setPalette(before); });

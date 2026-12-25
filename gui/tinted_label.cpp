@@ -16,6 +16,6 @@ void tinted_label::set_colour(const colour_of new_colour) {
 
 void tinted_label::refresh_colours() {
     QPalette tinted = palette();
-    tinted.setColor(QPalette::WindowText, colour(QApplication::palette()));
+    tinted.setColor(QPalette::WindowText, colour(QApplication::palette(), surface::window));
     setPalette(tinted);
 }

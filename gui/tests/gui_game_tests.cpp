@@ -4461,6 +4461,10 @@ private Q_SLOTS:
             QTRY_VERIFY_WITH_TIMEOUT(card_of_row(row) != nullptr, 60000);
             QCOMPARE(card_of_row(row)->findChild<QLabel*>("defence")->text(), row->text(1).section(' ', 0, 0));
             QVERIFY(card_of_row(row)->is_open());
+            // its cards stand on the ground of the window, whatever the colour of the list
+            QWidget* panel = list->itemWidget(row->child(0), 0);
+            QCOMPARE(panel->grab().toImage().pixelColor(1, 1), QApplication::palette().color(QPalette::Window));
+            QCOMPARE(panel->foregroundRole(), QPalette::WindowText);
         }
         // the row is as high as its panel needs, and follows it
         const auto fits = [list](const QTreeWidgetItem* row) {

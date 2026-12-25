@@ -5,10 +5,11 @@
 #include <QLabel>
 #include <QPalette>
 
+#include "card_colours.h"
 #include "recolourable.h"
 
 // a colour of the window, worked out from a palette
-using colour_of = QColor (*)(const QPalette&);
+using colour_of = QColor (*)(const QPalette&, surface);
 
 // a label whose text takes a colour of the window from the application palette
 class tinted_label : public QLabel, public recolourable {

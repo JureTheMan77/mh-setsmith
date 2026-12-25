@@ -59,8 +59,8 @@ namespace {
         return QColor::fromRgb(button.lighter(104).rgb());
     }
 
-    QColor role(const QColor& hue, const QPalette& palette, const double minimum) {
-        return readable(hue, grounds(palette), minimum);
+    QColor role(const QColor& hue, const QPalette& palette, const surface on, const double minimum) {
+        return readable(hue, grounds(palette, on), minimum);
     }
 }
 
@@ -68,9 +68,12 @@ double contrast_ratio(const QColor& first, const QColor& second) {
     return ratio(luminance(first), luminance(second));
 }
 
-std::vector<QColor> grounds(const QPalette& palette) {
+std::vector<QColor> grounds(const QPalette& palette, const surface on) {
+    if (on == surface::view) {
+        return {palette.color(QPalette::Base), palette.color(QPalette::AlternateBase)};
+    }
     const QColor window = palette.color(QPalette::Window);
-    return {window, palette.color(QPalette::Base), palette.color(QPalette::AlternateBase), tab_pane(palette), over(window, CARD_TINT), over(window, CARD_HOVER_TINT)};
+    return {window, tab_pane(palette), over(window, CARD_TINT), over(window, CARD_HOVER_TINT)};
 }
 
 QColor readable(const QColor& hue, const std::span<const QColor> grounds, const double minimum) {
@@ -98,36 +101,36 @@ QColor readable(const QColor& hue, const std::span<const QColor> grounds, const 
     return nearest.value_or(strongest);
 }
 
-QColor muted_colour(const QPalette& palette) {
-    return role(MUTED_HUE, palette, TEXT_CONTRAST);
+QColor muted_colour(const QPalette& palette, const surface on) {
+    return role(MUTED_HUE, palette, on, TEXT_CONTRAST);
 }
 
-QColor good_colour(const QPalette& palette) {
-    return role(GOOD_HUE, palette, TEXT_CONTRAST);
+QColor good_colour(const QPalette& palette, const surface on) {
+    return role(GOOD_HUE, palette, on, TEXT_CONTRAST);
 }
 
-QColor bad_colour(const QPalette& palette) {
-    return role(BAD_HUE, palette, TEXT_CONTRAST);
+QColor bad_colour(const QPalette& palette, const surface on) {
+    return role(BAD_HUE, palette, on, TEXT_CONTRAST);
 }
 
-QColor warn_colour(const QPalette& palette) {
-    return role(WARN_HUE, palette, TEXT_CONTRAST);
+QColor warn_colour(const QPalette& palette, const surface on) {
+    return role(WARN_HUE, palette, on, TEXT_CONTRAST);
 }
 
-QColor link_colour(const QPalette& palette) {
-    return role(palette.color(QPalette::Link), palette, TEXT_CONTRAST);
+QColor link_colour(const QPalette& palette, const surface on) {
+    return role(palette.color(QPalette::Link), palette, on, TEXT_CONTRAST);
 }
 
-QColor highlight_colour(const QPalette& palette) {
-    return role(palette.color(QPalette::Highlight), palette, GRAPHIC_CONTRAST);
+QColor highlight_colour(const QPalette& palette, const surface on) {
+    return role(palette.color(QPalette::Highlight), palette, on, GRAPHIC_CONTRAST);
 }
 
-QColor line_colour(const QPalette& palette) {
-    // between the text and the window, so that it shows on light and dark palettes alike
-    const QColor text = palette.color(QPalette::Text);
-    const QColor window = palette.color(QPalette::Window);
+QColor line_colour(const QPalette& palette, const surface on) {
+    // between the text and its ground, so that it shows on light and dark palettes alike
+    const QColor text = palette.color(on == surface::view ? QPalette::Text : QPalette::WindowText);
+    const QColor ground = palette.color(on == surface::view ? QPalette::Base : QPalette::Window);
     const auto mix = [](const int from, const int to) { return (from * 45 + to * 55) / 100; };
-    return role(QColor(mix(text.red(), window.red()), mix(text.green(), window.green()), mix(text.blue(), window.blue())), palette, GRAPHIC_CONTRAST);
+    return role(QColor(mix(text.red(), ground.red()), mix(text.green(), ground.green()), mix(text.blue(), ground.blue())), palette, on, GRAPHIC_CONTRAST);
 }
 
 QColor blended(const QColor& ground, const QColor& hue, const double share) {

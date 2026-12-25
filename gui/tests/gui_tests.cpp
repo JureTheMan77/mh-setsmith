@@ -2237,11 +2237,69 @@ private Q_SLOTS:
         }
     }
 
-    // the grounds are the window, the lists and a card at rest and under the mouse
-    void grounds_are_window_lists_and_card() {
+    // a window of one tone with lists of the other: no single colour shows on both
+    void mixed_palettes_reach_contrast() {
+        for (const bool dark : {false, true}) {
+            const QPalette palette = mixed_palette(dark);
+            const QColor window = palette.color(QPalette::Window);
+            const QColor base = palette.color(QPalette::Base);
+            const QColor card(128, 128, 128);
+            const std::vector<std::pair<surface, std::vector<QColor>>> places = {
+                {surface::window, {window, blended(window, card, CARD_TINT), blended(window, card, CARD_HOVER_TINT)}},
+                {surface::view, {base, palette.color(QPalette::AlternateBase)}}};
+            for (const auto& [on, place] : places) {
+                const std::vector<std::pair<QColor, double>> roles = {
+                    {muted_colour(palette, on), 4.5}, {good_colour(palette, on), 4.5},      {bad_colour(palette, on), 4.5}, {warn_colour(palette, on), 4.5},
+                    {link_colour(palette, on), 4.5},  {highlight_colour(palette, on), 3.0}, {line_colour(palette, on), 3.0}};
+                double weakest = 21;
+                for (const auto& [colour, minimum] : roles) {
+                    for (const QColor& ground : place) {
+                        weakest = std::min(weakest, contrast(colour, ground) / minimum);
+                    }
+                }
+                QVERIFY2(weakest >= 1, qPrintable(QString("dark window %1, view %2: %3 of the minimum").arg(dark).arg(on == surface::view).arg(weakest)));
+            }
+        }
+    }
+
+    // the boxes of a list are drawn for the list, those of the window for the window
+    void contrast_style_fits_the_surface() {
+        const QPalette before = QApplication::palette();
+        const auto restore = qScopeGuard([&before] { QApplication::setPalette(before); });
+        contrast_style style(QStyleFactory::create("Fusion"));
+        for (const bool dark : {false, true}) {
+            const QPalette palette = mixed_palette(dark);
+            QApplication::setPalette(palette);
+            for (const auto& [element, ground] : {std::pair{QStyle::PE_IndicatorCheckBox, palette.color(QPalette::Window)},
+                                                  std::pair{QStyle::PE_IndicatorItemViewItemCheck, palette.color(QPalette::Base)}}) {
+                QImage image(20, 20, QImage::Format_ARGB32);
+                image.fill(ground);
+                QPainter painter(&image);
+                QStyleOptionViewItem item;
+                QStyleOptionButton button;
+                QStyleOption& option = element == QStyle::PE_IndicatorCheckBox ? static_cast<QStyleOption&>(button) : item;
+                option.rect = QRect(3, 3, 14, 14);
+                option.palette = palette;
+                option.state = QStyle::State_Enabled | QStyle::State_Off;
+                style.drawPrimitive(element, &option, &painter);
+                painter.end();
+                // all four sides are the grey of the surface itself: Fusion shades its edge by the colour scheme of the desktop
+                const QColor edge = muted_colour(palette, element == QStyle::PE_IndicatorCheckBox ? surface::window : surface::view);
+                for (const QPoint& side : {QPoint(3, 10), QPoint(16, 10), QPoint(10, 3), QPoint(10, 16)}) {
+                    QCOMPARE(image.pixelColor(side).name(), edge.name());
+                }
+                QVERIFY(contrast(edge, ground) >= GRAPHIC_CONTRAST);
+                QCOMPARE(image.pixelColor(2, 10), ground);
+                QCOMPARE(image.pixelColor(17, 10), ground);
+            }
+        }
+    }
+
+    // the window with a card at rest and under the mouse, and the lists
+    void grounds_follow_the_surface() {
         const QPalette palette = picture_palette(false);
-        QCOMPARE(grounds(palette), std::vector<QColor>({QColor(239, 239, 239), QColor(255, 255, 255), palette.color(QPalette::AlternateBase), QColor(251, 251, 251), QColor(231, 231, 231),
-                                                        QColor(225, 225, 225)}));
+        QCOMPARE(grounds(palette), std::vector<QColor>({QColor(239, 239, 239), QColor(251, 251, 251), QColor(231, 231, 231), QColor(225, 225, 225)}));
+        QCOMPARE(grounds(palette, surface::view), std::vector<QColor>({QColor(255, 255, 255), palette.color(QPalette::AlternateBase)}));
     }
 
     // the pane of a tab, as Fusion fills it in the window pictures, is a ground too
@@ -2573,7 +2631,7 @@ private Q_SLOTS:
             return option.palette.color(QPalette::Text);
         };
         QCOMPARE(text_colour("Focus", 2), list->palette().color(QPalette::Text));
-        QCOMPARE(text_colour("Guts", 2), muted_colour(list->palette()));
+        QCOMPARE(text_colour("Guts", 2), muted_colour(list->palette(), surface::view));
         QCOMPARE(text_colour("Guts", 1), list->palette().color(QPalette::Text));
         list->sortByColumn(2, Qt::DescendingOrder);
         QCOMPARE(list->topLevelItem(0)->text(0), QString("Guts"));

@@ -38,11 +38,11 @@ namespace {
     QColor colour_of(const QPalette& palette, const cell_piece::look look) {
         switch (look) {
         case cell_piece::look::muted:
-            return muted_colour(palette);
+            return muted_colour(palette, surface::view);
         case cell_piece::look::good:
-            return good_colour(palette);
+            return good_colour(palette, surface::view);
         case cell_piece::look::bad:
-            return bad_colour(palette);
+            return bad_colour(palette, surface::view);
         case cell_piece::look::plain:
             break;
         }

@@ -1,5 +1,5 @@
 //
-// Colours the window sets itself, each lightened or darkened until it reaches WCAG AA on every ground of the palette.
+// Colours the window sets itself, each lightened or darkened until it reaches WCAG AA on every ground of its surface.
 //
 
 #ifndef SETSMITH_CARD_COLOURS_H
@@ -26,8 +26,13 @@ constexpr double NOTICE_TINT = 0.15;
 // the WCAG 2 contrast ratio
 [[nodiscard]] double contrast_ratio(const QColor& first, const QColor& second);
 
-// window, base, alternate base, the pane of a tab and a card at rest and under the mouse
-[[nodiscard]] std::vector<QColor> grounds(const QPalette& palette);
+// what a colour stands on, some themes have a dark window with white lists and no colour shows on both
+enum class surface {
+    window, // with the pane of a tab and a card at rest and under the mouse
+    view // the rows of a list or table
+};
+
+[[nodiscard]] std::vector<QColor> grounds(const QPalette& palette, surface on = surface::window);
 
 // the hue with the lightness nearest its own that reaches the minimum on every ground, else the one that comes closest
 [[nodiscard]] QColor readable(const QColor& hue, std::span<const QColor> grounds, double minimum);
@@ -36,24 +41,24 @@ constexpr double NOTICE_TINT = 0.15;
 [[nodiscard]] QColor blended(const QColor& ground, const QColor& hue, double share);
 
 // labels and secondary text
-[[nodiscard]] QColor muted_colour(const QPalette& palette);
+[[nodiscard]] QColor muted_colour(const QPalette& palette, surface on = surface::window);
 
 // a good value, a material the hunter has enough of
-[[nodiscard]] QColor good_colour(const QPalette& palette);
+[[nodiscard]] QColor good_colour(const QPalette& palette, surface on = surface::window);
 
 // a bad value, a penalty, a piece left out
-[[nodiscard]] QColor bad_colour(const QPalette& palette);
+[[nodiscard]] QColor bad_colour(const QPalette& palette, surface on = surface::window);
 
 // a warning
-[[nodiscard]] QColor warn_colour(const QPalette& palette);
+[[nodiscard]] QColor warn_colour(const QPalette& palette, surface on = surface::window);
 
 // text buttons that open a part
-[[nodiscard]] QColor link_colour(const QPalette& palette);
+[[nodiscard]] QColor link_colour(const QPalette& palette, surface on = surface::window);
 
 // the border of a chosen node
-[[nodiscard]] QColor highlight_colour(const QPalette& palette);
+[[nodiscard]] QColor highlight_colour(const QPalette& palette, surface on = surface::window);
 
 // lines and the border of a plain node or box
-[[nodiscard]] QColor line_colour(const QPalette& palette);
+[[nodiscard]] QColor line_colour(const QPalette& palette, surface on = surface::window);
 
 #endif //SETSMITH_CARD_COLOURS_H

@@ -68,7 +68,7 @@ namespace {
     const std::vector<int> threshold_columns = {-20, -15, -10, 10, 15, 20};
 
     // Recipe tables at the addresses the game reads them from (0x08938D14, 0x08946828, 0x0894BB24).
-    // A record: u8 kind, u8 flag, u16 piece or item, four pairs of u16 item and u16 amount,
+    // A record: u8 kind, u8 rule, u16 piece or item, four pairs of u16 item and u16 amount,
     // four key material marks and a u16 serial. A table ends at kind 0xFF.
     constexpr size_t recipe_record = 26;
     constexpr size_t piece_recipe_table = 1274568;
@@ -134,7 +134,7 @@ namespace {
         return out;
     }
 
-    // The records of one recipe table as 13 words each, word 0 holding kind and flag, word 1 the
+    // The records of one recipe table as 13 words each, word 0 holding kind and rule, word 1 the
     // piece or item and words 2 to 9 the materials.
     std::vector<std::vector<std::uint16_t>> recipe_table(const std::string& binary, const size_t table, const std::string& what) {
         std::vector<std::vector<std::uint16_t>> out;
@@ -157,6 +157,16 @@ namespace {
             throw std::runtime_error(std::format("the {} recipe {} has no valid materials", what, index));
         }
         return std::move(*materials);
+    }
+
+    // the rule of a record of recipe_table, its key materials are marked on the way
+    game::recipe_rule recipe_rule_of(const std::vector<std::uint16_t>& record, game::recipe& materials, const std::string& what, const size_t index) {
+        try {
+            return game::mark_keys(materials, record.at(0) >> 8, {record.at(10) & 0xFF, record.at(10) >> 8, record.at(11) & 0xFF, record.at(11) >> 8});
+        }
+        catch (const std::runtime_error& error) {
+            throw std::runtime_error(std::format("the {} recipe {} {}", what, index, error.what()));
+        }
     }
 
     std::vector<game::skill_points> record_skills(const std::string& binary, const size_t offset) {
@@ -366,7 +376,9 @@ namespace {
             if (index < 0 || static_cast<size_t>(index) >= piece_counts.at(std::to_underlying(*kind))) {
                 throw std::runtime_error(std::format("the armor recipe {} names no piece", number));
             }
-            out.piece_recipes.push_back({*kind, index, recipe_materials(record, out.item_names.size(), "armor", number)});
+            game::recipe materials = recipe_materials(record, out.item_names.size(), "armor", number);
+            const game::recipe_rule rule = recipe_rule_of(record, materials, "armor", number);
+            out.piece_recipes.push_back({*kind, index, std::move(materials), rule});
         }
     }
 
@@ -386,12 +398,13 @@ namespace {
             }
             const bool ranged = kind == 6;
             game::recipe materials = recipe_materials(record, out.item_names.size(), "weapon", number);
+            const game::recipe_rule rule = recipe_rule_of(record, materials, "weapon", number);
             // from 1501 on the entries are rusted weapons, which have to be dug up and have no name
             if (record.at(1) > (ranged ? ranged_count : melee_count)) {
                 out.buried_weapon_recipes++;
                 continue;
             }
-            out.weapon_recipes.push_back({ranged, record.at(1), std::move(materials)});
+            out.weapon_recipes.push_back({ranged, record.at(1), std::move(materials), rule});
         }
     }
 
@@ -430,7 +443,9 @@ namespace {
             if ((record.at(0) & 0xFF) != 0 || item == 0 || item >= out.item_names.size()) {
                 throw std::runtime_error(std::format("the decoration recipe {} makes no item", number));
             }
-            out.decoration_recipes.push_back({item, seen.at(item), recipe_materials(record, out.item_names.size(), "decoration", number)});
+            game::recipe materials = recipe_materials(record, out.item_names.size(), "decoration", number);
+            const game::recipe_rule rule = recipe_rule_of(record, materials, "decoration", number);
+            out.decoration_recipes.push_back({item, seen.at(item), std::move(materials), rule});
             seen.at(item)++;
         }
     }
@@ -514,6 +529,28 @@ const std::string& game::data::item(const int index) const {
 
 const std::string& game::data::skill(const int number) const {
     return skill_names.at(number);
+}
+
+game::recipe_rule game::mark_keys(recipe& materials, const int rule, const std::array<int, 4>& marks) {
+    if (rule < 0 || rule > 2) {
+        throw std::runtime_error(std::format("has the unknown rule {}", rule));
+    }
+    bool any = false;
+    for (size_t slot = 0; slot < marks.size(); slot++) {
+        const int mark = marks.at(slot);
+        if (mark != 0 && (mark != 1 || slot >= materials.size())) {
+            throw std::runtime_error(std::format("has the key material mark {} at material {}", mark, slot + 1));
+        }
+        if (mark == 1) {
+            materials.at(slot).key = true;
+            any = true;
+        }
+    }
+    const recipe_rule out = std::array{recipe_rule::keys, recipe_rule::always, recipe_rule::last_quest}.at(static_cast<size_t>(rule));
+    if (any != (out == recipe_rule::keys)) {
+        throw std::runtime_error(any ? "has key materials its rule does not read" : "has no key material");
+    }
+    return out;
 }
 
 bool game::is_ticket(const std::string& item_name) {

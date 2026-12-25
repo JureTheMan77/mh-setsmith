@@ -279,8 +279,17 @@ namespace {
         return false;
     }
 
+    std::string rule_name(const game::recipe_rule rule) {
+        switch (rule) {
+            case game::recipe_rule::keys: return "keys";
+            case game::recipe_rule::always: return "always";
+            case game::recipe_rule::last_quest: return "last_quest";
+        }
+        throw std::logic_error("a recipe without a rule");
+    }
+
     void build_piece_materials(context& state) {
-        model::table table = new_table("ARMOR_PIECE_MATERIALS", {"ID", "ARMOR_PIECE_ID", "ITEM_ID", "AMOUNT", "UPGRADE", "VARIANT"});
+        model::table table = new_table("ARMOR_PIECE_MATERIALS", {"ID", "ARMOR_PIECE_ID", "ITEM_ID", "AMOUNT", "UPGRADE", "VARIANT", "KEY_MATERIAL", "RULE"});
         // the pieces of the game in the order the reader found them, so a recipe can be looked up by position
         std::map<std::pair<game::piece_type, int>, std::string> name_of;
         for (const game::piece& piece : state.game.pieces) {
@@ -288,7 +297,7 @@ namespace {
         }
         int next_id = 0;
         // the different recipes of each piece so far, the position is the variant
-        std::map<int, std::vector<const game::recipe*>> variants;
+        std::map<int, std::vector<const game::piece_recipe*>> variants;
         const auto same = [](const game::recipe& one, const game::recipe& other) {
             return std::ranges::equal(one, other, [](const game::material& a, const game::material& b) {
                 return a.item_index == b.item_index && a.amount == b.amount;
@@ -302,17 +311,21 @@ namespace {
             }
             const auto piece = state.piece_ids.at({recipe.type, named->second});
             // the two records of a merged Guild Guard piece carry the same recipe, which is one variant
-            std::vector<const game::recipe*>& known = variants[piece];
-            if (std::ranges::any_of(known, [&](const game::recipe* other) { return same(*other, recipe.materials); })) {
+            std::vector<const game::piece_recipe*>& known = variants[piece];
+            const auto twin = std::ranges::find_if(known, [&](const game::piece_recipe* other) { return same(other->materials, recipe.materials); });
+            if (twin != known.end()) {
+                if ((*twin)->rule != recipe.rule || !std::ranges::equal((*twin)->materials, recipe.materials, {}, &game::material::key, &game::material::key)) {
+                    throw std::runtime_error("The merged recipes of " + named->second + " are shown by different rules");
+                }
                 continue;
             }
             const long long variant = static_cast<long long>(known.size());
-            known.push_back(&recipe.materials);
+            known.push_back(&recipe);
             const bool upgrade = ticket_recipe(state, recipe.materials);
             for (const game::material& material : recipe.materials) {
                 table.rows.push_back({
                     value::number(++next_id), value::number(piece), value::number(material.item_index), value::number(material.amount), value::flag(upgrade),
-                    value::number(variant)
+                    value::number(variant), value::flag(material.key), value::text(rule_name(recipe.rule))
                 });
             }
         }
@@ -321,7 +334,7 @@ namespace {
     }
 
     void build_decoration_materials(context& state) {
-        model::table table = new_table("DECORATION_MATERIALS", {"ID", "DECORATION_ID", "ITEM_ID", "AMOUNT", "VARIANT"});
+        model::table table = new_table("DECORATION_MATERIALS", {"ID", "DECORATION_ID", "ITEM_ID", "AMOUNT", "VARIANT", "KEY_MATERIAL", "RULE"});
         int next_id = 0;
         std::set<std::tuple<int, int, int>> seen;
         for (const game::decoration_recipe& recipe : state.game.decoration_recipes) {
@@ -334,7 +347,8 @@ namespace {
                     continue;
                 }
                 table.rows.push_back({
-                    value::number(++next_id), value::number(decoration->second), value::number(material.item_index), value::number(material.amount), value::number(recipe.variant)
+                    value::number(++next_id), value::number(decoration->second), value::number(material.item_index), value::number(material.amount), value::number(recipe.variant),
+                    value::flag(material.key), value::text(rule_name(recipe.rule))
                 });
             }
         }
@@ -408,26 +422,27 @@ namespace {
         for (const game::weapon& weapon : state.game.weapons) {
             weapon_names.emplace(state.weapon_ids.at({weapon.ranged, weapon.index}), trimmed(weapon.name));
         }
-        model::table materials = new_table("WEAPON_MATERIALS", {"ID", "WEAPON_ID", "ITEM_ID", "AMOUNT", "KIND"});
+        model::table materials = new_table("WEAPON_MATERIALS", {"ID", "WEAPON_ID", "ITEM_ID", "AMOUNT", "KIND", "KEY_MATERIAL", "RULE"});
         int next_material_id = 0;
         std::set<std::tuple<int, int, std::string>> seen;
-        const auto append = [&](const int weapon, const game::recipe& recipe, const std::string& kind) {
+        const auto append = [&](const int weapon, const game::recipe& recipe, const std::string& kind, const value& rule) {
             for (const game::material& material : recipe) {
                 // one recipe per weapon and kind fits the table, a second one would merge into the first
                 if (!seen.insert({weapon, material.item_index, kind}).second) {
                     throw std::runtime_error("Weapon " + weapon_names.at(weapon) + " has " + state.game.item(material.item_index) + " twice in its " + kind + " materials");
                 }
                 materials.rows.push_back({
-                    value::number(++next_material_id), value::number(weapon), value::number(material.item_index), value::number(material.amount), value::text(kind)
+                    value::number(++next_material_id), value::number(weapon), value::number(material.item_index), value::number(material.amount), value::text(kind),
+                    value::flag(material.key), rule
                 });
             }
         };
         for (const game::weapon_recipe& recipe : state.game.weapon_recipes) {
             // as with armor, the second recipe of a weapon swaps materials for a ticket
-            append(state.weapon_ids.at({recipe.ranged, recipe.index}), recipe.materials, ticket_recipe(state, recipe.materials) ? "ticket" : "forge");
+            append(state.weapon_ids.at({recipe.ranged, recipe.index}), recipe.materials, ticket_recipe(state, recipe.materials) ? "ticket" : "forge", value::text(rule_name(recipe.rule)));
         }
         for (const game::weapon_upgrade& upgrade : state.game.weapon_upgrades) {
-            append(state.weapon_ids.at({upgrade.ranged, upgrade.index}), upgrade.materials, "upgrade");
+            append(state.weapon_ids.at({upgrade.ranged, upgrade.index}), upgrade.materials, "upgrade", value::null());
         }
         note(state, std::format("weapons {}, upgrades {}, material rows {}, {} recipes of rusted weapons left out", weapons.rows.size(), upgrades.rows.size(), materials.rows.size(), state.game.buried_weapon_recipes));
         keep(state, std::move(weapons));
@@ -575,8 +590,15 @@ model::value model::value::blob(std::string content) {
     return out;
 }
 
+model::value model::value::null() {
+    value out;
+    out.which = kind::null;
+    return out;
+}
+
 std::string model::value::literal() const {
     switch (which) {
+        case kind::null: return "NULL";
         case kind::number: return std::to_string(numeric);
         case kind::flag: return numeric != 0 ? "true" : "false";
         case kind::blob: {

@@ -423,6 +423,40 @@ namespace {
         check(weapon_has_material(database, "Buster Sword", "Iron Ore", 3), "Buster Sword is not forged from Iron Ore x3");
     }
 
+    // the recipes of one table by rule and number of key materials, such as "keys 1"
+    std::map<std::string, int> recipe_rules(const common::sqlite_database& database, const std::string& recipes) {
+        common::sqlite_statement query = database.prepare("select RULE || ' ' || KEYS, count(*) from (" + recipes + ") group by 1");
+        std::map<std::string, int> out;
+        while (query.step()) {
+            out.emplace(query.column_text(0), query.column_int(1));
+        }
+        return out;
+    }
+
+    // which recipes the smithy shows and by which materials
+    void check_recipe_rules(const common::sqlite_database& database) {
+        using rules = std::map<std::string, int>;
+        // 2156 records of the game less the 16 of merged Guild Guard pieces
+        check(recipe_rules(database, "select min(RULE) RULE, sum(KEY_MATERIAL) KEYS from ARMOR_PIECE_MATERIALS group by ARMOR_PIECE_ID, VARIANT")
+                  == rules({{"always 0", 45}, {"keys 1", 2020}, {"keys 2", 75}}), "the armor recipes have other rules than the game");
+        check(recipe_rules(database, "select min(RULE) RULE, sum(KEY_MATERIAL) KEYS from DECORATION_MATERIALS group by DECORATION_ID, VARIANT")
+                  == rules({{"keys 1", 111}, {"keys 2", 81}}), "the decoration recipes have other rules than the game");
+        // 816 records less the 10 of rusted weapons
+        check(recipe_rules(database, "select min(RULE) RULE, sum(KEY_MATERIAL) KEYS from WEAPON_MATERIALS where KIND <> 'upgrade' group by WEAPON_ID, KIND")
+                  == rules({{"always 0", 19}, {"keys 1", 486}, {"keys 2", 41}, {"last_quest 0", 260}}), "the weapon recipes have other rules than the game");
+        const auto count = [&](const std::string& sql) {
+            common::sqlite_statement query = database.prepare(sql);
+            return query.step() ? query.column_int(0) : -1;
+        };
+        check(count("select count(*) from WEAPON_MATERIALS where KIND = 'upgrade' and (RULE is not null or KEY_MATERIAL)") == 0, "a weapon upgrade has a recipe rule");
+        check(count("select count(*) from ARMOR_PIECE_MATERIALS m join ARMOR_PIECES p on p.ID = m.ARMOR_PIECE_ID where p.NAME = 'Mafumofu Hood' and m.RULE <> 'always'") == 0,
+              "Mafumofu Hood is not always shown");
+        check(count("select count(*) from ARMOR_PIECE_MATERIALS m join ARMOR_PIECES p on p.ID = m.ARMOR_PIECE_ID "
+                    "where p.NAME = 'Chrome Metal Boots' and m.KEY_MATERIAL and m.ITEM_ID in (205, 910)") == 2, "Chrome Metal Boots has other key materials");
+        check(count("select count(*) from WEAPON_MATERIALS m join WEAPON w on w.ID = m.WEAPON_ID where w.NAME = 'Buster Blade G' and m.RULE = 'last_quest'") > 0,
+              "Buster Blade G does not wait for the last quest");
+    }
+
     // the upgrade flags of the recipes of one piece, in variant order
     std::vector<int> upgrade_flags(const common::sqlite_database& database, const std::string& piece) {
         common::sqlite_statement query = database.prepare(
@@ -1037,6 +1071,7 @@ int main() {
         check_stop_ends_the_search_early(data);
         check_stop_takes_under_five_seconds(data);
         check_recipes_read_like_the_game(database);
+        check_recipe_rules(database);
         check_exclusion_on_real_recipes(database, data);
         check_schema_has_no_ranks(database);
         check_decoration_prices_on_real_data(database);

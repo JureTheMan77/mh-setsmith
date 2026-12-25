@@ -3115,8 +3115,8 @@ namespace {
         game.skill_names = {"", "Torso Inc"};
         game.pieces.push_back({game::piece_type::helmet, 0, "Leather Helm", 2, 0, 1, 0, 0, 0, 0, 0, true, true, true, true, {}, 300, {{1, 62, 2, 1, false}, {2, 62, 2, 1, true}}});
         game.weapons.push_back({false, 1, "Buster Sword", 1, 1000, 384, 0, 0});
-        game.piece_recipes.push_back({game::piece_type::helmet, 0, {{1, 2}, {3, 1}}});
-        game.weapon_recipes.push_back({false, 1, {{1, 3}}});
+        game.piece_recipes.push_back({game::piece_type::helmet, 0, {{1, 2, true}, {3, 1}}});
+        game.weapon_recipes.push_back({false, 1, {{1, 3, true}}});
         game.quests = {{10104, "First Quest"}, {10302, "Second Quest"}, {10501, "Third Quest"}};
         game.item_looks = {{0, 0}, {13, 0xFFFFFF}, {13, 0x73CB8D}, {27, 0x5A8CFF}};
         game.save.decode_table = std::string(256, 't');
@@ -3139,7 +3139,7 @@ namespace {
     void test_model_rejects_recipe_of_unknown_piece() {
         CHECK(model_error(small_game()).empty());
         game::data game = small_game();
-        game.piece_recipes.push_back({game::piece_type::helmet, 7, {{2, 1}}});
+        game.piece_recipes.push_back({game::piece_type::helmet, 7, {{2, 1, true}}});
         // a recipe that would vanish has to stop the import, a note line is easy to miss
         CHECK(model_error(game).find("no piece") != std::string::npos);
     }
@@ -4002,8 +4002,42 @@ namespace {
     void test_model_rejects_merged_weapon_recipes() {
         game::data game = small_game();
         // two forge recipes of one weapon would share the rows of Iron Ore, the table keys on weapon, item and kind
-        game.weapon_recipes.push_back({false, 1, {{1, 5}, {2, 1}}});
+        game.weapon_recipes.push_back({false, 1, {{1, 5, true}, {2, 1}}});
         CHECK(model_error(game).find("Buster Sword") != std::string::npos);
+    }
+
+    void test_recipe_marks_are_read() {
+        game::recipe materials = {{1, 2}, {3, 1}};
+        CHECK(game::mark_keys(materials, 0, {0, 1, 0, 0}) == game::recipe_rule::keys);
+        CHECK(!materials.at(0).key && materials.at(1).key);
+        materials = {{1, 2}, {3, 1}};
+        CHECK(game::mark_keys(materials, 1, {0, 0, 0, 0}) == game::recipe_rule::always);
+        CHECK(game::mark_keys(materials, 2, {0, 0, 0, 0}) == game::recipe_rule::last_quest);
+        CHECK(!materials.at(0).key && !materials.at(1).key);
+    }
+
+    void test_broken_recipe_marks_stop_the_import() {
+        const auto stops = [](const int rule, const std::array<int, 4>& marks) {
+            game::recipe materials = {{1, 2}, {3, 1}};
+            return throws([&] { (void) game::mark_keys(materials, rule, marks); });
+        };
+        CHECK(stops(3, {0, 0, 0, 0})); // no such rule
+        CHECK(stops(0, {2, 0, 0, 0})); // no such mark
+        CHECK(stops(0, {1, 0, 1, 0})); // the third pair is empty
+        CHECK(stops(0, {0, 0, 0, 0})); // nothing would ever show it
+        CHECK(stops(1, {1, 0, 0, 0}));
+        CHECK(stops(2, {0, 1, 0, 0}));
+    }
+
+    void test_model_rejects_merged_pieces_of_two_rules() {
+        game::data game = small_game();
+        // the same materials again are one variant, as with the merged Guild Guard pieces
+        game.piece_recipes.push_back(game.piece_recipes.at(0));
+        CHECK(model_error(game).empty());
+        game.piece_recipes.at(1).materials = {{1, 2}, {3, 1, true}};
+        CHECK(model_error(game).find("Leather Helm") != std::string::npos);
+        game.piece_recipes.at(1) = {game::piece_type::helmet, 0, {{1, 2}, {3, 1}}, game::recipe_rule::always};
+        CHECK(model_error(game).find("Leather Helm") != std::string::npos);
     }
 
     void test_schema_version_is_required() {
@@ -4766,6 +4800,9 @@ int main() {
     RUN(test_model_checks_the_sex_of_the_listed_record);
     RUN(test_model_rejects_recipe_of_unknown_piece);
     RUN(test_model_rejects_merged_weapon_recipes);
+    RUN(test_recipe_marks_are_read);
+    RUN(test_broken_recipe_marks_stop_the_import);
+    RUN(test_model_rejects_merged_pieces_of_two_rules);
     RUN(test_model_writes_armor_upgrades);
     RUN(model_has_game_indexes);
     RUN(test_model_rejects_upgrade_with_unknown_item);

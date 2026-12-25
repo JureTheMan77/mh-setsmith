@@ -21,13 +21,14 @@ namespace model {
         static value flag(bool content);
         // raw bytes, written as X'...'
         static value blob(std::string content);
+        static value null();
 
         std::string literal() const;
         // see string_tools::is_valid_utf8, numbers and flags always are
         [[nodiscard]] bool is_valid_utf8() const;
 
     private:
-        enum class kind { number, text, flag, blob };
+        enum class kind { number, text, flag, blob, null };
 
         kind which;
         long long numeric = 0;

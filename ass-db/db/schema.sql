@@ -26,7 +26,7 @@
 -- Version 3 added WEAPON.CLASS and QUESTS, version 4 ICONS and DECORATIONS.COLOR, version 5 ARMOR_GAME_INDEXES,
 -- ITEM.ICON, ITEM.COLOR, the item icons in ICONS, SAVE_KEYS and SAVE_CIPHER, version 6 DECORATIONS.PRICE,
 -- version 7 WEAPON.DEFENCE, AFFINITY and ATTACK_FACTOR, WEAPON_ATTRIBUTES, WEAPON_SHARPNESS, WEAPON_BOWGUNS and WEAPON_SHOTS.
-PRAGMA user_version = 7;
+PRAGMA user_version = 8;
 
 
 -- Armor piece types.
@@ -166,7 +166,10 @@ CREATE TABLE IF NOT EXISTS ARMOR_PIECE_MATERIALS
     AMOUNT         INTEGER NOT NULL,
     UPGRADE        BOOLEAN NOT NULL, -- False to forge the piece, true to upgrade it with a ticket.
     VARIANT        INTEGER NOT NULL, -- The recipe of the piece, from 0 in the order of the game's table.
+    KEY_MATERIAL   BOOLEAN NOT NULL, -- The smithy shows the recipe once every key material was obtained.
+    RULE           TEXT    NOT NULL, -- The same on every row of a recipe: keys by its key materials, always, last_quest after quest 3233.
     PRIMARY KEY (ID),
+    CONSTRAINT XCK_ARMOR_PIECE_MATERIALS_RULE CHECK (RULE IN ('keys', 'always', 'last_quest')),
     CONSTRAINT XAK_ARMOR_PIECE_MATERIALS_PIECE_ITEM_VARIANT UNIQUE (ARMOR_PIECE_ID, ITEM_ID, VARIANT),
     CONSTRAINT XFK_ARMOR_PIECE_MATERIALS_PIECE__ARMOR_PIECES FOREIGN KEY (ARMOR_PIECE_ID) REFERENCES ARMOR_PIECES (ID),
     CONSTRAINT XFK_ARMOR_PIECE_MATERIALS_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID)
@@ -183,7 +186,10 @@ CREATE TABLE IF NOT EXISTS DECORATION_MATERIALS
     ITEM_ID       INTEGER NOT NULL,
     AMOUNT        INTEGER NOT NULL,
     VARIANT       INTEGER NOT NULL, -- Zero for the first recipe, one for the second one the game also accepts.
+    KEY_MATERIAL  BOOLEAN NOT NULL, -- The smithy shows the recipe once every key material was obtained.
+    RULE          TEXT    NOT NULL, -- The same on every row of a recipe: keys by its key materials, always, last_quest after quest 3233.
     PRIMARY KEY (ID),
+    CONSTRAINT XCK_DECORATION_MATERIALS_RULE CHECK (RULE IN ('keys', 'always', 'last_quest')),
     CONSTRAINT XAK_DECORATION_MATERIALS_DECORATION_ITEM_VARIANT UNIQUE (DECORATION_ID, ITEM_ID, VARIANT),
     CONSTRAINT XFK_DECORATION_MATERIALS_DECORATION__DECORATIONS FOREIGN KEY (DECORATION_ID) REFERENCES DECORATIONS (ID),
     CONSTRAINT XFK_DECORATION_MATERIALS_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID)
@@ -294,7 +300,10 @@ CREATE TABLE IF NOT EXISTS WEAPON_MATERIALS
     ITEM_ID   INTEGER NOT NULL,
     AMOUNT    INTEGER NOT NULL,
     KIND      TEXT    NOT NULL COLLATE NOCASE, -- forge to make it from nothing, ticket for the ticket variant of that, upgrade to reach it from a weapon it upgrades from.
+    KEY_MATERIAL BOOLEAN NOT NULL, -- As in ARMOR_PIECE_MATERIALS, false for an upgrade.
+    RULE         TEXT, -- As in ARMOR_PIECE_MATERIALS, NULL for an upgrade.
     PRIMARY KEY (ID),
+    CONSTRAINT XCK_WEAPON_MATERIALS_RULE CHECK ((KIND = 'upgrade') = (RULE IS NULL) AND (RULE IS NULL OR RULE IN ('keys', 'always', 'last_quest'))),
     CONSTRAINT XAK_WEAPON_MATERIALS_WEAPON_ITEM_KIND UNIQUE (WEAPON_ID, ITEM_ID, KIND),
     CONSTRAINT XFK_WEAPON_MATERIALS_WEAPON__WEAPON FOREIGN KEY (WEAPON_ID) REFERENCES WEAPON (ID),
     CONSTRAINT XFK_WEAPON_MATERIALS_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID)
@@ -312,7 +321,7 @@ CREATE TABLE IF NOT EXISTS ARMOR_UPGRADES
     PRICE          INTEGER NOT NULL, -- Price of the step in zenny.
     ITEM_ID        INTEGER NOT NULL, -- The armor sphere the step needs.
     AMOUNT         INTEGER NOT NULL,
-    EXTENDED       BOOLEAN NOT NULL, -- Only with save game flag 0xE, whose meaning is not known.
+    EXTENDED       BOOLEAN NOT NULL, -- Only after quest 3233, Absolute Zero.
     PRIMARY KEY (ID),
     CONSTRAINT XAK_ARMOR_UPGRADES_PIECE_LEVEL UNIQUE (ARMOR_PIECE_ID, LEVEL),
     CONSTRAINT XFK_ARMOR_UPGRADES_PIECE__ARMOR_PIECES FOREIGN KEY (ARMOR_PIECE_ID) REFERENCES ARMOR_PIECES (ID),

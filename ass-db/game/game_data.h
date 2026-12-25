@@ -46,7 +46,7 @@ namespace game {
         std::uint32_t price;
         int item_index;
         int amount;
-        bool extended; // only with save game flag 0xE, whose meaning is not known
+        bool extended; // only after quest 3233, Absolute Zero
     };
 
     struct piece {
@@ -124,9 +124,17 @@ namespace game {
         int charge_levels = 0; // of a bow, a shot past them needs Capacity Up
     };
 
+    // when the smithy shows a recipe
+    enum class recipe_rule {
+        keys, // once every key material was obtained
+        always,
+        last_quest // once quest 3233 is done
+    };
+
     struct material {
         int item_index;
         int amount;
+        bool key = false;
     };
 
     using recipe = std::vector<material>;
@@ -135,12 +143,14 @@ namespace game {
         piece_type type;
         int index;
         recipe materials;
+        recipe_rule rule = recipe_rule::keys;
     };
 
     struct weapon_recipe {
         bool ranged;
         int index;
         recipe materials;
+        recipe_rule rule = recipe_rule::keys;
     };
 
     struct weapon_upgrade {
@@ -154,6 +164,7 @@ namespace game {
         int item_index;
         int variant; // zero for the first recipe, one for the second one the game also accepts
         recipe materials;
+        recipe_rule rule = recipe_rule::keys;
     };
 
     // one entry of a shop list: game type 0 leggings, 1 to 4 helmet to waist, 5 blade weapon, 6 ranged weapon
@@ -218,6 +229,9 @@ namespace game {
 
     // the steps of a piece from its seven upgrade thresholds, invalid_argument when they fall or a price is no zenny amount
     std::vector<upgrade_step> upgrade_steps(std::uint32_t price, const std::array<int, 7>& thresholds, const std::array<upgrade_class, 7>& classes);
+
+    // The rule of a recipe record. Marks the key materials by the four marks of the record, runtime_error when they do not fit the rule.
+    recipe_rule mark_keys(recipe& materials, int rule, const std::array<int, 4>& marks);
 
     // a material called "... Ticket" marks the recipe as the ticket variant of the same piece
     bool is_ticket(const std::string& item_name);

@@ -1,6 +1,5 @@
 #include "card_parts.h"
 
-#include "icons.h"
 
 #include <utility>
 
@@ -79,11 +78,10 @@ namespace card_parts {
         return pixmap_label([icon](const qreal ratio) { return icon.pixmap(QSize(20, 20), ratio); }, tip, 20, parent);
     }
 
-    QLabel* lock_label(QWidget* parent) {
-        QLabel* label = pixmap_label(&lock_mark, QString(), 16, parent);
-        label->setObjectName("lock_mark");
-        label->setFixedSize(10, 16);
-        label->setAttribute(Qt::WA_TransparentForMouseEvents);
+    QLabel* locked_label(const std::string& name, QWidget* parent) {
+        QLabel* label = muted_label("(Locked)", parent);
+        label->setObjectName("locked_mark");
+        label->setProperty("gear", QString::fromStdString(name));
         label->hide();
         return label;
     }

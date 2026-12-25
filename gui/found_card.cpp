@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <functional>
 #include <optional>
-#include <ranges>
 #include <utility>
 
 #include <QHBoxLayout>
@@ -61,19 +60,25 @@ found_card::found_card(const data_structures::armor_set& set, std::shared_ptr<co
     connect(exclusions, &exclusion_list::changed, this, &found_card::show_exclusions);
     connect(exclusions, &exclusion_list::locked_changed, this, &found_card::show_exclusions);
     show_exclusions();
-    show_locks();
+    show_locked();
     if (owned != nullptr) {
-        connect(owned, &owned_state::changed, this, &found_card::show_locks);
+        connect(owned, &owned_state::changed, this, &found_card::show_locked);
     }
 }
 
-void found_card::show_locks() {
+void found_card::show_locked() {
     const search_logic::hunter_sex sex = content.is_male() ? search_logic::hunter_sex::male : search_logic::hunter_sex::female;
-    for (const auto& [name, lock] : std::views::zip(piece_names, locks)) {
-        const bool locked = owned != nullptr && owned->is_locked(game, name, sex);
-        lock->setVisible(locked);
-        lock->parentWidget()->setToolTip(QString::fromStdString(name) + (locked ? ", locked" : ""));
+    QStringList locked;
+    for (const auto& [kind, names] : {std::pair(exclusion_kind::piece, &piece_names), {exclusion_kind::decoration, &decoration_names}}) {
+        for (const std::string& name : *names) {
+            const QString text = QString::fromStdString(name);
+            if (owned != nullptr && !locked.contains(text) && owned->is_locked(game, kind, name, sex)) {
+                locked.append(text);
+            }
+        }
     }
+    locked_badge->setToolTip(locked.join("\n"));
+    locked_badge->setVisible(!locked.empty());
 }
 
 void found_card::build_header() {
@@ -94,9 +99,6 @@ void found_card::build_header() {
                                     QString::fromStdString(piece->get_name()), PIECE_ICON, header);
         show_gear(icon, user_data::gear_ref(user_data::gear_kind::piece, piece->get_id()));
         piece_icons->addWidget(icon);
-        QLabel* lock = lock_label(icon);
-        lock->move(PIECE_ICON - lock->width(), PIECE_ICON - lock->height());
-        locks.push_back(lock);
     }
     row->addLayout(piece_icons);
 
@@ -118,6 +120,10 @@ void found_card::build_header() {
     }
     row->addWidget(chips_area, 1, Qt::AlignVCenter);
 
+    locked_badge = badge_label("Locked", "warn", header);
+    locked_badge->setObjectName("locked_badge");
+    locked_badge->hide();
+    row->addWidget(locked_badge, 0, Qt::AlignVCenter);
     left_out_badge = badge_label("Left out", "bad", header);
     left_out_badge->setObjectName("left_out_badge");
     left_out_badge->hide();

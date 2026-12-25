@@ -48,15 +48,6 @@ namespace {
         return kind == step_kind::draw ? u"start_draw"_s : "start_" + QString::fromStdString(user_data::start_kind_text(kind)).toLower();
     }
 
-    // where the only ways to the weapon begin when all of them wait for the player
-    std::optional<int> waiting_start(const user_data::cost_row* row) {
-        if (row == nullptr || row->get_chosen() || row->get_options().empty()) {
-            return std::nullopt;
-        }
-        const auto& path = std::get<user_data::weapon_path>(row->get_options().front().get_way());
-        return path.get_chain().at(path.get_start_index());
-    }
-
     QLabel* bold_label(const QString& text, QWidget* parent) {
         QLabel* label = card_parts::text_label(text, parent);
         QFont bold = label->font();
@@ -196,7 +187,7 @@ void weapon_section::redraw() {
     if (path) {
         path_ids.assign(path->get_chain().begin() + path->get_start_index(), path->get_chain().end());
     }
-    const int shown = selected && shape.find(*selected) != nullptr ? *selected : waiting_start(row).value_or(*weapon_id);
+    const int shown = selected && shape.find(*selected) != nullptr ? *selected : *weapon_id;
     tree->show_tree(shape, path ? path_ids.front() : -1, path_ids, owned_ids, shown);
     scroll->show();
     fit_scroll();
@@ -304,7 +295,7 @@ QVBoxLayout* weapon_section::total_part(const user_data::cost_row& row, const st
     auto* part = new QVBoxLayout();
     part->setSpacing(4);
     if (!row.is_owned()) {
-        QString text = row.get_options().empty() ? "Cost unknown" : "Choose a start";
+        QString text = "Cost unknown";
         if (path) {
             const int start = path->get_chain().at(path->get_start_index());
             const std::size_t steps = path->get_chain().size() - 1 - path->get_start_index();

@@ -58,7 +58,7 @@ namespace user_data {
         }
 
         // The player's way when it is still offered, otherwise the first cheapest, at the same price one from the hunter's own weapon, unknown prices last.
-        // A draw is only ever the player's way, nothing when there is no other.
+        // Chance decides over a draw, so it comes after every other way.
         std::optional<std::size_t> chosen_of(const std::vector<cost_option>& options, const std::optional<cost_way>& picked) {
             if (picked) {
                 for (std::size_t index = 0; index < options.size(); index++) {
@@ -69,11 +69,11 @@ namespace user_data {
             }
             std::optional<std::size_t> best;
             for (std::size_t index = 0; index < options.size(); index++) {
-                if (starts_drawn(options.at(index))) {
+                if (!best || (starts_drawn(options.at(*best)) && !starts_drawn(options.at(index)))) {
+                    best = index;
                     continue;
                 }
-                if (!best) {
-                    best = index;
+                if (starts_drawn(options.at(index)) && !starts_drawn(options.at(*best))) {
                     continue;
                 }
                 const std::optional<std::uint64_t> price = options.at(index).get_price();

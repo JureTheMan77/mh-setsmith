@@ -8,6 +8,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <string>
 
 #include <QIcon>
 #include <QPixmap>
@@ -49,8 +50,8 @@ namespace card_parts {
 
     [[nodiscard]] QLabel* icon_label(const QIcon& icon, const QString& tip, QWidget* parent);
 
-    // the lock of a piece the hunter cannot get yet, hidden until show_lock
-    [[nodiscard]] QLabel* lock_label(QWidget* parent);
+    // stands behind the name of what the hunter cannot get yet, hidden at first
+    [[nodiscard]] QLabel* locked_label(const std::string& name, QWidget* parent);
 
     [[nodiscard]] QString decos_text(int count);
 

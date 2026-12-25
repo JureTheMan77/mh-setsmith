@@ -1289,8 +1289,8 @@ private Q_SLOTS:
         QVERIFY(owned.get().get_weapons().empty());
     }
 
-    // only a draw leads to Ancient Blade, the card offers it and waits
-    void drawn_way_is_offered_and_not_taken() {
+    // only a draw leads to Ancient Blade, so it counts without a choice
+    void only_a_draw_is_taken() {
         exclusion_list exclusions;
         const std::optional<data_structures::armor_set> set = sketch_set();
         QVERIFY(set.has_value());
@@ -1298,34 +1298,28 @@ private Q_SLOTS:
         open_cost_table(*card);
         open_weapon_section(*card);
         choose_weapon_id(*card, reference()->game->get_weapons().find("Ancient Blade")->get_id());
-        QVERIFY2(card->weapon_text().contains("\nRusted Great Sword\nFlat Ruststone (5%)  " + money(1000)), qPrintable(card->weapon_text()));
-        QCOMPARE(card->findChild<QLabel*>("weapon_total")->text(), QString("Choose a start"));
-        QVERIFY2(card->cost_text().contains(u"| Ancient Blade | – | ?"_s), qPrintable(card->cost_text()));
-        auto* draw = card->findChild<QRadioButton*>("start_draw");
-        QVERIFY(draw != nullptr && !draw->isChecked());
-        draw->click();
-        settle();
         QCOMPARE(card->findChild<QLabel*>("weapon_total")->text(), "From Rusted Great Sword (Flat Ruststone (5%)), 2 steps  " + money(43500));
         QVERIFY2(card->cost_text().contains("| Ancient Blade | from Rusted Great Sword, Flat Ruststone (5%), 2 steps | " + money(43500)), qPrintable(card->cost_text()));
-        QVERIFY2(card->cost_text().contains("Flat Ruststone"), qPrintable(card->cost_text()));
+        click_node(*card, "Rusted Great Sword");
+        QVERIFY2(card->weapon_text().contains("\nRusted Great Sword\nFlat Ruststone (5%)  " + money(1000)), qPrintable(card->weapon_text()));
+        QVERIFY(card->findChildren<QRadioButton*>().empty());
     }
 
-    // a click only shows, a weapon that is forged or drawn starts with the sure way
-    void click_does_not_take_a_draw() {
+    // a weapon that is forged or drawn starts with the sure way
+    void forge_comes_before_a_draw() {
         exclusion_list exclusions;
         const std::optional<data_structures::armor_set> set = sketch_set();
         QVERIFY(set.has_value());
         const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, nullptr);
         open_cost_table(*card);
         open_weapon_section(*card);
-        const data_structures::weapon_tree& weapons = reference()->game->get_weapons();
-        choose_weapon_id(*card, weapons.find("Ancient Blade")->get_id());
-        click_node(*card, "Rusted Great Sword");
-        QVERIFY2(card->weapon_text().contains("Choose a start"), qPrintable(card->weapon_text()));
-        choose_weapon_id(*card, weapons.find("Buster Sword")->get_id());
-        click_node(*card, "Buster Sword");
+        choose_weapon_id(*card, reference()->game->get_weapons().find("Buster Sword")->get_id());
         QVERIFY(card->findChild<QRadioButton*>("start_forge")->isChecked());
-        QVERIFY(!card->findChild<QRadioButton*>("start_draw")->isChecked());
+        auto* draw = card->findChild<QRadioButton*>("start_draw");
+        QVERIFY(draw != nullptr && !draw->isChecked());
+        draw->click();
+        settle();
+        QCOMPARE(card->findChild<QLabel*>("weapon_total")->text(), "From Buster Sword (Flat Ruststone (70%)), 0 steps  " + money(1000));
     }
 
     void tip_tells_what_a_stone_draws() {
@@ -1347,7 +1341,7 @@ private Q_SLOTS:
     }
 
     // having Rusted Great Sword gives Ancient Blade a way without the draw
-    void owned_box_on_a_pathless_node_gives_a_way() {
+    void owned_box_replaces_the_draw() {
         QTemporaryDir directory;
         owned_state owned;
         owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
@@ -1358,7 +1352,6 @@ private Q_SLOTS:
         open_cost_table(*card);
         open_weapon_section(*card);
         choose_weapon_id(*card, reference()->game->get_weapons().find("Ancient Blade")->get_id());
-        QVERIFY2(card->weapon_text().contains("Choose a start"), qPrintable(card->weapon_text()));
         click_node(*card, "Rusted Great Sword");
         click_owned(*card);
         QVERIFY(std::ranges::contains(owned.get().get_weapons(), std::string("Rusted Great Sword"), &user_data::owned_weapon::get_name));
@@ -1769,13 +1762,13 @@ private Q_SLOTS:
         QVERIFY(card->cost_text() != before);
     }
 
-    // the locks of the pieces follow the progress of the hunter
-    void locked_pieces_are_marked() {
+    // what the smithy does not offer yet is told in words, by the progress of the hunter
+    void locked_gear_is_marked() {
         QTemporaryDir directory;
         const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
         const user_data::save_source source("/saves/MHP2NDG.BIN", 0, "New", "2026-12-25T10:00:00Z");
-        const auto hunter = [](std::vector<user_data::owned_armor> armor, std::optional<user_data::hunter_progress> progress) {
-            return user_data::owned_list({}, {}, std::move(armor), {}, 0, search_logic::hunter_sex::male, std::move(progress));
+        const auto hunter = [](std::vector<user_data::owned_decoration> jewels, std::optional<user_data::hunter_progress> progress) {
+            return user_data::owned_list({}, std::move(jewels), {user_data::owned_armor(1, "Fatalis Head Z", 0)}, {}, 0, search_logic::hunter_sex::male, std::move(progress));
         };
         owned_state owned;
         exclusion_list exclusions;
@@ -1783,23 +1776,36 @@ private Q_SLOTS:
         QVERIFY(set.has_value());
         const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
         card->show();
-        const auto shown = [&card](const QWidget* in) {
-            return std::ranges::count_if(in->findChildren<QLabel*>("lock_mark"), [](const QLabel* lock) { return !lock->isHidden(); });
-        };
-        const auto* header = card->findChild<QWidget*>("card_header");
-        QCOMPARE(shown(header), 0);
+        const auto* badge = card->findChild<QLabel*>("locked_badge");
+        QVERIFY(badge != nullptr && badge->isHidden());
         // no progress known, nothing is told
         user_data::owned_records::open(file).replace_owned(source, hunter({}, std::nullopt));
         owned.set_file(file);
-        QCOMPARE(shown(header), 0);
-        user_data::owned_records::open(file).replace_owned(source, hunter({user_data::owned_armor(1, "Fatalis Head Z", 0)}, user_data::hunter_progress({"Iron Ore"}, 4)));
+        QVERIFY(badge->isHidden());
+        user_data::owned_records::open(file).replace_owned(source, hunter({}, user_data::hunter_progress({"Iron Ore"}, 4)));
         QVERIFY(owned.reload());
-        QCOMPARE(shown(header), 4);
+        QVERIFY(!badge->isHidden());
+        QCOMPARE(badge->toolTip(), QString("Fatalis Hide Z\nFatalis Claw Z\nFatalis Spine Z\nFatalis Feet Z\nFierce Jewel"));
         card->toggle();
-        // four on the icons, four beside the names
-        QCOMPARE(shown(card.get()), 8);
-        QVERIFY(owned.set_armor(2, "Fatalis Hide Z", true));
-        QCOMPARE(shown(card.get()), 6);
+        const auto marked = [&card] {
+            std::map<QString, int> out;
+            for (const QLabel* mark : card->findChildren<QLabel*>("locked_mark")) {
+                if (!mark->isHidden()) {
+                    out[mark->text() + mark->property("gear").toString()]++;
+                }
+            }
+            return out;
+        };
+        const int jewels = static_cast<int>(card->findChildren<QToolButton*>("leave_out_decoration").size());
+        QVERIFY(jewels > 0);
+        QCOMPARE(marked()["(Locked)Fierce Jewel"], jewels);
+        QCOMPARE(marked()["(Locked)Fatalis Hide Z"], 1);
+        QCOMPARE(marked()["(Locked)Fatalis Head Z"], 0);
+        QCOMPARE(marked().size(), std::size_t{5});
+        // what the hunter has is not locked
+        QVERIFY(owned.set_decoration("Fierce Jewel", 5));
+        QCOMPARE(marked()["(Locked)Fierce Jewel"], 0);
+        QCOMPARE(badge->toolTip(), QString("Fatalis Hide Z\nFatalis Claw Z\nFatalis Spine Z\nFatalis Feet Z"));
     }
 
     // the Have box of a card is the box of the Owned tab

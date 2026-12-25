@@ -6,7 +6,6 @@
 #include <utility>
 
 #include "notices/text_of.h"
-#include "search_session/out_of_reach.h"
 
 owned_state::owned_state(QObject* parent) : QObject(parent) {
 }
@@ -29,7 +28,8 @@ bool owned_state::reload() {
     return true;
 }
 
-bool owned_state::is_locked(const std::shared_ptr<const user_data::loaded_game>& game, const std::string& piece_name, const search_logic::hunter_sex sex) {
+bool owned_state::is_locked(const std::shared_ptr<const user_data::loaded_game>& game, const exclusion_kind kind, const std::string& name,
+                            const search_logic::hunter_sex sex) {
     if (!owned.get_progress().has_value()) {
         return false;
     }
@@ -39,9 +39,9 @@ bool owned_state::is_locked(const std::shared_ptr<const user_data::loaded_game>&
     }
     auto known = locked.find(sex);
     if (known == locked.end()) {
-        known = locked.emplace(sex, user_data::find_out_of_reach(*game, owned, sex).get_pieces()).first;
+        known = locked.emplace(sex, user_data::find_out_of_reach(*game, owned, sex)).first;
     }
-    return std::ranges::binary_search(known->second, piece_name);
+    return std::ranges::binary_search(kind == exclusion_kind::piece ? known->second.get_pieces() : known->second.get_decorations(), name);
 }
 
 bool owned_state::write(const std::function_ref<void(user_data::owned_records&)> change) {

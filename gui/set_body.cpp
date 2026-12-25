@@ -11,7 +11,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
-#include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -85,9 +84,8 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
         QLabel* piece_name = text_label(QString::fromStdString(piece->get_name()), this);
         show_gear(piece_name, user_data::gear_ref(user_data::gear_kind::piece, piece->get_id()));
         name->addWidget(piece_name);
-        QLabel* lock = lock_label(this);
-        name->addWidget(lock);
-        locks.emplace_back(piece->get_name(), piece_name, lock);
+        locked_marks.emplace_back(exclusion_kind::piece, piece->get_name(), locked_label(piece->get_name(), this));
+        name->addWidget(std::get<QLabel*>(locked_marks.back()));
         if (index == 1 && set.has_torso_inc()) {
             QLabel* factor = badge_label(u"×%1"_s.arg(set.get_torso_inc_factor()), "warn", this);
             factor->setObjectName("torso_inc_factor");
@@ -215,8 +213,8 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
         show_exclusions();
     }
     if (owned != nullptr) {
-        connect(owned, &owned_state::changed, this, &set_body::show_locks);
-        show_locks();
+        connect(owned, &owned_state::changed, this, &set_body::show_locked);
+        show_locked();
         connect(owned, &owned_state::changed, this, [this] {
             if (!isHidden()) {
                 cost->refresh();
@@ -263,6 +261,9 @@ QWidget* set_body::jewels_row(const std::vector<int>& jewels, QWidget* parent) {
         const QColor colour = QColor::fromRgb(static_cast<QRgb>(game->decoration_colour_of(id).value_or(0xFFFFFF)));
         parts->addWidget(pixmap_label(std::bind_front(&game_icons::decoration, icons, colour, JEWEL_ICON), QString(), JEWEL_ICON, jewel));
         parts->addWidget(label);
+        locked_marks.emplace_back(exclusion_kind::decoration, name, locked_label(name, jewel));
+        std::get<QLabel*>(locked_marks.back())->setContentsMargins(3, 0, 0, 0);
+        parts->addWidget(std::get<QLabel*>(locked_marks.back()));
         if (exclusions != nullptr) {
             parts->addWidget(leave_out_button(exclusion_kind::decoration, name, label, jewel));
         }
@@ -282,16 +283,10 @@ void set_body::show_exclusions() {
     }
 }
 
-void set_body::show_locks() {
+void set_body::show_locked() {
     const search_logic::hunter_sex sex = content.is_male() ? search_logic::hunter_sex::male : search_logic::hunter_sex::female;
-    for (const auto& [name, label, lock] : locks) {
-        const bool locked = owned->is_locked(game, name, sex);
-        lock->setVisible(locked);
-        label->setToolTip(locked ? "Locked" : QString());
-        label->setProperty("muted", locked);
-        // the style sheet reads the property only when it polishes
-        label->style()->unpolish(label);
-        label->style()->polish(label);
+    for (const auto& [kind, name, mark] : locked_marks) {
+        mark->setVisible(owned->is_locked(game, kind, name, sex));
     }
 }
 

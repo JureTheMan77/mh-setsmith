@@ -2133,16 +2133,15 @@ namespace {
                 {{1, {820, "Flat Ruststone", 1}, 5}, {3, {820, "Flat Ruststone", 1}, 70}}};
     }
 
-    // chance decides over a draw, so the program never takes it by itself
-    void drawn_way_waits_for_the_player() {
+    // a draw is counted only where nothing else leads to the weapon
+    void drawn_way_is_the_last_choice() {
         using data_structures::step_kind;
         const auto row_of = [](const int id, const user_data::cost_choices& choices) {
             return user_data::cost_of_set(cost_set(), id, nobody_owns, choices, cost_armor(), drawing_tree(), cost_decorations()).value().get_rows().back();
         };
         const user_data::cost_row open = row_of(2, {});
         CHECK(option_labels(open) == std::vector<std::string>({"from Rusted, Flat Ruststone (5%), 1 step"}));
-        CHECK(!open.get_chosen() && !open.get_price() && open.get_materials().empty());
-        CHECK(user_data::key_items_of(open, user_data::smithy_book(), drawing_tree()).empty());
+        CHECK(open.get_chosen() == 0 && open.get_price() == 1000 + 5000);
         const user_data::weapon_path drawn({1, 2}, 0, step_kind::draw);
         CHECK(user_data::path_from(drawing_tree(), 2, 1, step_kind::draw) == drawn);
         const user_data::cost_row picked = row_of(2, user_data::cost_choices().with_way(user_data::cost_row_kind::weapon, 2, drawn));
@@ -4428,7 +4427,7 @@ int main(const int argc, char** argv) {
     RUN(weapon_paths_in_order);
     RUN(weapon_paths_start_at_owned);
     RUN(weapon_path_labels);
-    RUN(drawn_way_waits_for_the_player);
+    RUN(drawn_way_is_the_last_choice);
     RUN(cost_of_unknown_piece_is_a_gap);
     RUN(cost_of_unknown_decoration_is_a_gap);
     RUN(cost_of_unknown_weapon_is_a_gap);

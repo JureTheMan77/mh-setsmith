@@ -125,25 +125,6 @@ namespace {
         "..........",
     };
 
-    constexpr pixel_rows LOCK = {
-        "..........",
-        "..........",
-        "..........",
-        "..........",
-        "...####...",
-        "..#bbbb#..",
-        ".#b####b#.",
-        ".#b#..#b#.",
-        ".#b#..#b#.",
-        "##########",
-        "#aaaaaaaa#",
-        "#aaa##aaa#",
-        "#aaa##aaa#",
-        "#aaaaaaaa#",
-        "#aaaaaaaa#",
-        "##########",
-    };
-
     // whole pixels, a screen between two sizes gets the smaller one
     QPixmap small_mark(const QImage& image, const qreal ratio) {
         const int scale = std::max(1, static_cast<int>(ratio));
@@ -190,10 +171,6 @@ QIcon element_icon(const element kind) {
 
 QPixmap key_mark(const qreal ratio) {
     return small_mark(image_of(KEY, QColor(0xF5, 0xC5, 0x32)), ratio);
-}
-
-QPixmap lock_mark(const qreal ratio) {
-    return small_mark(image_of(LOCK, QColor(0xF5, 0xC5, 0x32), QColor(0xD8, 0xD8, 0xD8)), ratio);
 }
 
 QIcon attribute_icon(const user_data::weapon_attribute kind, const game_icons& icons) {

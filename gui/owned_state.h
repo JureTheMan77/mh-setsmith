@@ -15,9 +15,11 @@
 #include <QObject>
 #include <QString>
 
+#include "exclusion_list.h"
 #include "notices/notice_text.h"
 #include "search_logic/hunter_sex.h"
 #include "search_session/loaded_game.h"
+#include "search_session/out_of_reach.h"
 #include "user_data/owned_list.h"
 #include "user_data/owned_records.h"
 
@@ -29,7 +31,7 @@ private:
     user_data::owned_list owned{{}, {}, {}, {}};
     // found once for all the cards, until the list or the game changes
     std::shared_ptr<const user_data::loaded_game> locked_game;
-    std::map<search_logic::hunter_sex, std::vector<std::string>> locked;
+    std::map<search_logic::hunter_sex, user_data::out_of_reach> locked;
 
 public:
     explicit owned_state(QObject* parent = nullptr);
@@ -41,8 +43,8 @@ public:
         return owned;
     }
 
-    // whether the hunter cannot get the piece yet, false for all without a save that told the progress
-    [[nodiscard]] bool is_locked(const std::shared_ptr<const user_data::loaded_game>& game, const std::string& piece_name, search_logic::hunter_sex sex);
+    // whether the hunter cannot get the piece or decoration yet, false for all without a save that told the progress
+    [[nodiscard]] bool is_locked(const std::shared_ptr<const user_data::loaded_game>& game, exclusion_kind kind, const std::string& name, search_logic::hunter_sex sex);
 
     // reads the file again, after another writer; false after a failure
     bool reload();

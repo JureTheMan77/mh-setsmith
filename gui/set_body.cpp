@@ -111,7 +111,8 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     pieces->addWidget(weapon_jewels_row, weapon_grid_row, JEWELS, Qt::AlignVCenter);
     weapon_toggle = new QToolButton(this);
     weapon_toggle->setObjectName("weapon_toggle");
-    weapon_toggle->setText("Details ▸");
+    weapon_toggle->setText("▸");
+    weapon_toggle->setAccessibleName("Weapon details");
     weapon_toggle->setAutoRaise(true);
     weapon_toggle->setCursor(Qt::PointingHandCursor);
     weapon_name_row = new QWidget(this);
@@ -131,7 +132,7 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     pieces->addWidget(weapon_part, weapon_grid_row + 1, 0, 1, COLUMNS);
     connect(weapon_toggle, &QToolButton::clicked, this, [this] {
         weapon_part->setVisible(weapon_part->isHidden());
-        weapon_toggle->setText(weapon_part->isHidden() ? "Details ▸" : "Details ▾");
+        weapon_toggle->setText(weapon_part->isHidden() ? "▸" : "▾");
     });
     connect(cost, &cost_section::computed, this, &set_body::show_weapon);
     layout->addLayout(pieces);

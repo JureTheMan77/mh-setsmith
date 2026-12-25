@@ -567,7 +567,7 @@ private Q_SLOTS:
         QCOMPARE(fact(holder, "weapon_attribute_change"), QString("(+100)"));
     }
 
-    // the button that opens the weapon stands right behind its name and says what it does
+    // the button that opens the weapon stands right behind its name
     void weapon_details_stand_beside_the_name() {
         exclusion_list exclusions;
         owned_state owned;
@@ -579,12 +579,13 @@ private Q_SLOTS:
         const auto* name = child<QLabel>(*card, "weapon_name");
         auto* toggle = child<QToolButton>(*card, "weapon_toggle");
         const auto left_of = [&card](const QWidget* widget) { return widget->mapTo(card.get(), QPoint()).x(); };
-        QCOMPARE(toggle->text(), QString("Details ▸"));
+        QCOMPARE(toggle->text(), QString("▸"));
+        QCOMPARE(toggle->accessibleName(), QString("Weapon details"));
         const int gap = left_of(toggle) - (left_of(name) + name->width());
         QVERIFY2(gap >= 0 && gap <= 16, qPrintable(QString::number(gap)));
         toggle->click();
         settle();
-        QCOMPARE(toggle->text(), QString("Details ▾"));
+        QCOMPARE(toggle->text(), QString("▾"));
         choose_weapon(*card, "Valkyrie Blade");
         QVERIFY(left_of(toggle) >= left_of(child<QLabel>(*card, "weapon_name")) + child<QLabel>(*card, "weapon_name")->width());
     }

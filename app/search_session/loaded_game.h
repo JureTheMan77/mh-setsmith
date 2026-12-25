@@ -20,6 +20,7 @@
 #include "icon_image.h"
 #include "material_entry.h"
 #include "save_cipher_data.h"
+#include "smithy_book.h"
 #include "weapon_stats.h"
 
 namespace user_data {
@@ -48,6 +49,9 @@ namespace user_data {
         std::map<int, int> highest_levels; // piece id -> highest stored upgrade level
         std::map<int, std::string> item_names;
         std::map<int, std::pair<int, int>> item_looks; // icon, colour
+        smithy_book smithy;
+        std::map<std::pair<int, bool>, int> felyne_stages; // (piece id, female) -> lowest stage
+        std::map<int, std::string> quest_names;
         ////
 
         loaded_game(data_structures::game_data data, data_structures::recipe_book recipes, data_structures::weapon_tree weapons, data_structures::armor_costs male_armor_costs,
@@ -142,6 +146,15 @@ namespace user_data {
 
         // icon number and colour 0xRRGGBB
         [[nodiscard]] std::optional<std::pair<int, int>> item_look(int item_id) const;
+
+        [[nodiscard]] const smithy_book& get_smithy() const {
+            return smithy;
+        }
+
+        // the lowest stage at which the Felyne beside the smithy sells the piece, nothing when never
+        [[nodiscard]] std::optional<int> felyne_stage_of(int piece_id, bool female) const;
+
+        [[nodiscard]] std::optional<std::string> quest_name(int quest_id) const;
     };
 } // user_data
 

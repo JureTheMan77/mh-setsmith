@@ -142,6 +142,15 @@ namespace user_data {
             out.weapons_by_game_index.emplace(std::make_pair(weapon_indexes.column_int(0) != 0, weapon_indexes.column_int(1)), weapon_indexes.column_int(2));
             out.weapon_game_indexes.emplace(weapon_indexes.column_int(2), weapon_indexes.column_int(1));
         }
+        out.smithy = smithy_book::load(database);
+        common::sqlite_statement stages = database.prepare("SELECT ARMOR_PIECE_ID, FEMALE, MIN(STAGE) FROM FELYNE_ARMOR GROUP BY ARMOR_PIECE_ID, FEMALE");
+        while (stages.step()) {
+            out.felyne_stages.emplace(std::make_pair(stages.column_int(0), stages.column_int(1) != 0), stages.column_int(2));
+        }
+        common::sqlite_statement quests = database.prepare("SELECT ID, NAME FROM QUESTS");
+        while (quests.step()) {
+            out.quest_names.emplace(quests.column_int(0), quests.column_text(1));
+        }
         return out;
     }
 
@@ -215,5 +224,15 @@ namespace user_data {
     std::optional<std::pair<int, int>> loaded_game::item_look(const int item_id) const {
         const auto found = item_looks.find(item_id);
         return found != item_looks.end() ? std::optional<std::pair<int, int>>(found->second) : std::nullopt;
+    }
+
+    std::optional<int> loaded_game::felyne_stage_of(const int piece_id, const bool female) const {
+        const auto found = felyne_stages.find({piece_id, female});
+        return found != felyne_stages.end() ? std::optional<int>(found->second) : std::nullopt;
+    }
+
+    std::optional<std::string> loaded_game::quest_name(const int quest_id) const {
+        const auto found = quest_names.find(quest_id);
+        return found != quest_names.end() ? std::optional<std::string>(found->second) : std::nullopt;
     }
 } // user_data

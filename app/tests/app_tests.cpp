@@ -56,6 +56,7 @@
 #include "data_structures/weapon_tree.h"
 #include "db/controller.h"
 #include "game_data_status/inspect.h"
+#include "common/felyne_quests.h"
 #include "common/schema_version.h"
 #include "sql/statements.h"
 #include "search_logic/console_listener.h"
@@ -365,6 +366,70 @@ namespace {
         // 53 weapons of level 6 show their whole bar, 45 of level 0 cannot lose any
         CHECK(number("SELECT COUNT(*) FROM WEAPON_SHARPNESS WHERE LEVEL = 6") == 53);
         CHECK(number("SELECT COUNT(*) FROM WEAPON_SHARPNESS WHERE LEVEL = 0") == 45);
+    }
+
+    int piece_id_of(const user_data::loaded_game& game, const std::string& name) {
+        for (const data_structures::armor_piece_record& record : game.get_data().get_armor_pieces()) {
+            if (record.get_piece()->get_name() == name) {
+                return record.get_piece()->get_id();
+            }
+        }
+        throw std::runtime_error("the game has no piece " + name);
+    }
+
+    void smithy_book_reads_both_ways(const std::filesystem::path& file) {
+        using enum user_data::gear_kind;
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::smithy_book& smithy = game.get_smithy();
+        // counted from the recipe tables of BOOT.BIN with a script of its own
+        std::size_t used = 0;
+        std::size_t links = 0;
+        std::size_t most = 0;
+        bool both_ways = true;
+        for (const user_data::material_entry& material : game.get_materials()) {
+            const int item = material.get_item_id();
+            const std::vector<user_data::gear_ref>& gear = smithy.key_for(item);
+            used += gear.empty() ? 0 : 1;
+            links += gear.size();
+            most = std::max(most, gear.size());
+            both_ways = both_ways && std::ranges::is_sorted(gear, {}, &user_data::gear_ref::get_kind) && std::ranges::all_of(gear, [&](const user_data::gear_ref& one) {
+                return std::ranges::any_of(smithy.recipes_of(one), [item](const user_data::smithy_recipe& recipe) { return std::ranges::contains(recipe.get_keys(), item); });
+            });
+        }
+        CHECK(both_ways);
+        CHECK(used == 470);
+        CHECK(links == 2981);
+        CHECK(most == 76 && smithy.key_for(911).size() == 76);
+
+        const std::vector<user_data::smithy_recipe>& boots = smithy.recipes_of({piece, piece_id_of(game, "Chrome Metal Boots")});
+        CHECK(boots.size() == 1 && boots.at(0).get_rule() == user_data::smithy_rule::keys && boots.at(0).get_keys() == std::vector<int>({910, 205}));
+        CHECK(boots.at(0).get_materials().size() == 2 && boots.at(0).get_materials().at(1).get_item_name() == "Dragonite Ore");
+        const std::vector<user_data::smithy_recipe>& hood = smithy.recipes_of({piece, piece_id_of(game, "Mafumofu Hood")});
+        CHECK(hood.size() == 1 && hood.at(0).get_rule() == user_data::smithy_rule::always && hood.at(0).get_keys().empty());
+        CHECK(smithy.recipes_of({piece, piece_id_of(game, "Comrade Piercing")}).size() == 2);
+        const std::vector<user_data::smithy_recipe>& blade = smithy.recipes_of({weapon, game.get_weapons().find("Buster Blade G")->get_id()});
+        CHECK(blade.size() == 1 && blade.at(0).get_rule() == user_data::smithy_rule::last_quest);
+        CHECK(smithy.recipes_of({piece, -1}).empty() && smithy.key_for(-1).empty());
+        CHECK(game.quest_name(common::LAST_QUEST) == "Absolute Zero" && !game.quest_name(-1).has_value());
+    }
+
+    void felyne_stage_is_the_lowest(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const auto stage = [&](const std::string& name, const bool female) { return game.felyne_stage_of(piece_id_of(game, name), female); };
+        CHECK(stage("Leather Helm", false) == 0);
+        CHECK(stage("Chain Helm", false) == 1);
+        CHECK(stage("Silver Metal Boots", false) == 2);
+        CHECK(stage("Chrome Metal Coat", false) == 3);
+        CHECK(stage("Pink Metal Boots", true).has_value() && !stage("Pink Metal Boots", false).has_value());
+        CHECK(!stage("Velociprey Helm S", false).has_value());
+    }
+
+    // the levels 0 to 14 of the save, one stage behind quests 10104, 10302 and 10501
+    void felyne_stage_follows_the_level() {
+        const std::vector<int> stages = {0, 0, 1, 1, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3};
+        for (int level = 0; level <= common::LAST_LEVEL; level++) {
+            CHECK(common::felyne_stage(level) == stages.at(static_cast<std::size_t>(level)));
+        }
     }
 
     void loaded_game_has_save_data(const std::filesystem::path& file) {
@@ -4016,6 +4081,8 @@ int game_part() {
         RUN(game_data_has_every_table, database);
         RUN(loaded_game_has_icons_and_colours, database);
         RUN(loaded_game_has_save_data, database);
+        RUN(smithy_book_reads_both_ways, database);
+        RUN(felyne_stage_is_the_lowest, database);
         RUN(loaded_game_has_game_order, database);
         RUN(decorations_have_game_colours, database);
         RUN(weapon_properties_from_the_game, database);
@@ -4080,6 +4147,7 @@ int main(const int argc, char** argv) {
     RUN(version_5_file_upgrades_to_6);
     RUN(version_6_file_upgrades_to_7);
     RUN(version_7_file_upgrades_to_8);
+    RUN(felyne_stage_follows_the_level);
     RUN(goal_round_trip_keeps_everything);
     RUN(goals_are_newest_first);
     RUN(goal_edits_write_one_row);

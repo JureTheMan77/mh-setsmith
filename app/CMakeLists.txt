@@ -78,6 +78,10 @@ add_library(mhfu_app STATIC
         search_session/search_session.h
         search_session/set_overview.cpp
         search_session/set_overview.h
+        search_session/gear_ref.h
+        search_session/smithy_book.cpp
+        search_session/smithy_book.h
+        search_session/smithy_recipe.h
         search_session/skill_group.h
         search_session/skill_groups.cpp
         search_session/skill_groups.h

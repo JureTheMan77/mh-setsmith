@@ -15,6 +15,9 @@ enum class element { fire, water, thunder, ice, dragon };
 inline constexpr int KEY_MARK_WIDTH = 10;
 [[nodiscard]] QPixmap key_mark(qreal ratio);
 
+// a small lock on a piece the hunter cannot get yet, 10 by 16 with the lock at the bottom
+[[nodiscard]] QPixmap lock_mark(qreal ratio);
+
 // the drawn icon of an element, the mark of the game for a status
 [[nodiscard]] QIcon attribute_icon(user_data::weapon_attribute kind, const game_icons& icons);
 

@@ -37,7 +37,7 @@ private:
     std::map<int, int> level_of;
     QSize content;
 
-    [[nodiscard]] QFrame* node_of(int weapon_id, bool owned);
+    [[nodiscard]] QFrame* node_of(int weapon_id, bool owned, bool target);
     // the x nearest to wanted where a line passes the levels first to last without touching a node
     [[nodiscard]] qreal free_lane(int first, int last, qreal wanted) const;
 
@@ -50,8 +50,8 @@ public:
 
     void refresh_colours() override;
 
-    // start and the weapon of the set stand out, the nodes of the path less, the rest is dimmed
-    void show_tree(const user_data::weapon_tree_layout& layout, int start_id, const std::vector<int>& path_ids, const std::set<int>& owned_ids);
+    // the weapon of the set and the path to it stand out, the rest is dimmed; the selected one lies on a tint
+    void show_tree(const user_data::weapon_tree_layout& layout, int start_id, const std::vector<int>& path_ids, const std::set<int>& owned_ids, int selected_id = -1);
 
     [[nodiscard]] QSize sizeHint() const override;
 

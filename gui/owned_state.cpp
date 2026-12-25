@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "notices/text_of.h"
+#include "search_session/out_of_reach.h"
 
 owned_state::owned_state(QObject* parent) : QObject(parent) {
 }
@@ -23,8 +24,24 @@ bool owned_state::reload() {
         Q_EMIT failed(notices::text_of(failure, notices::notice_subject::saved_data));
         return false;
     }
+    locked.clear();
     Q_EMIT changed();
     return true;
+}
+
+bool owned_state::is_locked(const std::shared_ptr<const user_data::loaded_game>& game, const std::string& piece_name, const search_logic::hunter_sex sex) {
+    if (!owned.get_progress().has_value()) {
+        return false;
+    }
+    if (locked_game != game) {
+        locked.clear();
+        locked_game = game;
+    }
+    auto known = locked.find(sex);
+    if (known == locked.end()) {
+        known = locked.emplace(sex, user_data::find_out_of_reach(*game, owned, sex).get_pieces()).first;
+    }
+    return std::ranges::binary_search(known->second, piece_name);
 }
 
 bool owned_state::write(const std::function_ref<void(user_data::owned_records&)> change) {

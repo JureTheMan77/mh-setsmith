@@ -49,6 +49,9 @@ namespace card_parts {
 
     [[nodiscard]] QLabel* icon_label(const QIcon& icon, const QString& tip, QWidget* parent);
 
+    // the lock of a piece the hunter cannot get yet, hidden until show_lock
+    [[nodiscard]] QLabel* lock_label(QWidget* parent);
+
     [[nodiscard]] QString decos_text(int count);
 
     [[nodiscard]] QFrame* rule(QWidget* parent);

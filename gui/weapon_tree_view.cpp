@@ -37,13 +37,16 @@ namespace {
 
     void style_node(QFrame* frame, const mark how) {
         const QPalette palette = QApplication::palette();
-        const QColor border = how == mark::start ? highlight_colour(palette) : how == mark::target ? good_colour(palette) : line_colour(palette);
+        const QColor border = how == mark::start || how == mark::path ? highlight_colour(palette) : how == mark::target ? good_colour(palette) : line_colour(palette);
         const QColor text = how == mark::other ? palette.color(QPalette::Disabled, QPalette::WindowText) : palette.color(QPalette::WindowText);
-        frame->setStyleSheet(u"QFrame#%1 { border: %2px solid %3; border-radius: 4px; } QLabel { color: %4; background: transparent; border: none; }"_s
+        QColor tint = highlight_colour(palette);
+        tint.setAlphaF(frame->property("selected").toBool() ? 0.22F : 0.0F);
+        frame->setStyleSheet(u"QFrame#%1 { border: %2px solid %3; border-radius: 4px; background: %5; } QLabel { color: %4; background: transparent; border: none; }"
+                             " QLabel#node_mark { color: %6; }"_s
                                  .arg(frame->objectName())
                                  .arg(how == mark::other ? 1 : 2)
                                  .arg(border.name())
-                                 .arg(text.name()));
+                                 .arg(text.name(), tint.name(QColor::HexArgb), muted_colour(palette).name()));
         frame->setProperty("mark", std::to_underlying(how));
     }
 }
@@ -53,7 +56,7 @@ weapon_tree_view::weapon_tree_view(std::shared_ptr<const user_data::loaded_game>
     setObjectName("weapon_tree");
 }
 
-QFrame* weapon_tree_view::node_of(const int weapon_id, const bool owned) {
+QFrame* weapon_tree_view::node_of(const int weapon_id, const bool owned, const bool target) {
     const data_structures::weapon_tree& weapons = game->get_weapons();
     const data_structures::weapon& weapon = user_data::weapon_by_id(weapons, weapon_id);
     auto* frame = new QFrame(this);
@@ -67,19 +70,11 @@ QFrame* weapon_tree_view::node_of(const int weapon_id, const bool owned) {
     layout->addWidget(new ratio_label(std::bind_front(&game_icons::weapon, icons, weapon.get_class(), rarity_color(game->weapon_rarity_of(weapon_id)), ICON),
                                       ICON, frame));
     layout->addWidget(new QLabel(QString::fromStdString(weapon.get_name()), frame));
-    const std::vector<data_structures::step_kind> starts = weapons.starts_of(weapon_id);
-    if (starts == std::vector{data_structures::step_kind::draw}) {
-        layout->addWidget(new QLabel("?", frame));
-    }
-    else if (!starts.empty()) {
-        auto* forge = new QLabel(u"⚒"_s, frame);
-        forge->setToolTip("Forge");
-        layout->addWidget(forge);
-    }
-    if (owned) {
-        auto* have = new QLabel("Have", frame);
-        have->setObjectName("node_have");
-        layout->addWidget(have);
+    const QStringList marks = (owned ? QStringList{"Owned"} : QStringList()) + (target ? QStringList{"Goal"} : QStringList());
+    if (!marks.empty()) {
+        auto* word = new QLabel(u"(%1)"_s.arg(marks.join(", ")), frame);
+        word->setObjectName("node_mark");
+        layout->addWidget(word);
     }
     frame->installEventFilter(this);
     for (QWidget* part : frame->findChildren<QWidget*>()) {
@@ -88,7 +83,7 @@ QFrame* weapon_tree_view::node_of(const int weapon_id, const bool owned) {
     return frame;
 }
 
-void weapon_tree_view::show_tree(const user_data::weapon_tree_layout& layout, const int start_id, const std::vector<int>& path_ids, const std::set<int>& owned_ids) {
+void weapon_tree_view::show_tree(const user_data::weapon_tree_layout& layout, const int start_id, const std::vector<int>& path_ids, const std::set<int>& owned_ids, const int selected_id) {
     // an old node may be in the middle of its click, so it goes later
     for (const auto& [id, frame] : nodes) {
         frame->hide();
@@ -103,25 +98,17 @@ void weapon_tree_view::show_tree(const user_data::weapon_tree_layout& layout, co
     std::vector<std::vector<QFrame*>> levels(layout.get_levels());
     int target = -1;
     for (const user_data::weapon_tree_node& node : layout.get_nodes()) {
-        QFrame* frame = node_of(node.get_weapon_id(), owned_ids.contains(node.get_weapon_id()));
+        const bool last = node.get_level() == layout.get_levels() - 1;
+        QFrame* frame = node_of(node.get_weapon_id(), owned_ids.contains(node.get_weapon_id()), last);
+        frame->setProperty("selected", node.get_weapon_id() == selected_id);
         nodes.emplace(node.get_weapon_id(), frame);
         levels.at(node.get_level()).push_back(frame);
         level_of.emplace(node.get_weapon_id(), node.get_level());
-        target = node.get_level() == layout.get_levels() - 1 ? node.get_weapon_id() : target;
+        target = last ? node.get_weapon_id() : target;
     }
     for (const auto& [id, frame] : nodes) {
         const mark how = id == target ? mark::target : id == start_id ? mark::start : std::ranges::contains(path_ids, id) ? mark::path : mark::other;
         style_node(frame, how);
-        // the ends are told by a word too, not only by the colour of the border
-        if (how == mark::start || how == mark::target) {
-            auto* word = new QLabel(how == mark::start ? "Start" : "Goal", frame);
-            word->setObjectName("node_mark");
-            QFont bold = word->font();
-            bold.setBold(true);
-            word->setFont(bold);
-            frame->layout()->addWidget(word);
-            word->installEventFilter(this);
-        }
     }
 
     // every level centred, as high as its highest node

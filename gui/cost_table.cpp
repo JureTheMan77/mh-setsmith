@@ -111,26 +111,25 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
         parts.append(row_name(row));
 
         const std::vector<user_data::cost_option>& options = row.get_options();
-        // a single way that waits for the player is a choice too
-        if (options.size() > 1 || (!options.empty() && !row.get_chosen())) {
+        // the way of a weapon is chosen beside its tree
+        if (options.size() > 1 && row.get_kind() != user_data::cost_row_kind::weapon) {
             auto* way = new QComboBox(this);
             way->setObjectName(way_object_name(row));
             for (const user_data::cost_option& option : options) {
                 way->addItem(QString::fromStdString(option.get_label()));
             }
-            way->setPlaceholderText("Choose");
-            way->setCurrentIndex(row.get_chosen() ? static_cast<int>(*row.get_chosen()) : -1);
+            way->setCurrentIndex(static_cast<int>(row.get_chosen().value_or(0)));
             connect(way, &QComboBox::currentIndexChanged, this, [on_way, row](const int index) {
                 if (index >= 0) {
                     on_way(row, row.get_options().at(static_cast<std::size_t>(index)).get_way());
                 }
             });
             grid->addWidget(way, line, 2, Qt::AlignTop);
-            parts.append(row.get_chosen() ? way->currentText() : way->placeholderText());
+            parts.append(way->currentText());
         }
         else {
-            const QString way = options.size() == 1 ? QString::fromStdString(options.front().get_label()) : u"–"_s;
-            grid->addWidget(cell(way, this, options.empty()), line, 2, Qt::AlignTop);
+            const QString way = row.get_chosen() ? QString::fromStdString(options.at(*row.get_chosen()).get_label()) : u"–"_s;
+            grid->addWidget(cell(way, this, !row.get_chosen()), line, 2, Qt::AlignTop);
             parts.append(way);
         }
 

@@ -690,10 +690,10 @@ namespace gui_test {
     }
 
     // the set of the sketch, as set_cost_of_the_sketch of the app tests builds it
-    inline std::optional<data_structures::armor_set> sketch_set(const std::string& head = "Fatalis Head Z") {
+    inline std::optional<data_structures::armor_set> sketch_set(const std::string& head = "Fatalis Head Z", const std::string& jewel = "Fierce Jewel") {
         const user_data::loaded_game& game = *reference()->game;
         const user_data::search_conditions conditions(std::vector<std::string>{}, true, true, 0, "", data_structures::exclusions(), 1000, 100);
-        const user_data::saved_set saved({head, "Fatalis Hide Z", "Fatalis Claw Z", "Fatalis Spine Z", "Fatalis Feet Z"}, 0, {{"Fierce Jewel", 5}}, {}, 0, 0, 0,
+        const user_data::saved_set saved({head, "Fatalis Hide Z", "Fatalis Claw Z", "Fatalis Spine Z", "Fatalis Feet Z"}, 0, {{jewel, 5}}, {}, 0, 0, 0,
                                          0, {});
         const user_data::resolved_search resolved =
             user_data::resolve(user_data::saved_search(1, "2026-11-19T12:00:00Z", "Sketch", conditions, {saved}), game.get_data(), game.get_recipes(), game.get_weapons());
@@ -979,6 +979,22 @@ namespace gui_test {
         settle();
     }
 
+
+    // the start of the way, chosen beside the tree on the weapon clicked
+    inline void click_start(set_card& card, const std::string& name, const QString& button) {
+        click_node(card, name);
+        auto* start = card.findChild<QRadioButton*>(button);
+        QVERIFY2(start != nullptr, qPrintable(card.weapon_text()));
+        start->click();
+        settle();
+    }
+
+    inline void click_owned(set_card& card) {
+        auto* box = card.findChild<QCheckBox*>("weapon_owned");
+        QVERIFY(box != nullptr);
+        box->click();
+        settle();
+    }
 
     inline QCheckBox* mod_box(const set_card& card, const data_structures::bowgun_attachment attachment) {
         return card.findChild<QCheckBox*>(QString("mod_attachment_%1").arg(std::to_underlying(attachment)));

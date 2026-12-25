@@ -56,6 +56,8 @@ private:
     QWidget* weapon_jewels_row = nullptr;
     // the name and the button behind it
     QWidget* weapon_name_row = nullptr;
+    // the name of each piece, its label and its lock
+    std::vector<std::tuple<std::string, QLabel*, QLabel*>> locks;
     // every name with its label and its button
     std::vector<std::tuple<exclusion_kind, std::string, QLabel*, QToolButton*>> marks;
 
@@ -64,6 +66,7 @@ private:
     [[nodiscard]] QToolButton* leave_out_button(exclusion_kind kind, const std::string& name, QLabel* label, QWidget* parent);
     [[nodiscard]] QWidget* jewels_row(const std::vector<int>& jewels, QWidget* parent);
     void show_exclusions();
+    void show_locks();
     // icon, name, slots and values of the weapon, the free slots it leaves and the defence with it
     void show_weapon();
     // the name of the row without a weapon: the kind, or the name the data no longer has

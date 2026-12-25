@@ -393,6 +393,51 @@ private Q_SLOTS:
         }
     }
 
+    // the tree of a weapon with a stage clicked, for a hunter who has one of its weapons and some pieces out of reach
+    void tree_pictures() {
+        const QString pictures = qEnvironmentVariable("SETSMITH_PICTURES");
+        if (reference() == nullptr || pictures.isEmpty()) {
+            QSKIP("needs SETSMITH_DB and SETSMITH_PICTURES");
+        }
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        user_data::owned_records::open(file).replace_owned(
+            user_data::save_source("/saves/MHP2NDG.BIN", 0, "New", "2026-12-25T10:00:00Z"),
+            user_data::owned_list({{"Majestic Horn", 2}}, {}, {user_data::owned_armor(1, "Fatalis Head Z", 0)}, {user_data::owned_weapon(false, "Diablo Destroyer", std::nullopt)}, 90000,
+                                  search_logic::hunter_sex::male, user_data::hunter_progress({"Majestic Horn"}, 6)));
+        owned_state owned;
+        owned.set_file(file);
+        exclusion_list exclusions;
+        for (const bool dark : {false, true}) {
+            const auto palette = picture_palette_scope(dark);
+            for (const auto& [name, weapon, node] : {std::tuple<QString, std::string, std::string>("open", "King Atillart Sword", ""), {"owned", "King Atillart Sword", "Diablo Destroyer"},
+                                                     {"first", "King Atillart Sword", "Sword of the Diablos"}, {"drawn", "Ancient Blade", ""}, {"wide", "Knockout Dragonsword", "Fire Dragonsword"}}) {
+                QWidget holder;
+                holder.setPalette(picture_palette(dark));
+                holder.setAutoFillBackground(true);
+                holder.setStyleSheet(set_card::style_sheet());
+                auto* layout = new QVBoxLayout(&holder);
+                auto* card = new found_card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, weapon, true, true, &exclusions, &owned);
+                layout->addWidget(card);
+                auto* closed = new found_card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, weapon, true, true, &exclusions, &owned);
+                layout->addWidget(closed);
+                layout->addStretch(1);
+                open_weapon_section(*card);
+                if (!node.empty()) {
+                    click_node(*card, node);
+                }
+                holder.resize(980, 10);
+                holder.show();
+                QCoreApplication::processEvents();
+                holder.resize(980, std::max(holder.sizeHint().height(), holder.heightForWidth(980)));
+                QCoreApplication::processEvents();
+                QVERIFY(holder.grab().save(QDir(pictures).filePath(QString("tree-%1-%2.png").arg(name, dark ? "dark" : "light"))));
+            }
+        }
+    }
+
     // the tips of the key materials for a hunter who has had some of them, and By piece with its keys
     void key_pictures() {
         const QString pictures = qEnvironmentVariable("SETSMITH_PICTURES");

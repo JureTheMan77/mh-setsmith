@@ -7,6 +7,8 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -14,6 +16,8 @@
 #include <QString>
 
 #include "notices/notice_text.h"
+#include "search_logic/hunter_sex.h"
+#include "search_session/loaded_game.h"
 #include "user_data/owned_list.h"
 #include "user_data/owned_records.h"
 
@@ -23,6 +27,9 @@ class owned_state : public QObject {
 private:
     std::optional<std::filesystem::path> file;
     user_data::owned_list owned{{}, {}, {}, {}};
+    // found once for all the cards, until the list or the game changes
+    std::shared_ptr<const user_data::loaded_game> locked_game;
+    std::map<search_logic::hunter_sex, std::vector<std::string>> locked;
 
 public:
     explicit owned_state(QObject* parent = nullptr);
@@ -33,6 +40,9 @@ public:
     [[nodiscard]] const user_data::owned_list& get() const {
         return owned;
     }
+
+    // whether the hunter cannot get the piece yet, false for all without a save that told the progress
+    [[nodiscard]] bool is_locked(const std::shared_ptr<const user_data::loaded_game>& game, const std::string& piece_name, search_logic::hunter_sex sex);
 
     // reads the file again, after another writer; false after a failure
     bool reload();

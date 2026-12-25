@@ -257,6 +257,10 @@ namespace user_data {
         };
     }
 
+    std::vector<material_need> needs_of(const std::vector<data_structures::material_amount>& materials, const owned_list& owned) {
+        return with_have(materials, material_counts(owned));
+    }
+
     std::expected<set_cost, cost_gap> cost_of_set(const data_structures::armor_set& set, const std::optional<int> weapon_id, const owned_list& owned,
                                                   const cost_choices& choices, const data_structures::armor_costs& armor, const data_structures::weapon_tree& weapons,
                                                   const data_structures::decoration_costs& decorations) {

@@ -11,6 +11,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -84,6 +85,9 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
         QLabel* piece_name = text_label(QString::fromStdString(piece->get_name()), this);
         show_gear(piece_name, user_data::gear_ref(user_data::gear_kind::piece, piece->get_id()));
         name->addWidget(piece_name);
+        QLabel* lock = lock_label(this);
+        name->addWidget(lock);
+        locks.emplace_back(piece->get_name(), piece_name, lock);
         if (index == 1 && set.has_torso_inc()) {
             QLabel* factor = badge_label(u"×%1"_s.arg(set.get_torso_inc_factor()), "warn", this);
             factor->setObjectName("torso_inc_factor");
@@ -211,6 +215,8 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
         show_exclusions();
     }
     if (owned != nullptr) {
+        connect(owned, &owned_state::changed, this, &set_body::show_locks);
+        show_locks();
         connect(owned, &owned_state::changed, this, [this] {
             if (!isHidden()) {
                 cost->refresh();
@@ -273,6 +279,19 @@ void set_body::show_exclusions() {
         label->setFont(font);
         button->setChecked(left_out);
         button->setEnabled(!exclusions->is_locked());
+    }
+}
+
+void set_body::show_locks() {
+    const search_logic::hunter_sex sex = content.is_male() ? search_logic::hunter_sex::male : search_logic::hunter_sex::female;
+    for (const auto& [name, label, lock] : locks) {
+        const bool locked = owned->is_locked(game, name, sex);
+        lock->setVisible(locked);
+        label->setToolTip(locked ? "Locked" : QString());
+        label->setProperty("muted", locked);
+        // the style sheet reads the property only when it polishes
+        label->style()->unpolish(label);
+        label->style()->polish(label);
     }
 }
 

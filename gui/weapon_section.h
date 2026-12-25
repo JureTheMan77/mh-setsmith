@@ -1,5 +1,5 @@
 //
-// The weapon part of an open card: the weapon of the set, where its way starts and what each step costs.
+// The weapon part of an open card: the tree of the weapon of the set, how to get the one clicked in it and what the whole way costs.
 //
 
 #ifndef SETSMITH_WEAPON_SECTION_H
@@ -17,7 +17,10 @@
 #include "data_structures/step_kind.h"
 #include "data_structures/weapon.h"
 #include "search_session/bowgun_upgrade.h"
+#include "search_session/cost_row.h"
 #include "search_session/loaded_game.h"
+#include "search_session/weapon_tree_layout.h"
+#include "user_data/weapon_path.h"
 
 class QHBoxLayout;
 class QLabel;
@@ -49,18 +52,23 @@ private:
     QScrollArea* scroll = nullptr;
     weapon_tree_view* tree = nullptr;
     QWidget* content = nullptr;
-    // a node clicked that can only be had, shown until the next computation
-    std::optional<int> shown;
+    // the weapon of the tree the player looks at, nothing for the weapon of the set
+    std::optional<int> selected;
     QString lines;
     // a hidden section draws when it is shown
     bool stale = true;
     void show_name();
     void open_dialog();
     void redraw();
-    // the way from this weapon of the tree, have writes the weapon to the Owned list first
+    [[nodiscard]] bool is_owned(int weapon_id) const;
+    // the name of one weapon of the tree and every way to get it; done when the hunter has the weapon of the set. The lines go to out, as in the next two.
+    [[nodiscard]] QVBoxLayout* stage_part(const user_data::weapon_tree_layout& shape, int stage, const std::optional<user_data::weapon_path>& path, bool done, QStringList& out);
+    // the way the card counts, with everything it takes
+    [[nodiscard]] QVBoxLayout* total_part(const user_data::cost_row& row, const std::optional<user_data::weapon_path>& path, QStringList& out);
+    void set_owned(int weapon_id, bool have);
     void pick_start(int start_id, data_structures::step_kind kind);
     void click_node(int weapon_id);
-    // the stage and attachments the bowgun goes to, its lines go to out
+    // the stage and attachments the bowgun goes to
     [[nodiscard]] QHBoxLayout* mod_row(int weapon_id, const user_data::bowgun_upgrade& refit, QStringList& out);
     // as high as the tree and its scroll bar when it does not fit
     void fit_scroll();

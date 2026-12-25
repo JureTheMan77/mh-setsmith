@@ -27,6 +27,9 @@ namespace user_data {
     // the state the refit of the bowgun leads to: the target of the player, without one or out of reach the top with the attachments the hunter has;
     // as the game hands it out for every other weapon
     [[nodiscard]] data_structures::bowgun_state bowgun_goal(const data_structures::weapon& weapon, const owned_list& owned, const cost_choices& choices);
+
+    // with what the hunter has of each
+    [[nodiscard]] std::vector<material_need> needs_of(const std::vector<data_structures::material_amount>& materials, const owned_list& owned);
 } // user_data
 
 #endif //MHFU_APP_SET_COSTING_H

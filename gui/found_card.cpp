@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <utility>
 
 #include <QHBoxLayout>
@@ -18,6 +19,7 @@
 #include "exclusion_list.h"
 #include "flow_layout.h"
 #include "goal_state.h"
+#include "owned_state.h"
 #include "rarity_colors.h"
 #include "reason_line.h"
 #include "search_session/set_overview.h"
@@ -59,6 +61,19 @@ found_card::found_card(const data_structures::armor_set& set, std::shared_ptr<co
     connect(exclusions, &exclusion_list::changed, this, &found_card::show_exclusions);
     connect(exclusions, &exclusion_list::locked_changed, this, &found_card::show_exclusions);
     show_exclusions();
+    show_locks();
+    if (owned != nullptr) {
+        connect(owned, &owned_state::changed, this, &found_card::show_locks);
+    }
+}
+
+void found_card::show_locks() {
+    const search_logic::hunter_sex sex = content.is_male() ? search_logic::hunter_sex::male : search_logic::hunter_sex::female;
+    for (const auto& [name, lock] : std::views::zip(piece_names, locks)) {
+        const bool locked = owned != nullptr && owned->is_locked(game, name, sex);
+        lock->setVisible(locked);
+        lock->parentWidget()->setToolTip(QString::fromStdString(name) + (locked ? ", locked" : ""));
+    }
 }
 
 void found_card::build_header() {
@@ -79,6 +94,9 @@ void found_card::build_header() {
                                     QString::fromStdString(piece->get_name()), PIECE_ICON, header);
         show_gear(icon, user_data::gear_ref(user_data::gear_kind::piece, piece->get_id()));
         piece_icons->addWidget(icon);
+        QLabel* lock = lock_label(icon);
+        lock->move(PIECE_ICON - lock->width(), PIECE_ICON - lock->height());
+        locks.push_back(lock);
     }
     row->addLayout(piece_icons);
 

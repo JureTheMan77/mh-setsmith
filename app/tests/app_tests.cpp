@@ -1985,12 +1985,12 @@ namespace {
         const std::vector<user_data::weapon_path> paths = user_data::weapon_paths(tree, 6, owned);
         // Two is owned, the ranged Five is another weapon of the same name
         CHECK(path_labels(tree, paths)
-              == (std::vector<std::string>{"from Five, forge, 1 step", "from Two, have, 2 steps", "from One, forge, 3 steps", "from Three, forge, 3 steps",
+              == (std::vector<std::string>{"from Five, forge, 1 step", "from Two, owned, 2 steps", "from One, forge, 3 steps", "from Three, forge, 3 steps",
                                            "from Three, ticket, 3 steps", "from Three, Felyne, 3 steps"}));
         // an owned weapon where the chains meet is offered once
         const user_data::owned_list five({}, {}, {}, {user_data::owned_weapon(false, "Five", std::nullopt)});
-        CHECK(path_labels(tree, user_data::weapon_paths(tree, 6, five)).front() == "from Five, have, 1 step");
-        CHECK(std::ranges::count(path_labels(tree, user_data::weapon_paths(tree, 6, five)), std::string("from Five, have, 1 step")) == 1);
+        CHECK(path_labels(tree, user_data::weapon_paths(tree, 6, five)).front() == "from Five, owned, 1 step");
+        CHECK(std::ranges::count(path_labels(tree, user_data::weapon_paths(tree, 6, five)), std::string("from Five, owned, 1 step")) == 1);
         const user_data::weapon_path& from_two = paths.at(1);
         CHECK(from_two.get_start() == data_structures::step_kind::owned && from_two.get_start_index() == 1);
         CHECK(tree.cost(from_two.get_chain(), from_two.get_start_index(), from_two.get_start()).get_total_price() == 3000 + 4500);
@@ -1999,7 +1999,7 @@ namespace {
     void weapon_path_labels() {
         const data_structures::weapon_tree tree = merging_tree();
         CHECK(user_data::weapon_path_label(tree, user_data::weapon_path({1, 2, 5, 6}, 3, data_structures::step_kind::forge)) == "from Six, forge, 0 steps");
-        CHECK(user_data::weapon_path_label(tree, user_data::weapon_path({1, 2}, 0, data_structures::step_kind::owned)) == "from One, have, 1 step");
+        CHECK(user_data::weapon_path_label(tree, user_data::weapon_path({1, 2}, 0, data_structures::step_kind::owned)) == "from One, owned, 1 step");
         CHECK(user_data::weapon_path({1, 2}, 0, data_structures::step_kind::owned) == user_data::weapon_path({1, 2}, 0, data_structures::step_kind::owned));
         CHECK(!(user_data::weapon_path({1, 2}, 0, data_structures::step_kind::owned) == user_data::weapon_path({1, 2}, 0, data_structures::step_kind::forge)));
     }
@@ -2140,7 +2140,7 @@ namespace {
             return user_data::cost_of_set(cost_set(), id, nobody_owns, choices, cost_armor(), drawing_tree(), cost_decorations()).value().get_rows().back();
         };
         const user_data::cost_row open = row_of(2, {});
-        CHECK(option_labels(open) == std::vector<std::string>({"from Rusted, Flat Ruststone ?????? (5%), 1 step"}));
+        CHECK(option_labels(open) == std::vector<std::string>({"from Rusted, Flat Ruststone (5%), 1 step"}));
         CHECK(!open.get_chosen() && !open.get_price() && open.get_materials().empty());
         CHECK(user_data::key_items_of(open, user_data::smithy_book(), drawing_tree()).empty());
         const user_data::weapon_path drawn({1, 2}, 0, step_kind::draw);
@@ -2152,7 +2152,7 @@ namespace {
         CHECK(user_data::key_items_of(picked, user_data::smithy_book(), drawing_tree()) == std::set<int>({820}));
         // the draw is cheaper, forging is sure
         const user_data::cost_row plain = row_of(3, {});
-        CHECK(option_labels(plain) == std::vector<std::string>({"from Plain, forge, 0 steps", "from Plain, Flat Ruststone ?????? (70%), 0 steps"}));
+        CHECK(option_labels(plain) == std::vector<std::string>({"from Plain, forge, 0 steps", "from Plain, Flat Ruststone (70%), 0 steps"}));
         CHECK(plain.get_chosen() == 0 && plain.get_price() == 1500);
     }
 
@@ -2374,7 +2374,7 @@ namespace {
         const user_data::set_cost cost = set_cost_with(cost_set(), 6, user_data::owned_list({}, {}, {}, {user_data::owned_weapon(false, "Two", std::nullopt)}));
         const user_data::cost_row& weapon = cost.get_rows().back();
         CHECK(weapon.get_options().at(0).get_price() == weapon.get_options().at(1).get_price());
-        CHECK(weapon.get_chosen() == 1 && weapon.get_options().at(1).get_label() == "from Two, have, 2 steps");
+        CHECK(weapon.get_chosen() == 1 && weapon.get_options().at(1).get_label() == "from Two, owned, 2 steps");
         CHECK(weapon.get_price() == 7500 && weapon.get_materials().empty());
     }
 

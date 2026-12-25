@@ -1066,7 +1066,7 @@ private Q_SLOTS:
         child<QComboBox>(*dialog, "weapon_attributes")->setCurrentIndex(1);
         show_weapon_class(*dialog, "Heavy Bowgun");
         QCOMPARE(names(), QString("Weapon Slots Attack (Mod 5) Affinity Defence Reload Recoil"));
-        QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("With Reloading Speed +1"));
+        QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("With Reloading Speed +1, NormalS/RapidBow Up"));
         QVERIFY(!child<QComboBox>(*dialog, "weapon_attributes")->isVisible());
         // the element chosen for bows hides no bowgun
         QVERIFY(rows_of(*dialog)->rowCount() > 50);

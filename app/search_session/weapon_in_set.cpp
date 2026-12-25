@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "weapon_damage.h"
+
 namespace user_data {
     namespace {
         using data_structures::weapon_class;
@@ -14,6 +16,7 @@ namespace user_data {
         // ids of SKILL_THRESHOLDS, the numbers the game itself asks for
         constexpr int sharpness_up = 29;
         constexpr int sharpness_down = 30;
+        constexpr int sharp_sword = 27;
         constexpr int stellar_hunter = 209; // attack and sharpness
         constexpr int status_up = 67;
         constexpr int element_up = 68;
@@ -90,6 +93,14 @@ namespace user_data {
             return static_cast<int>(static_cast<float>(stored.get_value()) * factor) * 10;
         }
 
+        int raw_element(const std::vector<attribute_value>& shown) {
+            int sum = 0;
+            for (const attribute_value& one : shown) {
+                sum += is_status(one.get_kind()) ? 0 : one.get_value() / 10;
+            }
+            return sum;
+        }
+
         int shot_bonus(const int kind, const std::set<int>& thresholds) {
             // Rapid, Scatter and Pierce
             constexpr std::array<bonus, 3> by_type = {{{rapid_up, 10}, {scatter_up, 30}, {pierce_up, 10}}};
@@ -98,9 +109,11 @@ namespace user_data {
         }
 
         weapon_values values_with(const weapon_stats& stats, const std::set<int>& thresholds, const data_structures::bowgun_state& state) {
-            const int attack = std::max(1, raw_attack(stats, state) + first_of(attack_bonuses, thresholds)) * stats.get_attack_factor() / 100;
+            const int raw = std::max(1, raw_attack(stats, state) + first_of(attack_bonuses, thresholds));
+            const int attack = raw * stats.get_attack_factor() / 100;
 
-            int affinity = stats.get_affinity() + first_of(affinity_bonuses, thresholds);
+            const int own_affinity = stats.get_affinity() + first_of(affinity_bonuses, thresholds);
+            int affinity = own_affinity;
             std::optional<std::array<int, 7>> sharpness;
             if (stats.get_sharpness()) {
                 const int level = sharpness_level(*stats.get_sharpness(), thresholds);
@@ -131,7 +144,19 @@ namespace user_data {
                     shots.emplace_back(shot.get_kind(), shot.is_from_skill(), shot_bonus(shot.get_kind(), thresholds));
                 }
             }
-            return {attack, affinity, stats.get_defence(), std::move(attributes), sharpness, reload, recoil, std::move(shots)};
+
+            int damage = 0;
+            if (stats.get_sharpness()) {
+                damage = blade_damage(stats.get_class(), raw, own_affinity, raw_element(attributes), *stats.get_sharpness(), sharpness_level(*stats.get_sharpness(), thresholds),
+                                      thresholds.contains(sharp_sword));
+            }
+            else if (stats.get_bowgun()) {
+                damage = bowgun_damage(raw, own_affinity, shot_bonus(0, thresholds));
+            }
+            else {
+                damage = bow_damage(raw, own_affinity, raw_element(attributes), shots);
+            }
+            return {attack, affinity, stats.get_defence(), std::move(attributes), sharpness, reload, recoil, std::move(shots), damage};
         }
     }
 
@@ -155,9 +180,10 @@ namespace user_data {
             return std::ranges::contains(bow_skills, threshold);
         }
         if (data_structures::is_bowgun(kind)) {
-            return holds(reload_bonuses, threshold) || holds(recoil_bonuses, threshold) || threshold == auto_reload;
+            return holds(reload_bonuses, threshold) || holds(recoil_bonuses, threshold) || threshold == auto_reload || threshold == rapid_up ||
+                   threshold == every_shot_up;
         }
-        constexpr std::array blade_skills = {sharpness_up, sharpness_down, status_up, element_up};
+        constexpr std::array blade_skills = {sharp_sword, sharpness_up, sharpness_down, status_up, element_up};
         return std::ranges::contains(blade_skills, threshold);
     }
 } // user_data

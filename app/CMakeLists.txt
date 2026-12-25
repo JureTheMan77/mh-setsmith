@@ -41,6 +41,8 @@ add_library(mhfu_app STATIC
         search_session/bow_shot.h
         search_session/bowgun_stats.h
         search_session/weapon_attribute.h
+        search_session/weapon_damage.cpp
+        search_session/weapon_damage.h
         search_session/weapon_in_set.cpp
         search_session/weapon_in_set.h
         search_session/weapon_sharpness.h

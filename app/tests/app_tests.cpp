@@ -66,6 +66,7 @@
 #include "search_session/combination_book.h"
 #include "search_session/decoration_placement.h"
 #include "search_session/weapon_choice.h"
+#include "search_session/weapon_damage.h"
 #include "search_session/weapon_in_set.h"
 #include "search_session/weapon_words.h"
 #include "user_data/weapon_paths.h"
@@ -2661,6 +2662,22 @@ namespace {
         }
     }
 
+    // bars of one colour, for the formula alone
+    void damage_of_a_hundred_attacks() {
+        using enum data_structures::weapon_class;
+        const user_data::weapon_sharpness blue(0, {0, 0, 0, 0, 450, 450, 450});
+        const user_data::weapon_sharpness red(0, {450, 450, 450, 450, 450, 450, 450});
+        CHECK(user_data::blade_damage(sword_and_shield, 100, 0, 0, blue, 0, false) == 1750);
+        CHECK(user_data::blade_damage(sword_and_shield, 100, 10, 0, blue, 0, false) == 1816); // blue adds 5
+        CHECK(user_data::blade_damage(sword_and_shield, 100, -40, 0, blue, 0, false) == 1575);
+        CHECK(user_data::blade_damage(sword_and_shield, 100, 10, 0, red, 0, false) == 700); // no critical hits
+        const std::vector<user_data::bow_shot> harp = {{9, false}, {1, false}, {0, false}};
+        CHECK(user_data::bow_damage(200, 30, 30, harp) == 13710); // the lowest charge
+        CHECK(user_data::bowgun_damage(200, 0, 0) == 4100);
+        CHECK(user_data::bowgun_damage(200, 20, 0) == 4300);
+        CHECK(user_data::bowgun_damage(200, 0, 10) == 4400);
+    }
+
     // every threshold said to change a class changes some value of it, every other one none
     void skills_change_only_their_weapons() {
         using enum data_structures::weapon_class;
@@ -2714,6 +2731,12 @@ namespace {
             return std::make_pair(values.get_reload().value(), values.get_recoil().value());
         };
         CHECK(handling({}) == std::make_pair(5, 2) && handling({47, 53}) == std::make_pair(6, 4) && handling({217}) == std::make_pair(5, 1));
+        const auto damage = [&](const std::string& name, const std::set<int>& thresholds) { return with(name, thresholds).get_with_skills().get_damage(); };
+        CHECK(damage("Teostra del Sol", {}) == 27883 && damage("Teostra del Sol", {29}) == 29900);
+        CHECK(damage("Teostra del Sol", {27}) == 28505 && damage("Teostra del Sol", {27, 29}) == 31295);
+        CHECK(damage("Fire and Ice", {}) == 6522); // 8 of 22 hits are the demon dance, with less of the element
+        CHECK(damage("Dragonhead Harp III", {}) == 13710 && damage("Dragonhead Harp III", {170}) == 32550);
+        CHECK(damage("Blue Blade Bow II", {}) == 16500);
         CHECK(with("Hunter's Bow I", {}).get_with_skills().get_shots().size() == 3);
         const std::vector<user_data::bow_shot> four = with("Hunter's Bow I", {170}).get_with_skills().get_shots();
         CHECK(four.size() == 4 && four.back().is_from_skill() && !four.at(2).is_from_skill());
@@ -4465,6 +4488,7 @@ int main(const int argc, char** argv) {
     RUN(free_slots_by_size);
     RUN(weapon_values_keep_their_bounds);
     RUN(weapon_words_name_every_value);
+    RUN(damage_of_a_hundred_attacks);
     RUN(skills_change_only_their_weapons);
     RUN(session_starts_idle);
     RUN(import_blocks_and_defers_close);

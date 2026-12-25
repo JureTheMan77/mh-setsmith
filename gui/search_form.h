@@ -18,6 +18,7 @@
 #include "user_data/search_conditions.h"
 
 class reason_line;
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class condition_diagram;
@@ -59,6 +60,7 @@ private:
     QComboBox* max_penalties = nullptr;
     QSpinBox* min_rarity = nullptr;
     QSpinBox* max_rarity = nullptr;
+    QCheckBox* only_reachable = nullptr;
     QSpinBox* max_solutions = nullptr;
     exclusion_list* exclusions = nullptr;
     // the names of the game data, a name outside them is missing
@@ -118,6 +120,9 @@ public:
     void set_hunter_sex(std::optional<search_logic::hunter_sex> sex);
 
     [[nodiscard]] search_logic::hunter_sex sex() const;
+
+    // whether a read save tells what the hunter can get, without it the search cannot ask for that
+    void set_reach_known(bool is_known);
 
     // thresholds of the Extra skills tab at the end of the top, a higher threshold replaces the lower one of its skill
     void add_skills(const std::vector<std::string>& thresholds);

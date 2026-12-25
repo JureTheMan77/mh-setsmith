@@ -369,6 +369,31 @@ private Q_SLOTS:
     }
 
     // the window built in the light palette, then switched to dark and back, as a desktop does when its theme changes
+    // the Limits box before and after a save told what the hunter can get
+    void reach_pictures() {
+        const QString pictures = qEnvironmentVariable("SETSMITH_PICTURES");
+        if (pictures.isEmpty()) {
+            QSKIP("SETSMITH_PICTURES names no folder");
+        }
+        for (const bool dark : {false, true}) {
+            const auto palette = picture_palette_scope(dark);
+            for (const bool known : {false, true}) {
+                QTemporaryDir directory;
+                QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+                const app_files files = copied_game_data(directory);
+                if (known) {
+                    write_new_hunter(files);
+                }
+                main_window window(files, settings);
+                window.resize(1280, 820);
+                window.show();
+                child<QCheckBox>(window, "only_reachable")->setChecked(known);
+                QCoreApplication::processEvents();
+                QVERIFY(window.grab().save(QDir(pictures).filePath(QString("reach-%1-%2.png").arg(known ? "known" : "unknown", dark ? "dark" : "light"))));
+            }
+        }
+    }
+
     void palette_switch_pictures() {
         const reference_search* found = reference();
         const QString pictures = qEnvironmentVariable("SETSMITH_PICTURES");

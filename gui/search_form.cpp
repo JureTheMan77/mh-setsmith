@@ -5,6 +5,7 @@
 
 #include <QIcon>
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCompleter>
 #include <QFormLayout>
@@ -144,6 +145,10 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     auto* limits = new QFormLayout(limits_box);
     limits->addRow("Max penalties", max_penalties);
     limits->addRow("Rarity", rarity_row);
+    only_reachable = new QCheckBox("Only gear the hunter can get");
+    only_reachable->setObjectName("only_reachable");
+    set_reach_known(false);
+    limits->addRow(QString(), only_reachable);
     limits->addRow("Max results", max_solutions);
 
     leave_out_summary = new QPushButton;
@@ -205,6 +210,7 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     connect(male, &QRadioButton::toggled, this, &search_form::changed);
     connect(weapon_box, &QComboBox::currentIndexChanged, this, &search_form::changed);
     connect(max_penalties, &QComboBox::currentIndexChanged, this, &search_form::changed);
+    connect(only_reachable, &QCheckBox::toggled, this, &search_form::changed);
     for (const QSpinBox* box : {weapon_slots, min_rarity, max_rarity, max_solutions}) {
         connect(box, &QSpinBox::valueChanged, this, &search_form::changed);
     }
@@ -264,12 +270,12 @@ user_data::search_conditions search_form::conditions() const {
         slots = weapon.get_decoration_slots();
         weapon_name = weapon.get_name();
     }
-    return {
+    return user_data::search_conditions(
         tree, blademaster, male->isChecked(), slots, weapon_name,
         data_structures::exclusions(exclusions->names(exclusion_kind::piece), exclusions->names(exclusion_kind::decoration), exclusions->names(exclusion_kind::material),
                                     min_rarity->value(), max_rarity->value()),
         max_penalties->currentData().toInt(), static_cast<std::uint32_t>(max_solutions->value())
-    };
+    ).with_only_reachable(only_reachable->isChecked());
 }
 
 void search_form::select_penalties(const int value) {
@@ -293,6 +299,14 @@ void search_form::set_hunter_sex(const std::optional<search_logic::hunter_sex> s
 
 search_logic::hunter_sex search_form::sex() const {
     return male->isChecked() ? search_logic::hunter_sex::male : search_logic::hunter_sex::female;
+}
+
+void search_form::set_reach_known(const bool is_known) {
+    if (!is_known) {
+        only_reachable->setChecked(false);
+    }
+    only_reachable->setEnabled(is_known);
+    only_reachable->setToolTip(is_known ? QString() : "Read a save in Owned first");
 }
 
 std::vector<user_data::missing_name> search_form::set_conditions(const user_data::search_conditions& wanted) {
@@ -329,6 +343,7 @@ std::vector<user_data::missing_name> search_form::set_conditions(const user_data
     max_rarity->setValue(excluded.get_max_rarity());
     select_penalties(wanted.get_max_negative_thresholds());
     max_solutions->setValue(static_cast<int>(wanted.get_max_solutions()));
+    only_reachable->setChecked(wanted.is_only_reachable() && only_reachable->isEnabled());
     // only a whole new tree sizes the diagram, while choosing the list stays under the pointer
     fit_diagram();
     return missing;

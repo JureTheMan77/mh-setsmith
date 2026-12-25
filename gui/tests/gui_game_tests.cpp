@@ -12,6 +12,7 @@
 #include "extra_sets_queue.h"
 #include "goal_name_row.h"
 #include "search_session/find_extra.h"
+#include "search_session/out_of_reach.h"
 #include "search_logic/console_listener.h"
 #include "search_logic/result_text.h"
 #include "search_logic/search_rules.h"
@@ -6034,6 +6035,136 @@ private Q_SLOTS:
         QVERIFY(female->isChecked());
         child<QPushButton>(*child<notice_bar>(*owned, "owned_notice"), "notice_action")->click();
         QVERIFY(!male->isEnabled() && !female->isEnabled() && !source->isHidden());
+    }
+
+    // without a read save nothing is known about the progress, so the box is off; Reset and Undo follow
+    void reach_needs_a_save() {
+        const QTemporaryDir save_directory;
+        const QString save = made_up_save_file(save_directory);
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        // a list read before the progress was kept
+        user_data::owned_records::open(files.get_user_data())
+            .replace_owned(user_data::save_source(save.toStdString(), 1, "Old", "2026-11-01T10:00:00Z"),
+                           user_data::owned_list({}, {}, {}, {}, 1000, search_logic::hunter_sex::male));
+        main_window window(files, settings);
+        auto* form = child<search_form>(window, "search_form");
+        auto* box = child<QCheckBox>(*form, "only_reachable");
+        QCOMPARE(box->text(), QString("Only gear the hunter can get"));
+        QVERIFY(!box->isEnabled() && !box->isChecked());
+        QCOMPARE(box->toolTip(), QString("Read a save in Owned first"));
+        auto* owned = child<owned_page>(window, "owned_page");
+        owned->choose_save(save);
+        child<QComboBox>(*owned, "hunter")->setCurrentIndex(1);
+        owned->read_save();
+        QVERIFY(box->isEnabled() && !box->isChecked() && box->toolTip().isEmpty());
+        QVERIFY(!form->conditions().is_only_reachable());
+        box->click();
+        QVERIFY(form->conditions().is_only_reachable());
+        child<QPushButton>(*owned, "owned_reset")->click();
+        QVERIFY(!box->isEnabled() && !box->isChecked() && !form->conditions().is_only_reachable());
+        child<QPushButton>(*child<notice_bar>(*owned, "owned_notice"), "notice_action")->click();
+        QVERIFY(box->isEnabled() && !box->isChecked());
+    }
+
+    void reach_is_kept_over_a_restart() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        write_new_hunter(files);
+        {
+            main_window window(files, settings);
+            child<QCheckBox>(window, "only_reachable")->click();
+        }
+        main_window window(files, settings);
+        QVERIFY(child<QCheckBox>(window, "only_reachable")->isChecked());
+    }
+
+    void reach_limits_both_searches() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        write_new_hunter(files);
+        main_window window(files, settings);
+        auto* form = child<search_form>(window, "search_form");
+        const user_data::search_conditions all({"Attack Up (Small)"}, true, true, 0, "", data_structures::exclusions({"Leather Helm"}, {}, {}, 1, 10), 1000, 100);
+        const auto extra_names = [&](const user_data::search_conditions& conditions) {
+            window.start_extra(conditions);
+            wait_for_extra(window);
+            const auto* list = child<QTreeWidget>(window, "extra_list");
+            QSet<QString> names;
+            for (int row = 0; row < list->topLevelItemCount(); row++) {
+                names.insert(list->topLevelItem(row)->text(0));
+            }
+            return names;
+        };
+        const QSet<QString> every = extra_names(all);
+        const QSet<QString> reachable = extra_names(all.with_only_reachable(true));
+        QVERIFY(!reachable.isEmpty() && reachable.size() < every.size() && every.contains(reachable));
+
+        window.start_search(all.with_only_reachable(true));
+        QTRY_VERIFY_WITH_TIMEOUT(form->isEnabled(), 60000);
+        child<QPushButton>(window, "save_button")->click();
+        const user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
+        QCOMPARE(store.list().size(), std::size_t{1});
+        const std::optional<user_data::saved_search> found = store.load(store.list().front().get_id());
+        QVERIFY(found.has_value() && !found->get_sets().empty());
+        const user_data::out_of_reach out =
+            user_data::find_out_of_reach(*reference()->game, user_data::owned_records::open(files.get_user_data()).load_owned(), search_logic::hunter_sex::male);
+        for (const user_data::saved_set& set : found->get_sets()) {
+            for (const std::string& piece : set.get_pieces()) {
+                QVERIFY2(!std::ranges::contains(out.get_pieces(), piece), piece.c_str());
+            }
+            for (const auto* decorations : {&set.get_equipped_decorations(), &set.get_plate_decorations()}) {
+                for (const auto& [name, count] : *decorations) {
+                    QVERIFY2(!std::ranges::contains(out.get_decorations(), name), name.c_str());
+                }
+            }
+        }
+        // what the player left out stays as it was, in the form and in the saved search
+        QVERIFY(found->get_conditions() == all.with_only_reachable(true));
+        QCOMPARE(form->conditions().get_excluded().get_piece_names(), std::vector<std::string>({"Leather Helm"}));
+        QVERIFY(form->conditions().get_excluded().get_decoration_names().empty());
+    }
+
+    // the same conditions mean another search once the hunter can get more
+    void changed_owned_forgets_old_extra_skills() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        write_new_hunter(files);
+        main_window window(files, settings);
+        const user_data::search_conditions wanted =
+            user_data::search_conditions({"Attack Up (Small)"}, true, true, 0, "", data_structures::exclusions(), 1000, 100).with_only_reachable(true);
+        const auto* list = child<QTreeWidget>(window, "extra_list");
+        const auto search = [&] {
+            window.start_search(wanted);
+            QTRY_VERIFY_WITH_TIMEOUT(child<search_form>(window, "search_form")->isEnabled(), 60000);
+        };
+        window.start_extra(wanted);
+        wait_for_extra(window);
+        const int rows = list->topLevelItemCount();
+        QVERIFY(rows > 0);
+        search();
+        QCOMPARE(list->topLevelItemCount(), rows);
+        QVERIFY(window.findChild<owned_state*>()->set_material("Velociprey Scle+", 1));
+        search();
+        QCOMPARE(list->topLevelItemCount(), 0);
+    }
+
+    void opened_search_without_a_save_says_so() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        (void) user_data::saved_searches::open(files.get_user_data()).save("2026-12-25T10:00:00Z", "Reach", attack_search().with_only_reachable(true), {});
+        main_window window(files, settings);
+        window.show();
+        click_open(window, 0);
+        QCOMPARE(notice_sentence(window, "run_notice"), QString("Only gear the hunter can get is off, no save has been read."));
+        const auto* form = child<search_form>(window, "search_form");
+        QCOMPARE(form->conditions().wanted_thresholds(), std::vector<std::string>({"Attack Up (Large)"}));
+        QVERIFY(!form->conditions().is_only_reachable());
     }
 
     // a search of the other sex keeps the sex of the save while it is the source

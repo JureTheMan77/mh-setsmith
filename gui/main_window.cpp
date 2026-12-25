@@ -57,6 +57,7 @@
 #include "user_data/threshold_choice.h"
 #include "user_data/condition_tree.h"
 #include "user_data/conversion.h"
+#include "search_session/out_of_reach.h"
 #include "user_data/newer_file_error.h"
 #include "user_data/current_search.h"
 #include "user_data/saved_searches.h"
@@ -297,7 +298,10 @@ void main_window::build_search_page() {
     owned = new owned_page(owned_list, right_tabs);
     owned->setObjectName("owned_page");
     // the sex of a read save locks the form, without one the form tells Owned which armor the hunter wears
-    connect(owned_list, &owned_state::changed, form, [this] { form->set_hunter_sex(owned_list->get().get_sex()); });
+    connect(owned_list, &owned_state::changed, form, [this] {
+        form->set_hunter_sex(owned_list->get().get_sex());
+        form->set_reach_known(owned_list->get().get_progress().has_value());
+    });
     connect(form, &search_form::changed, owned, [this] { owned->set_form_sex(form->sex()); });
     right_tabs->addTab(owned, "Owned");
     search_list = new saved_search_state(this);
@@ -624,6 +628,15 @@ void main_window::import_finished(const std::optional<notices::notice_text>& err
     }
 }
 
+user_data::search_conditions main_window::effective(const user_data::search_conditions& conditions) const {
+    if (!conditions.is_only_reachable() || game == nullptr || !owned_list->get().get_progress().has_value()) {
+        return conditions;
+    }
+    const user_data::out_of_reach out =
+        user_data::find_out_of_reach(*game, owned_list->get(), conditions.is_male() ? search_logic::hunter_sex::male : search_logic::hunter_sex::female);
+    return conditions.with_left_out(out.get_pieces(), out.get_decorations());
+}
+
 void main_window::start_search(const user_data::search_conditions& conditions) {
     if (!session.can_start(game != nullptr)) {
         return;
@@ -632,7 +645,8 @@ void main_window::start_search(const user_data::search_conditions& conditions) {
         const QScopedValueRollback quiet(filling_form, true);
         (void) form->set_conditions(conditions);
     }
-    forget_extra_of_other(conditions);
+    const user_data::search_conditions searched = effective(conditions);
+    forget_extra_of_other(searched);
     session.begin_search(conditions);
     shown_game = game;
     shown_icons = icons;
@@ -654,7 +668,7 @@ void main_window::start_search(const user_data::search_conditions& conditions) {
     save_reason->clear();
     search_time.start();
     update_actions();
-    searcher.start(game, conditions);
+    searcher.start(game, searched);
     live_timer->start();
 }
 
@@ -720,14 +734,16 @@ void main_window::start_extra(const user_data::search_conditions& conditions) {
         const QScopedValueRollback quiet(filling_form, true);
         (void) form->set_conditions(conditions);
     }
-    session.begin_extra(conditions, user_data::book_for(conditions, *game));
+    // the later rounds and the sets of the rows search in the same gear, whatever Owned holds by then
+    const user_data::search_conditions searched = effective(conditions);
+    session.begin_extra(searched, user_data::book_for(searched, *game));
     run_notice->clear();
     save_current(conditions);
     extra_page->show_running(user_data::condition_text(conditions.get_condition()));
     extra_page->set_levels(session.get_book()->levels());
-    extra_page->set_cards(card_context(game, icons, conditions, exclusions, owned_list, goal_list));
+    extra_page->set_cards(card_context(game, icons, searched, exclusions, owned_list, goal_list));
     begin_extra_run();
-    extras.start(game, conditions);
+    extras.start(game, searched);
 }
 
 void main_window::start_next_round(std::vector<std::vector<std::string>> candidates) {
@@ -869,7 +885,11 @@ void main_window::open_saved(const int id) {
         }
         shown_game = game;
         shown_icons = icons;
-        forget_extra_of_other(saved->get_conditions());
+        forget_extra_of_other(effective(saved->get_conditions()));
+        run_notice->clear();
+        if (saved->get_conditions().is_only_reachable() && !form->conditions().is_only_reachable()) {
+            run_notice->show_notice(notice_kind::warning, notices::notice_text("Only gear the hunter can get is off, no save has been read.", ""));
+        }
         session.show_opened(saved->get_conditions(), resolved.get_sets());
         results->show_sets(session.get_shown_sets(), saved->get_sets(), missing, shown_game, shown_icons, saved->get_conditions());
         results->set_state_text("");

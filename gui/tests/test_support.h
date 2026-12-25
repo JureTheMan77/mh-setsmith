@@ -765,6 +765,14 @@ namespace gui_test {
     }
 
     // the made up save of the app tests in the directory, with the keys of the reference game data
+    // a male hunter after the first village quests: two materials, nothing worn
+    inline void write_new_hunter(const app_files& files) {
+        user_data::owned_records::open(files.get_user_data())
+            .replace_owned(user_data::save_source("/saves/MHP2NDG.BIN", 0, "New", "2026-12-25T10:00:00Z"),
+                           user_data::owned_list({{"Iron Ore", 5}, {"Sm Monster Bone", 9}}, {}, {}, {}, 1000, search_logic::hunter_sex::male,
+                                                 user_data::hunter_progress({"Iron Ore", "Sm Monster Bone"}, 4)));
+    }
+
     inline QString made_up_save_file(const QTemporaryDir& directory) {
         const user_data::loaded_game& game = *reference()->game;
         const QString file = directory.filePath("MHP2NDG.BIN");

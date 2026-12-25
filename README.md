@@ -13,6 +13,7 @@ MH Setsmith finds the best armor sets for the skills you want in Monster Hunter 
 - It follows the rules of the game: pieces for your sex and weapon class, the slots of your weapon, Torso Inc and at most six active skills.
 - Rarity and the number of negative skills can be limited, and any piece, decoration or material can be left out.
 - Extra Skills shows which skills could still be added to the search, and the best set with each of them.
+- With a weapon, every set shows its attack, element or status, affinity and sharpness, shots or reload with the skills of the set, and the weapon can be changed for any other that fits.
 - Every set shows the decorations to slot, its cost in zenny and materials, and what upgrading the armor costs.
 - With your save it shows what each hunter owns, and saved sets track the pieces you have collected.
 - Searches can be saved and opened again, and changes to the skills and the left-out items can be undone and redone.

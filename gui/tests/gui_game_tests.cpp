@@ -846,6 +846,11 @@ private Q_SLOTS:
         QVERIFY(nothing_chosen(*dialog));
         name->setText("o");
         QVERIFY(chosen_in_view(*dialog, "Knockout Dragonsword"));
+        // it stays chosen, the rows that come back above it push it down
+        name->setText("Knockout Dragonsword");
+        QCOMPARE(rows_of(*dialog)->rowCount(), 1);
+        name->clear();
+        QVERIFY(chosen_in_view(*dialog, "Knockout Dragonsword"));
 
         dialog = fresh();
         auto* attributes = child<QComboBox>(*dialog, "weapon_attributes");

@@ -3710,6 +3710,9 @@ namespace {
         }
         gun.u16(WEAPON_BASE + 0x174EF8 + 4 * 3, static_cast<std::uint16_t>((WEAPON_BASE + 0x100) & 0xFFFF));
         gun.u16(WEAPON_BASE + 0x174EF8 + 4 * 3 + 2, static_cast<std::uint16_t>((WEAPON_BASE + 0x100) >> 16));
+        // a pointer behind the last table too, only the number of the table is wrong
+        gun.u16(WEAPON_BASE + 0x174EF8 + 4 * 4, static_cast<std::uint16_t>((WEAPON_BASE + 0x100) & 0xFFFF));
+        gun.u16(WEAPON_BASE + 0x174EF8 + 4 * 4 + 2, static_cast<std::uint16_t>((WEAPON_BASE + 0x100) >> 16));
         for (int stage = 0; stage < 5; stage++) {
             put(gun, 0x100 + 0x18 * stage, 10 * stage);
         }

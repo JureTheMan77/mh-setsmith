@@ -16,6 +16,7 @@
 #include "step_kind.h"
 #include "weapon.h"
 #include "weapon_cost.h"
+#include "weapon_draw.h"
 
 namespace data_structures {
     class weapon_tree {
@@ -28,6 +29,7 @@ namespace data_structures {
         std::map<int, std::vector<int>> parents;
         std::map<std::pair<int, step_kind>, std::vector<material_amount>> materials;
         std::set<int> felyne_weapons;
+        std::map<int, weapon_draw> draws; // by weapon id
         ////
 
         [[nodiscard]] const weapon& weapon_of(int weapon_id) const;
@@ -38,7 +40,7 @@ namespace data_structures {
 
     public:
         weapon_tree(std::vector<weapon> weapons, const std::vector<std::pair<int, int>>& upgrades, std::map<std::pair<int, step_kind>, std::vector<material_amount>> materials,
-                    std::set<int> felyne_weapons);
+                    std::set<int> felyne_weapons, const std::vector<weapon_draw>& draws = {});
 
         [[nodiscard]] const std::vector<weapon>& get_weapons() const {
             return weapons;
@@ -52,7 +54,13 @@ namespace data_structures {
         // every chain from a weapon without parents to this one, each from the root to the weapon
         [[nodiscard]] std::vector<std::vector<int>> chains_to(int weapon_id) const;
 
-        // forge, ticket and felyne as far as the weapon can be obtained that way, in this order
+        // the draw that can give the weapon
+        [[nodiscard]] std::optional<weapon_draw> draw_of(int weapon_id) const;
+
+        // what the stone can give, the rarest first; empty for any other item
+        [[nodiscard]] std::vector<weapon_draw> draws_from(int item_id) const;
+
+        // forge, ticket, felyne and draw as far as the weapon can be obtained that way, in this order
         [[nodiscard]] std::vector<step_kind> starts_of(int weapon_id) const;
 
         // the start is obtained the given way, every later weapon is an upgrade of the one before it

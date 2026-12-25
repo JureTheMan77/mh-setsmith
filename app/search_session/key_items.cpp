@@ -26,9 +26,20 @@ namespace {
         }
         return gear_ref(gear_kind::weapon, path.get_chain().at(path.get_start_index()));
     }
+
+    std::optional<data_structures::weapon_draw> draw_paid_for(const user_data::cost_row& row, const data_structures::weapon_tree& weapons) {
+        if (row.get_kind() != user_data::cost_row_kind::weapon || !row.get_chosen()) {
+            return std::nullopt;
+        }
+        const auto& path = std::get<user_data::weapon_path>(row.get_options().at(*row.get_chosen()).get_way());
+        return path.get_start() == data_structures::step_kind::draw ? weapons.draw_of(path.get_chain().at(path.get_start_index())) : std::nullopt;
+    }
 }
 
-std::set<int> user_data::key_items_of(const cost_row& row, const smithy_book& smithy) {
+std::set<int> user_data::key_items_of(const cost_row& row, const smithy_book& smithy, const data_structures::weapon_tree& weapons) {
+    if (const std::optional<data_structures::weapon_draw> draw = draw_paid_for(row, weapons)) {
+        return {draw->get_stone().get_item_id()};
+    }
     const std::optional<gear_ref> gear = forged_gear(row);
     if (!gear) {
         return {};

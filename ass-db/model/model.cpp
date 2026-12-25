@@ -444,7 +444,7 @@ namespace {
         for (const game::weapon_upgrade& upgrade : state.game.weapon_upgrades) {
             append(state.weapon_ids.at({upgrade.ranged, upgrade.index}), upgrade.materials, "upgrade", value::null());
         }
-        note(state, std::format("weapons {}, upgrades {}, material rows {}, {} recipes of rusted weapons left out", weapons.rows.size(), upgrades.rows.size(), materials.rows.size(), state.game.buried_weapon_recipes));
+        note(state, std::format("weapons {}, upgrades {}, material rows {}", weapons.rows.size(), upgrades.rows.size(), materials.rows.size()));
         keep(state, std::move(weapons));
         keep(state, std::move(attributes));
         keep(state, std::move(sharpness));
@@ -452,6 +452,44 @@ namespace {
         keep(state, std::move(shots));
         keep(state, std::move(upgrades));
         keep(state, std::move(materials));
+    }
+
+    // every recipe listed as ?????? has its draw and every draw its recipe
+    void build_weapon_draws(context& state) {
+        model::table table = new_table("WEAPON_DRAWS", {"ID", "WEAPON_ID", "ITEM_ID", "AMOUNT", "CHANCE"});
+        std::map<std::pair<bool, int>, int> amounts;
+        for (const game::stone_recipe& recipe : state.game.stone_recipes) {
+            if (recipe.materials.size() != 1 || recipe.rule != game::recipe_rule::keys) {
+                throw std::runtime_error("A ?????? recipe takes other materials than one stone");
+            }
+            const game::material& stone = recipe.materials.front();
+            if (!amounts.emplace(std::pair(recipe.ranged, stone.item_index), stone.amount).second) {
+                throw std::runtime_error("Two ?????? recipes take " + state.game.item(stone.item_index));
+            }
+        }
+        std::set<int> drawn;
+        for (const game::weapon_draw& draw : state.game.weapon_draws) {
+            const auto amount = amounts.extract({draw.ranged, draw.item_index});
+            if (amount.empty()) {
+                throw std::runtime_error(std::format("Item {} draws weapons without a recipe", draw.item_index));
+            }
+            for (const auto& [index, chance] : std::views::zip(draw.weapons, game::draw_chances)) {
+                const auto weapon = state.weapon_ids.find({draw.ranged, index});
+                if (weapon == state.weapon_ids.end()) {
+                    throw std::runtime_error(std::format("{} draws weapon {}, which matches no weapon of the game", state.game.item(draw.item_index), index));
+                }
+                if (!drawn.insert(weapon->second).second) {
+                    throw std::runtime_error(std::format("Weapon {} is drawn twice", weapon->second));
+                }
+                table.rows.push_back({value::number(static_cast<long long>(table.rows.size()) + 1), value::number(weapon->second), value::number(draw.item_index),
+                                      value::number(amount.mapped()), value::number(chance)});
+            }
+        }
+        if (!amounts.empty()) {
+            throw std::runtime_error("The ?????? recipe of " + state.game.item(amounts.begin()->first.second) + " draws nothing");
+        }
+        note(state, std::format("drawn weapons {}", table.rows.size()));
+        keep(state, std::move(table));
     }
 
     void build_piece_upgrades(context& state) {
@@ -630,7 +668,7 @@ const model::table& model::database::find(const std::string& name) const {
 const std::vector<std::string>& model::table_names() {
     static const std::vector<std::string> names = {
         "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "DECORATIONS", "DECORATION_SKILLS", "ITEM",
-        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "ICONS",
+        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "ICONS",
         "SAVE_KEYS", "SAVE_CIPHER",
     };
     return names;
@@ -648,6 +686,7 @@ model::database model::build(const game::data& from_game) {
     build_piece_materials(state);
     build_decoration_materials(state);
     build_weapons(state);
+    build_weapon_draws(state);
     build_piece_upgrades(state);
     build_felyne(state);
     build_quests(state);

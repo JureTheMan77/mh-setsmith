@@ -52,11 +52,14 @@ namespace user_data {
             return path != nullptr && path->get_start() == step_kind::owned;
         }
 
-        // the player's way when it is still offered, otherwise the first cheapest, at the same price one from the hunter's own weapon, unknown prices last
+        bool starts_drawn(const cost_option& option) {
+            const weapon_path* path = std::get_if<weapon_path>(&option.get_way());
+            return path != nullptr && path->get_start() == step_kind::draw;
+        }
+
+        // The player's way when it is still offered, otherwise the first cheapest, at the same price one from the hunter's own weapon, unknown prices last.
+        // A draw is only ever the player's way, nothing when there is no other.
         std::optional<std::size_t> chosen_of(const std::vector<cost_option>& options, const std::optional<cost_way>& picked) {
-            if (options.empty()) {
-                return std::nullopt;
-            }
             if (picked) {
                 for (std::size_t index = 0; index < options.size(); index++) {
                     if (options.at(index).get_way() == *picked) {
@@ -64,11 +67,18 @@ namespace user_data {
                     }
                 }
             }
-            std::size_t best = 0;
-            for (std::size_t index = 1; index < options.size(); index++) {
+            std::optional<std::size_t> best;
+            for (std::size_t index = 0; index < options.size(); index++) {
+                if (starts_drawn(options.at(index))) {
+                    continue;
+                }
+                if (!best) {
+                    best = index;
+                    continue;
+                }
                 const std::optional<std::uint64_t> price = options.at(index).get_price();
-                const std::optional<std::uint64_t> best_price = options.at(best).get_price();
-                if (price && (!best_price || *price < *best_price || (*price == *best_price && starts_owned(options.at(index)) && !starts_owned(options.at(best))))) {
+                const std::optional<std::uint64_t> best_price = options.at(*best).get_price();
+                if (price && (!best_price || *price < *best_price || (*price == *best_price && starts_owned(options.at(index)) && !starts_owned(options.at(*best))))) {
                     best = index;
                 }
             }

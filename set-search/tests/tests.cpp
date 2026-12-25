@@ -3257,6 +3257,72 @@ namespace {
         CHECK(!game::is_overlay("MWo3", "lobby_task.ovl", 0x09A5A580));
     }
 
+    // a table of draws at 16: item, kind, padding, the weapons of 5, 25 and 70 percent
+    std::string draw_module(const std::vector<std::array<int, 5>>& draws, const std::size_t size) {
+        std::string module(size, '\0');
+        std::size_t at = 16;
+        for (const std::array<int, 5>& draw : draws) {
+            for (const int value : draw) {
+                module.at(at) = static_cast<char>(value & 0xFF);
+                module.at(at + 1) = static_cast<char>(value >> 8);
+                at += 2;
+            }
+        }
+        return module;
+    }
+
+    void test_weapon_draws_read_until_the_zero_item() {
+        const std::vector<game::weapon_draw> draws = game::weapon_draws(draw_module({{820, 5, 44, 18, 3}, {819, 6, 32, 71, 5}}, 64), 16);
+        CHECK(draws.size() == 2);
+        CHECK(draws.at(0).item_index == 820 && !draws.at(0).ranged && draws.at(0).weapons == (std::array<int, 3>{44, 18, 3}));
+        CHECK(draws.at(1).item_index == 819 && draws.at(1).ranged && draws.at(1).weapons == (std::array<int, 3>{32, 71, 5}));
+    }
+
+    void test_weapon_draws_reject_a_broken_table() {
+        // a kind that is no weapon, an empty weapon, a table without its end
+        CHECK(throws([] { (void) game::weapon_draws(draw_module({{820, 4, 44, 18, 3}}, 64), 16); }));
+        CHECK(throws([] { (void) game::weapon_draws(draw_module({{820, 5, 44, 0, 3}}, 64), 16); }));
+        CHECK(throws([] { (void) game::weapon_draws(draw_module({{820, 5, 44, 18, 3}}, 26), 16); }));
+    }
+
+    // one stone, Iron Ore, that gives any of three weapons
+    game::data drawing_game() {
+        game::data game = small_game();
+        for (const int index : {2, 3}) {
+            game::weapon more = game.weapons.front();
+            more.index = index;
+            more.name = "Drawn " + std::to_string(index);
+            game.weapons.push_back(more);
+        }
+        game.stone_recipes.push_back({false, {{1, 1, true}}, game::recipe_rule::keys});
+        game.weapon_draws.push_back({1, false, {3, 2, 1}});
+        return game;
+    }
+
+    void test_model_writes_weapon_draws() {
+        const model::database database = model::build(drawing_game());
+        CHECK(column_of(database, "WEAPON_DRAWS", "WEAPON_ID") == (std::vector<std::string>{"3", "2", "1"}));
+        CHECK(column_of(database, "WEAPON_DRAWS", "ITEM_ID") == (std::vector<std::string>{"1", "1", "1"}));
+        CHECK(column_of(database, "WEAPON_DRAWS", "AMOUNT") == (std::vector<std::string>{"1", "1", "1"}));
+        CHECK(column_of(database, "WEAPON_DRAWS", "CHANCE") == (std::vector<std::string>{"5", "25", "70"}));
+    }
+
+    void test_model_rejects_draws_that_do_not_fit() {
+        game::data no_draw = drawing_game();
+        no_draw.weapon_draws.clear();
+        CHECK(!model_error(no_draw).empty());
+        game::data no_recipe = drawing_game();
+        no_recipe.stone_recipes.clear();
+        CHECK(!model_error(no_recipe).empty());
+        game::data unknown = drawing_game();
+        unknown.weapon_draws.front().weapons.at(1) = 99;
+        CHECK(!model_error(unknown).empty());
+        game::data twice = drawing_game();
+        twice.weapon_draws.front().weapons.at(1) = 3;
+        CHECK(!model_error(twice).empty());
+        CHECK(model_error(drawing_game()).empty());
+    }
+
     void test_felyne_lists_reject_pointer_outside_module() {
         std::string module = felyne_module();
         put_u32(module, 20, 0x1000 + 300);
@@ -4338,6 +4404,27 @@ namespace {
         CHECK((tree.chains_to(453) == std::vector<std::vector<int>>{{199, 453}, {258, 357, 453}}));
     }
 
+    void test_drawn_weapon_costs_the_stone_and_a_flat_price() {
+        using data_structures::step_kind;
+        const data_structures::weapon_tree tree({{3, "Buster Sword", false, 1500, 0, data_structures::weapon_class::great_sword},
+                                                 {44, "Rusted Great Sword", false, 5000, 0, data_structures::weapon_class::great_sword},
+                                                 {45, "Tarnished Great Sword", false, 10000, 0, data_structures::weapon_class::great_sword}},
+                                                {{44, 45}}, {{{3, step_kind::forge}, {{204, "Iron Ore", 2}}}}, {},
+                                                {{3, {820, "Flat Ruststone", 1}, 70}, {44, {820, "Flat Ruststone", 1}, 5}});
+        CHECK(tree.starts_of(3) == std::vector<step_kind>({step_kind::forge, step_kind::draw}));
+        CHECK(tree.starts_of(44) == std::vector<step_kind>({step_kind::draw}));
+        CHECK(tree.starts_of(45).empty());
+        const data_structures::weapon_cost cost = tree.cost({44, 45}, 0, step_kind::draw);
+        CHECK(cost.get_steps().front().get_price() == 1000 && cost.get_total_price() == 6000);
+        CHECK(amounts(cost.get_total_materials()) == (std::vector<std::pair<int, int>>{{820, 1}}));
+        CHECK(throws([&] { (void) tree.cost({44, 45}, 1, step_kind::draw); }));
+        CHECK(tree.draw_of(44)->get_chance() == 5 && !tree.draw_of(45).has_value());
+        // the rarest first
+        const std::vector<data_structures::weapon_draw> drawn = tree.draws_from(820);
+        CHECK(drawn.size() == 2 && drawn.at(0).get_weapon_id() == 44 && drawn.at(1).get_weapon_id() == 3);
+        CHECK(tree.draws_from(204).empty());
+    }
+
     void test_weapon_find_ignores_case() {
         const data_structures::weapon_tree tree = small_weapon_tree();
         const std::optional<data_structures::weapon> wolf = tree.find("bone katana \"wolf\"");
@@ -4809,6 +4896,11 @@ int main() {
     RUN(model_writes_decoration_prices);
     RUN(test_felyne_lists_read_until_the_end_mark);
     RUN(test_felyne_lists_reject_pointer_outside_module);
+    RUN(test_weapon_draws_read_until_the_zero_item);
+    RUN(test_weapon_draws_reject_a_broken_table);
+    RUN(test_model_writes_weapon_draws);
+    RUN(test_model_rejects_draws_that_do_not_fit);
+    RUN(test_drawn_weapon_costs_the_stone_and_a_flat_price);
     RUN(test_is_overlay_checks_magic_address_and_name);
     RUN(test_model_writes_felyne_offers);
     RUN(test_model_writes_weapon_class);

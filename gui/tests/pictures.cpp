@@ -148,7 +148,7 @@ private Q_SLOTS:
             const auto palette = picture_palette_scope(dark);
             for (const auto& [name, weapon, blademaster, node] :
                  {std::tuple<QString, std::string, bool, std::string>("sketch", "Knockout Dragonsword", true, ""), {"have-only", "Knockout Dragonsword", true, "Red Dragonsword"},
-                  {"bowgun", "Bone Shooter", false, ""}, {"widest", "Violet Pincer", true, ""}, {"status", "Melting Wail+", true, ""}, {"none", "", true, ""}}) {
+                  {"bowgun", "Bone Shooter", false, ""}, {"widest", "Violet Pincer", true, ""}, {"status", "Melting Wail+", true, ""}, {"drawn", "Ancient Blade", true, ""}, {"none", "", true, ""}}) {
                 QWidget holder;
                 holder.setPalette(picture_palette(dark));
                 holder.setAutoFillBackground(true);
@@ -413,6 +413,8 @@ private Q_SLOTS:
             {"jewel", user_data::gear_ref(user_data::gear_kind::decoration, jewel->first), "In box 2, on gear 1"},
             {"always", piece_ref("Mafumofu Hood"), ""},
             {"last-quest", weapon("Buster Blade G"), ""},
+            {"stone", item_id_of("Flat Ruststone"), ""},
+            {"drawn", weapon("Buster Sword"), ""},
             {"material", item_id_of("Dragonite Ore"), ""},
             {"long-list", 911, "Click to put back"},
         };

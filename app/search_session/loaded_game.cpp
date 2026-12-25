@@ -122,7 +122,8 @@ namespace user_data {
         common::sqlite_statement materials = database.prepare(
             "SELECT ITEM.ID, ITEM.NAME, ITEM.ICON, ITEM.COLOR, COUNT(*) FROM ITEM"
             " JOIN (SELECT ITEM_ID FROM ARMOR_PIECE_MATERIALS UNION ALL SELECT ITEM_ID FROM DECORATION_MATERIALS"
-            " UNION ALL SELECT ITEM_ID FROM WEAPON_MATERIALS UNION ALL SELECT ITEM_ID FROM ARMOR_UPGRADES) USED ON USED.ITEM_ID = ITEM.ID"
+            " UNION ALL SELECT ITEM_ID FROM WEAPON_MATERIALS UNION ALL SELECT ITEM_ID FROM ARMOR_UPGRADES"
+            " UNION ALL SELECT DISTINCT ITEM_ID FROM WEAPON_DRAWS) USED ON USED.ITEM_ID = ITEM.ID"
             " GROUP BY ITEM.ID ORDER BY ITEM.ID");
         while (materials.step()) {
             out.materials.emplace_back(materials.column_int(0), materials.column_text(1), materials.column_int(2), materials.column_int(3), materials.column_int(4));

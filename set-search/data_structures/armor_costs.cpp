@@ -64,6 +64,7 @@ data_structures::piece_cost data_structures::armor_costs::cost_of(const piece_ch
             }
             return {choice, piece.get_price() >> 1, found->second};
         }
+        case step_kind::draw:
         case step_kind::upgrade:
             break;
     }

@@ -111,20 +111,22 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
         parts.append(row_name(row));
 
         const std::vector<user_data::cost_option>& options = row.get_options();
-        if (options.size() > 1) {
+        // a single way that waits for the player is a choice too
+        if (options.size() > 1 || (!options.empty() && !row.get_chosen())) {
             auto* way = new QComboBox(this);
             way->setObjectName(way_object_name(row));
             for (const user_data::cost_option& option : options) {
                 way->addItem(QString::fromStdString(option.get_label()));
             }
-            way->setCurrentIndex(static_cast<int>(row.get_chosen().value_or(0)));
+            way->setPlaceholderText("Choose");
+            way->setCurrentIndex(row.get_chosen() ? static_cast<int>(*row.get_chosen()) : -1);
             connect(way, &QComboBox::currentIndexChanged, this, [on_way, row](const int index) {
                 if (index >= 0) {
                     on_way(row, row.get_options().at(static_cast<std::size_t>(index)).get_way());
                 }
             });
             grid->addWidget(way, line, 2, Qt::AlignTop);
-            parts.append(way->currentText());
+            parts.append(row.get_chosen() ? way->currentText() : way->placeholderText());
         }
         else {
             const QString way = options.size() == 1 ? QString::fromStdString(options.front().get_label()) : u"–"_s;
@@ -149,7 +151,7 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
         if (row.get_materials().empty()) {
             list->addWidget(cell("–", materials, true));
         }
-        const std::set<int> keys = user_data::key_items_of(row, game->get_smithy());
+        const std::set<int> keys = user_data::key_items_of(row, game->get_smithy(), game->get_weapons());
         for (const user_data::material_need& material : row.get_materials()) {
             list->addWidget(material_item(material, game, icons, false, keys.contains(material.get_item_id()), on_material, materials));
         }

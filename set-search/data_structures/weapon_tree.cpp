@@ -17,14 +17,21 @@ namespace {
     std::uint32_t smithy_price(const data_structures::weapon& reached) {
         return reached.get_price() >> 1;
     }
+
+    // a draw costs the same for every stone, FUN_09a9d4f0 in lobby_task
+    constexpr std::uint32_t draw_price = 1000;
 }
 
 data_structures::weapon_tree::weapon_tree(std::vector<weapon> weapons, const std::vector<std::pair<int, int>>& upgrades,
-                                          std::map<std::pair<int, step_kind>, std::vector<material_amount>> materials, std::set<int> felyne_weapons)
+                                          std::map<std::pair<int, step_kind>, std::vector<material_amount>> materials, std::set<int> felyne_weapons,
+                                          const std::vector<weapon_draw>& draws)
     : weapons(std::move(weapons)), materials(std::move(materials)), felyne_weapons(std::move(felyne_weapons)) {
     std::ranges::sort(this->weapons, {}, &weapon::get_id);
     for (const auto& [index, weapon] : std::views::enumerate(this->weapons)) {
         index_by_id.emplace(weapon.get_id(), index);
+    }
+    for (const weapon_draw& draw : draws) {
+        this->draws.emplace(draw.get_weapon_id(), draw);
     }
     for (const auto& [from_id, to_id] : upgrades) {
         parents[to_id].push_back(from_id);
@@ -70,6 +77,25 @@ std::vector<data_structures::step_kind> data_structures::weapon_tree::starts_of(
     if (felyne_weapons.contains(weapon_id)) {
         out.push_back(step_kind::felyne);
     }
+    if (draws.contains(weapon_id)) {
+        out.push_back(step_kind::draw);
+    }
+    return out;
+}
+
+std::optional<data_structures::weapon_draw> data_structures::weapon_tree::draw_of(const int weapon_id) const {
+    const auto found = draws.find(weapon_id);
+    return found != draws.end() ? std::optional(found->second) : std::nullopt;
+}
+
+std::vector<data_structures::weapon_draw> data_structures::weapon_tree::draws_from(const int item_id) const {
+    std::vector<weapon_draw> out;
+    for (const weapon_draw& draw : draws | std::views::values) {
+        if (draw.get_stone().get_item_id() == item_id) {
+            out.push_back(draw);
+        }
+    }
+    std::ranges::sort(out, {}, &weapon_draw::get_chance);
     return out;
 }
 
@@ -135,6 +161,13 @@ data_structures::weapon_cost data_structures::weapon_tree::cost(const std::vecto
             throw std::invalid_argument(first.get_name() + " is not sold by the Felyne");
         }
         steps.emplace_back(first, start, first.get_price(), std::vector<material_amount>());
+    }
+    else if (start == step_kind::draw) {
+        const std::optional<weapon_draw> draw = draw_of(first.get_id());
+        if (!draw) {
+            throw std::invalid_argument(first.get_name() + " is not drawn");
+        }
+        steps.emplace_back(first, start, draw_price, std::vector{draw->get_stone()});
     }
     else {
         const auto needed = materials_of(first.get_id(), start);

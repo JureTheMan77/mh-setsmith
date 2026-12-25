@@ -71,6 +71,17 @@ namespace {
                 }};
     }
 
+    // of the weapon, or of the stone
+    std::vector<data_structures::weapon_draw> draws_of(const user_data::loaded_game& game, const shown_thing& thing) {
+        const data_structures::weapon_tree& weapons = game.get_weapons();
+        if (const int* item = std::get_if<int>(&thing)) {
+            return weapons.draws_from(*item);
+        }
+        const gear_ref gear = std::get<gear_ref>(thing);
+        const std::optional<data_structures::weapon_draw> draw = gear.get_kind() == gear_kind::weapon ? weapons.draw_of(gear.get_id()) : std::nullopt;
+        return draw ? std::vector{*draw} : std::vector<data_structures::weapon_draw>{};
+    }
+
     int mark_width(const QWidget& widget) {
         return widget.fontMetrics().horizontalAdvance(u"✓"_s);
     }
@@ -126,11 +137,14 @@ key_tip::key_tip(std::shared_ptr<const user_data::loaded_game> game_arg, std::sh
     lines.append(first);
 
     if (item != nullptr) {
-        add_gear(game->get_smithy().key_for(*item), room);
+        if (const std::vector<gear_ref>& gear = game->get_smithy().key_for(*item); !gear.empty()) {
+            add_gear(gear, room);
+        }
     }
     else {
         add_recipes(std::get<gear_ref>(thing), owned);
     }
+    add_draws(thing, owned);
     if (!note.isEmpty() && note != name) {
         layout->addSpacing(2);
         layout->addWidget(new tinted_label(note, muted_colour, this));
@@ -143,7 +157,36 @@ void key_tip::add_heading(const QString& text) {
     lines.append(text);
 }
 
-QWidget* key_tip::entry(const shown_thing& thing, const bool with_mark, const bool is_marked) {
+void key_tip::add_line() {
+    auto* line = new QFrame(this);
+    line->setObjectName("key_tip_rule");
+    line->setFixedHeight(1);
+    line->setAutoFillBackground(true);
+    QPalette colours = line->palette();
+    colours.setColor(QPalette::Window, line_colour(QApplication::palette()));
+    line->setPalette(colours);
+    layout->addWidget(line);
+}
+
+void key_tip::add_draws(const shown_thing& thing, const user_data::owned_list& owned) {
+    const std::vector<data_structures::weapon_draw> draws = draws_of(*game, thing);
+    if (draws.empty()) {
+        return;
+    }
+    if (lines.size() > 1) {
+        add_line();
+    }
+    add_heading(QString::fromStdString(user_data::start_kind_text(data_structures::step_kind::draw)));
+    const bool of_stone = std::holds_alternative<int>(thing);
+    const std::optional<std::set<int>> obtained = of_stone ? std::nullopt : user_data::obtained_items(*game, owned);
+    for (const data_structures::weapon_draw& draw : draws) {
+        const int stone = draw.get_stone().get_item_id();
+        const shown_thing other = of_stone ? shown_thing(gear_ref(gear_kind::weapon, draw.get_weapon_id())) : shown_thing(stone);
+        layout->addWidget(entry(other, obtained.has_value(), obtained && obtained->contains(stone), u", %1%"_s.arg(draw.get_chance())));
+    }
+}
+
+QWidget* key_tip::entry(const shown_thing& thing, const bool with_mark, const bool is_marked, const QString& more) {
     auto* row = new QWidget(this);
     auto* parts = new QHBoxLayout(row);
     parts->setContentsMargins(0, 0, 0, 0);
@@ -155,9 +198,9 @@ QWidget* key_tip::entry(const shown_thing& thing, const bool with_mark, const bo
     }
     const auto [name, draw] = look_of(*game, icons, thing);
     parts->addWidget(new ratio_label([draw](const qreal ratio) { return draw(ICON, ratio); }, ICON, row));
-    parts->addWidget(card_parts::text_label(name, row));
+    parts->addWidget(card_parts::text_label(name + more, row));
     parts->addStretch(1);
-    lines.append(is_marked ? u"✓ "_s + name : name);
+    lines.append((is_marked ? u"✓ "_s + name : name) + more);
     return row;
 }
 
@@ -179,14 +222,7 @@ void key_tip::add_recipes(const user_data::gear_ref& gear, const user_data::owne
     }
     for (const user_data::smithy_recipe* recipe : told) {
         if (recipe != told.front()) {
-            auto* line = new QFrame(this);
-            line->setObjectName("key_tip_rule");
-            line->setFixedHeight(1);
-            line->setAutoFillBackground(true);
-            QPalette colours = line->palette();
-            colours.setColor(QPalette::Window, line_colour(QApplication::palette()));
-            line->setPalette(colours);
-            layout->addWidget(line);
+            add_line();
         }
         switch (recipe->get_rule()) {
             case user_data::smithy_rule::always:
@@ -240,6 +276,9 @@ void key_tip::add_gear(const std::vector<user_data::gear_ref>& gear, const QSize
 }
 
 bool key_tip::tells_of(const user_data::loaded_game& game, const shown_thing& thing) {
+    if (!draws_of(game, thing).empty()) {
+        return true;
+    }
     if (const int* item = std::get_if<int>(&thing)) {
         return !game.get_smithy().key_for(*item).empty();
     }

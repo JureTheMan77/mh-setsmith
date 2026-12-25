@@ -1260,7 +1260,85 @@ private Q_SLOTS:
         QVERIFY(owned.get().get_weapons().empty());
     }
 
-    // no way reaches Ancient Blade, having Rusted Great Sword gives it one
+    // only a draw leads to Ancient Blade, the card offers it and waits
+    void drawn_way_is_offered_and_not_taken() {
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, nullptr);
+        open_cost_table(*card);
+        open_weapon_section(*card);
+        choose_weapon_id(*card, reference()->game->get_weapons().find("Ancient Blade")->get_id());
+        QVERIFY2(card->weapon_text().contains("Start: Rusted Great Sword\nFlat Ruststone ?????? (5%) have\nCost unknown"), qPrintable(card->weapon_text()));
+        const QString label = "from Rusted Great Sword, Flat Ruststone ?????? (5%), 2 steps";
+        auto* way = card->findChild<QComboBox*>("way_weapon");
+        QVERIFY(way != nullptr);
+        QCOMPARE(way->currentIndex(), -1);
+        QCOMPARE(way->placeholderText(), QString("Choose"));
+        QCOMPARE(way->itemText(0), label);
+        QVERIFY2(card->cost_text().contains("| Ancient Blade | Choose | ?"), qPrintable(card->cost_text()));
+        auto* draw = card->findChild<QRadioButton*>("start_draw");
+        QVERIFY(draw != nullptr && !draw->isChecked());
+        draw->click();
+        settle();
+        QVERIFY2(card->weapon_text().contains("Start: Rusted Great Sword\nFlat Ruststone ?????? (5%)* have"), qPrintable(card->weapon_text()));
+        QVERIFY2(card->weapon_text().contains("Flat Ruststone ?????? (5%) Rusted Great Sword  " + money(1000)), qPrintable(card->weapon_text()));
+        QVERIFY2(card->weapon_text().contains("3 steps  " + money(43500)), qPrintable(card->weapon_text()));
+        QVERIFY2(card->cost_text().contains("| Ancient Blade | " + label + " | " + money(43500)), qPrintable(card->cost_text()));
+        QVERIFY2(card->cost_text().contains("Flat Ruststone"), qPrintable(card->cost_text()));
+    }
+
+    // the choice in the table of costs takes the draw as well
+    void drawn_way_is_taken_in_the_table() {
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, nullptr);
+        open_cost_table(*card);
+        open_weapon_section(*card);
+        choose_weapon_id(*card, reference()->game->get_weapons().find("Ancient Blade")->get_id());
+        card->findChild<QComboBox*>("way_weapon")->setCurrentIndex(0);
+        settle();
+        QVERIFY2(card->weapon_text().contains("3 steps  " + money(43500)), qPrintable(card->weapon_text()));
+    }
+
+    // a click on a weapon that is forged or drawn takes the sure way
+    void click_does_not_take_a_draw() {
+        exclusion_list exclusions;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, nullptr);
+        open_cost_table(*card);
+        open_weapon_section(*card);
+        const data_structures::weapon_tree& weapons = reference()->game->get_weapons();
+        choose_weapon_id(*card, weapons.find("Ancient Blade")->get_id());
+        click_node(*card, "Rusted Great Sword");
+        QVERIFY2(card->weapon_text().contains("Cost unknown"), qPrintable(card->weapon_text()));
+        choose_weapon_id(*card, weapons.find("Buster Sword")->get_id());
+        click_node(*card, "Buster Sword");
+        QVERIFY(card->findChild<QRadioButton*>("start_forge")->isChecked());
+        QVERIFY(!card->findChild<QRadioButton*>("start_draw")->isChecked());
+    }
+
+    void tip_tells_what_a_stone_draws() {
+        QCOMPARE(tip_of(item_id_of("Flat Ruststone")), QStringList({"Flat Ruststone", "??????", "Rusted Great Sword, 5%", "Defender, 25%", "Buster Sword, 70%"}));
+        const auto weapon = [](const std::string& name) { return user_data::gear_ref(user_data::gear_kind::weapon, reference()->game->get_weapons().find(name)->get_id()); };
+        QCOMPARE(tip_of(weapon("Rusted Great Sword")), QStringList({"Rusted Great Sword", "??????", "Flat Ruststone, 5%"}));
+        // the recipe of its own stays first
+        const QStringList buster = tip_of(weapon("Buster Sword"));
+        QCOMPARE(buster.first(2), QStringList({"Buster Sword", "Always in the smithy"}));
+        QCOMPARE(buster.last(2), QStringList({"??????", "Flat Ruststone, 70%"}));
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        user_data::owned_records::open(file).replace_owned(
+            user_data::save_source("/saves/MHP2NDG.BIN", 0, "New", "2026-12-25T10:00:00Z"),
+            user_data::owned_list({}, {}, {}, {}, 1000, search_logic::hunter_sex::male, user_data::hunter_progress({"Flat Ruststone"}, 0)));
+        owned_state owned;
+        owned.set_file(file);
+        QCOMPARE(tip_of(weapon("Rusted Great Sword"), &owned), QStringList({"Rusted Great Sword", "??????", "✓ Flat Ruststone, 5%"}));
+    }
+
+    // having Rusted Great Sword gives Ancient Blade a way without the draw
     void have_on_a_pathless_node_gives_a_way() {
         QTemporaryDir directory;
         owned_state owned;
@@ -1279,16 +1357,15 @@ private Q_SLOTS:
         QVERIFY2(card->weapon_text().contains("Start: Rusted Great Sword"), qPrintable(card->weapon_text()));
         QVERIFY2(card->weapon_text().contains("Cost unknown"), qPrintable(card->weapon_text()));
         const QList<QRadioButton*> buttons = card->findChildren<QRadioButton*>();
-        QCOMPARE(buttons.size(), qsizetype{1});
-        QCOMPARE(buttons.front()->objectName(), QString("start_have"));
-        QVERIFY(!buttons.front()->isChecked());
-        buttons.front()->click();
+        QCOMPARE(buttons.size(), qsizetype{2});
+        QCOMPARE(buttons.back()->objectName(), QString("start_have"));
+        QVERIFY(!buttons.front()->isChecked() && !buttons.back()->isChecked());
+        buttons.back()->click();
         settle();
         QVERIFY(std::ranges::contains(owned.get().get_weapons(), std::string("Rusted Great Sword"), &user_data::owned_weapon::get_name));
-        QVERIFY2(card->weapon_text().contains("Start: Rusted Great Sword\nhave*"), qPrintable(card->weapon_text()));
+        QVERIFY2(card->weapon_text().contains("Start: Rusted Great Sword\nFlat Ruststone ?????? (5%) have*"), qPrintable(card->weapon_text()));
         QVERIFY2(card->weapon_text().contains("2 steps  " + money(42500)), qPrintable(card->weapon_text()));
-        // the only way is a label, not a choice
-        QVERIFY(card->findChild<QComboBox*>("way_weapon") == nullptr);
+        QCOMPARE(card->findChild<QComboBox*>("way_weapon")->currentText(), QString("from Rusted Great Sword, have, 2 steps"));
         QVERIFY2(card->cost_text().contains("| Ancient Blade | from Rusted Great Sword, have, 2 steps | " + money(42500)), qPrintable(card->cost_text()));
     }
 
@@ -5642,7 +5719,7 @@ private Q_SLOTS:
         QTemporaryDir directory;
         owned_page page;
         open_owned_page(page, directory);
-        QCOMPARE(owned_names(page, 0).size(), 743);
+        QCOMPARE(owned_names(page, 0).size(), 744);
         QTest::keyClicks(child<QLineEdit>(*child<QTabWidget>(page, "owned_kinds")->widget(0), "owned_find"), "ore");
         const QStringList names = owned_names(page, 0);
         const auto with_ore = std::ranges::count_if(reference()->game->get_materials(), [](const user_data::material_entry& material) {

@@ -447,7 +447,7 @@ namespace {
     void loaded_game_has_save_data(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
         const std::vector<user_data::material_entry>& materials = game.get_materials();
-        CHECK(materials.size() == 743);
+        CHECK(materials.size() == 744);
         CHECK(std::ranges::is_sorted(materials, {}, &user_data::material_entry::get_item_id));
         CHECK(std::ranges::all_of(materials, [&](const user_data::material_entry& material) {
             return material.get_recipe_count() > 0 && game.item_name(material.get_item_id()) == material.get_name() &&
@@ -1166,7 +1166,7 @@ namespace {
             {
                 user_data::named_row_way(user_data::cost_row_kind::piece, "Helm B", user_data::named_piece_way(step_kind::forge, 1)),
                 user_data::named_row_way(user_data::cost_row_kind::decoration, "Attack Jewel", 2),
-                user_data::named_row_way(user_data::cost_row_kind::weapon, "Wyvern's Bow", user_data::named_weapon_path({"Bow I", "Wyvern's Bow"}, 0, step_kind::ticket)),
+                user_data::named_row_way(user_data::cost_row_kind::weapon, "Wyvern's Bow", user_data::named_weapon_path({"Bow I", "Wyvern's Bow"}, 0, step_kind::draw)),
             },
             {{"Wyvern's Bow", data_structures::bowgun_state(3, {data_structures::bowgun_attachment::silencer})}});
         return {false, false, two_sets().at(1), "Wyvern's Bow", {"Guts", "Focus"}, choices};
@@ -1780,7 +1780,7 @@ namespace {
                                                                 game.get_armor_costs(false), game.get_weapons(), game.get_decoration_costs()).value();
         std::map<std::string, std::vector<std::string>> out;
         for (const user_data::cost_row& row : cost.get_rows()) {
-            for (const int item : user_data::key_items_of(row, game.get_smithy())) {
+            for (const int item : user_data::key_items_of(row, game.get_smithy(), game.get_weapons())) {
                 out[row.get_name()].push_back(game.item_name(item).value());
             }
         }
@@ -2121,6 +2121,39 @@ namespace {
         CHECK(needs(second.get_materials()) == need_list({{100, 0, 1}}));
         CHECK(cost.get_pieces_price() == 500 + 1000 + 1500 + 2000 + 2500);
         CHECK(!cost.get_rows().at(0).is_owned() && first.get_have() == 0 && first.get_need() == 1);
+    }
+
+    // Rusted comes only from a stone and upgrades into Restored; Plain is drawn from the same stone or forged for more
+    data_structures::weapon_tree drawing_tree() {
+        using data_structures::step_kind;
+        const auto blade = [](const int id, const std::string& name, const std::uint32_t price) {
+            return data_structures::weapon(id, name, false, price, 0, data_structures::weapon_class::great_sword);
+        };
+        return {{blade(1, "Rusted", 5000), blade(2, "Restored", 10000), blade(3, "Plain", 3000)}, {{1, 2}}, {{{3, step_kind::forge}, {{100, "Ore", 1}}}}, {},
+                {{1, {820, "Flat Ruststone", 1}, 5}, {3, {820, "Flat Ruststone", 1}, 70}}};
+    }
+
+    // chance decides over a draw, so the program never takes it by itself
+    void drawn_way_waits_for_the_player() {
+        using data_structures::step_kind;
+        const auto row_of = [](const int id, const user_data::cost_choices& choices) {
+            return user_data::cost_of_set(cost_set(), id, nobody_owns, choices, cost_armor(), drawing_tree(), cost_decorations()).value().get_rows().back();
+        };
+        const user_data::cost_row open = row_of(2, {});
+        CHECK(option_labels(open) == std::vector<std::string>({"from Rusted, Flat Ruststone ?????? (5%), 1 step"}));
+        CHECK(!open.get_chosen() && !open.get_price() && open.get_materials().empty());
+        CHECK(user_data::key_items_of(open, user_data::smithy_book(), drawing_tree()).empty());
+        const user_data::weapon_path drawn({1, 2}, 0, step_kind::draw);
+        CHECK(user_data::path_from(drawing_tree(), 2, 1, step_kind::draw) == drawn);
+        const user_data::cost_row picked = row_of(2, user_data::cost_choices().with_way(user_data::cost_row_kind::weapon, 2, drawn));
+        CHECK(picked.get_chosen() == 0 && picked.get_price() == 1000 + 5000);
+        CHECK(needs(picked.get_materials()) == need_list({{820, 0, 1}}));
+        // the smithy lists the recipe once the stone was obtained
+        CHECK(user_data::key_items_of(picked, user_data::smithy_book(), drawing_tree()) == std::set<int>({820}));
+        // the draw is cheaper, forging is sure
+        const user_data::cost_row plain = row_of(3, {});
+        CHECK(option_labels(plain) == std::vector<std::string>({"from Plain, forge, 0 steps", "from Plain, Flat Ruststone ?????? (70%), 0 steps"}));
+        CHECK(plain.get_chosen() == 0 && plain.get_price() == 1500);
     }
 
     void owned_piece_costs_nothing_but_upgrades() {
@@ -4395,6 +4428,7 @@ int main(const int argc, char** argv) {
     RUN(weapon_paths_in_order);
     RUN(weapon_paths_start_at_owned);
     RUN(weapon_path_labels);
+    RUN(drawn_way_waits_for_the_player);
     RUN(cost_of_unknown_piece_is_a_gap);
     RUN(cost_of_unknown_decoration_is_a_gap);
     RUN(cost_of_unknown_weapon_is_a_gap);

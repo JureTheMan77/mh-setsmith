@@ -17,7 +17,7 @@ namespace user_data {
         //// these fields cannot be changed
         std::vector<int> chain; // weapon ids from the root to the weapon
         std::size_t start_index;
-        data_structures::step_kind start; // owned, forge, ticket or felyne
+        data_structures::step_kind start; // any but upgrade
         ////
 
     public:

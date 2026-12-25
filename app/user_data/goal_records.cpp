@@ -21,11 +21,12 @@ using namespace user_data::store_rows;
 
 namespace {
     // the names GOAL_WAYS.START_KIND holds
-    const std::array<std::pair<data_structures::step_kind, std::string>, 4> start_kind_names = {{
+    const std::array<std::pair<data_structures::step_kind, std::string>, 5> start_kind_names = {{
         {data_structures::step_kind::owned, "owned"},
         {data_structures::step_kind::forge, "forge"},
         {data_structures::step_kind::ticket, "ticket"},
         {data_structures::step_kind::felyne, "felyne"},
+        {data_structures::step_kind::draw, "draw"},
     }};
 
     // the names GOAL_WAYS.ROW_KIND holds

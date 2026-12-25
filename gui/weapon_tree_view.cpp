@@ -67,7 +67,11 @@ QFrame* weapon_tree_view::node_of(const int weapon_id, const bool owned) {
     layout->addWidget(new ratio_label(std::bind_front(&game_icons::weapon, icons, weapon.get_class(), rarity_color(game->weapon_rarity_of(weapon_id)), ICON),
                                       ICON, frame));
     layout->addWidget(new QLabel(QString::fromStdString(weapon.get_name()), frame));
-    if (!weapons.starts_of(weapon_id).empty()) {
+    const std::vector<data_structures::step_kind> starts = weapons.starts_of(weapon_id);
+    if (starts == std::vector{data_structures::step_kind::draw}) {
+        layout->addWidget(new QLabel("?", frame));
+    }
+    else if (!starts.empty()) {
         auto* forge = new QLabel(u"⚒"_s, frame);
         forge->setToolTip("Forge");
         layout->addWidget(forge);

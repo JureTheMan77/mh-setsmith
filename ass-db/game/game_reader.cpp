@@ -73,6 +73,7 @@ namespace {
     constexpr size_t recipe_record = 26;
     constexpr size_t piece_recipe_table = 1274568;
     constexpr size_t weapon_recipe_table = 1330652;
+    constexpr int first_stone_recipe = 1501; // in place of a weapon index
     constexpr size_t decoration_recipe_table = 1351896;
     constexpr size_t most_recipes = 4096;
     // the number in the record, mapped to our piece type ids
@@ -97,6 +98,7 @@ namespace {
     constexpr size_t last_quest_subfile = 5321;
     constexpr size_t felyne_male_armor_lists = 688248;
     constexpr size_t felyne_female_armor_lists = 688272;
+    constexpr size_t weapon_draw_table = 688312; // 0x09B02638
 
     constexpr size_t upgrade_record = 28;
     constexpr size_t melee_upgrades = 1356916;
@@ -399,10 +401,13 @@ namespace {
             const bool ranged = kind == 6;
             game::recipe materials = recipe_materials(record, out.item_names.size(), "weapon", number);
             const game::recipe_rule rule = recipe_rule_of(record, materials, "weapon", number);
-            // from 1501 on the entries are rusted weapons, which have to be dug up and have no name
-            if (record.at(1) > (ranged ? ranged_count : melee_count)) {
-                out.buried_weapon_recipes++;
+            // the smithy lists ?????? and draws the weapon
+            if (record.at(1) >= first_stone_recipe) {
+                out.stone_recipes.push_back({ranged, std::move(materials), rule});
                 continue;
+            }
+            if (record.at(1) > (ranged ? ranged_count : melee_count)) {
+                throw std::runtime_error(std::format("the weapon recipe {} makes weapon {}, which the game does not hold", number, record.at(1)));
             }
             out.weapon_recipes.push_back({ranged, record.at(1), std::move(materials), rule});
         }
@@ -484,11 +489,13 @@ namespace {
         }
     }
 
-    void read_felyne_offer(const iso::iso_image& image, game::data& out) {
+    // what the smithy draws and what the Felyne sells
+    void read_lobby(const iso::iso_image& image, game::data& out) {
         const std::string module = iso::data_bin::subfile(image, lobby_subfile);
         if (!game::is_overlay(module, lobby_name, lobby_load_address)) {
             throw std::runtime_error(std::format("Subfile {} of DATA.BIN is not the overlay {} loaded where the Felyne lists are expected", lobby_subfile, lobby_name));
         }
+        out.weapon_draws = game::weapon_draws(module, weapon_draw_table);
         std::set<std::pair<game::piece_type, int>> pieces;
         for (const game::piece& piece : out.pieces) {
             pieces.insert({piece.type, piece.index});
@@ -582,7 +589,7 @@ game::data game::read(const iso::iso_image& image) {
     read_weapon_upgrades(binary, out);
     read_decoration_recipes(binary, out);
     check_decoration_range(out);
-    read_felyne_offer(image, out);
+    read_lobby(image, out);
     read_quests(image, out);
     const std::vector<rgba_image> sheet = tmh_images(iso::data_bin::subfile(image, icon_subfile));
     out.icons = read_icons(binary, sheet);

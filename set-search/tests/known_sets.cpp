@@ -441,7 +441,7 @@ namespace {
                   == rules({{"always 0", 45}, {"keys 1", 2020}, {"keys 2", 75}}), "the armor recipes have other rules than the game");
         check(recipe_rules(database, "select min(RULE) RULE, sum(KEY_MATERIAL) KEYS from DECORATION_MATERIALS group by DECORATION_ID, VARIANT")
                   == rules({{"keys 1", 111}, {"keys 2", 81}}), "the decoration recipes have other rules than the game");
-        // 816 records less the 10 of rusted weapons
+        // 816 records less the 10 that draw a weapon from a stone
         check(recipe_rules(database, "select min(RULE) RULE, sum(KEY_MATERIAL) KEYS from WEAPON_MATERIALS where KIND <> 'upgrade' group by WEAPON_ID, KIND")
                   == rules({{"always 0", 19}, {"keys 1", 486}, {"keys 2", 41}, {"last_quest 0", 260}}), "the weapon recipes have other rules than the game");
         const auto count = [&](const std::string& sql) {
@@ -796,6 +796,40 @@ namespace {
         const auto starts = [&](const std::string& name) { return tree.starts_of(tree.find(name).value().get_id()); };
         check(std::ranges::contains(starts("Fire Dragonsword"), step_kind::forge), "Fire Dragonsword: forged");
         check(starts("Bone Blade") == std::vector<step_kind>({step_kind::forge, step_kind::felyne}), "Bone Blade: forged or bought");
+        check(starts("Rusted Great Sword") == std::vector<step_kind>({step_kind::draw}), "Rusted Great Sword: only drawn");
+    }
+
+    // the table of FUN_09aa13a8 in lobby_task, read by hand
+    void check_weapon_draws_on_real_data(const data_structures::weapon_tree& tree) {
+        const std::map<std::string, std::vector<std::string>> expected = {
+            {"Flat Ruststone", {"Rusted Great Sword", "Defender", "Buster Sword"}},
+            {"Ruststone Rod", {"Rusted Lance", "Bone Javelin", "Iron Lance"}},
+            {"Small Ruststone", {"Rusted Sword", "Snake Bite", "Hunter's Dagger"}},
+            {"Large Ruststone", {"Rusted Hammer", "Spiked Hammer", "War Hammer"}},
+            {"Ruststone", {"Demonlock", "Rapidcaster", "Shotgun (Green)"}},
+            {"AncientFlatstone", {"Worn Great Sword", "Carbalite Sword", "Ravager Blade"}},
+            {"Ancient StoneRod", {"Worn Spear", "Knight Lance", "Paladin Lance"}},
+            {"Sm Ancient Stone", {"Worn Blades", "Odyssey", "Twin Dagger+"}},
+            {"Lg Ancient Stone", {"Worn Hammer", "Iron Devil", "Iron Striker"}},
+            {"Ancient Stone", {"Island of the Gods", "Meteor Cannon", "Grenade Launcher"}}};
+        std::map<std::string, std::vector<std::string>> found;
+        std::set<int> stones;
+        for (const data_structures::weapon& weapon : tree.get_weapons()) {
+            if (const auto draw = tree.draw_of(weapon.get_id())) {
+                stones.insert(draw->get_stone().get_item_id());
+            }
+        }
+        for (const int stone : stones) {
+            const std::vector<data_structures::weapon_draw> draws = tree.draws_from(stone);
+            std::vector<int> chances;
+            for (const data_structures::weapon_draw& draw : draws) {
+                const auto weapon = std::ranges::find(tree.get_weapons(), draw.get_weapon_id(), &data_structures::weapon::get_id);
+                found[draw.get_stone().get_item_name()].push_back(weapon->get_name());
+                chances.push_back(draw.get_chance());
+            }
+            check(chances == std::vector<int>({5, 25, 70}) && draws.front().get_stone().get_amount() == 1, "a stone draws with other chances than the game");
+        }
+        check(found == expected, "the stones draw other weapons than the game");
     }
 
     void check_weapon_tree_on_real_data(const data_structures::weapon_tree& tree) {
@@ -1082,6 +1116,7 @@ int main() {
         check_felyne_quests_on_real_data(database);
         check_weapon_tree_on_real_data(weapons);
         check_decoration_costs_and_starts_on_real_data(database, weapons);
+        check_weapon_draws_on_real_data(weapons);
         check_armor_upgrades_on_real_data(database);
         check_felyne_on_real_data(database);
         check_felyne_stage_on_real_data(database);

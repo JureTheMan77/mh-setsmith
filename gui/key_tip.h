@@ -26,8 +26,11 @@ private:
     QStringList lines;
 
     // icon and name, with a tick or its room in front of it when marks are wanted
-    [[nodiscard]] QWidget* entry(const shown_thing& thing, bool with_mark, bool is_marked);
+    [[nodiscard]] QWidget* entry(const shown_thing& thing, bool with_mark, bool is_marked, const QString& more = QString());
     void add_heading(const QString& text);
+    void add_line();
+    // the stone a weapon is drawn from, or what a stone gives
+    void add_draws(const shown_thing& thing, const user_data::owned_list& owned);
     void add_recipes(const user_data::gear_ref& gear, const user_data::owned_list& owned);
     void add_gear(const std::vector<user_data::gear_ref>& gear, const QSize& room);
 

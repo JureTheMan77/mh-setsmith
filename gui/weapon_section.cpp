@@ -35,8 +35,21 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-    QString kind_name(const data_structures::step_kind kind) {
-        return kind == data_structures::step_kind::upgrade ? u"→"_s : QString::fromStdString(user_data::start_kind_text(kind));
+    QString kind_name(const data_structures::weapon_tree& weapons, const int weapon_id, const data_structures::step_kind kind) {
+        return kind == data_structures::step_kind::upgrade ? u"→"_s : QString::fromStdString(user_data::start_text(weapons, weapon_id, kind));
+    }
+
+    QString button_name(const data_structures::step_kind kind) {
+        return kind == data_structures::step_kind::draw ? u"start_draw"_s : "start_" + QString::fromStdString(user_data::start_kind_text(kind)).toLower();
+    }
+
+    // where the only ways to the weapon begin when all of them wait for the player
+    std::optional<int> waiting_start(const user_data::cost_row* row) {
+        if (row == nullptr || row->get_chosen() || row->get_options().empty()) {
+            return std::nullopt;
+        }
+        const auto& path = std::get<user_data::weapon_path>(row->get_options().front().get_way());
+        return path.get_chain().at(path.get_start_index());
     }
 
     const user_data::cost_row* weapon_row(const std::optional<user_data::set_cost>& computed) {
@@ -173,44 +186,47 @@ void weapon_section::redraw() {
             owned_ids.insert(node.get_weapon_id());
         }
     }
-    // a node that can only be had stands in for the start until the player has it
-    const bool only_have = shown && (row == nullptr || !row->is_owned()) && (!path || *shown != path->get_chain().at(path->get_start_index()));
+    // a node with no way of its own, or one that waits for the player, stands in for the start until a way from it is taken
+    const std::optional<int> offered_start = shown ? shown : waiting_start(row);
+    const bool only_offered = offered_start && (row == nullptr || !row->is_owned()) && (!path || *offered_start != path->get_chain().at(path->get_start_index()));
     std::vector<int> path_ids;
     if (path) {
         path_ids.assign(path->get_chain().begin() + path->get_start_index(), path->get_chain().end());
     }
-    tree->show_tree(shape, only_have ? *shown : path ? path_ids.front() : -1, path_ids, owned_ids);
+    tree->show_tree(shape, only_offered ? *offered_start : path ? path_ids.front() : -1, path_ids, owned_ids);
     scroll->show();
     fit_scroll();
-    if (!path && !only_have) {
+    if (!path && !only_offered) {
         grid->addWidget(new QLabel("Cost unknown", content), 0, 0);
         out.append("Cost unknown");
         lines = out.join("\n");
         return;
     }
-    const int start_id = only_have ? *shown : path->get_chain().at(path->get_start_index());
+    const int start_id = only_offered ? *offered_start : path->get_chain().at(path->get_start_index());
     const QString start_name = QString::fromStdString(user_data::weapon_by_id(weapons, start_id).get_name());
     auto* start = new QLabel("Start: " + start_name, content);
     start->setObjectName("weapon_start");
     grid->addWidget(start, 0, 0);
     out.append(start->text());
     auto* kinds = new QHBoxLayout();
-    std::vector<data_structures::step_kind> offered = only_have ? std::vector<data_structures::step_kind>{} : weapons.starts_of(start_id);
+    kinds->setSpacing(14);
+    std::vector<data_structures::step_kind> offered = weapons.starts_of(start_id);
     offered.push_back(data_structures::step_kind::owned);
     QStringList kind_texts;
     for (const data_structures::step_kind kind : offered) {
-        auto* button = new QRadioButton(kind_name(kind), content);
-        button->setObjectName("start_" + kind_name(kind).toLower());
-        button->setChecked(!only_have && kind == path->get_start());
+        const QString text = kind_name(weapons, start_id, kind);
+        auto* button = new QRadioButton(text, content);
+        button->setObjectName(button_name(kind));
+        button->setChecked(!only_offered && kind == path->get_start());
         button->setEnabled(row == nullptr || !row->is_owned());
         connect(button, &QRadioButton::clicked, this, [this, start_id, kind] { pick_start(start_id, kind); });
         kinds->addWidget(button);
-        kind_texts.append(kind_name(kind) + (button->isChecked() ? "*" : ""));
+        kind_texts.append(text + (button->isChecked() ? "*" : ""));
     }
     kinds->addStretch(1);
     grid->addLayout(kinds, 0, 1);
     out.append(kind_texts.join(" "));
-    if (only_have && !path) {
+    if (only_offered && !path) {
         grid->addWidget(new QLabel("Cost unknown", content), 1, 0, 1, 2);
         out.append("Cost unknown");
         lines = out.join("\n");
@@ -218,9 +234,9 @@ void weapon_section::redraw() {
     }
     int line = 1;
     // the start above is only offered, the steps below are of the way the card counts
-    if (only_have) {
+    if (only_offered) {
         const data_structures::weapon& from = user_data::weapon_by_id(weapons, path->get_chain().at(path->get_start_index()));
-        auto* way = new QLabel(u"Way: from %1, %2"_s.arg(QString::fromStdString(from.get_name()), kind_name(path->get_start())), content);
+        auto* way = new QLabel(u"Way: from %1, %2"_s.arg(QString::fromStdString(from.get_name()), kind_name(weapons, from.get_id(), path->get_start())), content);
         way->setObjectName("weapon_way");
         grid->addWidget(way, line, 0, 1, 2);
         out.append(way->text());
@@ -236,7 +252,7 @@ void weapon_section::redraw() {
             if (step.get_kind() == data_structures::step_kind::owned) {
                 continue;
             }
-            const QString what = kind_name(step.get_kind()) + " " + QString::fromStdString(step.get_weapon().get_name());
+            const QString what = kind_name(weapons, step.get_weapon().get_id(), step.get_kind()) + " " + QString::fromStdString(step.get_weapon().get_name());
             grid->addWidget(new QLabel(what, content), line, 0);
             grid->addWidget(new QLabel(money_text(step.get_price()), content), line, 1);
             out.append(what + "  " + money_text(step.get_price()));
@@ -294,7 +310,8 @@ void weapon_section::click_node(const int weapon_id) {
         pick_start(weapon_id, data_structures::step_kind::owned);
         return;
     }
-    if (const std::vector<data_structures::step_kind> starts = weapons.starts_of(weapon_id); !starts.empty()) {
+    // the draw comes last and is never taken by a click on the node
+    if (const std::vector<data_structures::step_kind> starts = weapons.starts_of(weapon_id); !starts.empty() && starts.front() != data_structures::step_kind::draw) {
         pick_start(weapon_id, starts.front());
         return;
     }

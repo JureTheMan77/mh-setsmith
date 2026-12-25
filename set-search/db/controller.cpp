@@ -175,7 +175,13 @@ data_structures::weapon_tree db::controller::load_weapon_tree(const common::sqli
             felyne.insert(felyne_rows.column_int(0));
         }
     }
-    return {std::move(weapons), upgrades, std::move(materials), std::move(felyne)};
+    std::vector<data_structures::weapon_draw> draws;
+    common::sqlite_statement draw_rows = database.prepare(commands::all_weapon_draws());
+    while (draw_rows.step()) {
+        draws.emplace_back(draw_rows.column_int(0), data_structures::material_amount(draw_rows.column_int(1), draw_rows.column_text(2), draw_rows.column_int(3)),
+                           draw_rows.column_int(4));
+    }
+    return {std::move(weapons), upgrades, std::move(materials), std::move(felyne), draws};
 }
 
 data_structures::armor_costs db::controller::load_armor_costs(const common::sqlite_database& database, const bool female, const int felyne_stage) {

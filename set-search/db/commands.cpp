@@ -67,6 +67,9 @@ namespace {
     constexpr char all_felyne_armor_sql[] = {
 #embed "all_felyne_armor.sql"
     };
+    constexpr char all_weapon_draws_sql[] = {
+#embed "all_weapon_draws.sql"
+    };
     constexpr char all_felyne_weapons_sql[] = {
 #embed "all_felyne_weapons.sql"
     };
@@ -164,6 +167,10 @@ std::string db::commands::all_armor_upgrades() {
 
 std::string db::commands::all_felyne_armor() {
     return text("all_felyne_armor.sql", {all_felyne_armor_sql, sizeof all_felyne_armor_sql});
+}
+
+std::string db::commands::all_weapon_draws() {
+    return text("all_weapon_draws.sql", {all_weapon_draws_sql, sizeof all_weapon_draws_sql});
 }
 
 std::string db::commands::all_felyne_weapons() {

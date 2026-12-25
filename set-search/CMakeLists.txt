@@ -46,6 +46,7 @@ add_library(mhfu_core STATIC
         data_structures/weapon.h
         data_structures/weapon_class.h
         data_structures/weapon_cost.h
+        data_structures/weapon_draw.h
         data_structures/weapon_step.h
         data_structures/weapon_tree.cpp
         data_structures/weapon_tree.h

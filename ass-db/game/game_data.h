@@ -153,6 +153,25 @@ namespace game {
         recipe_rule rule = recipe_rule::keys;
     };
 
+    // a recipe the smithy lists as ??????, its stone gives one of the weapons of a weapon_draw
+    struct stone_recipe {
+        bool ranged;
+        recipe materials;
+        recipe_rule rule;
+    };
+
+    // in percent, for the weapons of a draw in their order
+    constexpr std::array<int, 3> draw_chances = {5, 25, 70};
+
+    struct weapon_draw {
+        int item_index;
+        bool ranged;
+        std::array<int, 3> weapons; // weapon indexes, the rarest first
+    };
+
+    // the table of draws at an offset of the module, runtime_error on a broken record
+    std::vector<weapon_draw> weapon_draws(const std::string& module, size_t table);
+
     struct weapon_upgrade {
         bool ranged;
         int index; // the weapon this upgrade leads to
@@ -212,6 +231,8 @@ namespace game {
         std::vector<weapon> weapons;
         std::vector<piece_recipe> piece_recipes;
         std::vector<weapon_recipe> weapon_recipes;
+        std::vector<stone_recipe> stone_recipes;
+        std::vector<weapon_draw> weapon_draws;
         std::vector<weapon_upgrade> weapon_upgrades;
         std::vector<decoration_recipe> decoration_recipes;
         std::vector<felyne_piece> felyne_pieces;
@@ -220,8 +241,6 @@ namespace game {
         std::vector<icon> icons; // the 36 of read_icons, the 3 of read_status_icons, then item_<n> for every icon an item has
         std::vector<item_look> item_looks; // index as item_names
         save_cipher save;
-        // rusted weapons have to be dug up and point past the name list, so they stay out of the model
-        int buried_weapon_recipes = 0;
 
         const std::string& item(int index) const;
         const std::string& skill(int number) const;

@@ -11,7 +11,8 @@ namespace data_structures {
         forge,   // forged from materials
         ticket,  // forged with the recipe that takes a ticket
         upgrade, // upgraded from the weapon before it
-        felyne   // bought from the Felyne beside the smithy for the full price
+        felyne,  // bought from the Felyne beside the smithy for the full price
+        draw     // one of the weapons the smithy gives for a stone by chance
     };
 } // data_structures
 

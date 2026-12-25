@@ -16,6 +16,9 @@
 namespace user_data {
     // have, forge, ticket or Felyne; an upgrade starts no way and throws
     [[nodiscard]] std::string start_kind_text(data_structures::step_kind kind);
+
+    // as start_kind_text, a draw with its stone and chance
+    [[nodiscard]] std::string start_text(const data_structures::weapon_tree& weapons, int weapon_id, data_structures::step_kind kind);
     // weapons are ordered by id, an unknown id throws
     [[nodiscard]] const data_structures::weapon& weapon_by_id(const data_structures::weapon_tree& weapons, int weapon_id);
 

@@ -34,6 +34,7 @@ namespace db {
         static std::string all_armor_upgrades();
         static std::string all_felyne_armor();
         static std::string all_felyne_weapons();
+        static std::string all_weapon_draws();
         static std::string quest_name();
         static std::string default_excluded_pieces();
     };

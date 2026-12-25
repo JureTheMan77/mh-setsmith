@@ -5,16 +5,19 @@
 
 class QFontMetrics;
 
-// a row of the owned page: mark, icon, name and the value on the right; double click or F2 edits the value
+// a row of the owned page: mark, icon, name and the value on the right; double click or F2 edits the value,
+// in the cell or for a bowgun in a panel beside the row
 class owned_delegate : public QStyledItemDelegate {
     Q_OBJECT
 
 private:
     // the width of a column of the list, nothing for the width of item_size
     int column_width = 0;
+    // what the panel of a bowgun lies on, the list itself can be a row high
+    QWidget* panel_area = nullptr;
 
 public:
-    explicit owned_delegate(QObject* parent = nullptr);
+    explicit owned_delegate(QWidget* panel_area, QObject* parent = nullptr);
 
     void set_column_width(int width);
 

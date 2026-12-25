@@ -1,5 +1,6 @@
 #include "icons.h"
 
+#include <algorithm>
 #include <array>
 #include <string_view>
 
@@ -104,7 +105,27 @@ namespace {
         "............",
     };
 
-    QIcon mark_of(const pixel_rows& rows, const QColor& first, const QColor& second = {}) {
+    // the key is 10 wide
+    constexpr pixel_rows KEY = {
+        "..........",
+        "...####...",
+        "..#aaaa#..",
+        ".#aa##aa#.",
+        ".#a#..#a#.",
+        ".#a#..#a#.",
+        ".#aa##aa#.",
+        "..#aaaa#..",
+        "...#aa#...",
+        "...#aa#...",
+        "...#aa##..",
+        "...#aaaa#.",
+        "...#aa##..",
+        "...#aaaa#.",
+        "...#####..",
+        "..........",
+    };
+
+    QImage image_of(const pixel_rows& rows, const QColor& first, const QColor& second = {}) {
         QImage image(static_cast<int>(rows.front().size()), static_cast<int>(rows.size()), QImage::Format_ARGB32);
         image.fill(Qt::transparent);
         for (int y = 0; y < image.height(); y++) {
@@ -116,7 +137,11 @@ namespace {
                 }
             }
         }
-        return whole_pixel_icon(image);
+        return image;
+    }
+
+    QIcon mark_of(const pixel_rows& rows, const QColor& first, const QColor& second = {}) {
+        return whole_pixel_icon(image_of(rows, first, second));
     }
 }
 
@@ -134,6 +159,15 @@ QIcon element_icon(const element kind) {
         return mark_of(DRAGON, QColor(0xA0, 0x5A, 0xE6));
     }
     return {};
+}
+
+QPixmap key_mark(const qreal ratio) {
+    const QImage image = image_of(KEY, QColor(0xF5, 0xC5, 0x32));
+    // whole pixels, a screen between two sizes gets the smaller one
+    const int scale = std::max(1, static_cast<int>(ratio));
+    QPixmap pixmap = QPixmap::fromImage(image.scaled(image.size() * scale));
+    pixmap.setDevicePixelRatio(scale);
+    return pixmap;
 }
 
 QIcon attribute_icon(const user_data::weapon_attribute kind, const game_icons& icons) {

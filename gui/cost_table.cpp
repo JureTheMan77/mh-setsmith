@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <ranges>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -16,6 +17,8 @@
 #include "cost_text.h"
 #include "have_label.h"
 #include "material_item.h"
+#include "search_session/key_items.h"
+#include "shown_gear.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -33,6 +36,15 @@ namespace {
         const QString name = QString::fromStdString(row.get_name());
         const int missing = row.get_need() - row.get_have();
         return row.get_kind() == user_data::cost_row_kind::decoration && missing > 0 ? u"%1× %2"_s.arg(missing).arg(name) : name;
+    }
+
+    user_data::gear_kind gear_kind_of(const user_data::cost_row_kind kind) {
+        switch (kind) {
+            case user_data::cost_row_kind::piece: return user_data::gear_kind::piece;
+            case user_data::cost_row_kind::decoration: return user_data::gear_kind::decoration;
+            case user_data::cost_row_kind::weapon: break;
+        }
+        return user_data::gear_kind::weapon;
     }
 
     QString way_object_name(const user_data::cost_row& row) {
@@ -93,7 +105,9 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
             grid->addWidget(box, line, 0, Qt::AlignTop);
             parts.append(row.is_owned() ? "have" : "-");
         }
-        grid->addWidget(cell(row_name(row), this), line, 1, Qt::AlignTop);
+        QLabel* name = cell(row_name(row), this);
+        show_gear(name, user_data::gear_ref(gear_kind_of(row.get_kind()), row.get_id()));
+        grid->addWidget(name, line, 1, Qt::AlignTop);
         parts.append(row_name(row));
 
         const std::vector<user_data::cost_option>& options = row.get_options();
@@ -135,8 +149,9 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
         if (row.get_materials().empty()) {
             list->addWidget(cell("–", materials, true));
         }
+        const std::set<int> keys = user_data::key_items_of(row, game->get_smithy());
         for (const user_data::material_need& material : row.get_materials()) {
-            list->addWidget(material_item(material, game, icons, false, on_material, materials));
+            list->addWidget(material_item(material, game, icons, false, keys.contains(material.get_item_id()), on_material, materials));
         }
         grid->addWidget(materials, line, 4, Qt::AlignTop);
         parts.append(needs_text(row.get_materials(), false));

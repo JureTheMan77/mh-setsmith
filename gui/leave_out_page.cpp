@@ -109,6 +109,24 @@ void leave_out_page::set_game(const std::shared_ptr<const user_data::loaded_game
     for (std::size_t index = 0; index < EXCLUSION_KINDS; index++) {
         pickers.at(index)->set_icons(icons, drawers.at(index));
     }
+    std::array<std::map<std::string, shown_thing>, EXCLUSION_KINDS> things;
+    if (game != nullptr) {
+        for (const data_structures::armor_piece_record& record : game->get_data().get_armor_pieces()) {
+            things.at(0).try_emplace(record.get_piece()->get_name(), user_data::gear_ref(user_data::gear_kind::piece, record.get_piece()->get_id()));
+        }
+        for (const data_structures::decoration& decoration : game->get_data().get_decorations()) {
+            things.at(1).try_emplace(decoration.get_name(), user_data::gear_ref(user_data::gear_kind::decoration, decoration.get_id()));
+        }
+        for (const user_data::material_entry& material : game->get_materials()) {
+            things.at(2).try_emplace(material.get_name(), material.get_item_id());
+        }
+    }
+    for (std::size_t index = 0; index < EXCLUSION_KINDS; index++) {
+        pickers.at(index)->set_things([known = std::move(things.at(index))](const std::string& name) {
+            const auto found = known.find(name);
+            return found == known.end() ? std::nullopt : std::optional(found->second);
+        });
+    }
 }
 
 void leave_out_page::reset_to_default() {

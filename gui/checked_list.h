@@ -10,6 +10,8 @@
 #include <QIcon>
 #include <QWidget>
 
+#include "shown_gear.h"
+
 class QHBoxLayout;
 class QLineEdit;
 class QListWidget;
@@ -41,6 +43,9 @@ public:
 
     // the icon of each row by its name, none without the function
     void set_icons(const std::function<QIcon(const std::string&)>& icon_of);
+
+    // what each row shows by its name, for the tip of the key materials
+    void set_things(const std::function<std::optional<shown_thing>(const std::string&)>& thing_of);
 
     // in the order of the list
     [[nodiscard]] std::vector<std::string> checked() const;

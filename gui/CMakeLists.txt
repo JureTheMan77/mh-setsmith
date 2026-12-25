@@ -137,6 +137,16 @@ add_library(setsmith_window STATIC
         cost_text.h
         fitted_scroll_area.cpp
         fitted_scroll_area.h
+        bowgun_panel.cpp
+        bowgun_panel.h
+        floating_ground.cpp
+        floating_ground.h
+        key_tip.cpp
+        key_tip.h
+        key_tips.cpp
+        key_tips.h
+        shown_gear.cpp
+        shown_gear.h
         material_item.cpp
         material_item.h
         owned_page.cpp

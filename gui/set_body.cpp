@@ -24,6 +24,7 @@
 #include "search_session/decoration_placement.h"
 #include "search_session/set_costing.h"
 #include "search_session/weapon_in_set.h"
+#include "shown_gear.h"
 #include "slot_row.h"
 #include "user_data/weapon_paths.h"
 #include "weapon_section.h"
@@ -74,12 +75,14 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     for (const auto& [index, piece] : std::views::enumerate(set_pieces)) {
         const int row = static_cast<int>(index);
         const std::vector<int>& jewels = placement.get_containers().at(index);
-        pieces->addWidget(pixmap_label(std::bind_front(&game_icons::piece, this->icons, piece->get_type(), rarity_color(this->game->rarity_of(piece->get_id())), PIECE_ICON),
-                                       u"Rarity %1"_s.arg(this->game->rarity_of(piece->get_id())), PIECE_ICON, this),
-                          row, ICON, 1, icon_span());
+        QLabel* icon = pixmap_label(std::bind_front(&game_icons::piece, this->icons, piece->get_type(), rarity_color(this->game->rarity_of(piece->get_id())), PIECE_ICON),
+                                    u"Rarity %1"_s.arg(this->game->rarity_of(piece->get_id())), PIECE_ICON, this);
+        show_gear(icon, user_data::gear_ref(user_data::gear_kind::piece, piece->get_id()));
+        pieces->addWidget(icon, row, ICON, 1, icon_span());
         auto* name = new QHBoxLayout();
         name->setSpacing(6);
         QLabel* piece_name = text_label(QString::fromStdString(piece->get_name()), this);
+        show_gear(piece_name, user_data::gear_ref(user_data::gear_kind::piece, piece->get_id()));
         name->addWidget(piece_name);
         if (index == 1 && set.has_torso_inc()) {
             QLabel* factor = badge_label(u"×%1"_s.arg(set.get_torso_inc_factor()), "warn", this);
@@ -246,6 +249,7 @@ QWidget* set_body::jewels_row(const std::vector<int>& jewels, QWidget* parent) {
     for (const auto& [id, count] : counted_jewels(jewels)) {
         const std::string& name = game->get_decoration_lookup().at(id).get_name();
         auto* jewel = new QWidget(row_widget);
+        show_gear(jewel, user_data::gear_ref(user_data::gear_kind::decoration, id));
         auto* parts = new QHBoxLayout(jewel);
         parts->setContentsMargins(0, 0, 0, 0);
         parts->setSpacing(2);
@@ -291,6 +295,10 @@ void set_body::show_weapon() {
     icon->setObjectName("weapon_icon");
     QLabel* label = text_label(name, weapon_name_row);
     label->setObjectName("weapon_name");
+    if (chosen) {
+        show_gear(icon, user_data::gear_ref(user_data::gear_kind::weapon, chosen->get_id()));
+        show_gear(label, user_data::gear_ref(user_data::gear_kind::weapon, chosen->get_id()));
+    }
     auto* slots_row = new slot_row(slots, slot_colours(weapon_jewels, *game), icons, this);
     pieces_grid->addWidget(icon, weapon_grid_row, ICON, 1, icon_span());
     qobject_cast<QHBoxLayout*>(weapon_name_row->layout())->insertWidget(0, label);

@@ -6,14 +6,17 @@
 #include <utility>
 #include <vector>
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QCheckBox>
 #include <QHBoxLayout>
 #include <QPainter>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QVBoxLayout>
 
 #include "bowgun_attachment_boxes.h"
+#include "bowgun_panel.h"
 #include "owned_kind.h"
 #include "owned_model.h"
 #include "data_structures/bowgun_attachment.h"
@@ -38,7 +41,7 @@ namespace {
     }
 }
 
-owned_delegate::owned_delegate(QObject* parent) : QStyledItemDelegate(parent) {
+owned_delegate::owned_delegate(QWidget* panel_area, QObject* parent) : QStyledItemDelegate(parent), panel_area(panel_area) {
 }
 
 QSize owned_delegate::item_size(const QFontMetrics& metrics) {
@@ -81,12 +84,24 @@ QSize owned_delegate::sizeHint(const QStyleOptionViewItem& option, const QModelI
 }
 
 QWidget* owned_delegate::createEditor(QWidget* parent, const QStyleOptionViewItem&, const QModelIndex& index) const {
-    auto* editor = new QWidget(parent);
+    // every change is written at once, also when the player then leaves the editor for another field
+    auto* self = const_cast<owned_delegate*>(this);
+    QWidget* editor = nullptr;
+    QBoxLayout* layout = nullptr;
+    if (kind_of(index) == owned_kind::weapon) {
+        auto* panel = new bowgun_panel(panel_area);
+        connect(panel, &bowgun_panel::left, self, [self, panel] { Q_EMIT self->closeEditor(panel); });
+        editor = panel;
+        layout = new QVBoxLayout(editor);
+    }
+    else {
+        editor = new QWidget(parent);
+        editor->setAutoFillBackground(true);
+        layout = new QHBoxLayout(editor);
+        layout->setContentsMargins(2, 0, 2, 0);
+        layout->setSpacing(6);
+    }
     editor->setObjectName("owned_editor");
-    editor->setAutoFillBackground(true);
-    auto* layout = new QHBoxLayout(editor);
-    layout->setContentsMargins(2, 0, 2, 0);
-    layout->setSpacing(6);
     const auto add_count = [&](const char* name, const int low, const int high, const QString& prefix) {
         auto* box = new QSpinBox(editor);
         box->setObjectName(name);
@@ -127,8 +142,6 @@ QWidget* owned_delegate::createEditor(QWidget* parent, const QStyleOptionViewIte
             break;
         }
     }
-    // every change is written at once, also when the player then leaves the editor for another field
-    auto* self = const_cast<owned_delegate*>(this);
     for (const QSpinBox* box : editor->findChildren<QSpinBox*>(Qt::FindDirectChildrenOnly)) {
         connect(box, &QSpinBox::valueChanged, self, [self, editor] { Q_EMIT self->commitData(editor); });
     }
@@ -196,6 +209,11 @@ void owned_delegate::setModelData(QWidget* editor, QAbstractItemModel* model, co
 }
 
 void owned_delegate::updateEditorGeometry(QWidget* editor, const QStyleOptionViewItem& option, const QModelIndex&) const {
+    if (auto* panel = qobject_cast<bowgun_panel*>(editor); panel != nullptr) {
+        const auto* list = qobject_cast<const QAbstractItemView*>(option.widget);
+        panel->place_beside({list->viewport()->mapTo(panel_area, option.rect.topLeft()), option.rect.size()});
+        return;
+    }
     const QSize hint = editor->sizeHint();
     const int height = std::max(hint.height(), option.rect.height());
     // over the value on the right, a wider editor grows to the left

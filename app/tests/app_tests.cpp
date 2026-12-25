@@ -77,6 +77,8 @@
 #include "search_session/form_choices.h"
 #include "search_session/live_results.h"
 #include "search_session/loaded_game.h"
+#include "search_session/key_items.h"
+#include "search_session/obtained_items.h"
 #include "search_session/out_of_reach.h"
 #include "search_session/run_search.h"
 #include "search_session/search_session.h"
@@ -1764,6 +1766,46 @@ namespace {
         const user_data::goal_set bare(2, "2026-11-21T10:00:00Z", "Bare", user_data::goal_content(true, true, saved, "", {}, {}));
         const user_data::resolved_goal built = user_data::resolve_goal(bare, game.get_data(), game.get_weapons(), game.get_decoration_costs());
         CHECK(built.get_set().has_value() && !built.get_weapon_id().has_value() && built.get_missing().empty());
+    }
+
+    // the names of the key materials in each row of the cost of the sketch set
+    std::map<std::string, std::vector<std::string>> keys_by_row(const user_data::loaded_game& game, const user_data::cost_choices& choices) {
+        const user_data::owned_list owned({}, {}, {user_data::owned_armor(1, "Fatalis Head Z", 0)}, {});
+        const user_data::set_cost cost = user_data::cost_of_set(sketch_set_of(game).value(), game.get_weapons().find("Knockout Dragonsword")->get_id(), owned, choices,
+                                                                game.get_armor_costs(false), game.get_weapons(), game.get_decoration_costs()).value();
+        std::map<std::string, std::vector<std::string>> out;
+        for (const user_data::cost_row& row : cost.get_rows()) {
+            for (const int item : user_data::key_items_of(row, game.get_smithy())) {
+                out[row.get_name()].push_back(game.item_name(item).value());
+            }
+        }
+        return out;
+    }
+
+    void key_items_of_the_sketch(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const int knockout = game.get_weapons().find("Knockout Dragonsword")->get_id();
+        const auto from = [&](const std::string& start, const data_structures::step_kind kind) {
+            return user_data::cost_choices().with_way(user_data::cost_row_kind::weapon, knockout,
+                                                      user_data::path_from(game.get_weapons(), knockout, game.get_weapons().find(start)->get_id(), kind).value());
+        };
+        const std::map<std::string, std::vector<std::string>> bone = keys_by_row(game, from("Bone Blade", data_structures::step_kind::forge));
+        CHECK(bone.at("Fatalis Hide Z") == std::vector<std::string>{"HrdFatlisCrmHorn"});
+        CHECK(bone.at("Fierce Jewel") == std::vector<std::string>{"Akito Jewel"});
+        // nothing to forge, and a recipe that is always there has no key
+        CHECK(!bone.contains("Fatalis Head Z") && !bone.contains("Knockout Dragonsword"));
+    }
+
+    void obtained_items_need_a_progress(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        CHECK(!user_data::obtained_items(game, user_data::owned_list({{"Iron Ore", 3}}, {}, {}, {})).has_value());
+        const user_data::owned_list owned({{"Iron Ore", 3}, {"Machalite Ore", 0}}, {}, {}, {}, 0, search_logic::hunter_sex::male,
+                                          user_data::hunter_progress({"Sm Monster Bone", "No Such Item"}, 2));
+        std::set<std::string> names;
+        for (const int item : user_data::obtained_items(game, owned).value()) {
+            names.insert(game.item_name(item).value());
+        }
+        CHECK(names == std::set<std::string>({"Iron Ore", "Sm Monster Bone"}));
     }
 
     void set_cost_of_the_sketch(const std::filesystem::path& file) {
@@ -4224,6 +4266,8 @@ int game_part() {
         RUN(choices_cover_the_game, database);
         RUN(skill_groups_cover_the_game, database);
         RUN(set_cost_of_the_sketch, database);
+        RUN(key_items_of_the_sketch, database);
+        RUN(obtained_items_need_a_progress, database);
         RUN(goal_of_the_sketch_round_trip, database);
         RUN(resolve_goal_reports_a_missing_weapon, database);
         RUN(bowgun_refit_on_real_data, database);

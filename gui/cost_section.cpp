@@ -46,7 +46,7 @@ namespace {
             flow->addWidget(plain("–", area, true));
         }
         for (const user_data::material_need& material : materials) {
-            flow->addWidget(material_item(material, game, icons, true, on_material, area));
+            flow->addWidget(material_item(material, game, icons, true, std::nullopt, on_material, area));
         }
         return area;
     }

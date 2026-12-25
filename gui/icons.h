@@ -11,6 +11,10 @@ enum class element { fire, water, thunder, ice, dragon };
 
 [[nodiscard]] QIcon element_icon(element kind);
 
+// a small key beside a material that unlocks a recipe, 16 high
+inline constexpr int KEY_MARK_WIDTH = 10;
+[[nodiscard]] QPixmap key_mark(qreal ratio);
+
 // the drawn icon of an element, the mark of the game for a status
 [[nodiscard]] QIcon attribute_icon(user_data::weapon_attribute kind, const game_icons& icons);
 

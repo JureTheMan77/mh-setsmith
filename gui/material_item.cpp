@@ -10,18 +10,32 @@
 #include "cost_text.h"
 #include "game_icons.h"
 #include "have_label.h"
+#include "icons.h"
 #include "ratio_label.h"
+#include "shown_gear.h"
 
 namespace {
     constexpr int ITEM_ICON = 16;
 }
 
 QWidget* material_item(const user_data::material_need& material, const std::shared_ptr<const user_data::loaded_game>& game, std::shared_ptr<const game_icons> icons,
-                       const bool mark_covered, count_changed on_count, QWidget* parent) {
+                       const bool mark_covered, const std::optional<bool> is_key, count_changed on_count, QWidget* parent) {
     auto* item = new QWidget(parent);
+    show_gear(item, material.get_item_id());
     auto* row = new QHBoxLayout(item);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(3);
+    if (is_key.value_or(false)) {
+        auto* mark = new ratio_label(&key_mark, ITEM_ICON, item);
+        mark->setObjectName("key_mark");
+        mark->setAccessibleName("Key material");
+        mark->setFixedWidth(KEY_MARK_WIDTH);
+        row->addWidget(mark);
+    }
+    else if (is_key) {
+        // the names stay in line
+        row->addSpacing(KEY_MARK_WIDTH + row->spacing());
+    }
     if (const std::optional<std::pair<int, int>> look = game->item_look(material.get_item_id())) {
         const QColor colour = QColor::fromRgb(static_cast<QRgb>(look->second));
         row->addWidget(new ratio_label(std::bind_front(&game_icons::item, std::move(icons), look->first, colour, ITEM_ICON), ITEM_ICON, item));

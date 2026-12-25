@@ -11,6 +11,7 @@
 #include "card_parts.h"
 #include "icons.h"
 #include "rarity_colors.h"
+#include "shown_gear.h"
 #include "search_session/set_costing.h"
 #include "search_session/weapon_words.h"
 #include "user_data/weapon_paths.h"
@@ -195,6 +196,8 @@ QVariant weapon_table_model::data(const QModelIndex& index, const int role) cons
     switch (role) {
     case ID_ROLE:
         return one.get_weapon().get_id();
+    case GEAR_ROLE:
+        return kind == column::name ? QVariant::fromValue(shown_thing(user_data::gear_ref(user_data::gear_kind::weapon, one.get_weapon().get_id()))) : QVariant();
     case Qt::DisplayRole: {
         QStringList texts;
         std::ranges::transform(pieces_of(index), std::back_inserter(texts), &cell_piece::get_text);

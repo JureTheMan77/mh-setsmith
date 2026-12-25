@@ -45,9 +45,12 @@ namespace {
     constexpr long PIECE_TYPES = 5;
     constexpr long RANGED_AFTER = 1000000;
 
-    owned_item item_of(const owned_kind kind, const std::string& name, const long order, const int recipes, const int number, const QColor& colour,
-                       const int highest_level = 0, const std::optional<data_structures::weapon_class> weapon_class = std::nullopt) {
-        return {kind, name, util::string_tools::fold_case(name), order, recipes, number, colour, highest_level, weapon_class};
+    using user_data::gear_kind;
+    using user_data::gear_ref;
+
+    owned_item item_of(const owned_kind kind, const shown_thing& thing, const std::string& name, const long order, const int recipes, const int number,
+                       const QColor& colour, const int highest_level = 0, const std::optional<data_structures::weapon_class> weapon_class = std::nullopt) {
+        return {kind, name, util::string_tools::fold_case(name), order, recipes, number, colour, highest_level, weapon_class, thing};
     }
 }
 
@@ -332,8 +335,8 @@ void owned_page::fill(const user_data::owned_list& owned) {
             counts.emplace(material.get_name(), material.get_count());
         }
         for (const user_data::material_entry& material : game->get_materials()) {
-            owned_item& item = materials.emplace_back(item_of(owned_kind::material, material.get_name(), material.get_item_id(), material.get_recipe_count(),
-                                                              material.get_icon(), QColor::fromRgb(static_cast<QRgb>(material.get_colour()))));
+            owned_item& item = materials.emplace_back(item_of(owned_kind::material, material.get_item_id(), material.get_name(), material.get_item_id(),
+                                                              material.get_recipe_count(), material.get_icon(), QColor::fromRgb(static_cast<QRgb>(material.get_colour()))));
             item.set_count(counts.contains(material.get_name()) ? counts.at(material.get_name()) : 0);
         }
         std::map<std::string, std::pair<int, int>> jewels;
@@ -342,7 +345,8 @@ void owned_page::fill(const user_data::owned_list& owned) {
         }
         for (const data_structures::decoration& decoration : game->get_data().get_decorations()) {
             const QColor colour = QColor::fromRgb(static_cast<QRgb>(game->decoration_colour_of(decoration.get_id()).value_or(0xFFFFFF)));
-            owned_item& item = decorations.emplace_back(item_of(owned_kind::decoration, decoration.get_name(), decoration.get_id(), 0, 0, colour));
+            owned_item& item = decorations.emplace_back(item_of(owned_kind::decoration, gear_ref(gear_kind::decoration, decoration.get_id()), decoration.get_name(),
+                                                                decoration.get_id(), 0, 0, colour));
             if (const auto found = jewels.find(decoration.get_name()); found != jewels.end()) {
                 item.set_count(found->second.first);
                 item.set_attached(found->second.second);
@@ -361,8 +365,8 @@ void owned_page::fill(const user_data::owned_list& owned) {
                 continue;
             }
             const long order = game->piece_game_index(piece.get_id()).value_or(NO_GAME_INDEX) * PIECE_TYPES + type - 1;
-            owned_item& item = armor.emplace_back(item_of(owned_kind::armor, piece.get_name(), order, 0, type, rarity_color(record.get_rarity()),
-                                                          game->highest_level_of(piece.get_id())));
+            owned_item& item = armor.emplace_back(item_of(owned_kind::armor, gear_ref(gear_kind::piece, piece.get_id()), piece.get_name(), order, 0, type,
+                                                          rarity_color(record.get_rarity()), game->highest_level_of(piece.get_id())));
             if (const auto found = levels.find({type, piece.get_name()}); found != levels.end()) {
                 item.set_owned(true);
                 item.set_level(std::min(found->second, item.get_highest_level()));
@@ -374,8 +378,8 @@ void owned_page::fill(const user_data::owned_list& owned) {
         }
         for (const data_structures::weapon& weapon : game->get_weapons().get_weapons()) {
             const long order = (weapon.is_ranged() ? RANGED_AFTER : 0) + game->weapon_game_index(weapon.get_id()).value_or(NO_GAME_INDEX);
-            owned_item& item = weapons.emplace_back(item_of(owned_kind::weapon, weapon.get_name(), order, 0, weapon.is_ranged() ? 1 : 0,
-                                                            rarity_color(game->weapon_rarity_of(weapon.get_id())), 0, weapon.get_class()));
+            owned_item& item = weapons.emplace_back(item_of(owned_kind::weapon, gear_ref(gear_kind::weapon, weapon.get_id()), weapon.get_name(), order, 0,
+                                                            weapon.is_ranged() ? 1 : 0, rarity_color(game->weapon_rarity_of(weapon.get_id())), 0, weapon.get_class()));
             if (const auto found = arms.find({weapon.is_ranged(), weapon.get_name()}); found != arms.end()) {
                 item.set_bowgun(found->second);
                 item.set_owned(true);

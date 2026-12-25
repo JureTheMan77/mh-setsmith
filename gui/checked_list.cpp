@@ -58,6 +58,15 @@ void checked_list::set_icons(const std::function<QIcon(const std::string&)>& ico
     }
 }
 
+void checked_list::set_things(const std::function<std::optional<shown_thing>(const std::string&)>& thing_of) {
+    const QScopedValueRollback quiet(filling, true);
+    for (int row = 0; row < names->count(); row++) {
+        QListWidgetItem* item = names->item(row);
+        const std::optional<shown_thing> thing = thing_of ? thing_of(item->text().toStdString()) : std::nullopt;
+        item->setData(GEAR_ROLE, thing ? QVariant::fromValue(*thing) : QVariant());
+    }
+}
+
 std::vector<std::string> checked_list::checked() const {
     std::vector<std::string> out;
     for (int row = 0; row < names->count(); row++) {

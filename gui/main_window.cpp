@@ -39,6 +39,7 @@
 #include "game_data_status/inspect.h"
 #include "game_icons.h"
 #include "goal_state.h"
+#include "key_tips.h"
 #include "leave_out_page.h"
 #include "notices/limits_line.h"
 #include "notices/progress_line.h"
@@ -99,7 +100,9 @@ namespace {
 main_window::main_window(app_files files, QSettings& settings, QWidget* parent) : QMainWindow(parent), files(std::move(files)), settings(settings), icons(game_icons::none()) {
     setWindowTitle("MH Setsmith");
     resize(1280, 820);
+    tips = new key_tips(this);
     build_pages();
+    tips->set_owned(owned_list);
     build_menus();
     connect(&runner, &import_runner::progress, this, [this](const QString& line) {
         // the notice that the window closes stays in view
@@ -407,6 +410,7 @@ void main_window::show_state(const bool reload) {
         game.reset();
         icons = game_icons::none();
         owned->set_game(nullptr, icons);
+        tips->set_game(nullptr, icons);
         set_saved_game();
         update_actions();
         return;
@@ -452,6 +456,7 @@ void main_window::show_state(const bool reload) {
     results->set_icons(icons);
     extra_page->set_icons(icons);
     leave_out->set_game(game, icons);
+    tips->set_game(game, icons);
     set_saved_game();
     if (game_problem && import_problem) {
         // the old game data cannot be used, the import that failed says why

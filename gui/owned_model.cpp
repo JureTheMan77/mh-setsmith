@@ -206,6 +206,7 @@ QVariant owned_model::data(const QModelIndex& index, const int role) const {
             }
             return names.join(", ");
         }
+        case GEAR_ROLE: return QVariant::fromValue(it.get_thing());
         case count_role: return it.get_count();
         case attached_role: return it.get_attached();
         case level_role: return it.get_level();

@@ -22,6 +22,7 @@
 #include "reason_line.h"
 #include "search_session/set_overview.h"
 #include "set_body.h"
+#include "shown_gear.h"
 #include "user_data/goal_conversion.h"
 #include "user_data/weapon_paths.h"
 
@@ -74,8 +75,10 @@ void found_card::build_header() {
     auto* piece_icons = new QHBoxLayout();
     piece_icons->setSpacing(3);
     for (const auto& piece : pieces_of(set)) {
-        piece_icons->addWidget(pixmap_label(std::bind_front(&game_icons::piece, icons, piece->get_type(), rarity_color(game->rarity_of(piece->get_id())), PIECE_ICON),
-                                            QString::fromStdString(piece->get_name()), PIECE_ICON, header));
+        QLabel* icon = pixmap_label(std::bind_front(&game_icons::piece, icons, piece->get_type(), rarity_color(game->rarity_of(piece->get_id())), PIECE_ICON),
+                                    QString::fromStdString(piece->get_name()), PIECE_ICON, header);
+        show_gear(icon, user_data::gear_ref(user_data::gear_kind::piece, piece->get_id()));
+        piece_icons->addWidget(icon);
     }
     row->addLayout(piece_icons);
 

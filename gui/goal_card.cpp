@@ -23,6 +23,7 @@
 #include "search_session/goal_progress.h"
 #include "search_session/set_costing.h"
 #include "set_body.h"
+#include "shown_gear.h"
 #include "user_data/goal_conversion.h"
 #include "user_data/weapon_paths.h"
 
@@ -138,12 +139,14 @@ void goal_card::show_progress(const std::optional<user_data::set_cost>& computed
         goal_icon_labels.push_back(
             owned_icon(std::bind_front(&game_icons::piece, icons, piece->get_type(), rarity_color(game->rarity_of(piece->get_id())), PIECE_ICON),
                        owned, QString::fromStdString(piece->get_name()), header));
+        show_gear(goal_icon_labels.back(), user_data::gear_ref(user_data::gear_kind::piece, piece->get_id()));
     }
     if (weapon.has_value()) {
         const data_structures::weapon& chosen = user_data::weapon_by_id(game->get_weapons(), *weapon);
         goal_icon_labels.push_back(owned_icon(std::bind_front(&game_icons::weapon, icons, std::optional(chosen.get_class()),
                                                               rarity_color(game->weapon_rarity_of(chosen.get_id())), PIECE_ICON),
                                               weapon_have, QString::fromStdString(chosen.get_name()), header));
+        show_gear(goal_icon_labels.back(), user_data::gear_ref(user_data::gear_kind::weapon, chosen.get_id()));
     }
     else {
         // the room of the weapon icon, so that the names line up

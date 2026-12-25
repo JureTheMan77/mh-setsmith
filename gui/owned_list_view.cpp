@@ -61,7 +61,7 @@ owned_list_view::owned_list_view(const owned_kind kind, QWidget* parent) : QWidg
     list = new QListView();
     list->setObjectName("owned_items");
     list->setModel(items);
-    delegate = new owned_delegate(list);
+    delegate = new owned_delegate(scroll->viewport(), list);
     list->setItemDelegate(delegate);
     list->setFlow(QListView::TopToBottom);
     list->setWrapping(true);

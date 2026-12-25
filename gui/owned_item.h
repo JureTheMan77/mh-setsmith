@@ -8,6 +8,7 @@
 #include <QColor>
 
 #include "owned_kind.h"
+#include "shown_gear.h"
 #include "data_structures/bowgun_state.h"
 #include "data_structures/weapon_class.h"
 
@@ -27,6 +28,7 @@ private:
     QColor colour;
     int highest_level; // of a piece
     std::optional<data_structures::weapon_class> weapon_class; // of a weapon
+    shown_thing thing; // for the tip of the key materials
     ////
     int count = 0; // of a material, of a decoration in the box and pouch
     int attached = 0; // of a decoration, in the equipment
@@ -36,9 +38,13 @@ private:
 
 public:
     owned_item(const owned_kind kind, std::string name, std::string folded_name, const long order, const int recipes, const int number, const QColor& colour,
-               const int highest_level, const std::optional<data_structures::weapon_class> weapon_class)
+               const int highest_level, const std::optional<data_structures::weapon_class> weapon_class, const shown_thing& thing)
         : kind(kind), name(std::move(name)), folded_name(std::move(folded_name)), order(order), recipes(recipes), number(number), colour(colour), highest_level(highest_level),
-          weapon_class(weapon_class) {
+          weapon_class(weapon_class), thing(thing) {
+    }
+
+    [[nodiscard]] const shown_thing& get_thing() const {
+        return thing;
     }
 
     [[nodiscard]] owned_kind get_kind() const {

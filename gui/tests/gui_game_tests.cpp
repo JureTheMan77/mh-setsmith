@@ -2186,11 +2186,11 @@ private Q_SLOTS:
             QList<QLabel*> texts;
             int icons = 0;
             for (QLabel* label : cell->findChildren<QLabel*>()) {
-                if (dynamic_cast<ratio_label*>(label) != nullptr) {
-                    icons++;
-                }
-                else {
+                if (dynamic_cast<ratio_label*>(label) == nullptr) {
                     texts.append(label);
+                }
+                else if (label->objectName() != "key_mark") {
+                    icons++;
                 }
             }
             if (texts.size() == 1 && texts.front()->text() == "–") {
@@ -2508,13 +2508,8 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(!text->isHidden() && text->text().contains(" s"), 10000);
         const QSize before = window.size();
         text->setText("50% · 12 min 55 s · 12 min 55 s left");
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
-        // failed once in a whole run, the widths beside it tell why the next time
-        const auto width_of = [&window](const char* name) { return QString("%1 %2").arg(name).arg(child<QWidget>(window, name)->width()); };
-        const QString widths = QStringList({width_of("progress_text"), width_of("progress"), width_of("stop_button"), width_of("result_summary"), width_of("right_tabs"),
-                                            QString("needs %1").arg(text->fontMetrics().horizontalAdvance(text->text()))})
-                                   .join(", ");
-        QVERIFY2(text->width() >= text->fontMetrics().horizontalAdvance(text->text()), qPrintable(widths));
+        // the form gives way to the longer line a round of events later
+        QTRY_VERIFY_WITH_TIMEOUT(text->width() >= text->fontMetrics().horizontalAdvance(text->text()), 1000);
         QVERIFY(text->sizeHint().height() < 2 * text->fontMetrics().height());
         QCOMPARE(window.size(), before);
         const auto* right = child<QTabWidget>(window, "right_tabs");
@@ -6267,6 +6262,230 @@ private Q_SLOTS:
         QVERIFY(!form->conditions().is_only_reachable());
     }
 
+    // a label that shows this thing in a window of its own, with the tips of the reference game data
+    static std::unique_ptr<QWidget> tip_window(const shown_thing& thing, const owned_state* owned) {
+        auto window = std::make_unique<QWidget>();
+        auto* label = new QLabel("Here", window.get());
+        label->setObjectName("here");
+        show_gear(label, thing);
+        auto* tips = new key_tips(window.get());
+        tips->set_game(reference()->game, reference()->icons);
+        tips->set_owned(owned);
+        window->show();
+        return window;
+    }
+
+    static QStringList tip_of(const shown_thing& thing, const owned_state* owned = nullptr) {
+        const std::unique_ptr<QWidget> window = tip_window(thing, owned);
+        return tip_over(*child<QLabel>(*window, "here"));
+    }
+
+    void tip_names_the_key_materials() {
+        const shown_thing boots = piece_ref("Chrome Metal Boots");
+        QCOMPARE(tip_of(boots), QStringList({"Chrome Metal Boots", "Key materials", "Hard Ticket", "Dragonite Ore"}));
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
+        user_data::owned_records::open(file).replace_owned(
+            user_data::save_source("/saves/MHP2NDG.BIN", 0, "New", "2026-12-25T10:00:00Z"),
+            user_data::owned_list({}, {}, {}, {}, 1000, search_logic::hunter_sex::male, user_data::hunter_progress({"Dragonite Ore"}, 6)));
+        owned_state owned;
+        owned.set_file(file);
+        QCOMPARE(tip_of(boots, &owned), QStringList({"Chrome Metal Boots", "Key materials", "Hard Ticket", "✓ Dragonite Ore"}));
+        // a count the player typed is had too
+        QVERIFY(owned.set_material("Hard Ticket", 1));
+        QCOMPARE(tip_of(boots, &owned), QStringList({"Chrome Metal Boots", "Key materials", "✓ Hard Ticket", "✓ Dragonite Ore"}));
+        // two recipes, each opens on its own
+        QCOMPARE(tip_of(piece_ref("Comrade Piercing")), QStringList({"Comrade Piercing", "Key materials", "Commendation G", "Comrade Ticket"}));
+        QCOMPARE(tip_of(piece_ref("Mafumofu Hood")), QStringList({"Mafumofu Hood", "Always in the smithy"}));
+        const user_data::gear_ref blade(user_data::gear_kind::weapon, reference()->game->get_weapons().find("Buster Blade G")->get_id());
+        QCOMPARE(tip_of(blade, &owned), QStringList({"Buster Blade G", "After Absolute Zero"}));
+    }
+
+    void tip_names_the_gear_of_a_material() {
+        const user_data::loaded_game& game = *reference()->game;
+        const int ticket = item_id_of("Hard Ticket");
+        const QStringList lines = tip_of(ticket);
+        QCOMPARE(lines.size(), static_cast<qsizetype>(game.get_smithy().key_for(ticket).size()) + 2);
+        QCOMPARE(lines.first(2), QStringList({"Hard Ticket", "Key for"}));
+        QVERIFY(lines.contains("Chrome Metal Boots"));
+        QTemporaryDir directory;
+        const app_files files = copied_game_data(directory);
+        write_new_hunter(files);
+        owned_state owned;
+        owned.set_file(files.get_user_data());
+        const auto known = std::ranges::find_if(game.get_materials(), [&game](const user_data::material_entry& material) {
+            return !game.get_smithy().key_for(material.get_item_id()).empty();
+        });
+        QVERIFY(owned.set_material(known->get_name(), 1));
+        QCOMPARE(tip_of(known->get_item_id(), &owned).front(), QString::fromStdString(known->get_name()) + " ✓ obtained");
+    }
+
+    void tip_shows_wherever_gear_is_named() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        main_window window(files, settings);
+        window.show();
+        const auto* tabs = child<QTabWidget>(window, "right_tabs");
+        const auto show_page = [&](const char* page) { const_cast<QTabWidget*>(tabs)->setCurrentWidget(child<QWidget>(window, page)); };
+        // Owned: materials, decorations, armor, weapons
+        show_page("owned_page");
+        auto* owned = child<owned_page>(window, "owned_page");
+        auto* kinds = child<QTabWidget>(*owned, "owned_kinds");
+        const std::array<std::pair<QString, QString>, 4> rows = {std::pair<QString, QString>("Hard Ticket", "Key for"), {"Fierce Jewel", "Key materials"},
+                                                                 {"Chrome Metal Boots", "Key materials"}, {"Buster Blade G", "After Absolute Zero"}};
+        for (int kind = 0; kind < 4; kind++) {
+            kinds->setCurrentIndex(kind);
+            child<QCheckBox>(*kinds->widget(kind), "owned_only")->setChecked(false);
+            const QStringList lines = tip_over(*owned_view(*owned, kind), owned_row(*owned, kind, rows.at(kind).first));
+            QVERIFY2(lines.size() > 1 && lines.at(0) == rows.at(kind).first && lines.at(1) == rows.at(kind).second, qPrintable(lines.join(" | ")));
+            // what the row said before is the last line
+            QCOMPARE(lines.back() == "In box 0, on gear 0", kind == 1);
+        }
+        // Leave Out: both lists of each kind
+        show_page("leave_out_page");
+        auto* left_kinds = child<QTabWidget>(window, "leave_out_kinds");
+        const std::array<std::pair<const char*, QString>, 3> pickers = {std::pair<const char*, QString>("excluded_pieces", "Chrome Metal Boots"),
+                                                                        {"excluded_decorations", "Fierce Jewel"}, {"excluded_materials", "Dragonite Ore"}};
+        for (int kind = 0; kind < 3; kind++) {
+            left_kinds->setCurrentIndex(kind);
+            auto* picker = child<QWidget>(window, pickers.at(kind).first);
+            auto* names = child<QListWidget>(*picker, "names");
+            QListWidgetItem* row = row_named(names, pickers.at(kind).second);
+            QVERIFY(row != nullptr);
+            QCOMPARE(tip_over(*names, names->indexFromItem(row)).value(0), pickers.at(kind).second);
+            window.findChild<exclusion_list*>("exclusions")->toggle(static_cast<exclusion_kind>(kind), pickers.at(kind).second.toStdString());
+            auto* left_out = child<QListWidget>(*picker, "left_out");
+            QListWidgetItem* gone = row_named(left_out, pickers.at(kind).second + " ✕");
+            QVERIFY(gone != nullptr);
+            const QStringList lines = tip_over(*left_out, left_out->indexFromItem(gone));
+            QCOMPARE(lines.value(0), pickers.at(kind).second);
+            QCOMPARE(lines.back(), QString("Click to put back"));
+        }
+        window.hide();
+        QVERIFY(shown_tip() == nullptr);
+        // the weapons to choose, only over the name
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Buster Blade G");
+        (new key_tips(dialog.get()))->set_game(reference()->game, reference()->icons);
+        auto* list = child<QTreeView>(*dialog, "weapon_list");
+        const QModelIndex named = weapon_row(*dialog, "Buster Blade G", Qt::DisplayRole);
+        QCOMPARE(tip_over(*list, named.siblingAtColumn(0)), QStringList({"Buster Blade G", "After Absolute Zero"}));
+        QVERIFY(tip_over(*list, named.siblingAtColumn(1)).isEmpty());
+    }
+
+    void tip_shows_on_a_card() {
+        exclusion_list exclusions;
+        QWidget window;
+        auto* layout = new QVBoxLayout(&window);
+        auto* tips = new key_tips(&window);
+        tips->set_game(reference()->game, reference()->icons);
+        set_card* card = sketch_card(*sketch_set(), &exclusions, nullptr).release();
+        layout->addWidget(card);
+        open_cost_table(*card);
+        window.show();
+        settle();
+        const auto label_of = [&](const QWidget& parent, const QString& text) -> QLabel* {
+            const QList<QLabel*> labels = parent.findChildren<QLabel*>();
+            const auto found = std::ranges::find_if(labels, [&text](const QLabel* label) { return label->text() == text; });
+            return found == labels.end() ? nullptr : *found;
+        };
+        const auto* body = card->findChild<set_body*>();
+        QVERIFY(body != nullptr);
+        QLabel* hide = label_of(*body, "Fatalis Hide Z");
+        QVERIFY(hide != nullptr);
+        QCOMPARE(tip_over(*hide), QStringList({"Fatalis Hide Z", "Key materials", "HrdFatlisCrmHorn"}));
+        auto* table = child<cost_table>(*card, "cost_table");
+        QLabel* row = label_of(*table, "Fatalis Hide Z");
+        QVERIFY(row != nullptr);
+        QCOMPARE(tip_over(*row).value(1), QString("Key materials"));
+        QCOMPARE(tip_over(*child<QLabel>(*card, "weapon_name")), QStringList());
+        // the button in the row of a jewel still says what it does
+        auto* leave_out = child<QToolButton>(*card, "leave_out_decoration");
+        QVERIFY(tip_over(*leave_out).isEmpty());
+        QCOMPARE(tip_over(*leave_out->parentWidget()).value(1), QString("Key materials"));
+        // a material that is key and one that is not
+        const QList<QLabel*> marks = table->findChildren<QLabel*>("key_mark");
+        QVERIFY(!marks.isEmpty());
+        QCOMPARE(tip_over(*marks.front()).value(1), QString("Key for"));
+        QVERIFY(QApplication::sendEvent(marks.front(), std::make_unique<QEvent>(QEvent::Leave).get()));
+        QVERIFY(shown_tip() == nullptr);
+    }
+
+    void by_piece_marks_key_materials() {
+        exclusion_list exclusions;
+        const std::unique_ptr<set_card> card = sketch_card(*sketch_set(), &exclusions, nullptr);
+        open_cost_table(*card);
+        QStringList marked;
+        for (const QLabel* mark : child<cost_table>(*card, "cost_table")->findChildren<QLabel*>("key_mark")) {
+            QCOMPARE(mark->accessibleName(), QString("Key material"));
+            for (const QLabel* label : mark->parentWidget()->findChildren<QLabel*>()) {
+                if (!label->text().isEmpty()) {
+                    marked.append(label->text());
+                }
+            }
+        }
+        const auto named = [&marked](const QString& name) { return std::ranges::count_if(marked, [&name](const QString& text) { return text.startsWith(name + " "); }); };
+        QCOMPARE(named("HrdFatlisCrmHorn") > 0, true);
+        QCOMPARE(named("Akito Jewel"), 1);
+        QCOMPARE(named("HvnlyTigrexScale"), 0);
+        // the summary of the whole set has no marks
+        QCOMPARE(card->findChildren<QLabel*>("key_mark").size(), marked.size());
+    }
+
+    // the longest list in every corner of a small screen, under and over the cursor
+    void tip_stays_on_the_screen() {
+        const QRect screen(100, 50, 1366, 768);
+        const shown_thing ticket = 911;
+        QCOMPARE(reference()->game->get_smithy().key_for(911).size(), std::size_t{76});
+        const key_tip longest(reference()->game, reference()->icons, ticket, user_data::owned_list({}, {}, {}, {}), "Note", screen.size(), nullptr);
+        const QSize size = longest.sizeHint();
+        QVERIFY2(size.width() <= screen.width() && size.height() <= screen.height(), qPrintable(QString("%1 x %2").arg(size.width()).arg(size.height())));
+        QCOMPARE(longest.text_lines().size(), 79);
+        const key_tip small(reference()->game, reference()->icons, piece_ref("Chrome Metal Boots"), user_data::owned_list({}, {}, {}, {}), QString(), screen.size(), nullptr);
+        for (const QSize& each : {size, small.sizeHint()}) {
+            for (const QPoint& cursor : {screen.topLeft(), screen.topRight(), screen.bottomLeft(), screen.bottomRight(), screen.center()}) {
+                QVERIFY(screen.contains(QRect(key_tip::place(cursor, each, screen), each)));
+            }
+        }
+        // a small one never covers the cursor
+        QVERIFY(!QRect(key_tip::place(screen.bottomRight(), small.sizeHint(), screen), small.sizeHint()).contains(screen.bottomRight()));
+    }
+
+    void tip_goes_with_the_mouse() {
+        const std::unique_ptr<QWidget> window = tip_window(piece_ref("Chrome Metal Boots"), nullptr);
+        auto* label = child<QLabel>(*window, "here");
+        for (const QEvent::Type type : {QEvent::Leave, QEvent::Hide, QEvent::WindowDeactivate}) {
+            QVERIFY(!tip_over(*label).isEmpty());
+            QEvent event(type);
+            QApplication::sendEvent(label, &event);
+            QVERIFY(shown_tip() == nullptr);
+        }
+        QVERIFY(!tip_over(*label).isEmpty());
+        QTest::mouseClick(label, Qt::LeftButton);
+        QVERIFY(shown_tip() == nullptr);
+        QVERIFY(!tip_over(*label).isEmpty());
+        QTest::keyClick(window.get(), Qt::Key_Down);
+        QVERIFY(shown_tip() == nullptr);
+        QVERIFY(!tip_over(*label).isEmpty());
+        QWheelEvent wheel(QPointF(2, 2), label->mapToGlobal(QPointF(2, 2)), QPoint(), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(label, &wheel);
+        QVERIFY(shown_tip() == nullptr);
+    }
+
+    // a material that is no key and gear without a recipe leave the event to the plain tool tip
+    void plain_tooltips_still_show() {
+        const std::unique_ptr<QWidget> window = tip_window(item_id_of("Armorskin"), nullptr);
+        auto* label = child<QLabel>(*window, "here");
+        label->setToolTip("Plain");
+        QVERIFY(tip_over(*label).isEmpty());
+        QCOMPARE(QToolTip::text(), QString("Plain"));
+        QToolTip::hideText();
+        show_gear(label, user_data::gear_ref(user_data::gear_kind::weapon, reference()->game->get_weapons().find("Knockout Dragonsword")->get_id()));
+        QVERIFY(tip_over(*label).isEmpty());
+        QCOMPARE(QToolTip::text(), QString("Plain"));
+        QToolTip::hideText();
+    }
+
     // a search of the other sex keeps the sex of the save while it is the source
     void locked_sex_survives_a_loaded_search() {
         QTemporaryDir directory;
@@ -6369,7 +6588,159 @@ private Q_SLOTS:
         QListView* view = owned_view(page, 3);
         view->setCurrentIndex(row);
         view->edit(row);
-        QVERIFY(view->viewport()->findChild<QWidget*>("owned_editor") == nullptr);
+        QVERIFY(page.findChild<QWidget*>("owned_editor") == nullptr);
+    }
+
+    // the rectangle of a row and of its editor on the page, and what the list shows
+    static QRect row_on(owned_page& page, const QString& name) {
+        const QListView* view = owned_view(page, 3);
+        const QRect row = view->visualRect(owned_row(page, 3, name));
+        return {view->viewport()->mapTo(&page, row.topLeft()), row.size()};
+    }
+
+    static QRect on_page(const owned_page& page, const QWidget& widget) {
+        return {widget.mapTo(&page, QPoint()), widget.size()};
+    }
+
+    void bowgun_editor_opens_under_its_row() {
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.resize(1000, 500);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        const QListView* view = owned_view(page, 3);
+        const auto* area = child<QTabWidget>(page, "owned_kinds")->widget(3)->findChild<QScrollArea*>();
+        const auto placed = [&](const QString& name) {
+            const QWidget* editor = open_owned_editor(page, 3, name);
+            QCoreApplication::processEvents();
+            const QRect row = row_on(page, name);
+            const QRect panel = on_page(page, *editor);
+            const QRect seen = on_page(page, *area->viewport());
+            QVERIFY2(seen.contains(panel), qPrintable(name));
+            QVERIFY2(!panel.intersects(row), qPrintable(name));
+            QVERIFY2(panel.top() == row.bottom() + 1 || panel.bottom() == row.top() - 1, qPrintable(name));
+            QCOMPARE(panel.left(), std::min(row.left(), seen.right() + 1 - panel.width()));
+        };
+        // a bowgun of every place of the list: the first, the last and those between
+        QStringList bowguns;
+        for (int row = 0; row < view->model()->rowCount(); row++) {
+            const QModelIndex index = view->model()->index(row, 0);
+            if (index.data(owned_model::weapon_class_role).isValid()) {
+                bowguns.append(index.data().toString());
+            }
+        }
+        if (bowguns.isEmpty()) {
+            child<QCheckBox>(*child<QTabWidget>(page, "owned_kinds")->widget(3), "owned_only")->setChecked(false);
+            for (int row = 0; row < view->model()->rowCount(); row++) {
+                const QModelIndex index = view->model()->index(row, 0);
+                if (index.data(owned_model::weapon_class_role).isValid()) {
+                    bowguns.append(index.data().toString());
+                }
+            }
+        }
+        QVERIFY(bowguns.size() > 20);
+        for (qsizetype each = 0; each < bowguns.size(); each += 9) {
+            placed(bowguns.at(each));
+            if (QTest::currentTestFailed()) {
+                return;
+            }
+        }
+        placed(bowguns.back());
+        // framed, one field under another
+        const QWidget* editor = open_owned_editor(page, 3, bowguns.front());
+        const auto* frame = qobject_cast<const QFrame*>(editor);
+        QVERIFY(frame != nullptr && frame->frameShape() != QFrame::NoFrame);
+        const QList<QWidget*> fields = {child<QSpinBox>(*editor, "owned_stage"), editor->findChildren<QCheckBox*>().at(0), editor->findChildren<QCheckBox*>().at(1),
+                                        editor->findChildren<QCheckBox*>().at(2)};
+        for (qsizetype field = 1; field < fields.size(); field++) {
+            QVERIFY(fields.at(field)->geometry().top() > fields.at(field - 1)->geometry().bottom());
+            QCOMPARE(fields.at(field)->geometry().left(), fields.front()->geometry().left());
+        }
+    }
+
+    // the list of one owned bowgun is a row high, the panel has the room of the page
+    void bowgun_editor_fits_a_short_list() {
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.resize(1000, 500);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        const std::vector<data_structures::weapon>& weapons = reference()->game->get_weapons().get_weapons();
+        const QString bowgun = QString::fromStdString(std::ranges::find(weapons, data_structures::weapon_class::heavy_bowgun, &data_structures::weapon::get_class)->get_name());
+        auto* list = child<QTabWidget>(page, "owned_kinds")->widget(3);
+        child<QSpinBox>(*open_owned_editor(page, 3, bowgun), "owned_stage")->setValue(2);
+        child<QCheckBox>(*list, "owned_only")->setChecked(true);
+        QListView* view = owned_view(page, 3);
+        QCOMPARE(view->model()->rowCount(), 1);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        view->edit(view->model()->index(0, 0));
+        QCoreApplication::processEvents();
+        const auto* editor = child<QWidget>(*list, "owned_editor");
+        QCOMPARE(editor->size(), editor->sizeHint());
+        QVERIFY(on_page(page, *list->findChild<QScrollArea*>()->viewport()).contains(on_page(page, *editor)));
+        QCOMPARE(on_page(page, *editor).top(), row_on(page, bowgun).bottom() + 1);
+    }
+
+    void bowgun_editor_closes_and_keeps_the_change() {
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.resize(1000, 500);
+        page.show();
+        page.activateWindow();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        const std::vector<data_structures::weapon>& weapons = reference()->game->get_weapons().get_weapons();
+        const QString bowgun = QString::fromStdString(std::ranges::find(weapons, data_structures::weapon_class::light_bowgun, &data_structures::weapon::get_class)->get_name());
+        auto* list = child<QTabWidget>(page, "owned_kinds")->widget(3);
+        const auto* area = list->findChild<QScrollArea*>();
+        const auto wheel_on = [](QWidget* widget) {
+            QWheelEvent wheel(QPointF(2, 2), widget->mapToGlobal(QPointF(2, 2)), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(widget, &wheel);
+        };
+        const std::vector<std::function<void(QWidget*)>> ways = {
+            [&](QWidget*) { QTest::mouseClick(child<QWidget>(page, "owned_kinds"), Qt::LeftButton, Qt::NoModifier, QPoint(990, 5)); },
+            [&](QWidget* editor) { QTest::keyClick(child<QSpinBox>(*editor, "owned_stage"), Qt::Key_Escape); },
+            [&](QWidget*) { wheel_on(owned_view(page, 3)->viewport()); },
+            [&](QWidget*) { child<QLineEdit>(*list, "owned_find")->setFocus(); }};
+        int stage = 1;
+        for (const auto& leave : ways) {
+            stage++;
+            QPointer<QWidget> editor = open_owned_editor(page, 3, bowgun);
+            child<QSpinBox>(*editor, "owned_stage")->setValue(stage);
+            // the fields and the ground of the panel keep it open
+            QTest::mouseClick(editor->findChildren<QCheckBox*>().at(2), Qt::LeftButton);
+            QTest::mouseClick(editor, Qt::LeftButton, Qt::NoModifier, QPoint(2, 2));
+            const int before = area->verticalScrollBar()->value();
+            wheel_on(editor);
+            QCOMPARE(area->verticalScrollBar()->value(), before);
+            QVERIFY(editor->isVisible());
+            leave(editor);
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QVERIFY2(editor == nullptr, qPrintable(QString("way %1").arg(stage - 2)));
+            const user_data::owned_list stored = user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3"))).load_owned();
+            QCOMPARE(stored.get_weapons().front().get_bowgun()->get_stage(), stage - 1);
+        }
+    }
+
+    void other_editors_stay_in_the_cell() {
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        page.resize(1000, 500);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        const user_data::loaded_game& game = *reference()->game;
+        const std::array<std::string, 3> names = {game.get_materials().front().get_name(), game.get_data().get_decorations().front().get_name(),
+                                                  game.get_data().get_armor_pieces().front().get_piece()->get_name()};
+        for (int kind = 0; kind < 3; kind++) {
+            const QString name = QString::fromStdString(names.at(kind));
+            const QWidget* editor = open_owned_editor(page, kind, name);
+            const QRect row = owned_view(page, kind)->visualRect(owned_row(page, kind, name));
+            QVERIFY(editor->geometry().left() >= row.left() && editor->geometry().right() <= row.right());
+            QVERIFY(std::abs(editor->geometry().center().y() - row.center().y()) <= 4);
+        }
     }
 
     // a count typed and left for the find field stays

@@ -45,6 +45,13 @@ exclusion_picker::exclusion_picker(const exclusion_kind kind, exclusion_list* li
 void exclusion_picker::set_names(const std::vector<std::string>& all) {
     names->set_names(all);
     names->set_icons(icon_of);
+    names->set_things(thing_of);
+    show_list();
+}
+
+void exclusion_picker::set_things(std::function<std::optional<shown_thing>(const std::string&)> new_thing_of) {
+    thing_of = std::move(new_thing_of);
+    names->set_things(thing_of);
     show_list();
 }
 
@@ -68,6 +75,9 @@ void exclusion_picker::show_list() {
         item->setData(Qt::UserRole, QString::fromStdString(name));
         if (icon_of) {
             item->setIcon(icon_of(name));
+        }
+        if (const std::optional<shown_thing> thing = thing_of ? thing_of(name) : std::nullopt) {
+            item->setData(GEAR_ROLE, QVariant::fromValue(*thing));
         }
     }
     left_out_pages->setCurrentIndex(sorted.empty() ? 1 : 0);

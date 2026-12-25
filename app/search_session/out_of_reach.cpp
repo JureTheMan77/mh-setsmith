@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "common/felyne_quests.h"
+#include "obtained_items.h"
 
 namespace {
     std::vector<std::string> without(const std::set<std::string>& all, const std::set<std::string>& reachable) {
@@ -40,17 +41,10 @@ user_data::out_of_reach user_data::find_out_of_reach(const loaded_game& game, co
     for (const material_entry& material : game.get_materials()) {
         item_ids.emplace(material.get_name(), material.get_item_id());
     }
-    // a name of older game data may be gone
-    std::set<int> obtained;
-    for (const std::string& name : progress.get_obtained()) {
-        if (const auto item = item_ids.find(name); item != item_ids.end()) {
-            obtained.insert(item->second);
-        }
-    }
+    const std::set<int> obtained = obtained_items(game, owned).value();
     std::map<int, int> counts;
     for (const owned_material& material : owned.get_materials()) {
-        if (const auto item = item_ids.find(material.get_name()); item != item_ids.end() && material.get_count() > 0) {
-            obtained.insert(item->second);
+        if (const auto item = item_ids.find(material.get_name()); item != item_ids.end()) {
             counts.emplace(item->second, material.get_count());
         }
     }

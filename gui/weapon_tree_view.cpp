@@ -20,6 +20,7 @@
 #include "game_icons.h"
 #include "rarity_colors.h"
 #include "ratio_label.h"
+#include "shown_gear.h"
 #include "user_data/weapon_paths.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -58,6 +59,7 @@ QFrame* weapon_tree_view::node_of(const int weapon_id, const bool owned) {
     auto* frame = new QFrame(this);
     frame->setObjectName(u"weapon_node_%1"_s.arg(weapon_id));
     frame->setProperty("owned", owned);
+    show_gear(frame, user_data::gear_ref(user_data::gear_kind::weapon, weapon_id));
     frame->setCursor(Qt::PointingHandCursor);
     auto* layout = new QHBoxLayout(frame);
     layout->setContentsMargins(4, 2, 6, 2);

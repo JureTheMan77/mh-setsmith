@@ -65,12 +65,16 @@
 #include <QTest>
 #include <QTextEdit>
 #include <QToolButton>
+#include <QToolTip>
 #include <QTreeWidget>
 #include <QUndoStack>
 #include <QWidgetAction>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include "app_files.h"
+#include "key_tip.h"
+#include "key_tips.h"
+#include "shown_gear.h"
 #include "card_colours.h"
 #include "card_column.h"
 #include "card_parts.h"
@@ -764,7 +768,48 @@ namespace gui_test {
         return save_game::owned_from(save_game::hunters_of(save_game::unlock(save_game::read_file(to_path(save)), game.get_save_cipher())).at(slot), game);
     }
 
-    // the made up save of the app tests in the directory, with the keys of the reference game data
+    // the tip of the key materials on the screen, nothing when none shows
+    inline key_tip* shown_tip() {
+        for (QWidget* window : QApplication::topLevelWidgets()) {
+            if (auto* tip = dynamic_cast<key_tip*>(window); tip != nullptr && tip->isVisible()) {
+                return tip;
+            }
+        }
+        return nullptr;
+    }
+
+    // rests the mouse on this place of the widget, returns what the tip says, empty without one
+    inline QStringList tip_at(QWidget& widget, const QPoint& at) {
+        QHelpEvent event(QEvent::ToolTip, at, widget.mapToGlobal(at));
+        QApplication::sendEvent(&widget, &event);
+        const key_tip* tip = shown_tip();
+        return tip != nullptr ? tip->text_lines() : QStringList();
+    }
+
+    inline QStringList tip_over(QWidget& widget) {
+        return tip_at(widget, widget.rect().center());
+    }
+
+    // over a row of a view, which has to be shown
+    inline QStringList tip_over(QAbstractItemView& view, const QModelIndex& index) {
+        view.scrollTo(index);
+        return tip_at(*view.viewport(), view.visualRect(index).center());
+    }
+
+    inline int item_id_of(const std::string& name) {
+        const std::vector<user_data::material_entry>& materials = reference()->game->get_materials();
+        return std::ranges::find(materials, name, &user_data::material_entry::get_name)->get_item_id();
+    }
+
+    inline user_data::gear_ref piece_ref(const std::string& name) {
+        for (const data_structures::armor_piece_record& record : reference()->game->get_data().get_armor_pieces()) {
+            if (record.get_piece()->get_name() == name) {
+                return {user_data::gear_kind::piece, record.get_piece()->get_id()};
+            }
+        }
+        qFatal("no piece %s", name.c_str());
+    }
+
     // a male hunter after the first village quests: two materials, nothing worn
     inline void write_new_hunter(const app_files& files) {
         user_data::owned_records::open(files.get_user_data())
@@ -773,6 +818,7 @@ namespace gui_test {
                                                  user_data::hunter_progress({"Iron Ore", "Sm Monster Bone"}, 4)));
     }
 
+    // the made up save of the app tests in the directory, with the keys of the reference game data
     inline QString made_up_save_file(const QTemporaryDir& directory) {
         const user_data::loaded_game& game = *reference()->game;
         const QString file = directory.filePath("MHP2NDG.BIN");
@@ -974,7 +1020,7 @@ namespace gui_test {
         const QModelIndex row = owned_row(page, kind, name);
         view->setCurrentIndex(row);
         view->edit(row);
-        return child<QWidget>(*view->viewport(), "owned_editor");
+        return child<QWidget>(*kinds->widget(kind), "owned_editor");
     }
 
 

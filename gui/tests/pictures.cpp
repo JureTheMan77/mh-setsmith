@@ -394,6 +394,66 @@ private Q_SLOTS:
         }
     }
 
+    // the tips of the key materials for a hunter who has had some of them, and By piece with its keys
+    void key_pictures() {
+        const QString pictures = qEnvironmentVariable("SETSMITH_PICTURES");
+        if (reference() == nullptr || pictures.isEmpty()) {
+            QSKIP("needs SETSMITH_DB and SETSMITH_PICTURES");
+        }
+        const user_data::loaded_game& game = *reference()->game;
+        const user_data::owned_list owned({{"Hard Ticket", 1}}, {}, {}, {}, 1000, search_logic::hunter_sex::male,
+                                          user_data::hunter_progress({"Commendation G", "Dragonite Ore"}, 6));
+        const auto jewel = std::ranges::find_if(game.get_decoration_lookup(), [&game](const auto& entry) {
+            const auto& recipes = game.get_smithy().recipes_of({user_data::gear_kind::decoration, entry.first});
+            return !recipes.empty() && recipes.front().get_keys().size() == 2;
+        });
+        const auto weapon = [&game](const char* name) { return user_data::gear_ref(user_data::gear_kind::weapon, game.get_weapons().find(name)->get_id()); };
+        const std::vector<std::tuple<QString, shown_thing, QString>> tips = {
+            {"two-recipes", piece_ref("Comrade Piercing"), "Rarity 8"},
+            {"two-keys", piece_ref("Chrome Metal Boots"), ""},
+            {"jewel", user_data::gear_ref(user_data::gear_kind::decoration, jewel->first), "In box 2, on gear 1"},
+            {"always", piece_ref("Mafumofu Hood"), ""},
+            {"last-quest", weapon("Buster Blade G"), ""},
+            {"material", item_id_of("Dragonite Ore"), ""},
+            {"long-list", 911, "Click to put back"},
+        };
+        for (const bool dark : {false, true}) {
+            const auto palette = picture_palette_scope(dark);
+            const QString tone = dark ? "dark" : "light";
+            for (const auto& [name, thing, note] : tips) {
+                key_tip tip(reference()->game, reference()->icons, thing, owned, note, QSize(1366, 768), nullptr);
+                tip.show();
+                QCoreApplication::processEvents();
+                // on a ground of the same tone, the corners are see-through
+                QPixmap picture(tip.size() + QSize(16, 16));
+                picture.fill(picture_palette(dark).color(QPalette::Base));
+                tip.render(&picture, QPoint(8, 8), QRegion(), QWidget::DrawChildren);
+                QVERIFY(picture.save(QDir(pictures).filePath(QString("tip-%1-%2.png").arg(name, tone))));
+            }
+        }
+    }
+
+    // a bowgun of the middle column of Owned while it is edited
+    void bowgun_editor_pictures() {
+        const QString pictures = qEnvironmentVariable("SETSMITH_PICTURES");
+        if (reference() == nullptr || pictures.isEmpty()) {
+            QSKIP("needs SETSMITH_DB and SETSMITH_PICTURES");
+        }
+        for (const bool dark : {false, true}) {
+            const auto palette = picture_palette_scope(dark);
+            QTemporaryDir directory;
+            owned_page page;
+            open_owned_page(page, directory);
+            page.resize(1000, 500);
+            page.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&page));
+            QWidget* editor = open_owned_editor(page, 3, "Rajang Barrage");
+            child<QSpinBox>(*editor, "owned_stage")->setValue(3);
+            QCoreApplication::processEvents();
+            QVERIFY(page.grab().save(QDir(pictures).filePath(QString("bowgun-editor-%1.png").arg(dark ? "dark" : "light"))));
+        }
+    }
+
     void palette_switch_pictures() {
         const reference_search* found = reference();
         const QString pictures = qEnvironmentVariable("SETSMITH_PICTURES");

@@ -148,7 +148,8 @@ private Q_SLOTS:
             const auto palette = picture_palette_scope(dark);
             for (const auto& [name, weapon, blademaster, node] :
                  {std::tuple<QString, std::string, bool, std::string>("sketch", "Knockout Dragonsword", true, ""), {"have-only", "Knockout Dragonsword", true, "Red Dragonsword"},
-                  {"bowgun", "Bone Shooter", false, ""}, {"widest", "Violet Pincer", true, ""}, {"status", "Melting Wail+", true, ""}, {"drawn", "Ancient Blade", true, ""}, {"none", "", true, ""}}) {
+                  {"bowgun", "Bone Shooter", false, ""}, {"widest", "Violet Pincer", true, ""}, {"status", "Melting Wail+", true, ""}, {"drawn", "Ancient Blade", true, ""}, {"none", "", true, ""},
+                  {"ways", "Knockout Dragonsword", true, ""}, {"most-ways", "Grand Pincer", true, ""}}) {
                 QWidget holder;
                 holder.setPalette(picture_palette(dark));
                 holder.setAutoFillBackground(true);
@@ -161,6 +162,9 @@ private Q_SLOTS:
                 open_weapon_section(*card);
                 if (!node.empty()) {
                     click_node(*card, node);
+                }
+                if (name.endsWith("ways")) {
+                    click_change_start(*card);
                 }
                 holder.resize(980, 10);
                 holder.show();

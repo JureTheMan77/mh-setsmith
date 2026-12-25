@@ -92,6 +92,8 @@ add_library(setsmith_window STATIC
         weapon_section.h
         weapon_tree_view.cpp
         weapon_tree_view.h
+        weapon_ways_table.cpp
+        weapon_ways_table.h
         exclusion_kind.h
         exclusion_list.cpp
         exclusion_list.h

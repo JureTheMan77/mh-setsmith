@@ -212,12 +212,7 @@ QVariant weapon_table_model::data(const QModelIndex& index, const int role) cons
     }
     case Qt::DecorationRole:
         if (kind == column::name) {
-            QIcon icon;
-            const QColor colour = rarity_color(game->weapon_rarity_of(one.get_weapon().get_id()));
-            for (const int ratio : {1, 2}) {
-                icon.addPixmap(icons->weapon(one.get_weapon().get_class(), colour, card_parts::PIECE_ICON, ratio));
-            }
-            return icon;
+            return card_parts::weapon_icon(*icons, one.get_weapon().get_class(), rarity_color(game->weapon_rarity_of(one.get_weapon().get_id())));
         }
         return {};
     case Qt::TextAlignmentRole:

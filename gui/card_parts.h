@@ -53,6 +53,8 @@ namespace card_parts {
     // the lock in the corner of the icon of what the hunter cannot get yet, hidden at first
     [[nodiscard]] QLabel* lock_on(QLabel* icon, const std::string& name);
 
+    [[nodiscard]] QIcon weapon_icon(const game_icons& icons, data_structures::weapon_class kind, const QColor& colour);
+
     [[nodiscard]] QString decos_text(int count);
 
     [[nodiscard]] QFrame* rule(QWidget* parent);

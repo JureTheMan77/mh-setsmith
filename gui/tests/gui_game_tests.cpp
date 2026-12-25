@@ -319,7 +319,7 @@ private Q_SLOTS:
         open_weapon_section(*card);
         QVERIFY(card->findChild<QComboBox*>("way_weapon") == nullptr);
         QVERIFY2(card->cost_text().contains("| from Fire Dragonsword, forge, 3 steps |"), qPrintable(card->cost_text()));
-        click_start(*card, "Bone Blade", "start_forge");
+        pick_way(*card, "Bone Blade", "Forge");
         QVERIFY2(card->cost_text().contains("| from Bone Blade, forge, 8 steps |"), qPrintable(card->cost_text()));
         QVERIFY2(card->cost_text().contains("weapon " + money(289700)), qPrintable(card->cost_text()));
     }
@@ -1136,7 +1136,7 @@ private Q_SLOTS:
         const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
         open_cost_table(*card);
         open_weapon_section(*card);
-        click_start(*card, "Bone Blade", "start_forge");
+        pick_way(*card, "Bone Blade", "Forge");
         choose_weapon(*card, "Red Dragonsword");
         choose_weapon(*card, "Knockout Dragonsword");
         QVERIFY2(card->cost_text().contains("| from Fire Dragonsword, forge, 3 steps |"), qPrintable(card->cost_text()));
@@ -1153,7 +1153,7 @@ private Q_SLOTS:
         QVERIFY2(!before.contains("weapon "), qPrintable(before));
         open_weapon_section(card);
         QCOMPARE(card.findChild<QLabel*>("weapon_chosen")->text(), QString("Blademaster"));
-        QVERIFY(card.findChild<QRadioButton*>("start_forge") == nullptr);
+        QVERIFY(card.findChild<QPushButton*>("change_start") == nullptr);
         choose_weapon(card, "Knockout Dragonsword");
         QVERIFY2(card.cost_text().contains("weapon " + money(281350)), qPrintable(card.cost_text()));
         choose_no_weapon(card);
@@ -1173,7 +1173,7 @@ private Q_SLOTS:
         open_weapon_section(*card);
         QVERIFY2(card->weapon_text().contains("Knockout Dragonsword (Owned)\nUpgrade from Smolder Dragonsword"), qPrintable(card->weapon_text()));
         QVERIFY(!card->weapon_text().contains("From "));
-        QVERIFY(card->findChildren<QRadioButton*>().empty());
+        QVERIFY(card->findChild<QPushButton*>("change_start") == nullptr);
     }
 
     void more_slots_more_free_room() {
@@ -1225,24 +1225,157 @@ private Q_SLOTS:
         click_node(*card, "Red Dragonsword");
         QCOMPARE(card->findChild<QLabel*>("weapon_stage")->text(), QString("Red Dragonsword"));
         QVERIFY2(card->weapon_text().contains("\nRed Dragonsword\nUpgrade from Fire Dragonsword  "), qPrintable(card->weapon_text()));
-        QVERIFY(card->findChildren<QRadioButton*>().empty());
         QCOMPARE(card->findChild<QLabel*>("weapon_total")->text(), total);
         click_node(*card, "Bone Blade");
         QVERIFY2(card->weapon_text().contains("\nBone Blade\nForge  "), qPrintable(card->weapon_text()));
         QCOMPARE(card->findChild<QLabel*>("weapon_total")->text(), total);
-        auto* forge = card->findChild<QRadioButton*>("start_forge");
-        QVERIFY(forge != nullptr && !forge->isChecked());
-        forge->click();
-        settle();
-        QCOMPARE(card->findChild<QLabel*>("weapon_total")->text(), "From Bone Blade (Forge), 8 steps  " + money(289700));
-        // the weapon looked at stays, with nothing left to choose
-        QCOMPARE(card->findChild<QLabel*>("weapon_stage")->text(), QString("Bone Blade"));
-        QVERIFY(card->findChild<QRadioButton*>("start_forge")->isChecked());
-        // the one start there is needs no choice once it is taken
-        click_start(*card, "Fire Dragonsword", "start_forge");
-        QCOMPARE(card->findChild<QLabel*>("weapon_total")->text(), total);
         QVERIFY(card->findChildren<QRadioButton*>().empty());
-        QVERIFY2(card->weapon_text().contains("\nFire Dragonsword\nForge  "), qPrintable(card->weapon_text()));
+    }
+
+    void change_start_opens_the_ways() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::unique_ptr<set_card> card = sketch_card(sketch_set().value(), &exclusions, &owned);
+        open_cost_table(*card);
+        open_weapon_section(*card);
+        const auto total = [&card] { return card->findChild<QLabel*>("weapon_total")->text(); };
+        const QString cheapest = "From Fire Dragonsword (Forge), 3 steps  " + money(281350);
+        const QString other = "From Bone Blade (Forge), 8 steps  " + money(289700);
+        QCOMPARE(total(), cheapest);
+        QVERIFY(ways_of(*card) == nullptr);
+        QCOMPARE(card->findChild<QPushButton*>("change_start")->text(), QString("Change start…"));
+        // the taken way is first and selected
+        click_change_start(*card);
+        QVERIFY(ways_of(*card) != nullptr);
+        QTreeWidgetItem* taken = way_row(*card, "Fire Dragonsword", "Forge");
+        QCOMPARE(ways_of(*card)->topLevelItem(0), taken);
+        QCOMPARE(ways_of(*card)->selectedItems(), QList<QTreeWidgetItem*>{taken});
+        QCOMPARE(taken->text(3), QString("3"));
+        QCOMPARE(taken->text(4), money(281350));
+        // the button closes it again
+        click_change_start(*card);
+        QVERIFY(ways_of(*card) == nullptr);
+        QCOMPARE(total(), cheapest);
+        // a click takes a way, on the card and in the table of the cost
+        click_node(*card, "Red Dragonsword");
+        pick_way(*card, "Bone Blade", "Forge");
+        QVERIFY(ways_of(*card) == nullptr);
+        QCOMPARE(total(), other);
+        QCOMPARE(card->findChild<QLabel*>("weapon_stage")->text(), QString("Red Dragonsword"));
+        QVERIFY2(card->cost_text().contains("| from Bone Blade, forge, 8 steps |"), qPrintable(card->cost_text()));
+        // the keyboard does the same
+        click_change_start(*card);
+        QCOMPARE(ways_of(*card)->currentItem(), way_row(*card, "Bone Blade", "Forge"));
+        ways_of(*card)->setCurrentItem(way_row(*card, "Fire Dragonsword", "Forge"));
+        QTest::keyClick(ways_of(*card), Qt::Key_Return);
+        settle();
+        QVERIFY(ways_of(*card) == nullptr);
+        QCOMPARE(total(), cheapest);
+        // a look at another weapon closes the table and leaves the way
+        click_change_start(*card);
+        click_node(*card, "Bone Blade");
+        QVERIFY(ways_of(*card) == nullptr);
+        QCOMPARE(total(), cheapest);
+    }
+
+    // the way there is already is no choice of the player
+    void taken_way_is_not_written_again() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::unique_ptr<set_card> card = sketch_card(sketch_set().value(), &exclusions, &owned);
+        open_weapon_section(*card);
+        const QSignalSpy written(card->findChild<cost_section*>(), &cost_section::way_chosen);
+        pick_way(*card, "Fire Dragonsword", "Forge");
+        QVERIFY(ways_of(*card) == nullptr);
+        QCOMPARE(written.size(), 0);
+        pick_way(*card, "Bone Blade", "Forge");
+        QCOMPARE(written.size(), 1);
+    }
+
+    // the most ways of the game
+    void many_ways_scroll() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::unique_ptr<set_card> card = sketch_card(sketch_set().value(), &exclusions, &owned);
+        card->resize(980, 800);
+        card->show();
+        open_weapon_section(*card);
+        choose_weapon_id(*card, reference()->game->get_weapons().find("Grand Pincer")->get_id());
+        click_change_start(*card);
+        const QTreeWidget* ways = ways_of(*card);
+        QCOMPARE(ways->topLevelItemCount(), 19);
+        QCOMPARE(ways->topLevelItem(0)->text(0), QString("Violet Pincer"));
+        // ten whole rows, some hold two lines
+        QCOMPARE(ways->visualItemRect(ways->topLevelItem(9)).bottom() + 1, ways->viewport()->height());
+        QVERIFY(ways->verticalScrollBar()->maximum() > 0);
+        QCOMPARE(ways->horizontalScrollBar()->maximum(), 0);
+        // the last way picked is the one taken
+        QTreeWidgetItem* last = ways->topLevelItem(18);
+        const QString start = last->text(0);
+        const QString price = last->text(4);
+        click_way(*card, last);
+        const QString total = card->findChild<QLabel*>("weapon_total")->text();
+        QVERIFY2(total.startsWith("From " + start + " (") && total.endsWith("  " + price), qPrintable(total));
+    }
+
+    // Through tells apart the ways from one start, so it is shown whole
+    void through_is_never_cut() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::unique_ptr<set_card> card = sketch_card(sketch_set().value(), &exclusions, &owned);
+        card->resize(980, 1000);
+        card->show();
+        open_weapon_section(*card);
+        for (const std::string name : {"Grand Pincer", "Violet Pincer", "Shell Claw Lance"}) {
+            choose_weapon_id(*card, reference()->game->get_weapons().find(name)->get_id());
+            click_change_start(*card);
+            QCoreApplication::processEvents();
+            const QTreeWidget* ways = ways_of(*card);
+            QVERIFY(!ways->isColumnHidden(1));
+            int widest = 0;
+            for (int row = 0; row < ways->topLevelItemCount(); row++) {
+                for (const QString& line : ways->topLevelItem(row)->text(1).split('\n')) {
+                    widest = std::max(widest, ways->fontMetrics().horizontalAdvance(line));
+                }
+            }
+            QVERIFY2(ways->columnWidth(1) > widest, qPrintable(u"%1: %2 of %3"_s.arg(QString::fromStdString(name)).arg(ways->columnWidth(1)).arg(widest)));
+            QVERIFY(ways->columnWidth(2) > ways->fontMetrics().horizontalAdvance("Felyne"));
+            QVERIFY2(ways->header()->length() <= ways->viewport()->width(), name.c_str());
+        }
+        // what How has no room for is in the tip
+        choose_weapon_id(*card, reference()->game->get_weapons().find("Grand Pincer")->get_id());
+        click_change_start(*card);
+        const QTreeWidgetItem* drawn = ways_of(*card)->topLevelItem(18);
+        QVERIFY2(drawn->text(2).contains("Ruststone") && drawn->toolTip(2) == drawn->text(2), qPrintable(drawn->text(2) + "/" + drawn->toolTip(2)));
+    }
+
+    // a change in Owned while the table is open
+    void open_ways_follow_the_hunter() {
+        QTemporaryDir directory;
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::unique_ptr<set_card> card = sketch_card(sketch_set().value(), &exclusions, &owned);
+        open_weapon_section(*card);
+        click_change_start(*card);
+        QVERIFY(way_row(*card, "Red Dragonsword", "Owned") == nullptr);
+        QCOMPARE(ways_of(*card)->headerItem()->text(5), QString("Materials"));
+        QVERIFY(owned.set_weapon(false, "Red Dragonsword", true, false));
+        settle();
+        QCOMPARE(ways_of(*card)->topLevelItem(0), way_row(*card, "Red Dragonsword", "Owned"));
+        // enough of one material is one less to get
+        QTreeWidgetItem* row = way_row(*card, "Fire Dragonsword", "Forge");
+        QCOMPARE(ways_of(*card)->headerItem()->text(5), QString("Materials"));
+        const int all = row->text(5).toInt();
+        const QString material = row->toolTip(5).section('\n', 0, 0).section(" 0/", 0, 0);
+        QVERIFY2(owned.set_material(material.toStdString(), 99), qPrintable(material));
+        settle();
+        QCOMPARE(ways_of(*card)->headerItem()->text(5), QString("Missing"));
+        QCOMPARE(way_row(*card, "Fire Dragonsword", "Forge")->text(5).toInt(), all - 1);
+        // with the weapon itself there is nothing to choose
+        QVERIFY(owned.set_weapon(false, "Knockout Dragonsword", true, false));
+        settle();
+        QVERIFY(ways_of(*card) == nullptr && card->findChild<QPushButton*>("change_start") == nullptr);
     }
 
     // two weapons upgrade into Bone Katana "Wolf"
@@ -1297,7 +1430,8 @@ private Q_SLOTS:
         const std::unique_ptr<set_card> card = sketch_card(*set, &exclusions, &owned);
         open_cost_table(*card);
         open_weapon_section(*card);
-        click_start(*card, "Bone Blade", "start_forge");
+        click_node(*card, "Bone Blade");
+        pick_way(*card, "Bone Blade", "Forge");
         click_owned(*card);
         QVERIFY2(card->weapon_text().contains("From Bone Blade (Owned), 8 steps"), qPrintable(card->weapon_text()));
         click_owned(*card);
@@ -1333,7 +1467,7 @@ private Q_SLOTS:
         QVERIFY2(card->cost_text().contains("| Ancient Blade | from Rusted Great Sword, Flat Ruststone (5%), 2 steps | " + money(43500)), qPrintable(card->cost_text()));
         click_node(*card, "Rusted Great Sword");
         QVERIFY2(card->weapon_text().contains("\nRusted Great Sword\nFlat Ruststone (5%)  " + money(1000)), qPrintable(card->weapon_text()));
-        QVERIFY(card->findChildren<QRadioButton*>().empty());
+        QVERIFY(card->findChild<QPushButton*>("change_start") == nullptr);
     }
 
     // a weapon that is forged or drawn starts with the sure way
@@ -1345,11 +1479,11 @@ private Q_SLOTS:
         open_cost_table(*card);
         open_weapon_section(*card);
         choose_weapon_id(*card, reference()->game->get_weapons().find("Buster Sword")->get_id());
-        QVERIFY(card->findChild<QRadioButton*>("start_forge")->isChecked());
-        auto* draw = card->findChild<QRadioButton*>("start_draw");
-        QVERIFY(draw != nullptr && !draw->isChecked());
-        draw->click();
-        settle();
+        click_change_start(*card);
+        QTreeWidgetItem* forge = way_row(*card, "Buster Sword", "Forge");
+        QCOMPARE(ways_of(*card)->topLevelItem(0), forge);
+        QVERIFY(forge->isSelected());
+        click_way(*card, way_row(*card, "Buster Sword", "Flat Ruststone (70%)"));
         QCOMPARE(card->findChild<QLabel*>("weapon_total")->text(), "From Buster Sword (Flat Ruststone (70%)), 0 steps  " + money(1000));
     }
 
@@ -7056,7 +7190,7 @@ private Q_SLOTS:
         {
             goal_card card(sketch_goal(directory, goals), reference()->game, reference()->icons, &owned, &goals);
             open_weapon_section(card);
-            click_start(card, "Bone Blade", "start_forge");
+            pick_way(card, "Bone Blade", "Forge");
         }
         goal_state again;
         again.set_file(to_path(directory.filePath("user-data.sqlite3")));
@@ -7339,7 +7473,7 @@ private Q_SLOTS:
         found_card card(*set, reference()->game, reference()->icons, {}, "Knockout Dragonsword", true, true, &exclusions, &owned, &goals);
         QVERIFY(save_set(card) == nullptr || !save_set(card)->isVisibleTo(&card));
         open_weapon_section(card);
-        click_start(card, "Bone Blade", "start_forge");
+        pick_way(card, "Bone Blade", "Forge");
         QPushButton* save = save_set(card);
         QVERIFY(save != nullptr && save->isVisibleTo(&card));
         QCOMPARE(save->text(), QString("Save Set"));
@@ -7900,7 +8034,7 @@ private Q_SLOTS:
         owned_state owned;
         goal_card card(sketch_goal(directory, goals), reference()->game, reference()->icons, &owned, &goals);
         open_weapon_section(card);
-        click_start(card, "Bone Blade", "start_forge");
+        pick_way(card, "Bone Blade", "Forge");
         choose_weapon(card, "Red Dragonsword");
         choose_weapon(card, "Knockout Dragonsword");
         QVERIFY2(card.weapon_text().contains("From Bone Blade (Forge)"), qPrintable(card.weapon_text()));

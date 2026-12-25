@@ -980,13 +980,48 @@ namespace gui_test {
     }
 
 
-    // the start of the way, chosen beside the tree on the weapon clicked
-    inline void click_start(set_card& card, const std::string& name, const QString& button) {
-        click_node(card, name);
-        auto* start = card.findChild<QRadioButton*>(button);
-        QVERIFY2(start != nullptr, qPrintable(card.weapon_text()));
-        start->click();
+    // opens or closes the table of the ways to the weapon
+    inline void click_change_start(set_card& card) {
+        auto* button = card.findChild<QPushButton*>("change_start");
+        QVERIFY2(button != nullptr, qPrintable(card.weapon_text()));
+        button->click();
         settle();
+    }
+
+    inline QTreeWidget* ways_of(const set_card& card) {
+        return card.findChild<QTreeWidget*>("weapon_ways");
+    }
+
+    // nothing when the table has no such way
+    inline QTreeWidgetItem* way_row(const set_card& card, const QString& start, const QString& how, const QString& through = {}) {
+        const QTreeWidget* ways = ways_of(card);
+        for (int row = 0; ways != nullptr && row < ways->topLevelItemCount(); row++) {
+            QTreeWidgetItem* item = ways->topLevelItem(row);
+            if (item->text(0) == start && item->text(1) == through && item->text(2) == how) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
+
+    inline void click_way(set_card& card, QTreeWidgetItem* row) {
+        QVERIFY2(row != nullptr, qPrintable(card.weapon_text()));
+        QTreeWidget* ways = ways_of(card);
+        // the rows get their places when the card is shown
+        if (!card.isVisible()) {
+            card.resize(980, 1000);
+            card.show();
+            QCoreApplication::processEvents();
+        }
+        ways->scrollToItem(row);
+        QTest::mouseClick(ways->viewport(), Qt::LeftButton, {}, ways->visualItemRect(row).center());
+        settle();
+    }
+
+    // opens the table and clicks the row
+    inline void pick_way(set_card& card, const QString& start, const QString& how, const QString& through = {}) {
+        click_change_start(card);
+        click_way(card, way_row(card, start, how, through));
     }
 
     inline void click_owned(set_card& card) {

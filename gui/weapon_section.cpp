@@ -1,5 +1,6 @@
 #include "weapon_section.h"
 
+#include <algorithm>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -14,7 +15,6 @@
 #include <QLabel>
 #include <QEvent>
 #include <QPushButton>
-#include <QRadioButton>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QStringList>
@@ -30,8 +30,10 @@
 #include "search_session/weapon_choice.h"
 #include "user_data/weapon_paths.h"
 #include "search_session/weapon_tree_layout.h"
+#include "search_session/weapon_ways.h"
 #include "weapon_dialog.h"
 #include "weapon_tree_view.h"
+#include "weapon_ways_table.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -42,10 +44,6 @@ namespace {
         QString text = QString::fromStdString(user_data::start_text(weapons, weapon_id, kind));
         text[0] = text[0].toUpper();
         return text;
-    }
-
-    QString button_name(const step_kind kind) {
-        return kind == step_kind::draw ? u"start_draw"_s : "start_" + QString::fromStdString(user_data::start_kind_text(kind)).toLower();
     }
 
     QLabel* bold_label(const QString& text, QWidget* parent) {
@@ -134,6 +132,7 @@ void weapon_section::open_dialog() {
     connect(dialog, &weapon_dialog::chosen, this, [this](const std::optional<int> id) {
         if (id != cost->get_weapon_id()) {
             selected.reset();
+            ways_open = false;
             cost->choose_weapon(id);
         }
     });
@@ -195,7 +194,7 @@ void weapon_section::redraw() {
     auto* column = new QVBoxLayout(content);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(6);
-    column->addLayout(stage_part(shape, shown, path, row != nullptr && row->is_owned(), out));
+    column->addLayout(stage_part(shape, shown, out));
     if (row != nullptr && (!row->is_owned() || row->get_refit())) {
         column->addWidget(card_parts::rule(content));
         column->addLayout(total_part(*row, path, out));
@@ -207,8 +206,7 @@ bool weapon_section::is_owned(const int weapon_id) const {
     return owned != nullptr && user_data::owned_copy(owned->get(), user_data::weapon_by_id(game->get_weapons(), weapon_id));
 }
 
-QVBoxLayout* weapon_section::stage_part(const user_data::weapon_tree_layout& shape, const int stage, const std::optional<user_data::weapon_path>& path, const bool done,
-                                        QStringList& out) {
+QVBoxLayout* weapon_section::stage_part(const user_data::weapon_tree_layout& shape, const int stage, QStringList& out) {
     const data_structures::weapon_tree& weapons = game->get_weapons();
     const auto name_of = [&weapons](const int id) { return QString::fromStdString(user_data::weapon_by_id(weapons, id).get_name()); };
     auto* part = new QVBoxLayout();
@@ -228,19 +226,16 @@ QVBoxLayout* weapon_section::stage_part(const user_data::weapon_tree_layout& sha
     part->addLayout(head);
     out.append(name->text() + (have->isChecked() ? " (Owned)" : ""));
 
-    const auto add_way = [&](QWidget* what, const QString& text, const std::optional<data_structures::weapon_cost>& price) {
+    const auto add_way = [&](const QString& text, const data_structures::weapon_cost& price) {
         auto* line = new QHBoxLayout();
         line->setSpacing(12);
-        line->addWidget(what);
-        QString said = text;
-        if (price) {
-            line->addWidget(card_parts::text_label(money_text(price->get_total_price()), content));
-            said += "  " + money_text(price->get_total_price());
-        }
+        line->addWidget(card_parts::text_label(text, content));
+        line->addWidget(card_parts::text_label(money_text(price.get_total_price()), content));
+        QString said = text + "  " + money_text(price.get_total_price());
         line->addStretch(1);
         part->addLayout(line);
-        if (price && !price->get_total_materials().empty()) {
-            const std::vector<user_data::material_need> needs = user_data::needs_of(price->get_total_materials(), owned != nullptr ? owned->get() : user_data::owned_list({}, {}, {}, {}));
+        if (!price.get_total_materials().empty()) {
+            const std::vector<user_data::material_need> needs = user_data::needs_of(price.get_total_materials(), owned != nullptr ? owned->get() : user_data::owned_list({}, {}, {}, {}));
             auto* room = new QHBoxLayout();
             room->setContentsMargins(20, 0, 0, 0);
             room->addWidget(cost_section::materials_area(needs, game, icons, owned, content));
@@ -250,31 +245,8 @@ QVBoxLayout* weapon_section::stage_part(const user_data::weapon_tree_layout& sha
         out.append(said);
     };
 
-    std::vector<step_kind> starts = weapons.starts_of(stage);
-    if (is_owned(stage) && !done) {
-        starts.insert(starts.begin(), step_kind::owned);
-    }
-    const auto counts = [&](const step_kind kind) { return path && path->get_start() == kind && path->get_chain().at(path->get_start_index()) == stage; };
-    // nothing to choose where the one start is the one taken
-    const bool choice = !done && !(starts.size() == 1 && counts(starts.front()));
-    if (!choice) {
-        std::erase(starts, step_kind::owned);
-    }
-    if (!starts.empty() && choice) {
-        part->addWidget(card_parts::muted_label("Start here", content));
-    }
-    for (const step_kind kind : starts) {
-        const QString text = way_name(weapons, stage, kind);
-        const std::optional<data_structures::weapon_cost> price = kind == step_kind::owned ? std::nullopt : std::optional(weapons.cost({stage}, 0, kind));
-        if (!choice) {
-            add_way(card_parts::text_label(text, content), text, price);
-            continue;
-        }
-        auto* button = new QRadioButton(text, content);
-        button->setObjectName(button_name(kind));
-        button->setChecked(counts(kind));
-        connect(button, &QRadioButton::clicked, this, [this, stage, kind] { pick_start(stage, kind); });
-        add_way(button, text + (button->isChecked() ? "*" : ""), price);
+    for (const step_kind kind : weapons.starts_of(stage)) {
+        add_way(way_name(weapons, stage, kind), weapons.cost({stage}, 0, kind));
     }
     QStringList parents;
     int parent = 0;
@@ -285,8 +257,7 @@ QVBoxLayout* weapon_section::stage_part(const user_data::weapon_tree_layout& sha
         }
     }
     if (!parents.empty()) {
-        const QString text = "Upgrade from " + parents.join(" or ");
-        add_way(card_parts::text_label(text, content), text, weapons.cost({parent, stage}, 0, step_kind::owned));
+        add_way("Upgrade from " + parents.join(" or "), weapons.cost({parent, stage}, 0, step_kind::owned));
     }
     return part;
 }
@@ -294,25 +265,42 @@ QVBoxLayout* weapon_section::stage_part(const user_data::weapon_tree_layout& sha
 QVBoxLayout* weapon_section::total_part(const user_data::cost_row& row, const std::optional<user_data::weapon_path>& path, QStringList& out) {
     auto* part = new QVBoxLayout();
     part->setSpacing(4);
+    const std::vector<user_data::weapon_way> ways =
+        user_data::weapon_ways(game->get_weapons(), row, owned != nullptr ? owned->get() : user_data::owned_list({}, {}, {}, {}));
+    ways_open = ways_open && ways.size() > 1;
     if (!row.is_owned()) {
         QString text = "Cost unknown";
-        if (path) {
-            const int start = path->get_chain().at(path->get_start_index());
-            const std::size_t steps = path->get_chain().size() - 1 - path->get_start_index();
-            text = u"From %1 (%2), %3 %4  %5"_s.arg(QString::fromStdString(user_data::weapon_by_id(game->get_weapons(), start).get_name()),
-                                                    way_name(game->get_weapons(), start, path->get_start()))
-                       .arg(steps)
-                       .arg(steps == 1 ? "step" : "steps", row.get_price() ? money_text(*row.get_price()) : u"?"_s);
+        const auto taken = path ? std::ranges::find(ways, *path, &user_data::weapon_way::get_path) : ways.end();
+        if (taken != ways.end()) {
+            text = u"From %1 (%2), %3 %4  %5"_s
+                       .arg(QString::fromStdString(taken->get_start()), way_name(game->get_weapons(), path->get_chain().at(path->get_start_index()), path->get_start()))
+                       .arg(taken->get_steps())
+                       .arg(taken->get_steps() == 1 ? "step" : "steps", taken->get_price() ? money_text(*taken->get_price()) : u"?"_s);
         }
+        auto* line = new QHBoxLayout();
+        line->setSpacing(12);
         QLabel* total = bold_label(text, content);
         total->setObjectName("weapon_total");
-        part->addWidget(total);
+        line->addWidget(total);
+        if (ways.size() > 1) {
+            auto* another = new QPushButton("Change start…", content);
+            another->setObjectName("change_start");
+            connect(another, &QPushButton::clicked, this, [this] { show_ways(!ways_open); });
+            line->addWidget(another);
+        }
+        line->addStretch(1);
+        part->addLayout(line);
         out.append(text);
+    }
+    if (ways_open) {
+        auto* table = new weapon_ways_table(ways, path, owned != nullptr && !owned->get().get_materials().empty(), *game, *icons, content);
+        connect(table, &weapon_ways_table::picked, this, &weapon_section::pick_way);
+        part->addWidget(table);
     }
     if (row.get_refit()) {
         part->addLayout(mod_row(row.get_id(), *row.get_refit(), out));
     }
-    if (path && !row.is_owned()) {
+    if (path && !row.is_owned() && !ways_open) {
         part->addWidget(cost_section::materials_area(row.get_materials(), game, icons, owned, content));
         out.append("Materials " + needs_text(row.get_materials()));
     }
@@ -335,23 +323,41 @@ void weapon_section::set_owned(const int weapon_id, const bool have) {
     }
     // what was to be made is there now
     if (have && starts_here && weapon_id != cost->get_weapon_id()) {
-        pick_start(weapon_id, step_kind::owned);
+        take_owned(weapon_id);
     }
 }
 
-void weapon_section::pick_start(const int start_id, const step_kind kind) {
+void weapon_section::take_owned(const int start_id) {
     const std::optional<int> weapon_id = cost->get_weapon_id();
     if (!weapon_id) {
         return;
     }
-    selected = start_id;
-    if (const std::optional<user_data::weapon_path> path = user_data::path_from(game->get_weapons(), *weapon_id, start_id, kind)) {
+    if (const std::optional<user_data::weapon_path> path = user_data::path_from(game->get_weapons(), *weapon_id, start_id, step_kind::owned)) {
         cost->choose_way(user_data::cost_row_kind::weapon, *weapon_id, *path);
+    }
+}
+
+void weapon_section::show_ways(const bool open) {
+    ways_open = open;
+    redraw();
+    // the old button went with the old content
+    if (auto* next = content->findChild<QWidget*>(open ? "weapon_ways" : "change_start")) {
+        next->setFocus();
+    }
+}
+
+void weapon_section::pick_way(const user_data::weapon_path& path) {
+    const user_data::cost_row* row = weapon_row(cost->get_cost());
+    const bool taken = row != nullptr && row->get_chosen() && std::get<user_data::weapon_path>(row->get_options().at(*row->get_chosen()).get_way()) == path;
+    show_ways(false);
+    if (const std::optional<int> weapon_id = cost->get_weapon_id(); weapon_id && !taken) {
+        cost->choose_way(user_data::cost_row_kind::weapon, *weapon_id, path);
     }
 }
 
 void weapon_section::click_node(const int weapon_id) {
     selected = weapon_id;
+    ways_open = false;
     redraw();
 }
 

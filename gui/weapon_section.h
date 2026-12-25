@@ -14,7 +14,6 @@
 #include <QWidget>
 
 #include "data_structures/skill_threshold.h"
-#include "data_structures/step_kind.h"
 #include "data_structures/weapon.h"
 #include "search_session/bowgun_upgrade.h"
 #include "search_session/cost_row.h"
@@ -24,8 +23,8 @@
 
 class QHBoxLayout;
 class QLabel;
-class QScrollArea;
 class QPushButton;
+class QScrollArea;
 class QVBoxLayout;
 class cost_section;
 class game_icons;
@@ -55,18 +54,22 @@ private:
     // the weapon of the tree the player looks at, nothing for the weapon of the set
     std::optional<int> selected;
     QString lines;
+    // the table of the ways instead of the materials of the taken one
+    bool ways_open = false;
     // a hidden section draws when it is shown
     bool stale = true;
     void show_name();
     void open_dialog();
     void redraw();
     [[nodiscard]] bool is_owned(int weapon_id) const;
-    // the name of one weapon of the tree and every way to get it; done when the hunter has the weapon of the set. The lines go to out, as in the next two.
-    [[nodiscard]] QVBoxLayout* stage_part(const user_data::weapon_tree_layout& shape, int stage, const std::optional<user_data::weapon_path>& path, bool done, QStringList& out);
-    // the way the card counts, with everything it takes
+    // the name of one weapon of the tree and every way to get it. The lines go to out, as in the next two.
+    [[nodiscard]] QVBoxLayout* stage_part(const user_data::weapon_tree_layout& shape, int stage, QStringList& out);
+    // the way the card counts with everything it takes, or the ways to pick another from
     [[nodiscard]] QVBoxLayout* total_part(const user_data::cost_row& row, const std::optional<user_data::weapon_path>& path, QStringList& out);
     void set_owned(int weapon_id, bool have);
-    void pick_start(int start_id, data_structures::step_kind kind);
+    void take_owned(int start_id);
+    void show_ways(bool open);
+    void pick_way(const user_data::weapon_path& path);
     void click_node(int weapon_id);
     // the stage and attachments the bowgun goes to
     [[nodiscard]] QHBoxLayout* mod_row(int weapon_id, const user_data::bowgun_upgrade& refit, QStringList& out);

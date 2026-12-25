@@ -29,8 +29,8 @@ void user_data::current_search::save_current(const search_conditions& conditions
     in_transaction(database, [&] {
         database.execute("DELETE FROM CURRENT_SEARCH_NAMES; DELETE FROM CURRENT_CONDITION; DELETE FROM CURRENT_SEARCH");
         common::sqlite_statement insert = database.prepare(
-            "INSERT INTO CURRENT_SEARCH (ID, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, MAX_SOLUTIONS) "
-            "VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)");
+            "INSERT INTO CURRENT_SEARCH (ID, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, MAX_SOLUTIONS, "
+            "ONLY_REACHABLE) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         bind_conditions(insert, 1, conditions);
         run(std::move(insert));
         (void) write_group([&](const int node, const std::optional<int> parent, const int position, const bool is_group, const std::string& node_name,
@@ -54,7 +54,8 @@ void user_data::current_search::save_current(const search_conditions& conditions
 
 std::optional<user_data::search_conditions> user_data::current_search::load_current() const {
     common::sqlite_statement query = database.prepare(
-        "SELECT BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, MAX_SOLUTIONS FROM CURRENT_SEARCH WHERE ID = 1");
+        "SELECT BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, MAX_SOLUTIONS, ONLY_REACHABLE "
+        "FROM CURRENT_SEARCH WHERE ID = 1");
     if (!query.step()) {
         return std::nullopt;
     }

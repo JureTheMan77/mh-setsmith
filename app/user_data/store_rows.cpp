@@ -68,7 +68,7 @@ namespace user_data::store_rows {
         return out;
     }
 
-    // the columns BLADEMASTER to MAX_SOLUTIONS, in that order from first on
+    // the columns BLADEMASTER to ONLY_REACHABLE, in that order from first on
     void bind_conditions(common::sqlite_statement& statement, const int first, const user_data::search_conditions& conditions) {
         statement.bind(first, conditions.is_blademaster() ? 1 : 0);
         statement.bind(first + 1, conditions.is_male() ? 1 : 0);
@@ -78,16 +78,17 @@ namespace user_data::store_rows {
         statement.bind(first + 5, conditions.get_excluded().get_max_rarity());
         statement.bind(first + 6, conditions.get_max_negative_thresholds());
         statement.bind(first + 7, static_cast<int>(conditions.get_max_solutions()));
+        statement.bind(first + 8, conditions.is_only_reachable() ? 1 : 0);
     }
 
-    // a row of the columns BLADEMASTER to MAX_SOLUTIONS, the condition and the names of each kind
+    // a row of the columns BLADEMASTER to ONLY_REACHABLE, the condition and the names of each kind
     user_data::search_conditions conditions_of_row(const common::sqlite_statement& row, user_data::condition_group condition,
                                                    const std::function_ref<std::vector<std::string>(const std::string&)> names_of) {
-        return {
+        return user_data::search_conditions(
             std::move(condition), row.column_int(0) != 0, row.column_int(1) != 0, row.column_int(2), row.column_text(3),
             data_structures::exclusions(names_of(EXCLUDED_PIECE), names_of(EXCLUDED_DECORATION), names_of(EXCLUDED_MATERIAL), row.column_int(4), row.column_int(5)),
             row.column_int(6), static_cast<std::uint32_t>(row.column_int(7))
-        };
+        ).with_only_reachable(row.column_int(8) != 0);
     }
 
     std::array<std::pair<const std::string*, const std::vector<std::string>*>, 3> name_lists(const user_data::search_conditions& conditions) {

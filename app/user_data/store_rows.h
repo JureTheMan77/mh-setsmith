@@ -30,9 +30,9 @@ namespace user_data::store_rows {
     void run(common::sqlite_statement statement);
     std::string attachments_text(const data_structures::bowgun_state& state);
     std::set<data_structures::bowgun_attachment> attachments_of(const std::string& text);
-    // the columns BLADEMASTER to MAX_SOLUTIONS, in that order from first on
+    // the columns BLADEMASTER to ONLY_REACHABLE, in that order from first on
     void bind_conditions(common::sqlite_statement& statement, int first, const user_data::search_conditions& conditions);
-    // a row of the columns BLADEMASTER to MAX_SOLUTIONS, the condition and the names of each kind
+    // a row of the columns BLADEMASTER to ONLY_REACHABLE, the condition and the names of each kind
     user_data::search_conditions conditions_of_row(const common::sqlite_statement& row, user_data::condition_group condition,
                                                    std::function_ref<std::vector<std::string>(const std::string&)> names_of);
     std::array<std::pair<const std::string*, const std::vector<std::string>*>, 3> name_lists(const user_data::search_conditions& conditions);

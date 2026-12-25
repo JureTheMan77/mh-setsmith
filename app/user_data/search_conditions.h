@@ -28,6 +28,8 @@ namespace user_data {
         data_structures::exclusions excluded;
         int max_negative_thresholds;
         std::uint32_t max_solutions;
+        // leave out what the hunter of the owned list cannot get yet
+        bool only_reachable = false;
 
     public:
         search_conditions(condition_group condition, const bool blademaster, const bool male, const int weapon_decoration_slots, std::string weapon_name,
@@ -79,6 +81,18 @@ namespace user_data {
         [[nodiscard]] std::uint32_t get_max_solutions() const {
             return max_solutions;
         }
+
+        [[nodiscard]] bool is_only_reachable() const {
+            return only_reachable;
+        }
+
+        // the same search with one part changed
+        [[nodiscard]] search_conditions with_condition(condition_group other) const;
+        [[nodiscard]] search_conditions with_max_solutions(std::uint32_t count) const;
+        [[nodiscard]] search_conditions with_only_reachable(bool only) const;
+
+        // the names added to the exclusions, one already there in any case is not repeated
+        [[nodiscard]] search_conditions with_left_out(const std::vector<std::string>& pieces, const std::vector<std::string>& decorations) const;
 
         // the thresholds, the style, the sex and the weapon in one line, for a list of saved searches
         [[nodiscard]] std::string describe() const;

@@ -36,6 +36,9 @@ std::string notices::limits_line(const user_data::search_conditions& conditions,
     if (conditions.get_max_negative_thresholds() != user_data::ANY_PENALTIES) {
         parts.push_back(std::format("Max penalties {}", conditions.get_max_negative_thresholds()));
     }
+    if (conditions.is_only_reachable()) {
+        parts.emplace_back("Only gear the hunter can get");
+    }
     std::string line;
     for (const std::string& part : parts) {
         line += (line.empty() ? "" : " · ") + part;

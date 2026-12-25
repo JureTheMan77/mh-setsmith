@@ -31,11 +31,11 @@ int user_data::saved_searches::save(const std::string& saved_at, const std::stri
     int id = 0;
     in_transaction(database, [&] {
         common::sqlite_statement insert = database.prepare(
-            "INSERT INTO SAVED_SEARCHES (SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, MAX_SOLUTIONS, NAME) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ID");
+            "INSERT INTO SAVED_SEARCHES (SAVED_AT, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, MAX_SOLUTIONS, ONLY_REACHABLE, "
+            "NAME) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING ID");
         insert.bind(1, saved_at);
         bind_conditions(insert, 2, conditions);
-        insert.bind(10, name);
+        insert.bind(11, name);
         if (!insert.step()) {
             throw std::runtime_error("Saving a search gave no id");
         }
@@ -116,7 +116,7 @@ std::vector<std::string> user_data::saved_searches::read_names(const int id, con
 
 user_data::search_conditions user_data::saved_searches::read_conditions(const int id) const {
     common::sqlite_statement query = database.prepare(
-        "SELECT BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, MAX_SOLUTIONS FROM SAVED_SEARCHES WHERE ID = ?");
+        "SELECT BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, MAX_NEGATIVE_THRESHOLDS, MAX_SOLUTIONS, ONLY_REACHABLE FROM SAVED_SEARCHES WHERE ID = ?");
     query.bind(1, id);
     if (!query.step()) {
         throw std::runtime_error(std::format("No saved search with id {}", id));

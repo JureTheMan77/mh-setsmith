@@ -90,9 +90,7 @@ namespace {
     // the conditions with only the highest chosen threshold of each skill in each group, the way the form keeps them
     user_data::search_conditions highest_thresholds(const user_data::search_conditions& conditions, const data_structures::game_data& data) {
         const user_data::condition_group& tree = conditions.get_condition();
-        return {user_data::highest_in_each_group(tree, data.thresholds_of_names(user_data::leaf_names(tree))), conditions.is_blademaster(), conditions.is_male(),
-                conditions.get_weapon_decoration_slots(), conditions.get_weapon_name(), conditions.get_excluded(), conditions.get_max_negative_thresholds(),
-                conditions.get_max_solutions()};
+        return conditions.with_condition(user_data::highest_in_each_group(tree, data.thresholds_of_names(user_data::leaf_names(tree))));
     }
 
 }

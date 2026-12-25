@@ -740,6 +740,7 @@ namespace {
         // names compare without case, as everywhere
         CHECK(notices::limits_line(limited(excluded({"training helm", "TRAINING MAIL"}, {}, {}, 1, 10), any), defaults).empty());
         CHECK(notices::limits_line(limited(excluded(defaults, {}, {}, 3, 10), 2), defaults) == "Rarity 3\u2013" "10 \u00b7 Max penalties 2");
+        CHECK(notices::limits_line(limited(excluded(defaults, {}, {}, 1, 10), 2).with_only_reachable(true), defaults) == "Max penalties 2 \u00b7 Only gear the hunter can get");
     }
 
     void test_save_and_load_keep_everything() {
@@ -966,6 +967,30 @@ namespace {
         CHECK(count_rows(file, "SELECT COUNT(*) + 0 * ? FROM CURRENT_SEARCH", 0) == 1);
     }
 
+    void only_reachable_is_saved() {
+        const std::filesystem::path file = fresh_directory("only-reachable") / "user-data.sqlite3";
+        CHECK(!all_conditions().is_only_reachable());
+        const user_data::search_conditions reachable = all_conditions().with_only_reachable(true);
+        CHECK(reachable.is_only_reachable() && reachable != all_conditions() && reachable.with_only_reachable(false) == all_conditions());
+        user_data::saved_searches searches = user_data::saved_searches::open(file);
+        user_data::current_search current_rows = user_data::current_search::open(file);
+        const int id = searches.save("2026-12-25T10:00:00Z", "Reach", reachable, {});
+        const int other = searches.save("2026-12-25T10:00:00Z", "All", all_conditions(), {});
+        CHECK(searches.load(id)->get_conditions() == reachable && searches.load(id)->get_name() == "Reach");
+        CHECK(searches.load(other)->get_conditions() == all_conditions());
+        current_rows.save_current(reachable);
+        CHECK(current_rows.load_current() == reachable);
+        current_rows.save_current(all_conditions());
+        CHECK(current_rows.load_current() == all_conditions());
+    }
+
+    void left_out_names_join_the_exclusions() {
+        const user_data::search_conditions wider = all_conditions().with_only_reachable(true).with_left_out({"rathalos helm", "Bone Mail"}, {"Guts Jewel", "Attack Jewel"});
+        CHECK(wider.get_excluded() == data_structures::exclusions({"Rathalos Helm", "Bone Mail"}, {"Attack Jewel", "Guts Jewel"}, {"Wyvern's Fang"}, 2, 8));
+        CHECK(wider.is_only_reachable() && wider.get_condition() == all_conditions().get_condition() && wider.get_max_solutions() == 50);
+        CHECK(all_conditions().with_left_out({}, {}) == all_conditions());
+    }
+
     void test_current_search_is_not_listed() {
         const std::filesystem::path store_file = fresh_directory("current-not-listed") / "user-data.sqlite3";
         user_data::current_search current_rows = user_data::current_search::open(store_file);
@@ -990,6 +1015,7 @@ namespace {
         CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
         CHECK(searches.list().size() == 1 && searches.list().at(0).get_name() == "Kept");
         CHECK(searches.load(3)->get_conditions().wanted_thresholds() == std::vector<std::string>({"Guts"}));
+        CHECK(!searches.load(3)->get_conditions().is_only_reachable());
         CHECK(!current_rows.load_current().has_value());
     }
 
@@ -4283,6 +4309,8 @@ int main(const int argc, char** argv) {
     RUN(test_version_1_name_follows_positions_after_analyze);
     RUN(test_current_search_round_trip);
     RUN(test_current_search_is_not_listed);
+    RUN(only_reachable_is_saved);
+    RUN(left_out_names_join_the_exclusions);
     RUN(test_version_2_file_upgrades_to_3);
     RUN(test_tree_round_trip);
     RUN(test_version_3_file_upgrades_to_4);

@@ -26,7 +26,7 @@
 -- Version 3 added WEAPON.CLASS and QUESTS, version 4 ICONS and DECORATIONS.COLOR, version 5 ARMOR_GAME_INDEXES,
 -- ITEM.ICON, ITEM.COLOR, the item icons in ICONS, SAVE_KEYS and SAVE_CIPHER, version 6 DECORATIONS.PRICE,
 -- version 7 WEAPON.DEFENCE, AFFINITY and ATTACK_FACTOR, WEAPON_ATTRIBUTES, WEAPON_SHARPNESS, WEAPON_BOWGUNS and WEAPON_SHOTS,
--- version 8 KEY_MATERIAL and RULE of the three tables of materials.
+-- version 8 KEY_MATERIAL and RULE of the three tables of materials, version 11 what the damage against a monster needs.
 PRAGMA user_version = 11;
 
 
@@ -424,6 +424,50 @@ CREATE TABLE IF NOT EXISTS MONSTER_POISON
     GROWTH       INTEGER NOT NULL, -- Of the threshold after each poisoning.
     PRIMARY KEY (MONSTER_ID),
     CONSTRAINT XFK_MONSTER_POISON_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
+);
+
+
+-- The notes of the hunting horns by the number the game gives them.
+CREATE TABLE IF NOT EXISTS NOTE
+(
+    ID     INTEGER NOT NULL,
+    COLOUR INTEGER NOT NULL, -- 0xRRGGBB.
+    PRIMARY KEY (ID)
+);
+
+
+-- The three notes of each hunting horn, in the order the game draws them.
+CREATE TABLE IF NOT EXISTS WEAPON_NOTES
+(
+    WEAPON_ID INTEGER NOT NULL,
+    POSITION  INTEGER NOT NULL,
+    NOTE_ID   INTEGER NOT NULL,
+    PRIMARY KEY (WEAPON_ID, POSITION),
+    CONSTRAINT XAK_WEAPON_NOTES_WEAPON_NOTE UNIQUE (WEAPON_ID, NOTE_ID),
+    CONSTRAINT XFK_WEAPON_NOTES_WEAPON__WEAPON FOREIGN KEY (WEAPON_ID) REFERENCES WEAPON (ID),
+    CONSTRAINT XFK_WEAPON_NOTES_NOTE__NOTE FOREIGN KEY (NOTE_ID) REFERENCES NOTE (ID)
+);
+
+
+-- The songs, by their place in the table of the game. Several songs can have the same effect.
+CREATE TABLE IF NOT EXISTS SONG
+(
+    ID     INTEGER NOT NULL,
+    EFFECT INTEGER NOT NULL, -- 0 Movement Speed Up, 1 and 2 Attack Up, 30 Element Attack Up are the ones the damage uses.
+    NAME   TEXT    NOT NULL COLLATE NOCASE,
+    PRIMARY KEY (ID)
+);
+
+
+-- The notes of a song as they are played.
+CREATE TABLE IF NOT EXISTS SONG_NOTES
+(
+    SONG_ID  INTEGER NOT NULL,
+    POSITION INTEGER NOT NULL,
+    NOTE_ID  INTEGER NOT NULL,
+    PRIMARY KEY (SONG_ID, POSITION),
+    CONSTRAINT XFK_SONG_NOTES_SONG__SONG FOREIGN KEY (SONG_ID) REFERENCES SONG (ID),
+    CONSTRAINT XFK_SONG_NOTES_NOTE__NOTE FOREIGN KEY (NOTE_ID) REFERENCES NOTE (ID)
 );
 
 

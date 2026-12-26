@@ -25,6 +25,7 @@
 #include "save_keys.h"
 
 #include "monster.h"
+#include "song.h"
 
 namespace game {
     // the five armor piece types, with the same ids as mhfu.ARMOR_PIECE_TYPES
@@ -124,6 +125,7 @@ namespace game {
         std::optional<bowgun_stats> bowgun{};
         std::vector<int> shots{}; // of a bow by charge level, 0 to 4 Rapid 1 to 5, then Scatter and Pierce
         int charge_levels = 0; // of a bow, a shot past them needs Capacity Up
+        std::vector<int> notes{}; // of a hunting horn, three
     };
 
     // when the smithy shows a recipe
@@ -241,6 +243,8 @@ namespace game {
         std::vector<felyne_weapon> felyne_weapons;
         std::vector<quest> quests;
         std::vector<monster> monsters;
+        std::vector<int> note_colours; // of the notes 1 to 7, 0xRRGGBB
+        std::vector<song> songs;
         std::vector<icon> icons; // the 36 of read_icons, the 3 of read_status_icons, then item_<n> for every icon an item has
         std::vector<item_look> item_looks; // index as item_names
         save_cipher save;

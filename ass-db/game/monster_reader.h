@@ -9,14 +9,14 @@
 #include <vector>
 
 #include "monster.h"
-#include "overlay.h"
+#include "loaded_module.h"
 
 namespace game {
     // by kind, the subspecies under their own names; texts is the section of the text archive that lists them twice
     [[nodiscard]] std::vector<std::string> monster_names(const std::vector<std::string>& texts);
 
     // the names are unique, one that the game gives to several gets a number
-    [[nodiscard]] std::vector<monster> read_monsters(const overlay& task, const std::vector<std::string>& names);
+    [[nodiscard]] std::vector<monster> read_monsters(const loaded_module& task, const std::vector<std::string>& names);
 }
 
 #endif //MHFU_ASS_DB_MONSTER_READER_H

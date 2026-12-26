@@ -19,11 +19,15 @@ iso::text_archive::text_archive(std::string bytes) : data(std::move(bytes)) {
 }
 
 iso::text_archive iso::text_archive::from_iso(const iso_image& image) {
-    return text_archive(data_bin::subfile(image, text_subfile));
+    return from_iso(image, text_subfile);
+}
+
+iso::text_archive iso::text_archive::from_iso(const iso_image& image, const size_t subfile) {
+    return text_archive(data_bin::subfile(image, subfile));
 }
 
 std::vector<std::string> iso::text_archive::strings(const size_t section) const {
-    if (section + 1 >= sections.size()) {
+    if (section >= sections.size()) {
         throw std::out_of_range(std::format("The text archive has no section {}", section));
     }
     const size_t start = sections.at(section);

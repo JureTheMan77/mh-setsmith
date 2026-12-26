@@ -599,6 +599,34 @@ namespace {
         keep(state, std::move(poison));
     }
 
+    void build_songs(context& state) {
+        model::table colours = new_table("NOTE", {"ID", "COLOUR"});
+        for (size_t index = 0; index < state.game.note_colours.size(); index++) {
+            colours.rows.push_back({value::number(static_cast<long long>(index) + 1), value::number(state.game.note_colours.at(index))});
+        }
+        model::table horns = new_table("WEAPON_NOTES", {"WEAPON_ID", "POSITION", "NOTE_ID"});
+        for (const game::weapon& weapon : state.game.weapons) {
+            for (size_t position = 0; position < weapon.notes.size(); position++) {
+                horns.rows.push_back({value::number(state.weapon_ids.at({weapon.ranged, weapon.index})), value::number(static_cast<long long>(position)), value::number(weapon.notes.at(position))});
+            }
+        }
+        model::table songs = new_table("SONG", {"ID", "EFFECT", "NAME"});
+        model::table song_notes = new_table("SONG_NOTES", {"SONG_ID", "POSITION", "NOTE_ID"});
+        for (size_t index = 0; index < state.game.songs.size(); index++) {
+            const game::song& song = state.game.songs.at(index);
+            const value id = value::number(static_cast<long long>(index));
+            songs.rows.push_back({id, value::number(song.effect), value::text(trimmed(song.name))});
+            for (size_t position = 0; position < song.notes.size(); position++) {
+                song_notes.rows.push_back({id, value::number(static_cast<long long>(position)), value::number(song.notes.at(position))});
+            }
+        }
+        note(state, std::format("songs {}", songs.rows.size()));
+        keep(state, std::move(colours));
+        keep(state, std::move(horns));
+        keep(state, std::move(songs));
+        keep(state, std::move(song_notes));
+    }
+
     void build_icons(context& state) {
         model::table icons = new_table("ICONS", {"NAME", "SIZE", "WIDTH", "HEIGHT", "PIXELS"});
         for (const game::icon& icon : state.game.icons) {
@@ -690,7 +718,7 @@ const model::table& model::database::find(const std::string& name) const {
 const std::vector<std::string>& model::table_names() {
     static const std::vector<std::string> names = {
         "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "DECORATIONS", "DECORATION_SKILLS", "ITEM",
-        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_POISON", "ICONS",
+        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_POISON", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ICONS",
         "SAVE_KEYS", "SAVE_CIPHER",
     };
     return names;
@@ -713,6 +741,7 @@ model::database model::build(const game::data& from_game) {
     build_felyne(state);
     build_quests(state);
     build_monsters(state);
+    build_songs(state);
     build_icons(state);
     build_save(state);
 

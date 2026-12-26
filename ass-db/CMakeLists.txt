@@ -16,9 +16,10 @@ add_library(mhfu_ass_db_model STATIC
         iso/text_archive.cpp
         game/armor_upgrade.cpp
         game/felyne_shop.cpp
+        game/loaded_module.cpp
         game/monster_reader.cpp
-        game/overlay.cpp
         game/quest_file.cpp
+        game/song_reader.cpp
         game/icon_sheet.cpp
         game/save_keys.cpp
         game/weapon_draw.cpp

@@ -1,7 +1,7 @@
 //
-// The text archive of the game: subfile 14 of DATA.BIN (see data_bin.h).
+// A text archive of the game, a subfile of DATA.BIN (see data_bin.h). Subfile 14 holds the names the game prints.
 //
-// It holds the names the game prints. It starts with an array of section offsets, and every section
+// It starts with an array of section offsets, and every section
 // starts with an array of pointers whose first element is at the same time the length of that array.
 //
 
@@ -17,12 +17,12 @@
 namespace iso {
     class text_archive {
     public:
+        // subfile 14, the one with the names
         static text_archive from_iso(const iso_image& image);
+        static text_archive from_iso(const iso_image& image, size_t subfile);
 
         // every string of one section, in archive order
         std::vector<std::string> strings(size_t section) const;
-
-        size_t section_count() const { return sections.empty() ? 0 : sections.size() - 1; }
 
     private:
         explicit text_archive(std::string bytes);

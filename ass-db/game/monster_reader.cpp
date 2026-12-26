@@ -35,7 +35,7 @@ namespace {
         return std::ranges::all_of(elements, [](const int one) { return one == 100; }) || elements == std::array{0, 0, 100, 0, 0};
     }
 
-    std::vector<game::monster_part> parts_of(const game::overlay& task, const std::uint32_t kind) {
+    std::vector<game::monster_part> parts_of(const game::loaded_module& task, const std::uint32_t kind) {
         // the first of the states a monster can be in
         const std::uint32_t table = task.u32(task.u32(parts_table + kind * kind_record));
         std::vector<game::monster_part> out;
@@ -59,7 +59,7 @@ namespace {
         return out;
     }
 
-    game::monster_poison poison_of(const game::overlay& task, const std::uint32_t kind) {
+    game::monster_poison poison_of(const game::loaded_module& task, const std::uint32_t kind) {
         const auto field = [&](const std::uint32_t number) { return task.s16(poison_table + kind * kind_record + 2 * number); };
         const game::monster_poison out = {field(0), field(1), field(2), field(3), field(4), field(5), field(6)};
         if ((out.threshold < 1 && out.threshold != -1) || out.drain_frames < 1 || out.drain < 0 || out.tick_damage < 0 || out.length < 0 || out.tick_frames < 1 || out.growth < 0) {
@@ -90,7 +90,7 @@ std::vector<std::string> game::monster_names(const std::vector<std::string>& tex
     return out;
 }
 
-std::vector<game::monster> game::read_monsters(const overlay& task, const std::vector<std::string>& names) {
+std::vector<game::monster> game::read_monsters(const loaded_module& task, const std::vector<std::string>& names) {
     std::vector<monster> out;
     for (const int kind : large) {
         monster one = {kind, names.at(static_cast<std::size_t>(kind)), parts_of(task, static_cast<std::uint32_t>(kind)), poison_of(task, static_cast<std::uint32_t>(kind))};

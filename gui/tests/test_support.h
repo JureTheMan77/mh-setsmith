@@ -73,6 +73,7 @@
 #include <QWheelEvent>
 #include "app_files.h"
 #include "damage_tip.h"
+#include "damage_words.h"
 #include "key_tip.h"
 #include "plain_tip.h"
 #include "window_tips.h"

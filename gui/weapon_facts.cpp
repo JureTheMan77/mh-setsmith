@@ -10,10 +10,12 @@
 #include <QLabel>
 
 #include "card_parts.h"
+#include "damage_words.h"
 #include "flow_layout.h"
 #include "icons.h"
 #include "search_session/weapon_words.h"
 #include "sharpness_bar.h"
+#include "shown_gear.h"
 
 using namespace Qt::Literals::StringLiterals;
 using namespace card_parts;
@@ -90,6 +92,13 @@ namespace {
         if (stage) {
             attack.muted_value("weapon_mod", u"(Mod %1)"_s.arg(*stage + 1));
         }
+        const part damage(row);
+        damage.name("Damage");
+        set_tone(damage.value("weapon_damage", QString::number(now.get_damage())), now.get_damage(), plain.get_damage());
+        if (const int more = now.get_damage() - plain.get_damage(); more != 0) {
+            damage.muted_value("weapon_damage_change", u"(%1)"_s.arg(signed_number(more)));
+        }
+        show_damage(damage.widget(), damage_of(now));
         for (const auto& [value, before] : std::views::zip(now.get_attributes(), plain.get_attributes())) {
             const part one(row);
             one.name(user_data::is_status(value.get_kind()) ? "Status" : "Element");
@@ -108,6 +117,7 @@ namespace {
         if (const int more = percent - plain.get_affinity(); more != 0) {
             affinity.muted_value("weapon_affinity_change", u"(%1%)"_s.arg(signed_number(more)));
         }
+        affinity.widget()->setToolTip(affinity_tip(weapon));
         return row;
     }
 

@@ -144,6 +144,8 @@ add_library(setsmith_window STATIC
         floating_ground.cpp
         floating_ground.h
         damage_tip.cpp
+        damage_words.cpp
+        damage_words.h
         damage_tip.h
         plain_tip.cpp
         plain_tip.h

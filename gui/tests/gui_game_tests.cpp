@@ -420,6 +420,49 @@ private Q_SLOTS:
         QCOMPARE(drawn(*bar), drawn(same));
     }
 
+    void card_shows_the_damage() {
+        const std::vector<std::tuple<const char*, std::set<int>, QString>> cases = {{"Teostra del Sol", {29}, "good"}, {"Knockout Dragonsword", {30, 80}, "bad"},
+                                                                                    {"Dragonhead Harp III", {170}, "good"}, {"Raven Heirloom", {55}, "good"},
+                                                                                    {"Rajang Barrage", {47}, ""}};
+        for (const auto& [name, thresholds, colour] : cases) {
+            QWidget holder;
+            weapon_facts facts(reference()->icons, new QGridLayout(&holder), 1, &holder);
+            const user_data::weapon_in_set weapon = in_set(name, thresholds);
+            facts.show(weapon);
+            const int now = weapon.get_with_skills().get_damage();
+            const int more = now - weapon.get_plain().get_damage();
+            QCOMPARE(fact(holder, "weapon_damage"), QString::number(now));
+            QCOMPARE(tone(holder, "weapon_damage"), colour);
+            QCOMPARE(fact(holder, "weapon_damage_change"), more != 0 ? std::optional(u"(%1)"_s.arg(card_parts::signed_number(more))) : std::nullopt);
+            // the name and the change tell the same as the number
+            QWidget* part = holder.findChild<QLabel*>("weapon_damage")->parentWidget();
+            const std::optional<shown_damage> shown = damage_shown_by(part);
+            QVERIFY(shown.has_value() && shown->get_parts() == weapon.get_with_skills().get_damage_parts());
+            const auto kind = reference()->game->get_weapons().find(name)->get_class();
+            QCOMPARE(shown->get_about(), damage_about(kind));
+        }
+        // after the attack, before the element
+        QWidget holder;
+        weapon_facts facts(reference()->icons, new QGridLayout(&holder), 1, &holder);
+        facts.show(in_set("Teostra del Sol", {}));
+        holder.resize(900, 100);
+        holder.show();
+        const auto left = [&holder](const char* name) { return holder.findChild<QLabel*>(name)->mapTo(&holder, QPoint()).x(); };
+        QVERIFY(left("weapon_attack") < left("weapon_damage") && left("weapon_damage") < left("weapon_attribute"));
+    }
+
+    void card_tells_of_the_affinity_of_sharpness() {
+        QWidget holder;
+        weapon_facts facts(reference()->icons, new QGridLayout(&holder), 1, &holder);
+        const auto tip = [&holder] { return holder.findChild<QLabel*>("weapon_affinity")->parentWidget()->toolTip(); };
+        facts.show(in_set("Akantor Broadswrd S", {29}));
+        QCOMPARE(tip(), QString("+5% from Sharpness +1"));
+        facts.show(in_set("Akantor Broadswrd S", {32}));
+        QCOMPARE(tip(), QString());
+        facts.show(in_set("Ukanlos Slicer", {29}));
+        QCOMPARE(tip(), QString());
+    }
+
     // green for more than without the skills, red for less, the difference itself keeps the muted colour
     void card_colours_a_raised_and_a_lowered_value() {
         for (const auto& [thresholds, attack, change, colour] : {std::tuple<std::set<int>, QString, QString, QString>({29, 77}, "1128", "(+72)", "good"),
@@ -851,6 +894,52 @@ private Q_SLOTS:
         QCOMPARE(tip_of(*gunner), QString("100 shots at the best charge from the critical distance, no resistances"));
         show_weapon_class(*gunner, "Light Bowgun");
         QCOMPARE(tip_of(*gunner), QString("100 shots of Normal S Lv2 from the critical distance, no resistances"));
+    }
+
+    void element_has_no_tooltip() {
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol");
+        QVERIFY(!cell(*dialog, "Teostra del Sol", "Element").isEmpty());
+        QCOMPARE(cell(*dialog, "Teostra del Sol", "Element", Qt::ToolTipRole), QString());
+        QVERIFY(!cell(*dialog, "Teostra del Sol", "Element", Qt::AccessibleTextRole).isEmpty());
+    }
+
+    // every blade, with the skill and without it
+    void affinity_tells_of_the_sharpness() {
+        const user_data::loaded_game& game = *reference()->game;
+        const std::unique_ptr<weapon_dialog> plain = made_dialog(true, {"Reckless Abandon+1"}, "");
+        const std::unique_ptr<weapon_dialog> sharp = made_dialog(true, {"Sharpness +1", "Reckless Abandon+1"}, "");
+        std::set<QString> said;
+        const auto* classes = child<QComboBox>(*sharp, "weapon_class");
+        for (int kind = 0; kind < classes->count(); kind++) {
+            for (const weapon_dialog* dialog : {plain.get(), sharp.get()}) {
+                child<QComboBox>(*dialog, "weapon_class")->setCurrentIndex(kind);
+                const QAbstractItemModel* model = rows_of(*dialog);
+                for (int row = 0; row < model->rowCount(); row++) {
+                    const QModelIndex index = model->index(row, section_of(*dialog, "Affinity"));
+                    const int more = user_data::weapon_with_skills(game.weapon_stats_of(index.data(weapon_table_model::ID_ROLE).toInt()), {29, 32}, {}).affinity_from_sharpness();
+                    const QString expected = dialog == plain.get() || more == 0 ? QString() : QString("+%1% from Sharpness +1").arg(more);
+                    QCOMPARE(index.data(Qt::ToolTipRole).toString(), expected);
+                    said.insert(expected);
+                }
+            }
+        }
+        QVERIFY(said.contains(QString()) && said.contains("+5% from Sharpness +1"));
+    }
+
+    void damage_cell_explains_itself() {
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {"Sharpness +1"}, "Teostra del Sol");
+        (new window_tips(dialog.get()))->set_game(reference()->game, reference()->icons);
+        auto* list = child<QTreeView>(*dialog, "weapon_list");
+        const QModelIndex row = weapon_row(*dialog, "Teostra del Sol", Qt::DisplayRole);
+        const QStringList lines = tip_over(*list, row.siblingAtColumn(section_of(*dialog, "Damage")));
+        QCOMPARE(lines.mid(0, 2), QStringList({"Damage 29900", "100 hits with an average attack, no resistances"}));
+        QVERIFY(lines.size() > 3);
+        dialog->hide();
+        const std::unique_ptr<weapon_dialog> gunner = made_dialog(false, {}, "Dragonhead Harp III");
+        (new window_tips(gunner.get()))->set_game(reference()->game, reference()->icons);
+        const QModelIndex bow = weapon_row(*gunner, "Dragonhead Harp III", Qt::DisplayRole);
+        QCOMPARE(tip_over(*child<QTreeView>(*gunner, "weapon_list"), bow.siblingAtColumn(section_of(*gunner, "Damage"))).value(1),
+                 QString("100 shots at the best charge from the critical distance, no resistances"));
     }
 
     void weapon_dialog_filters() {

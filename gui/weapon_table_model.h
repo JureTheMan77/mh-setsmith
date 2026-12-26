@@ -102,6 +102,8 @@ private:
     std::set<int> thresholds;
     user_data::owned_list owned;
     user_data::cost_choices choices;
+    // of the rows shown
+    data_structures::weapon_class shown_class{};
     std::vector<column> columns;
     // only of the shown class
     std::vector<entry> entries;

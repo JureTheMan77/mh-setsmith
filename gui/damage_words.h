@@ -1,0 +1,23 @@
+//
+// What the tooltips say of the damage and the affinity, the same in Choose Weapon and on a card
+//
+
+#ifndef SETSMITH_DAMAGE_WORDS_H
+#define SETSMITH_DAMAGE_WORDS_H
+
+#include <QString>
+
+#include "data_structures/weapon_class.h"
+#include "search_session/weapon_in_set.h"
+#include "shown_gear.h"
+
+// what the number counts
+[[nodiscard]] QString damage_about(data_structures::weapon_class kind);
+
+// the damage of these values for its tooltip
+[[nodiscard]] shown_damage damage_of(const user_data::weapon_values& values);
+
+// empty when Sharpness +1 adds nothing to the affinity
+[[nodiscard]] QString affinity_tip(const user_data::weapon_in_set& weapon);
+
+#endif //SETSMITH_DAMAGE_WORDS_H

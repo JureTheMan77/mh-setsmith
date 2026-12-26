@@ -9,6 +9,7 @@
 #include <QStringList>
 
 #include "card_parts.h"
+#include "damage_words.h"
 #include "icons.h"
 #include "rarity_colors.h"
 #include "shown_gear.h"
@@ -62,6 +63,7 @@ weapon_table_model::weapon_table_model(std::shared_ptr<const user_data::loaded_g
 
 void weapon_table_model::show_class(const data_structures::weapon_class kind) {
     beginResetModel();
+    shown_class = kind;
     if (data_structures::is_bowgun(kind)) {
         columns = {column::name, column::slots, column::attack, column::damage, column::affinity, column::defence, column::reload, column::recoil};
     } else {
@@ -230,7 +232,9 @@ QVariant weapon_table_model::data(const QModelIndex& index, const int role) cons
         }
         return data(index, Qt::DisplayRole);
     case Qt::ToolTipRole:
-        return kind == column::attribute ? data(index, Qt::AccessibleTextRole) : QVariant();
+        return kind == column::affinity ? QVariant(affinity_tip(one.get_values())) : QVariant();
+    case DAMAGE_ROLE:
+        return kind == column::damage ? QVariant::fromValue(damage_of(one.get_values().get_with_skills())) : QVariant();
     default:
         return {};
     }
@@ -244,9 +248,7 @@ QVariant weapon_table_model::headerData(const int section, const Qt::Orientation
         return QVariant::fromValue(Qt::Alignment(is_number(column_at(section)) ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter));
     }
     if (role == Qt::ToolTipRole && column_at(section) == column::damage) {
-        return section_of(column::reload)  ? u"100 shots of Normal S Lv2 from the critical distance, no resistances"_s
-               : section_of(column::shots) ? u"100 shots at the best charge from the critical distance, no resistances"_s
-                                           : u"100 hits with an average attack, no resistances"_s;
+        return damage_about(shown_class);
     }
     if (role != Qt::DisplayRole) {
         return {};

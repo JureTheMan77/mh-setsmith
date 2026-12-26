@@ -69,7 +69,9 @@ namespace {
                                .bounces = false, .held = true};
         };
         std::vector<move_source> out = {
-            idle(own, {"side", "up", "charge"}),
+            idle(own, {"side", "up", "charge", "sheathe"}),
+            // Art of Unsheathing works on the slash after a draw
+            {.weapon_class = own, .name = "sheathe", .label = "Sheathe", .pieces = {{.call = 0x09A97460, .blend = {0x09BB2998, place_kind::byte}}}, .next = from({}, {"draw"}), .bounces = false, .held = true},
             {.weapon_class = own, .name = "side", .label = "Side Slash", .pieces = {{.call = 0x09B9BF20}}, .hits = {{.record = 0x09B9BF44}}, .next = after_side},
             {.weapon_class = own, .name = "side_after_charge", .label = "Side Slash", .pieces = {{.call = 0x09B9BFD4, .blend = 0x09B9BF98}, {.call = 0x09B9C0BC, .blend = 0x09B9C074}},
              .hits = {{.record = 0x09B9C0E0, .piece = 1}}, .next = after_side},
@@ -81,6 +83,7 @@ namespace {
             charge("charge", {{.call = 0x09B9D360}}, 0x09B9D5BC, 0x09B9D5D8, ""),
             charge("charge_after_side", {{.call = 0x09B9D3CC}}, 0x09B9D3D0, 0x09B9D5A8, "_after_side"),
             charge("charge_after_up", {{.call = 0x09B9D3A4}, {.call = 0x09B9D560, .blend = 0x09B9D224}}, 0x09B9D5BC, 0x09B9D5D8, ""),
+            charge("draw", {{.call = 0x09B9D388}, {.call = 0x09B9D480}}, 0x09B9D5BC, 0x09B9D5D8, "_drawn"),
             {.weapon_class = own, .name = "slash_after_bounce", .label = "Overhead Slash",
              .pieces = {{.call = 0x09B9C8A8}, {.call = 0x09B9CB18, .blend = {0x09C06D18, place_kind::byte}, .start = {0x09C06D19, place_kind::byte}}}, .hits = {{.record = 0x09B9CB3C, .piece = 1}}, .next = after_slash},
             bounce(own, 0x09B9D03C, 0x09B9D058, "slash_after_bounce"),
@@ -96,6 +99,7 @@ namespace {
                                            {"3", "Charged Slash III", 0x09B9E46C, 0x09B9E454}};
         for (const level& one : levels) {
             out.push_back({.weapon_class = own, .name = "slash_" + one.number, .label = one.label, .pieces = {{.call = 0x09B9D858}}, .hits = {{.record = one.record, .factor = one.factor}}, .next = after_slash});
+            out.push_back({.weapon_class = own, .name = "slash_" + one.number + "_drawn", .label = one.label, .pieces = {{.call = 0x09B9D858}}, .hits = {{.record = one.record, .factor = one.factor}}, .next = after_slash});
             out.push_back({.weapon_class = own, .name = "slash_" + one.number + "_after_side", .label = one.label, .pieces = {{.call = 0x09B9D884}, {.call = 0x09B9D9A0}},
                            .hits = {{.record = one.record, .piece = 1, .factor = one.factor}}, .next = after_slash});
         }

@@ -151,7 +151,7 @@ namespace {
         // the window of the code with the blend of the move before it
         const std::vector<edge> edges = {
             {0, "side", "up_after_side", "76 0"}, {0, "side_after_charge", "dodge", "84 0"}, {0, "charge", "slash_3", "38 80"}, {0, "charge_after_side", "slash_3_after_side", "4 80"},
-            {0, "charge_after_up", "slash_2", "48 60"}, {0, "slash_3", "side_after_charge", "50 0"}, {2, "charge", "release_2", "40 60"}, {2, "third_swing", "golf_swing", "62 0"},
+            {0, "charge_after_up", "slash_2", "48 60"}, {0, "idle", "sheathe", "0 0"}, {0, "sheathe", "draw", "60 0"}, {0, "draw", "slash_3_drawn", "42 80"}, {0, "slash_3", "side_after_charge", "50 0"}, {2, "charge", "release_2", "40 60"}, {2, "third_swing", "golf_swing", "62 0"},
             {2, "dodge", "charge", "42 0"}, {3, "thrust", "second_thrust", "40 0"}, {3, "hop", "thrust", "32 0"}, {4, "dodge", "rising_after_dodge", "46 0"}, {6, "spin", "dodge", "66 0"},
             {7, "bounce", "slash_after_bounce", "22 0"}, {8, "bounce", "right_after_bounce", "32 0"}, {9, "thrust", "shot", "40 0"}, {9, "hop", "quick_reload", "32 0"}, {9, "guard", "wyvern_fire", "19 0"},
             {0, "side", "idle", "196 0"}, {0, "idle", "side", "0 0"}, {5, "shot_weak", "idle", "50 0"}, {5, "shot_medium", "idle", "110 0"}, {1, "shot_strong", "idle", "142 0"},
@@ -169,7 +169,7 @@ namespace {
             std::vector<std::string> expected; // AT, POWER, FREEZE, SPIRIT, FACTOR
         };
         const std::vector<hits> all = {
-            {0, "side_after_charge", {"64 36 5 0 100"}}, {0, "slash_3", {"38 110 5 0 130"}}, {2, "release_2", {"22 20 3 0 100", "76 76 3 0 100"}}, {6, "spin", {"20 15 2 0 100", "28 10 2 0 100", "38 6 2 0 100", "68 15 2 0 100", "72 10 1 0 100", "82 6 1 0 100"}},
+            {0, "side_after_charge", {"64 36 5 0 100"}}, {0, "slash_3", {"38 110 5 0 130"}}, {0, "slash_3_drawn", {"38 110 5 0 130"}}, {2, "release_2", {"22 20 3 0 100", "76 76 3 0 100"}}, {6, "spin", {"20 15 2 0 100", "28 10 2 0 100", "38 6 2 0 100", "68 15 2 0 100", "72 10 1 0 100", "82 6 1 0 100"}},
             {7, "slash", {"50 33 1 28 100"}}, {8, "pound", {"26 15 3 0 100", "86 48 3 0 100"}}};
         for (const hits& one : all) {
             check(rows(database, std::format("select h.AT, h.POWER, h.FREEZE, h.SPIRIT, h.FACTOR from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where m.CLASS = {} and m.NAME = '{}' order by h.POSITION", one.weapon_class, one.name), 5) == one.expected,

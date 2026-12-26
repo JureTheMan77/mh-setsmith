@@ -21,11 +21,12 @@ namespace user_data {
         weapon_values with_skills;
         int sharpness_difference;
         int colour;
+        int sharpness_affinity;
         ////
 
     public:
-        weapon_in_set(weapon_values plain, weapon_values with_skills, const int sharpness_difference, const int colour)
-            : plain(std::move(plain)), with_skills(std::move(with_skills)), sharpness_difference(sharpness_difference), colour(colour) {
+        weapon_in_set(weapon_values plain, weapon_values with_skills, const int sharpness_difference, const int colour, const int sharpness_affinity)
+            : plain(std::move(plain)), with_skills(std::move(with_skills)), sharpness_difference(sharpness_difference), colour(colour), sharpness_affinity(sharpness_affinity) {
         }
 
         // with the attachments, without the skills
@@ -40,6 +41,11 @@ namespace user_data {
         // how much longer the skills make the bar, in the units of the lengths
         [[nodiscard]] int sharpness_change() const {
             return sharpness_difference;
+        }
+
+        // what the colour reached with Sharpness +1 adds to the affinity over the one without it, 0 without the skill
+        [[nodiscard]] int affinity_from_sharpness() const {
+            return sharpness_affinity;
         }
 
         // with skills, 0 red to 6 purple, -1 without sharpness

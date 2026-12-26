@@ -5,7 +5,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <functional>
+#include <ranges>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace user_data {
@@ -73,26 +76,72 @@ namespace user_data {
             return power_at(100) * (1 - chance) + power_at(critical_percent(affinity)) * chance;
         }
 
-        double shot_damage(const int attack, const int affinity, const int element, const bow_shot& shot, const std::size_t charge) {
+        // what the damage is after each step of the calculation
+        class running_parts {
+        private:
+            std::vector<damage_part> parts;
+            int so_far = 0;
+
+        public:
+            // the sums are rounded, so the parts add up to the whole
+            void reach(const damage_source source, const double sum, std::vector<int> facts = {}) {
+                const int now = static_cast<int>(std::lround(sum));
+                if (now != so_far) {
+                    parts.emplace_back(source, now - so_far, std::move(facts));
+                }
+                so_far = now;
+            }
+
+            [[nodiscard]] int get_total() const {
+                return so_far;
+            }
+
+            [[nodiscard]] std::vector<damage_part> take() && {
+                return std::move(parts);
+            }
+        };
+
+        running_parts shot_parts(const int attack, const int affinity, const int element, const bow_shot& shot, const std::size_t charge) {
             const std::size_t kind = static_cast<std::size_t>(shot.get_kind());
             const int hits = shot.get_kind() < first_pierce ? 1 : pierce_hits.at(kind - first_pierce);
             const int element_damage = element > 0 ? std::max(1, element * element_by_charge.at(charge) / 1000) : 0;
-            double sum = 0;
+            double near = 0;
+            double plain = 0;
+            double with_critical = 0;
+            double whole = 0;
             for (const int power : arrows.at(kind)) {
-                sum += hits * (element_damage + expected(affinity, [&](const int percent) {
-                    return from_critical_distance(static_cast<long long>(power) * attack * attack_by_charge.at(charge) * (100 + shot.get_bonus()) * percent / 10'000'000);
-                }));
+                const auto power_at = [&](const int percent) {
+                    return static_cast<long long>(power) * attack * attack_by_charge.at(charge) * (100 + shot.get_bonus()) * percent / 10'000'000;
+                };
+                const double one = expected(affinity, [&](const int percent) { return from_critical_distance(power_at(percent)); });
+                near += hits * static_cast<double>(std::max(1LL, power_at(100)));
+                plain += hits * from_critical_distance(power_at(100));
+                with_critical += hits * one;
+                whole += hits * (element_damage + one);
             }
-            return sum;
+            running_parts out;
+            out.reach(damage_source::arrows, near * attacks, {static_cast<int>(charge) + 1, attack});
+            out.reach(damage_source::critical_distance, plain * attacks);
+            out.reach(damage_source::critical_hits, with_critical * attacks, {affinity});
+            out.reach(damage_source::element, whole * attacks, {element});
+            return out;
         }
     }
 
-    int blade_damage(const weapon_class kind, const int attack, const int affinity, const double element, const weapon_sharpness& sharpness, const int level, const bool sharp_sword) {
+    int total_of(const std::vector<damage_part>& parts) {
+        return std::ranges::fold_left(parts | std::views::transform(&damage_part::get_amount), 0, std::plus{});
+    }
+
+    std::vector<damage_part> blade_damage(const weapon_class kind, const int attack, const int affinity, const double element, const weapon_sharpness& sharpness, const int level,
+                                          const bool sharp_sword) {
         const double power = average_attack(kind) / 100 * attack;
         const double element_power = element * element_share(kind);
         // Sharp Sword spares every other hit
         const double loss = sharp_sword ? 0.5 : 1.0;
-        double sum = 0;
+        std::vector<int> hits_by_colour(attack_by_colour.size());
+        double with_colour = 0;
+        double with_critical = 0;
+        double whole = 0;
         for (int hit = 0; hit < attacks; hit++) {
             const double left = weapon_sharpness::length_at(level) - hit * loss;
             const auto found = std::ranges::find_if(sharpness.get_bounds(), [&](const int bound) { return bound >= left; });
@@ -100,23 +149,37 @@ namespace user_data {
             // red has no critical hits, blue and better add to an affinity above 0
             const int added = affinity <= 0 || colour < blue ? 0 : colour == blue ? 5 : 10;
             const double critical = colour == 0 ? 1.0 : 1 + std::clamp(affinity + added, -100, 100) / 400.0;
-            sum += power * attack_by_colour.at(colour) * critical + element_power * element_by_colour.at(colour);
+            hits_by_colour.at(colour)++;
+            with_colour += power * attack_by_colour.at(colour);
+            with_critical += power * attack_by_colour.at(colour) * critical;
+            whole += power * attack_by_colour.at(colour) * critical + element_power * element_by_colour.at(colour);
         }
-        return static_cast<int>(std::lround(sum));
+        running_parts out;
+        out.reach(damage_source::attack, power * attacks, {static_cast<int>(std::lround(average_attack(kind) * 10)), attack});
+        out.reach(damage_source::sharpness, with_colour, std::move(hits_by_colour));
+        out.reach(damage_source::critical_hits, with_critical, {affinity});
+        out.reach(damage_source::element, whole, {static_cast<int>(std::lround(element))});
+        return std::move(out).take();
     }
 
-    int bow_damage(const int attack, const int affinity, const int element, const std::vector<bow_shot>& shots) {
-        double best = 0;
+    std::vector<damage_part> bow_damage(const int attack, const int affinity, const int element, const std::vector<bow_shot>& shots) {
+        running_parts best;
         for (std::size_t charge = 0; charge < shots.size(); charge++) {
-            best = std::max(best, shot_damage(attack, affinity, element, shots.at(charge), charge));
+            if (running_parts one = shot_parts(attack, affinity, element, shots.at(charge), charge); one.get_total() > best.get_total()) {
+                best = std::move(one);
+            }
         }
-        return static_cast<int>(std::lround(best * attacks));
+        return std::move(best).take();
     }
 
-    int bowgun_damage(const int attack, const int affinity, const int shot_bonus) {
-        const double one = expected(affinity, [&](const int percent) {
-            return from_critical_distance(static_cast<long long>(normal_2_power) * attack * (100 + shot_bonus) * percent / 1'000'000) * bowgun_factor / 100;
-        });
-        return static_cast<int>(std::lround(one * attacks));
+    std::vector<damage_part> bowgun_damage(const int attack, const int affinity, const int shot_bonus) {
+        const auto power_at = [&](const int percent) { return static_cast<long long>(normal_2_power) * attack * (100 + shot_bonus) * percent / 1'000'000; };
+        const auto near = [&](const int percent) { return from_critical_distance(power_at(percent)); };
+        running_parts out;
+        out.reach(damage_source::normal_shot, static_cast<double>(std::max(1LL, power_at(100))) * attacks, {attack});
+        out.reach(damage_source::critical_distance, static_cast<double>(near(100)) * attacks);
+        out.reach(damage_source::critical_hits, expected(affinity, near) * attacks, {affinity});
+        out.reach(damage_source::bowgun, expected(affinity, [&](const int percent) { return near(percent) * bowgun_factor / 100; }) * attacks);
+        return std::move(out).take();
     }
 } // user_data

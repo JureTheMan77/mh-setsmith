@@ -65,6 +65,15 @@ namespace user_data {
             return found != sharpness.get_bounds().end() ? static_cast<int>(found - sharpness.get_bounds().begin()) : static_cast<int>(sharpness.get_bounds().size()) - 1;
         }
 
+        // the game adds this without any skill, but only to an affinity above 0
+        int affinity_of_colour(const int colour, const int affinity) {
+            return affinity <= 0 || colour < blue ? 0 : colour == blue ? 5 : 10;
+        }
+
+        int own_affinity_of(const weapon_stats& stats, const std::set<int>& thresholds) {
+            return stats.get_affinity() + first_of(affinity_bonuses, thresholds);
+        }
+
         std::array<int, 7> lengths_at(const weapon_sharpness& sharpness, const int level) {
             std::array<int, 7> out{};
             int start = 0;
@@ -113,16 +122,13 @@ namespace user_data {
             const int raw = std::max(1, raw_attack(stats, state) + first_of(attack_bonuses, thresholds));
             const int attack = raw * stats.get_attack_factor() / 100;
 
-            const int own_affinity = stats.get_affinity() + first_of(affinity_bonuses, thresholds);
+            const int own_affinity = own_affinity_of(stats, thresholds);
             int affinity = own_affinity;
             std::optional<std::array<int, 7>> sharpness;
             if (stats.get_sharpness()) {
                 const int level = sharpness_level(*stats.get_sharpness(), thresholds);
                 sharpness = lengths_at(*stats.get_sharpness(), level);
-                // the game adds this without any skill, but only to an affinity above 0
-                if (const int colour = colour_at(*stats.get_sharpness(), level); affinity > 0 && colour >= blue) {
-                    affinity += colour == blue ? 5 : 10;
-                }
+                affinity += affinity_of_colour(colour_at(*stats.get_sharpness(), level), own_affinity);
             }
 
             std::vector<attribute_value> attributes;
@@ -146,7 +152,7 @@ namespace user_data {
                 }
             }
 
-            int damage = 0;
+            std::vector<damage_part> damage;
             if (stats.get_sharpness()) {
                 damage = blade_damage(stats.get_class(), raw, own_affinity, raw_element(attributes), *stats.get_sharpness(), sharpness_level(*stats.get_sharpness(), thresholds),
                                       thresholds.contains(sharp_sword));
@@ -157,19 +163,24 @@ namespace user_data {
             else {
                 damage = bow_damage(raw, own_affinity, static_cast<int>(raw_element(attributes)), shots);
             }
-            return {attack, affinity, stats.get_defence(), std::move(attributes), sharpness, reload, recoil, std::move(shots), damage};
+            return {attack, affinity, stats.get_defence(), std::move(attributes), sharpness, reload, recoil, std::move(shots), std::move(damage)};
         }
     }
 
     weapon_in_set weapon_with_skills(const weapon_stats& stats, const std::set<int>& thresholds, const data_structures::bowgun_state& state) {
         int change = 0;
         int colour = -1;
+        int more_affinity = 0;
         if (const std::optional<weapon_sharpness>& sharpness = stats.get_sharpness()) {
             const int level = sharpness_level(*sharpness, thresholds);
             change = weapon_sharpness::length_at(level) - weapon_sharpness::length_at(sharpness->get_level());
             colour = colour_at(*sharpness, level);
+            if (level > sharpness->get_level()) {
+                const int affinity = own_affinity_of(stats, thresholds);
+                more_affinity = affinity_of_colour(colour, affinity) - affinity_of_colour(colour_at(*sharpness, sharpness->get_level()), affinity);
+            }
         }
-        return {values_with(stats, {}, state), values_with(stats, thresholds, state), change, colour};
+        return {values_with(stats, {}, state), values_with(stats, thresholds, state), change, colour, more_affinity};
     }
 
     bool changes_weapon(const int threshold, const weapon_class kind) {

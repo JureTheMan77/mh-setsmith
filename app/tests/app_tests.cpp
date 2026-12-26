@@ -2730,15 +2730,49 @@ namespace {
         using enum data_structures::weapon_class;
         const user_data::weapon_sharpness blue(0, {0, 0, 0, 0, 450, 450, 450});
         const user_data::weapon_sharpness red(0, {450, 450, 450, 450, 450, 450, 450});
-        CHECK(user_data::blade_damage(sword_and_shield, 100, 0, 0, blue, 0, false) == 1750);
-        CHECK(user_data::blade_damage(sword_and_shield, 100, 10, 0, blue, 0, false) == 1816); // blue adds 5
-        CHECK(user_data::blade_damage(sword_and_shield, 100, -40, 0, blue, 0, false) == 1575);
-        CHECK(user_data::blade_damage(sword_and_shield, 100, 10, 0, red, 0, false) == 700); // no critical hits
+        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, 0, 0, blue, 0, false)) == 1750);
+        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, 10, 0, blue, 0, false)) == 1816); // blue adds 5
+        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, -40, 0, blue, 0, false)) == 1575);
+        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, 10, 0, red, 0, false)) == 700); // no critical hits
         const std::vector<user_data::bow_shot> harp = {{9, false}, {1, false}, {0, false}};
-        CHECK(user_data::bow_damage(200, 30, 30, harp) == 13710); // the lowest charge
-        CHECK(user_data::bowgun_damage(200, 0, 0) == 4100);
-        CHECK(user_data::bowgun_damage(200, 20, 0) == 4300);
-        CHECK(user_data::bowgun_damage(200, 0, 10) == 4400);
+        CHECK(user_data::total_of(user_data::bow_damage(200, 30, 30, harp)) == 13710); // the lowest charge
+        CHECK(user_data::total_of(user_data::bowgun_damage(200, 0, 0)) == 4100);
+        CHECK(user_data::total_of(user_data::bowgun_damage(200, 20, 0)) == 4300);
+        CHECK(user_data::total_of(user_data::bowgun_damage(200, 0, 10)) == 4400);
+    }
+
+    std::vector<int> amounts(const std::vector<user_data::damage_part>& parts) {
+        std::vector<int> out;
+        std::ranges::transform(parts, std::back_inserter(out), &user_data::damage_part::get_amount);
+        return out;
+    }
+
+    std::vector<user_data::damage_source> sources(const std::vector<user_data::damage_part>& parts) {
+        std::vector<user_data::damage_source> out;
+        std::ranges::transform(parts, std::back_inserter(out), &user_data::damage_part::get_source);
+        return out;
+    }
+
+    void damage_is_made_of_parts() {
+        using enum data_structures::weapon_class;
+        using enum user_data::damage_source;
+        const user_data::weapon_sharpness blue(0, {0, 0, 0, 0, 450, 450, 450});
+        const user_data::weapon_sharpness red(0, {450, 450, 450, 450, 450, 450, 450});
+        const std::vector<user_data::damage_part> plain = user_data::blade_damage(sword_and_shield, 100, 10, 20, blue, 0, false);
+        CHECK(sources(plain) == std::vector({attack, sharpness, critical_hits, element}));
+        CHECK(amounts(plain) == std::vector({1400, 350, 66, 2125}));
+        CHECK(plain.at(0).get_facts() == std::vector({140, 100}) && plain.at(1).get_facts() == std::vector({0, 0, 0, 0, 100, 0, 0}));
+        CHECK(plain.at(2).get_facts() == std::vector({10}) && plain.at(3).get_facts() == std::vector({20}));
+        // a bad colour and a negative affinity take away
+        CHECK(amounts(user_data::blade_damage(sword_and_shield, 100, -40, 0, blue, 0, false)) == std::vector({1400, 350, -175}));
+        CHECK(amounts(user_data::blade_damage(sword_and_shield, 100, 10, 0, red, 0, false)) == std::vector({1400, -700}));
+        // the lowest charge does the most
+        const std::vector<user_data::damage_part> harp = user_data::bow_damage(200, 30, 30, {{9, false}, {1, false}, {0, false}});
+        CHECK(sources(harp) == std::vector({arrows, critical_distance, critical_hits, element}));
+        CHECK(harp.at(0).get_facts() == std::vector({1, 200}) && harp.at(3).get_amount() == 10500);
+        const std::vector<user_data::damage_part> shot = user_data::bowgun_damage(200, 20, 0);
+        CHECK(sources(shot) == std::vector({normal_shot, critical_distance, critical_hits, bowgun}));
+        CHECK(amounts(shot) == std::vector({2400, 1200, 180, 520}));
     }
 
     // every threshold said to change a class changes some value of it, every other one none
@@ -2823,6 +2857,35 @@ namespace {
             thrown = true;
         }
         CHECK(thrown);
+    }
+
+    void damage_parts_of_every_weapon(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        std::set<int> added;
+        for (const data_structures::weapon& weapon : game.get_weapons().get_weapons()) {
+            const user_data::weapon_stats& stats = game.weapon_stats_of(weapon.get_id());
+            for (const std::set<int>& thresholds : {std::set<int>{}, {29}, {27, 29}, {30}, {55, 170}}) {
+                const user_data::weapon_values values = user_data::weapon_with_skills(stats, thresholds, {}).get_with_skills();
+                const std::vector<user_data::damage_part>& parts = values.get_damage_parts();
+                CHECK(values.get_damage() > 0 && values.get_damage() == std::ranges::fold_left(amounts(parts), 0, std::plus{}));
+                CHECK(!std::ranges::contains(amounts(parts), 0));
+                const std::vector<user_data::damage_source> all = sources(parts);
+                CHECK(std::set(all.begin(), all.end()).size() == all.size());
+                const auto colours = std::ranges::find(parts, user_data::damage_source::sharpness, &user_data::damage_part::get_source);
+                CHECK(colours == parts.end() || std::ranges::fold_left(colours->get_facts(), 0, std::plus{}) == 100);
+            }
+            const auto with = [&](const std::set<int>& thresholds) { return user_data::weapon_with_skills(stats, thresholds, {}); };
+            const int more = with({29}).affinity_from_sharpness();
+            CHECK(more == with({29}).get_with_skills().get_affinity() - with({}).get_with_skills().get_affinity());
+            CHECK(more == with({209}).affinity_from_sharpness());
+            CHECK(more == 0 || with({}).get_with_skills().get_affinity() > 0);
+            CHECK(with({}).affinity_from_sharpness() == 0 && with({32}).affinity_from_sharpness() == 0 && with({30}).affinity_from_sharpness() == 0);
+            // only the part of the sharpness, not of Critical Eye
+            const int both = with({29, 32}).affinity_from_sharpness();
+            CHECK(both == with({29, 32}).get_with_skills().get_affinity() - with({32}).get_with_skills().get_affinity());
+            added.insert(more);
+        }
+        CHECK(added.contains(0) && added.contains(5));
     }
 
     void weapon_ways_on_real_data(const std::filesystem::path& file) {
@@ -4499,6 +4562,7 @@ int game_part() {
         RUN_CHOSEN(decorations_have_game_colours, database);
         RUN_CHOSEN(weapon_properties_from_the_game, database);
         RUN_CHOSEN(weapons_with_skills_on_real_data, database);
+        RUN_CHOSEN(damage_parts_of_every_weapon, database);
         RUN_CHOSEN(weapon_ways_on_real_data, database);
         RUN_CHOSEN(bowgun_goal_is_the_target_of_the_cost, database);
         RUN_CHOSEN(extra_without_groups_has_no_branches, database);
@@ -4635,6 +4699,7 @@ int main(const int argc, char** argv) {
     RUN(weapon_values_keep_their_bounds);
     RUN(weapon_words_name_every_value);
     RUN(damage_of_a_hundred_attacks);
+    RUN(damage_is_made_of_parts);
     RUN(skills_change_only_their_weapons);
     RUN(session_starts_idle);
     RUN(import_blocks_and_defers_close);

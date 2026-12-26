@@ -175,10 +175,10 @@ private Q_SLOTS:
                 QVERIFY(holder.grab().save(QDir(pictures).filePath(QString("weapon-%1-%2.png").arg(name, dark ? "dark" : "light"))));
             }
         }
-        // Choose Weapon of a long sword, dual blades with two attributes, a bow and a bowgun, with skills for each
+        // Choose Weapon of a long sword, dual blades with two attributes, a hunting horn, a bow and a bowgun, with skills for each
         for (const bool dark : {false, true}) {
             const auto palette = picture_palette_scope(dark);
-            for (const auto& [name, weapon, blademaster] : {std::tuple<QString, std::string, bool>("sword", "Knockout Dragonsword", true), {"dual", "Melting Wail+", true},
+            for (const auto& [name, weapon, blademaster] : {std::tuple<QString, std::string, bool>("sword", "Knockout Dragonsword", true), {"dual", "Melting Wail+", true}, {"horn", "Bone Horn", true},
                                                             {"bow", "Blango Fur Bow I", false}, {"bowgun", "Rajang Barrage", false}}) {
                 const user_data::loaded_game& all = *reference()->game;
                 const std::vector<std::string> skills = blademaster ? std::vector<std::string>{"Attack Up (Medium)", "Sharpness +1", "Element Attack Up", "Reckless Abandon+1"}
@@ -509,6 +509,8 @@ private Q_SLOTS:
                 damage_tip tip(damage, nullptr);
                 save(tip, file);
             }
+            song_tip songs(*songs_of(game, game.get_weapons().find("Bone Horn")->get_id()), nullptr);
+            save(songs, "songs");
             key_tip pinned(reference()->game, reference()->icons, piece_ref("Chrome Metal Boots"), owned, QString(), QSize(1366, 768), nullptr);
             pinned.pin();
             save(pinned, "pinned");

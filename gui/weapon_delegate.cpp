@@ -8,6 +8,7 @@
 #include <QStyle>
 
 #include "card_colours.h"
+#include "note_drawing.h"
 #include "sharpness_drawing.h"
 #include "weapon_filter.h"
 #include "weapon_table_model.h"
@@ -16,6 +17,7 @@ namespace {
     constexpr int MARGIN = 6;
     constexpr int GAP = 5;
     constexpr int ICON = 20;
+    constexpr int NOTES = 3;
 
     QFont font_of(const QStyleOptionViewItem& option, const cell_piece& piece) {
         QFont font = option.font;
@@ -82,10 +84,16 @@ void weapon_delegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
         painter->restore();
         return;
     }
+    const bool selected = (option.state & QStyle::State_Selected) != 0;
+    if (column == weapon_table_model::column::notes && !table->kind_at(source.row())) {
+        draw_notes(*painter, inside, table->entry_at(source.row()).get_songs()->get_notes(),
+                   selected ? option.palette.color(QPalette::HighlightedText) : muted_colour(option.palette, surface::view));
+        painter->restore();
+        return;
+    }
     const std::vector<cell_piece> pieces = table->pieces_of(source);
     const bool right = (ground.displayAlignment & Qt::AlignRight) != 0;
     int left = right ? inside.right() + 1 - width_of(option, pieces) : inside.left();
-    const bool selected = (option.state & QStyle::State_Selected) != 0;
     for (const cell_piece& piece : pieces) {
         const int width = width_of(option, piece);
         QRect place(left, inside.top(), width, inside.height());
@@ -109,6 +117,8 @@ QSize weapon_delegate::sizeHint(const QStyleOptionViewItem& option, const QModel
     size.setHeight(std::max(size.height(), sharpness_size().height()));
     if (table->column_at(source.column()) == weapon_table_model::column::sharpness) {
         size.setWidth(sharpness_size().width() + 2 * MARGIN);
+    } else if (table->column_at(source.column()) == weapon_table_model::column::notes) {
+        size.setWidth(notes_size(NOTES).width() + 2 * MARGIN);
     } else if (table->column_at(source.column()) != weapon_table_model::column::name) {
         size.setWidth(width_of(option, table->pieces_of(source)) + 2 * MARGIN);
     }

@@ -166,6 +166,10 @@ namespace user_data {
         while (quests.step()) {
             out.quest_names.emplace(quests.column_int(0), quests.column_text(1));
         }
+        common::sqlite_statement notes = database.prepare("SELECT ID, COLOUR FROM NOTE");
+        while (notes.step()) {
+            out.note_colours.emplace(notes.column_int(0), notes.column_int(1));
+        }
         out.moves = read_move_book(database);
         out.monsters = read_monsters(database);
         return out;

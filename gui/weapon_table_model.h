@@ -25,6 +25,7 @@
 #include "search_session/loaded_game.h"
 #include "search_session/weapon_attribute.h"
 #include "search_session/weapon_in_set.h"
+#include "shown_gear.h"
 #include "user_data/cost_choices.h"
 #include "user_data/owned_list.h"
 
@@ -65,7 +66,7 @@ class weapon_table_model : public QAbstractTableModel {
     Q_OBJECT
 
 public:
-    enum class column { name, slots, attack, damage, attribute, affinity, defence, sharpness, shots, reload, recoil };
+    enum class column { name, slots, attack, damage, notes, attribute, affinity, defence, sharpness, shots, reload, recoil };
 
     // the weapon id, in every column
     static constexpr int ID_ROLE = Qt::UserRole;
@@ -76,12 +77,13 @@ public:
         user_data::weapon_in_set values;
         data_structures::bowgun_state state; // of a bowgun, nothing fitted for the rest
         bool owned;
+        std::optional<shown_songs> songs; // of a hunting horn
         // nothing until it is counted
         std::optional<user_data::weapon_damage> damage;
 
     public:
-        entry(data_structures::weapon weapon, user_data::weapon_in_set values, const data_structures::bowgun_state& state, const bool owned)
-            : weapon(std::move(weapon)), values(std::move(values)), state(state), owned(owned) {
+        entry(data_structures::weapon weapon, user_data::weapon_in_set values, const data_structures::bowgun_state& state, const bool owned, std::optional<shown_songs> songs)
+            : weapon(std::move(weapon)), values(std::move(values)), state(state), owned(owned), songs(std::move(songs)) {
         }
 
         [[nodiscard]] const data_structures::weapon& get_weapon() const {
@@ -98,6 +100,10 @@ public:
 
         [[nodiscard]] bool is_owned() const {
             return owned;
+        }
+
+        [[nodiscard]] const std::optional<shown_songs>& get_songs() const {
+            return songs;
         }
 
         [[nodiscard]] const std::optional<user_data::weapon_damage>& get_damage() const {
@@ -174,7 +180,7 @@ public:
     [[nodiscard]] std::optional<int> row_of(const weapon_pick& pick) const;
 
     [[nodiscard]] bool has_attribute(user_data::weapon_attribute kind) const;
-    // what the cell shows, empty for the sharpness, which is a picture
+    // what the cell shows, empty for the sharpness and the notes, which are pictures
     [[nodiscard]] std::vector<cell_piece> pieces_of(const QModelIndex& index) const;
     // by the value of the column alone, of two weapons
     [[nodiscard]] std::strong_ordering compare(int section, int left_row, int right_row) const;

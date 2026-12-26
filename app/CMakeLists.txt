@@ -164,6 +164,8 @@ add_library(mhfu_app STATIC
         search_session/loaded_game.h
         search_session/material_entry.h
         search_session/name_group.h
+        search_session/playable_songs.cpp
+        search_session/playable_songs.h
         search_session/key_items.cpp
         search_session/key_items.h
         search_session/obtained_items.cpp

@@ -54,6 +54,7 @@ namespace user_data {
         smithy_book smithy;
         std::map<std::pair<int, bool>, int> felyne_stages; // (piece id, female) -> lowest stage
         std::map<int, std::string> quest_names;
+        std::map<int, int> note_colours;
         move_book moves;
         std::vector<target> monsters;
         target no_monster = target::none();
@@ -160,6 +161,11 @@ namespace user_data {
         [[nodiscard]] std::optional<int> felyne_stage_of(int piece_id, bool female) const;
 
         [[nodiscard]] std::optional<std::string> quest_name(int quest_id) const;
+
+        // 0xRRGGBB of the notes of the hunting horns, by the id of NOTE
+        [[nodiscard]] const std::map<int, int>& get_note_colours() const {
+            return note_colours;
+        }
 
         // what the damage is counted with
         [[nodiscard]] const move_book& get_moves() const {

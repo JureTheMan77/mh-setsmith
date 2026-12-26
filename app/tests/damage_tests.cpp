@@ -43,6 +43,7 @@
 #include "damage/target.h"
 #include "damage/threshold_ids.h"
 #include "search_session/loaded_game.h"
+#include "search_session/playable_songs.h"
 #include "search_session/weapon_damage.h"
 #include "search_session/weapon_in_set.h"
 #include "search_session/weapon_words.h"
@@ -845,6 +846,26 @@ namespace {
         check(poisons(180, true, {}) && !poisons(181, true, {}), "9 of each arrow");
     }
 
+    void songs_of_every_horn(const user_data::loaded_game& game) {
+        const auto names = [&game](const std::vector<int>& notes) {
+            const std::vector<user_data::song> songs = user_data::playable_songs(notes, game.get_moves().get_songs());
+            check(std::ranges::is_sorted(songs, {}, &user_data::song::get_effect), "by the effect");
+            return songs | std::views::transform(&user_data::song::get_name) | std::ranges::to<std::vector<std::string>>();
+        };
+        check(names({1, 3, 5}) == std::vector<std::string>{"Movement Speed Up", "Attack Up [Lo]", "Health Inc [Lo]", "Wind Reduce", "No Stamina Loss [Lo]"}, "the songs of white, blue and red");
+        check(std::ranges::contains(names({2, 3, 5}), std::string("Attack Up [Hi]")) && !std::ranges::contains(names({2, 3, 5}), std::string("Attack Up [Lo]")), "the songs of purple, blue and red");
+        check(names({}).empty(), "no songs without notes");
+        for (const data_structures::weapon& weapon : game.get_weapons().get_weapons()) {
+            const std::vector<int>& notes = game.weapon_stats_of(weapon.get_id()).get_notes();
+            const bool horn = weapon.get_class() == data_structures::weapon_class::hunting_horn;
+            const std::vector<std::string> songs = names(notes);
+            check(horn ? notes.size() == 3 && !songs.empty() : notes.empty(), "the notes of " + weapon.get_name());
+            // so a song needs only one line of the tooltip
+            check(std::set(songs.begin(), songs.end()).size() == songs.size(), "every effect once: " + weapon.get_name());
+            check(std::ranges::all_of(notes, [&](const int note) { return game.get_note_colours().contains(note); }), "the colours of " + weapon.get_name());
+        }
+    }
+
     // what the tooltip adds up is what the window shows
     void parts_of_every_weapon(const user_data::loaded_game& game) {
         for (const std::optional<std::string>& name : {std::optional<std::string>("Rathian"), std::optional<std::string>("Diablos"), std::optional<std::string>()}) {
@@ -988,6 +1009,7 @@ int main(const int argc, char** argv) {
             poison_of_the_game(game);
             damage_in_a_set(game);
             parts_of_every_weapon(game);
+            songs_of_every_horn(game);
             skills_change_their_weapons(game);
             return finish();
         }

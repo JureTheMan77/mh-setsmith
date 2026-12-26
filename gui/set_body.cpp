@@ -28,6 +28,7 @@
 #include "search_session/weapon_in_set.h"
 #include "shown_gear.h"
 #include "slot_row.h"
+#include "song_words.h"
 #include "user_data/weapon_paths.h"
 #include "weapon_section.h"
 
@@ -361,7 +362,7 @@ void set_body::show_weapon() {
     const user_data::weapon_stats& stats = game->weapon_stats_of(chosen->get_id());
     const user_data::target& monster = game->monster_named(owned != nullptr ? owned->get_monster()->get_name() : std::nullopt);
     weapon_values->show(user_data::weapon_with_skills(stats, thresholds, state), user_data::damage_with_skills(stats, thresholds, state, monster, game->get_moves()), monster,
-                        data_structures::is_bowgun(chosen->get_class()) ? std::optional(state.get_stage()) : std::nullopt);
+                        data_structures::is_bowgun(chosen->get_class()) ? std::optional(state.get_stage()) : std::nullopt, songs_of(*game, chosen->get_id()));
 }
 
 void set_body::keep_weapon() {

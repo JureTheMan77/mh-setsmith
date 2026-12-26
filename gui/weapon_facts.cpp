@@ -13,6 +13,7 @@
 #include "damage_words.h"
 #include "flow_layout.h"
 #include "icons.h"
+#include "notes_label.h"
 #include "search_session/weapon_words.h"
 #include "sharpness_bar.h"
 #include "shown_gear.h"
@@ -78,7 +79,8 @@ namespace {
         }
     }
 
-    QWidget* attack_row(const user_data::weapon_in_set& weapon, const user_data::weapon_damage& done, const user_data::target& monster, const std::optional<int> stage, const game_icons& icons, QWidget* parent) {
+    QWidget* attack_row(const user_data::weapon_in_set& weapon, const user_data::weapon_damage& done, const user_data::target& monster, const std::optional<int> stage,
+                        const std::optional<shown_songs>& songs, const game_icons& icons, QWidget* parent) {
         const user_data::weapon_values& plain = weapon.get_plain();
         const user_data::weapon_values& now = weapon.get_with_skills();
         QWidget* row = new_row(parent, 18);
@@ -101,6 +103,14 @@ namespace {
             damage.muted_value("weapon_damage_change", u"(%1)"_s.arg(signed_number(more)));
         }
         show_damage(damage.widget(), damage_of(done.get_with_skills(), monster));
+        if (songs) {
+            const part notes(row);
+            notes.name("Notes");
+            auto* label = new notes_label(songs->get_notes(), notes.widget());
+            label->setObjectName("weapon_notes");
+            notes.add(label);
+            show_songs(notes.widget(), *songs);
+        }
         for (const auto& [value, before] : std::views::zip(now.get_attributes(), plain.get_attributes())) {
             const part one(row);
             one.name(user_data::is_status(value.get_kind()) ? "Status" : "Element");
@@ -183,10 +193,11 @@ void weapon_facts::clear() {
     cells.clear();
 }
 
-void weapon_facts::show(const user_data::weapon_in_set& weapon, const user_data::weapon_damage& damage, const user_data::target& monster, const std::optional<int> stage) {
+void weapon_facts::show(const user_data::weapon_in_set& weapon, const user_data::weapon_damage& damage, const user_data::target& monster, const std::optional<int> stage,
+                        const std::optional<shown_songs>& songs) {
     clear();
     const user_data::weapon_values& now = weapon.get_with_skills();
-    add_row("Attack", attack_row(weapon, damage, monster, stage, *icons, parent));
+    add_row("Attack", attack_row(weapon, damage, monster, stage, songs, *icons, parent));
     if (now.get_sharpness()) {
         auto* bar = new sharpness_bar(parent);
         bar->setObjectName("weapon_sharpness");

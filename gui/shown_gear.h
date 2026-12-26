@@ -1,5 +1,5 @@
 //
-// Which gear, material or damage a widget or a row of a view shows, for its tooltip
+// Which gear, material, damage or songs a widget or a row of a view shows, for its tooltip
 //
 
 #ifndef SETSMITH_SHOWN_GEAR_H
@@ -10,6 +10,7 @@
 #include <variant>
 #include <vector>
 
+#include <QColor>
 #include <QMetaType>
 #include <QString>
 #include <QStringList>
@@ -81,6 +82,60 @@ Q_DECLARE_METATYPE(shown_damage)
 
 // the role a view gives its shown_damage in
 inline constexpr int DAMAGE_ROLE = Qt::UserRole + 101;
+
+// a song of a hunting horn
+class shown_song {
+private:
+    QString name;
+    std::vector<QColor> notes;
+
+public:
+    shown_song(QString name, std::vector<QColor> notes) : name(std::move(name)), notes(std::move(notes)) {
+    }
+
+    [[nodiscard]] const QString& get_name() const {
+        return name;
+    }
+
+    // as they are played
+    [[nodiscard]] const std::vector<QColor>& get_notes() const {
+        return notes;
+    }
+
+    [[nodiscard]] bool operator==(const shown_song&) const = default;
+};
+
+// what a hunting horn can play
+class shown_songs {
+private:
+    std::vector<QColor> notes;
+    std::vector<shown_song> songs;
+
+public:
+    shown_songs() = default; // for QVariant
+
+    shown_songs(std::vector<QColor> notes, std::vector<shown_song> songs) : notes(std::move(notes)), songs(std::move(songs)) {
+    }
+
+    // the three of the horn
+    [[nodiscard]] const std::vector<QColor>& get_notes() const {
+        return notes;
+    }
+
+    [[nodiscard]] const std::vector<shown_song>& get_songs() const {
+        return songs;
+    }
+
+    [[nodiscard]] bool operator==(const shown_songs&) const = default;
+};
+Q_DECLARE_METATYPE(shown_songs)
+
+// the role a view gives its shown_songs in
+inline constexpr int SONGS_ROLE = Qt::UserRole + 102;
+
+void show_songs(QWidget* widget, const shown_songs& songs);
+[[nodiscard]] std::optional<shown_songs> songs_shown_by(const QWidget* widget);
+[[nodiscard]] std::optional<shown_songs> songs_in(const QVariant& value);
 
 void show_damage(QWidget* widget, const shown_damage& damage);
 [[nodiscard]] std::optional<shown_damage> damage_shown_by(const QWidget* widget);

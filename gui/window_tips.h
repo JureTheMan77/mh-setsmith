@@ -31,7 +31,7 @@ class window_tips : public QObject {
 
 private:
     // text alone, the plain tooltip
-    using subject = std::variant<QString, shown_thing, shown_damage>;
+    using subject = std::variant<QString, shown_thing, shown_damage, shown_songs>;
 
     // what the mouse rests on
     struct target {
@@ -67,7 +67,8 @@ private:
     [[nodiscard]] bool is_ours(const QWidget* widget) const;
     // a tip, pinned or not, or a part of it
     [[nodiscard]] static bool is_tip(const QObject* watched);
-    [[nodiscard]] std::optional<target> target_of(const std::optional<shown_thing>& thing, const std::optional<shown_damage>& damage, const QString& text, const QRect& area) const;
+    [[nodiscard]] std::optional<target> target_of(const std::optional<shown_thing>& thing, const std::optional<shown_damage>& damage, const std::optional<shown_songs>& songs, const QString& text,
+                                                  const QRect& area) const;
     [[nodiscard]] std::optional<target> target_at(QWidget* widget, const QPoint& at) const;
     [[nodiscard]] tip_window* made_tip(const target& found, const QSize& room, QWidget* parent) const;
     [[nodiscard]] bool show_tip(QWidget* widget, const QPoint& at, const QPoint& cursor);

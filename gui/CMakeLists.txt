@@ -67,6 +67,12 @@ add_library(setsmith_window STATIC
         sharpness_bar.h
         sharpness_drawing.cpp
         sharpness_drawing.h
+        note_drawing.cpp
+        note_drawing.h
+        notes_label.cpp
+        notes_label.h
+        song_words.cpp
+        song_words.h
         icons.h
         game_icons.h
         skills_state.h
@@ -147,11 +153,13 @@ add_library(setsmith_window STATIC
         floating_ground.h
         hunter_kind.h
         damage_tip.cpp
+        song_tip.cpp
         damage_words.cpp
         damage_words.h
         damage_worker.cpp
         damage_worker.h
         damage_tip.h
+        song_tip.h
         plain_tip.cpp
         plain_tip.h
         tip_button.cpp

@@ -13,6 +13,7 @@
 #include "icons.h"
 #include "rarity_colors.h"
 #include "shown_gear.h"
+#include "song_words.h"
 #include "search_session/set_costing.h"
 #include "search_session/weapon_words.h"
 #include "user_data/weapon_paths.h"
@@ -82,13 +83,16 @@ void weapon_table_model::show_class(const data_structures::weapon_class kind) {
     } else {
         columns = {column::name, column::slots, column::attack, column::damage, column::attribute, column::affinity, column::defence,
                    kind == data_structures::weapon_class::bow ? column::shots : column::sharpness};
+        if (kind == data_structures::weapon_class::hunting_horn) {
+            columns.insert(std::next(std::ranges::find(columns, column::damage)), column::notes);
+        }
     }
     entries.clear();
     for (const data_structures::weapon& weapon : weapons) {
         if (weapon.get_class() == kind) {
             const data_structures::bowgun_state state = user_data::bowgun_goal(weapon, owned, choices);
             entries.emplace_back(weapon, user_data::weapon_with_skills(game->weapon_stats_of(weapon.get_id()), thresholds, state), state,
-                                 user_data::owned_copy(owned, weapon).has_value());
+                                 user_data::owned_copy(owned, weapon).has_value(), songs_of(*game, weapon.get_id()));
         }
     }
     count_damage();
@@ -207,6 +211,7 @@ std::vector<cell_piece> weapon_table_model::pieces_of(const QModelIndex& index) 
         return {cell_piece(now.get_affinity() < 0 ? u"−%1%"_s.arg(-now.get_affinity()) : u"%1%"_s.arg(now.get_affinity()), tone(now.get_affinity(), plain.get_affinity()))};
     case column::defence:
         return {cell_piece(now.get_defence() != 0 ? card_parts::signed_number(now.get_defence()) : QString())};
+    case column::notes:
     case column::sharpness:
         return {};
     case column::shots: {
@@ -249,6 +254,8 @@ std::strong_ordering weapon_table_model::compare(const int section, const int le
     case column::damage:
         // while it is counted the rows stay as they were
         return damage_total(left) <=> damage_total(right);
+    case column::notes:
+        return game->weapon_stats_of(left.get_weapon().get_id()).get_notes() <=> game->weapon_stats_of(right.get_weapon().get_id()).get_notes();
     case column::attribute:
         return strongest(of_left) <=> strongest(of_right);
     case column::affinity:
@@ -333,6 +340,8 @@ QVariant weapon_table_model::data(const QModelIndex& index, const int role) cons
     case DAMAGE_ROLE:
         return kind == column::damage && !counting && one.get_damage()
                    ? QVariant::fromValue(damage_of(one.get_damage()->get_with_skills(), game->monster_named(monster))) : QVariant();
+    case SONGS_ROLE:
+        return kind == column::notes && one.get_songs() ? QVariant::fromValue(*one.get_songs()) : QVariant();
     default:
         return {};
     }
@@ -351,7 +360,7 @@ QVariant weapon_table_model::headerData(const int section, const Qt::Orientation
     if (role != Qt::DisplayRole) {
         return {};
     }
-    constexpr std::array names = {"Weapon", "Slots", "Attack", "Damage", "Element", "Affinity", "Defence", "Sharpness", "Shots", "Reload", "Recoil"};
+    constexpr std::array names = {"Weapon", "Slots", "Attack", "Damage", "Notes", "Element", "Affinity", "Defence", "Sharpness", "Shots", "Reload", "Recoil"};
     // the bowgun columns are the ones with the reload
     if (column_at(section) == column::attack && section_of(column::reload)) {
         return u"Attack (Mod %1)"_s.arg(data_structures::bowgun_state::highest_stage + 1);

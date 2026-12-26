@@ -118,6 +118,42 @@ private Q_SLOTS:
         QCOMPARE(whole.text_lines(), QStringList({"Damage 300", "About", "Part 5", "Shot → Shot", "Pierce S Lv1 | ×60 | 300", "Reloaded ×10", "Bounces off"}));
     }
 
+    void songs_tell_their_notes() {
+        const shown_songs songs({Qt::white, Qt::blue, Qt::red}, {{"Movement Speed Up", {Qt::white, Qt::white}}, {"Attack Up [Lo]", {Qt::white, Qt::red}}});
+        const song_tip tip(songs, nullptr);
+        QCOMPARE(tip.text_lines(), QStringList({"Songs", "Movement Speed Up | #ffffff #ffffff", "Attack Up [Lo] | #ffffff #ff0000"}));
+        QVERIFY(tip.can_pin());
+        QCOMPARE(tip.findChildren<notes_label*>().size(), 2);
+    }
+
+    // every note in its colour from the left, with an outline that shows on the ground
+    void notes_are_drawn_in_their_colours() {
+        for (const QColor& ground : {QColor(Qt::white), QColor(0x20, 0x20, 0x20)}) {
+            const std::vector<QColor> notes = {Qt::white, Qt::blue, Qt::red};
+            const QSize size = notes_size(notes.size());
+            QImage image(size, QImage::Format_ARGB32_Premultiplied);
+            image.fill(ground);
+            QPainter painter(&image);
+            const QColor outline = ground.lightness() > 128 ? Qt::black : Qt::white;
+            draw_notes(painter, QRect(QPoint(), size), notes, outline);
+            painter.end();
+            std::vector<int> first(notes.size(), size.width());
+            int outlined = 0;
+            for (int x = 0; x < size.width(); x++) {
+                for (int y = 0; y < size.height(); y++) {
+                    for (std::size_t at = 0; at < notes.size(); at++) {
+                        if (image.pixelColor(x, y) == notes.at(at) && notes.at(at) != ground && notes.at(at) != outline) {
+                            first.at(at) = std::min(first.at(at), x);
+                        }
+                    }
+                    outlined += image.pixelColor(x, y) == outline ? 1 : 0;
+                }
+            }
+            QVERIFY(first.at(1) < first.at(2) && first.at(2) < size.width());
+            QVERIFY(outlined > 10);
+        }
+    }
+
     static QString chain(const std::vector<std::string>& moves) {
         return chain_text(moves).replace(QChar::Nbsp, ' ');
     }

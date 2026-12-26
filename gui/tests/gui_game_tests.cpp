@@ -1097,6 +1097,65 @@ private Q_SLOTS:
         QVERIFY(lines.size() > 3);
     }
 
+    static int horn_id(const std::string& name) {
+        return reference()->game->get_weapons().find(name).value().get_id();
+    }
+
+    void horn_shows_its_songs() {
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Bone Horn");
+        (new window_tips(dialog.get()))->set_game(reference()->game, reference()->icons);
+        auto* list = child<QTreeView>(*dialog, "weapon_list");
+        const auto names = [&dialog] {
+            QStringList out;
+            for (int section = 0; section < rows_of(*dialog)->columnCount(); section++) {
+                out.append(rows_of(*dialog)->headerData(section, Qt::Horizontal).toString());
+            }
+            return out.join(' ');
+        };
+        QCOMPARE(names(), QString("Weapon Slots Attack Damage Notes Element Affinity Defence Sharpness"));
+        const QModelIndex row = weapon_row(*dialog, "Bone Horn", Qt::DisplayRole).siblingAtColumn(section_of(*dialog, "Notes"));
+        const QStringList lines = tip_over(*list, row);
+        QCOMPARE(lines.first(), QString("Songs"));
+        QCOMPARE(lines.size(), 1 + static_cast<int>(songs_of(*reference()->game, horn_id("Bone Horn"))->get_songs().size()));
+        QVERIFY(lines.size() > 2 && lines.at(1).startsWith("Movement Speed Up | #"));
+        QVERIFY(shown_tip()->can_pin());
+
+        // the same on a card
+        QWidget holder;
+        weapon_facts facts(reference()->icons, new QGridLayout(&holder), 1, &holder);
+        const user_data::weapon_in_set in = in_set("Bone Horn", {});
+        facts.show(in, damage_in_set("Bone Horn", {}), user_data::target::none(), std::nullopt, songs_of(*reference()->game, horn_id("Bone Horn")));
+        const auto* notes = holder.findChild<notes_label*>("weapon_notes");
+        QVERIFY(notes != nullptr);
+        const std::optional<shown_songs> on_card = songs_shown_by(notes->parentWidget());
+        QVERIFY(on_card.has_value());
+        QCOMPARE(song_tip(*on_card, nullptr).text_lines(), lines);
+
+        for (const char* other : {"Hammer", "Great Sword"}) {
+            show_weapon_class(*dialog, other);
+            QVERIFY(!names().contains("Notes"));
+        }
+        QVERIFY(!songs_of(*reference()->game, horn_id("Bone Blade")).has_value());
+        show_facts(facts, "Bone Blade", {});
+        QVERIFY(holder.findChild<notes_label*>("weapon_notes") == nullptr);
+    }
+
+    void open_card_shows_the_notes() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::unique_ptr<set_card> card = sketch_card(*sketch_set(), &exclusions, &owned);
+        card->toggle();
+        QVERIFY(card->findChild<notes_label*>("weapon_notes") == nullptr);
+        open_weapon_section(*card);
+        weapon_dialog* dialog = open_weapon_dialog(*card);
+        show_weapon_class(*dialog, "Hunting Horn");
+        const QModelIndex row = weapon_row(*dialog, "Bone Horn", Qt::DisplayRole);
+        child<QTreeView>(*dialog, "weapon_list")->setCurrentIndex(row);
+        child<QPushButton>(*dialog, "choose_weapon")->click();
+        settle();
+        QVERIFY(card->findChild<notes_label*>("weapon_notes") != nullptr);
+    }
+
     static std::unique_ptr<weapon_dialog> search_dialog(const weapon_pick& current, const user_data::owned_list& owned = user_data::owned_list({}, {}, {}, {})) {
         std::unique_ptr<weapon_dialog> dialog(
             weapon_dialog::for_search(reference()->game, reference()->icons, user_data::choices_of(*reference()->game).get_weapons(), owned, nullptr, current, nullptr));

@@ -18,6 +18,7 @@
 #include "key_tip.h"
 #include "owned_state.h"
 #include "plain_tip.h"
+#include "song_tip.h"
 
 namespace {
     constexpr int WAY_TO_TIP = 300; // ms
@@ -72,13 +73,16 @@ bool window_tips::is_tip(const QObject* watched) {
     return false;
 }
 
-std::optional<window_tips::target> window_tips::target_of(const std::optional<shown_thing>& thing, const std::optional<shown_damage>& damage, const QString& text,
-                                                          const QRect& place) const {
+std::optional<window_tips::target> window_tips::target_of(const std::optional<shown_thing>& thing, const std::optional<shown_damage>& damage, const std::optional<shown_songs>& songs,
+                                                          const QString& text, const QRect& place) const {
     if (thing && game != nullptr && key_tip::tells_of(*game, *thing)) {
         return target{*thing, text, place};
     }
     if (damage) {
         return target{*damage, QString(), place};
+    }
+    if (songs) {
+        return target{*songs, QString(), place};
     }
     return text.isEmpty() ? std::nullopt : std::optional(target{text, QString(), place});
 }
@@ -90,19 +94,19 @@ std::optional<window_tips::target> window_tips::target_at(QWidget* widget, const
         const bool across = header->orientation() == Qt::Horizontal;
         const int start = header->sectionViewportPosition(section);
         const QRect place = across ? QRect(start, 0, header->sectionSize(section), widget->height()) : QRect(0, start, widget->width(), header->sectionSize(section));
-        return section < 0 ? std::nullopt : target_of(std::nullopt, std::nullopt, header->model()->headerData(section, header->orientation(), Qt::ToolTipRole).toString(), place);
+        return section < 0 ? std::nullopt : target_of(std::nullopt, std::nullopt, std::nullopt, header->model()->headerData(section, header->orientation(), Qt::ToolTipRole).toString(), place);
     }
     if (const auto* view = qobject_cast<const QAbstractItemView*>(widget->parentWidget()); view != nullptr && view->viewport() == widget) {
         const QModelIndex index = view->indexAt(at);
         const QString note = index.data(Qt::ToolTipRole).toString();
-        if (const auto found = target_of(gear_in(index.data(GEAR_ROLE)), damage_in(index.data(DAMAGE_ROLE)), note.isEmpty() ? view->toolTip() : note, index.isValid() ? view->visualRect(index) : empty_part(*view))) {
+        if (const auto found = target_of(gear_in(index.data(GEAR_ROLE)), damage_in(index.data(DAMAGE_ROLE)), songs_in(index.data(SONGS_ROLE)), note.isEmpty() ? view->toolTip() : note, index.isValid() ? view->visualRect(index) : empty_part(*view))) {
             return found;
         }
         first = view->parentWidget();
     }
     for (const QWidget* each = first; each != nullptr; each = each->isWindow() ? nullptr : each->parentWidget()) {
         // a button inside a row of gear says what it does, so the nearest one counts
-        if (const auto found = target_of(gear_shown_by(each), damage_shown_by(each), each->toolTip(), widget->rect())) {
+        if (const auto found = target_of(gear_shown_by(each), damage_shown_by(each), songs_shown_by(each), each->toolTip(), widget->rect())) {
             return found;
         }
         if (gear_shown_by(each)) {
@@ -115,6 +119,9 @@ std::optional<window_tips::target> window_tips::target_at(QWidget* widget, const
 tip_window* window_tips::made_tip(const target& found, const QSize& room, QWidget* parent) const {
     if (const auto* damage = std::get_if<shown_damage>(&found.tells)) {
         return new damage_tip(*damage, parent);
+    }
+    if (const auto* songs = std::get_if<shown_songs>(&found.tells)) {
+        return new song_tip(*songs, parent);
     }
     if (const auto* thing = std::get_if<shown_thing>(&found.tells)) {
         static const user_data::owned_list nothing({}, {}, {}, {});

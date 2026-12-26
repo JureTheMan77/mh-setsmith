@@ -39,7 +39,7 @@
 #include "game_data_status/inspect.h"
 #include "game_icons.h"
 #include "goal_state.h"
-#include "key_tips.h"
+#include "window_tips.h"
 #include "leave_out_page.h"
 #include "notices/limits_line.h"
 #include "notices/progress_line.h"
@@ -100,7 +100,7 @@ namespace {
 main_window::main_window(app_files files, QSettings& settings, QWidget* parent) : QMainWindow(parent), files(std::move(files)), settings(settings), icons(game_icons::none()) {
     setWindowTitle("MH Setsmith");
     resize(1280, 820);
-    tips = new key_tips(this);
+    tips = new window_tips(this);
     build_pages();
     tips->set_owned(owned_list);
     build_menus();

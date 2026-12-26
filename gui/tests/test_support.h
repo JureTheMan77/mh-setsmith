@@ -75,7 +75,7 @@
 #include "damage_tip.h"
 #include "key_tip.h"
 #include "plain_tip.h"
-#include "key_tips.h"
+#include "window_tips.h"
 #include "shown_gear.h"
 #include "card_colours.h"
 #include "card_column.h"
@@ -782,21 +782,27 @@ namespace gui_test {
         return save_game::owned_from(save_game::hunters_of(save_game::unlock(save_game::read_file(to_path(save)), game.get_save_cipher())).at(slot), game);
     }
 
-    // the tip of the key materials on the screen, nothing when none shows
-    inline key_tip* shown_tip() {
+    inline std::vector<tip_window*> tips_on_screen(const bool pinned) {
+        std::vector<tip_window*> out;
         for (QWidget* window : QApplication::topLevelWidgets()) {
-            if (auto* tip = dynamic_cast<key_tip*>(window); tip != nullptr && tip->isVisible()) {
-                return tip;
+            if (auto* tip = dynamic_cast<tip_window*>(window); tip != nullptr && tip->isVisible() && tip->is_pinned() == pinned) {
+                out.push_back(tip);
             }
         }
-        return nullptr;
+        return out;
+    }
+
+    // the tip on the screen that is not pinned, nothing when none shows
+    inline tip_window* shown_tip() {
+        const std::vector<tip_window*> tips = tips_on_screen(false);
+        return tips.empty() ? nullptr : tips.front();
     }
 
     // rests the mouse on this place of the widget, returns what the tip says, empty without one
     inline QStringList tip_at(QWidget& widget, const QPoint& at) {
         QHelpEvent event(QEvent::ToolTip, at, widget.mapToGlobal(at));
         QApplication::sendEvent(&widget, &event);
-        const key_tip* tip = shown_tip();
+        const tip_window* tip = shown_tip();
         return tip != nullptr ? tip->text_lines() : QStringList();
     }
 

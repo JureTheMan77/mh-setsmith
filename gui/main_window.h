@@ -45,7 +45,7 @@ class QTabWidget;
 class exclusion_list;
 class extra_skills_page;
 class game_icons;
-class key_tips;
+class window_tips;
 class leave_out_page;
 class goal_state;
 class owned_page;
@@ -107,7 +107,7 @@ private:
     leave_out_page* leave_out = nullptr;
     // the Owned list of the user file, for the Owned tab and the cards
     owned_state* owned_list = nullptr;
-    key_tips* tips = nullptr;
+    window_tips* tips = nullptr;
     owned_page* owned = nullptr;
     // the goals of the user file, for the saved sets and Save set on the cards
     goal_state* goal_list = nullptr;

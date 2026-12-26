@@ -6678,12 +6678,12 @@ private Q_SLOTS:
     }
 
     // a label that shows this thing in a window of its own, with the tips of the reference game data
-    static std::unique_ptr<QWidget> tip_window(const shown_thing& thing, const owned_state* owned) {
+    static std::unique_ptr<QWidget> tip_window_over(const shown_thing& thing, const owned_state* owned) {
         auto window = std::make_unique<QWidget>();
         auto* label = new QLabel("Here", window.get());
         label->setObjectName("here");
         show_gear(label, thing);
-        auto* tips = new key_tips(window.get());
+        auto* tips = new window_tips(window.get());
         tips->set_game(reference()->game, reference()->icons);
         tips->set_owned(owned);
         window->show();
@@ -6691,7 +6691,7 @@ private Q_SLOTS:
     }
 
     static QStringList tip_of(const shown_thing& thing, const owned_state* owned = nullptr) {
-        const std::unique_ptr<QWidget> window = tip_window(thing, owned);
+        const std::unique_ptr<QWidget> window = tip_window_over(thing, owned);
         return tip_over(*child<QLabel>(*window, "here"));
     }
 
@@ -6781,7 +6781,7 @@ private Q_SLOTS:
         QVERIFY(shown_tip() == nullptr);
         // the weapons to choose, only over the name
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Buster Blade G");
-        (new key_tips(dialog.get()))->set_game(reference()->game, reference()->icons);
+        (new window_tips(dialog.get()))->set_game(reference()->game, reference()->icons);
         auto* list = child<QTreeView>(*dialog, "weapon_list");
         const QModelIndex named = weapon_row(*dialog, "Buster Blade G", Qt::DisplayRole);
         QCOMPARE(tip_over(*list, named.siblingAtColumn(0)), QStringList({"Buster Blade G", "After Absolute Zero"}));
@@ -6792,7 +6792,7 @@ private Q_SLOTS:
         exclusion_list exclusions;
         QWidget window;
         auto* layout = new QVBoxLayout(&window);
-        auto* tips = new key_tips(&window);
+        auto* tips = new window_tips(&window);
         tips->set_game(reference()->game, reference()->icons);
         set_card* card = sketch_card(*sketch_set(), &exclusions, nullptr).release();
         layout->addWidget(card);
@@ -6816,14 +6816,14 @@ private Q_SLOTS:
         QCOMPARE(tip_over(*child<QLabel>(*card, "weapon_name")), QStringList());
         // the button in the row of a jewel still says what it does
         auto* leave_out = child<QToolButton>(*card, "leave_out_decoration");
-        QVERIFY(tip_over(*leave_out).isEmpty());
+        QCOMPARE(tip_over(*leave_out), QStringList({"Leave out"}));
         QCOMPARE(tip_over(*leave_out->parentWidget()).value(1), QString("Key materials"));
         // a material that is key and one that is not
         const QList<QLabel*> marks = table->findChildren<QLabel*>("key_mark");
         QVERIFY(!marks.isEmpty());
         QCOMPARE(tip_over(*marks.front()).value(1), QString("Key for"));
         QVERIFY(QApplication::sendEvent(marks.front(), std::make_unique<QEvent>(QEvent::Leave).get()));
-        QVERIFY(shown_tip() == nullptr);
+        QTRY_VERIFY(shown_tip() == nullptr);
     }
 
     void by_piece_marks_key_materials() {
@@ -6883,9 +6883,9 @@ private Q_SLOTS:
     }
 
     void tip_goes_with_the_mouse() {
-        const std::unique_ptr<QWidget> window = tip_window(piece_ref("Chrome Metal Boots"), nullptr);
+        const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
         auto* label = child<QLabel>(*window, "here");
-        for (const QEvent::Type type : {QEvent::Leave, QEvent::Hide, QEvent::WindowDeactivate}) {
+        for (const QEvent::Type type : {QEvent::Hide, QEvent::WindowDeactivate}) {
             QVERIFY(!tip_over(*label).isEmpty());
             QEvent event(type);
             QApplication::sendEvent(label, &event);
@@ -6903,27 +6903,173 @@ private Q_SLOTS:
         QVERIFY(shown_tip() == nullptr);
     }
 
+    static void send(QWidget& widget, const QEvent::Type type) {
+        if (type == QEvent::Enter) {
+            QEnterEvent event(QPointF(5, 5), QPointF(5, 5), widget.mapToGlobal(QPointF(5, 5)));
+            QApplication::sendEvent(&widget, &event);
+            return;
+        }
+        QEvent event(type);
+        QApplication::sendEvent(&widget, &event);
+    }
+
+    void tip_stays_under_the_mouse() {
+        const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
+        auto* label = child<QLabel>(*window, "here");
+        QVERIFY(!tip_over(*label).isEmpty());
+        QPointer<tip_window> tip = shown_tip();
+        // on the way to the tip
+        send(*label, QEvent::Leave);
+        QTest::qWait(100);
+        QVERIFY(tip != nullptr && tip->isVisible());
+        send(*tip, QEvent::Enter);
+        QTest::qWait(600);
+        QVERIFY(tip != nullptr && tip->isVisible());
+        // a click on it is no reason to go
+        QTest::mouseClick(tip, Qt::LeftButton, Qt::NoModifier, QPoint(5, 40));
+        QVERIFY(tip != nullptr && tip->isVisible());
+        send(*tip, QEvent::Leave);
+        QTest::qWait(600);
+        QVERIFY(shown_tip() == nullptr);
+    }
+
+    void tip_goes_when_the_mouse_goes_elsewhere() {
+        const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
+        auto* label = child<QLabel>(*window, "here");
+        QVERIFY(!tip_over(*label).isEmpty());
+        send(*label, QEvent::Leave);
+        QVERIFY(shown_tip() != nullptr);
+        QTest::qWait(600);
+        QVERIFY(shown_tip() == nullptr);
+        // back over the place in time
+        QVERIFY(!tip_over(*label).isEmpty());
+        send(*label, QEvent::Leave);
+        QVERIFY(!tip_over(*label).isEmpty());
+        QTest::qWait(600);
+        QVERIFY(shown_tip() != nullptr);
+        // also when it does not rest there
+        send(*label, QEvent::Leave);
+        QMouseEvent back(QEvent::MouseMove, QPointF(3, 3), label->mapToGlobal(QPointF(3, 3)), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(label, &back);
+        QTest::qWait(600);
+        QVERIFY(shown_tip() != nullptr);
+    }
+
+    void one_tip_at_a_time() {
+        const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
+        auto* other = new QLabel("There", window.get());
+        show_gear(other, piece_ref("Mafumofu Hood"));
+        other->move(0, 60);
+        other->show();
+        auto* label = child<QLabel>(*window, "here");
+        QVERIFY(!tip_over(*label).isEmpty());
+        QCOMPARE(tip_over(*other).front(), QString("Mafumofu Hood"));
+        QCOMPARE(tips_on_screen(false).size(), std::size_t{1});
+        // a place the mouse only crosses on its way to the tip does not take it, one where it stays does
+        send(*other, QEvent::Leave);
+        QCOMPARE(tip_over(*label).front(), QString("Mafumofu Hood"));
+        QTRY_COMPARE_WITH_TIMEOUT(shown_tip() != nullptr ? shown_tip()->text_lines().front() : QString(), QString("Chrome Metal Boots"), 1000);
+        QCOMPARE(tips_on_screen(false).size(), std::size_t{1});
+    }
+
+    // a search draws the cards again, the tip under the mouse is still read
+    void tip_outlives_its_card() {
+        const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
+        auto* label = child<QLabel>(*window, "here");
+        QVERIFY(!tip_over(*label).isEmpty());
+        QPointer<tip_window> tip = shown_tip();
+        send(*label, QEvent::Leave);
+        send(*tip, QEvent::Enter);
+        delete label;
+        QTest::qWait(600);
+        QVERIFY(tip != nullptr && tip->isVisible());
+        send(*tip, QEvent::Leave);
+        QTRY_VERIFY(shown_tip() == nullptr);
+    }
+
+    void pinned_tips_stay() {
+        std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
+        auto* label = child<QLabel>(*window, "here");
+        for (std::size_t count = 1; count <= 2; count++) {
+            QVERIFY(!tip_over(*label).isEmpty());
+            shown_tip()->pin();
+            QVERIFY(shown_tip() == nullptr);
+            QCOMPARE(tips_on_screen(true).size(), count);
+        }
+        send(*label, QEvent::Leave);
+        QTest::mouseClick(window.get(), Qt::LeftButton);
+        QTest::keyClick(window.get(), Qt::Key_Down);
+        send(*window, QEvent::WindowDeactivate);
+        QVERIFY(!tip_over(*label).isEmpty());
+        QTest::qWait(600);
+        QCOMPARE(tips_on_screen(true).size(), std::size_t{2});
+        // the data of another game
+        window->findChild<window_tips*>()->set_game(reference()->game, reference()->icons);
+        QVERIFY(tips_on_screen(true).empty() && shown_tip() == nullptr);
+        // closed one by one, then with their window
+        QVERIFY(!tip_over(*label).isEmpty());
+        shown_tip()->pin();
+        window->close();
+        QVERIFY(tips_on_screen(true).empty());
+    }
+
+    void plain_tooltips_share_the_look() {
+        const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
+        auto* button = new QPushButton("Button", window.get());
+        button->setToolTip("What it does");
+        button->move(0, 60);
+        button->show();
+        auto* list = new QTreeWidget(window.get());
+        list->setHeaderLabels({"Name"});
+        list->headerItem()->setToolTip(0, "A header");
+        auto* row = new QTreeWidgetItem(list, {"Row"});
+        row->setToolTip(0, "First\nSecond");
+        list->setGeometry(0, 100, 200, 100);
+        list->show();
+        QCOMPARE(tip_over(*button), QStringList({"What it does"}));
+        QVERIFY(!shown_tip()->can_pin());
+        // these go at once
+        send(*button, QEvent::Leave);
+        QVERIFY(shown_tip() == nullptr);
+        QCOMPARE(tip_over(*list, list->indexFromItem(row)), QStringList({"First", "Second"}));
+        QCOMPARE(tip_at(*list->header()->viewport(), QPoint(10, 5)), QStringList({"A header"}));
+        QVERIFY(!QToolTip::isVisible());
+        // the row has none, neither has the list
+        row->setToolTip(0, QString());
+        QVERIFY(tip_over(*list, list->indexFromItem(row)).isEmpty());
+        // on a child of what has one
+        auto* inner = new QLabel("Inner", button);
+        inner->show();
+        QCOMPARE(tip_over(*inner), QStringList({"What it does"}));
+    }
+
+    void damage_shows_its_parts() {
+        const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
+        auto* number = new QLabel("29900", window.get());
+        show_damage(number, shown_damage({{user_data::damage_source::attack, 1400, {140, 100}}}, "100 hits"));
+        number->move(0, 60);
+        number->show();
+        QCOMPARE(tip_over(*number), QStringList({"Damage 1400", "100 hits", "Attack | 14.0% of 100 raw | 1400"}));
+        QVERIFY(shown_tip()->can_pin());
+    }
+
     // a search that finds better sets draws the cards again under the mouse
     void tip_goes_with_what_it_tells_of() {
-        const std::unique_ptr<QWidget> window = tip_window(piece_ref("Chrome Metal Boots"), nullptr);
+        const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
         auto* label = child<QLabel>(*window, "here");
         QVERIFY(!tip_over(*label).isEmpty());
         delete label;
         QVERIFY(shown_tip() == nullptr);
     }
 
-    // a material that is no key and gear without a recipe leave the event to the plain tool tip
+    // a material that is no key and gear without a recipe have the plain tooltip
     void plain_tooltips_still_show() {
-        const std::unique_ptr<QWidget> window = tip_window(item_id_of("Armorskin"), nullptr);
+        const std::unique_ptr<QWidget> window = tip_window_over(item_id_of("Armorskin"), nullptr);
         auto* label = child<QLabel>(*window, "here");
         label->setToolTip("Plain");
-        QVERIFY(tip_over(*label).isEmpty());
-        QCOMPARE(QToolTip::text(), QString("Plain"));
-        QToolTip::hideText();
+        QCOMPARE(tip_over(*label), QStringList({"Plain"}));
         show_gear(label, user_data::gear_ref(user_data::gear_kind::weapon, reference()->game->get_weapons().find("Knockout Dragonsword")->get_id()));
-        QVERIFY(tip_over(*label).isEmpty());
-        QCOMPARE(QToolTip::text(), QString("Plain"));
-        QToolTip::hideText();
+        QCOMPARE(tip_over(*label), QStringList({"Plain"}));
     }
 
     // a search of the other sex keeps the sex of the save while it is the source

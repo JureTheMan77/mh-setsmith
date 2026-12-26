@@ -153,8 +153,8 @@ add_library(setsmith_window STATIC
         tip_window.h
         key_tip.cpp
         key_tip.h
-        key_tips.cpp
-        key_tips.h
+        window_tips.cpp
+        window_tips.h
         shown_gear.cpp
         shown_gear.h
         material_item.cpp

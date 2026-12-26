@@ -122,8 +122,8 @@ namespace user_data {
             running_parts out;
             out.reach(damage_source::arrows, near * attacks, {static_cast<int>(charge) + 1, attack});
             out.reach(damage_source::critical_distance, plain * attacks);
-            out.reach(damage_source::critical_hits, with_critical * attacks, {affinity});
-            out.reach(damage_source::element, whole * attacks, {element});
+            out.reach(damage_source::critical_hits, with_critical * attacks, {affinity, affinity});
+            out.reach(damage_source::element, whole * attacks, {1000, element});
             return out;
         }
     }
@@ -132,8 +132,9 @@ namespace user_data {
         return std::ranges::fold_left(parts | std::views::transform(&damage_part::get_amount), 0, std::plus{});
     }
 
-    std::vector<damage_part> blade_damage(const weapon_class kind, const int attack, const int affinity, const double element, const weapon_sharpness& sharpness, const int level,
-                                          const bool sharp_sword) {
+    std::vector<damage_part> blade_damage(const weapon_class kind, const int attack, const int affinity, const std::vector<int>& elements, const weapon_sharpness& sharpness,
+                                          const int level, const bool sharp_sword) {
+        const double element = elements.empty() ? 0 : std::ranges::fold_left(elements, 0.0, std::plus{}) / static_cast<double>(elements.size());
         const double power = average_attack(kind) / 100 * attack;
         const double element_power = element * element_share(kind);
         // Sharp Sword spares every other hit
@@ -142,13 +143,21 @@ namespace user_data {
         double with_colour = 0;
         double with_critical = 0;
         double whole = 0;
+        // of the hits that can be critical
+        int lowest = 100;
+        int highest = -100;
         for (int hit = 0; hit < attacks; hit++) {
             const double left = weapon_sharpness::length_at(level) - hit * loss;
             const auto found = std::ranges::find_if(sharpness.get_bounds(), [&](const int bound) { return bound >= left; });
             const std::size_t colour = std::min<std::size_t>(static_cast<std::size_t>(found - sharpness.get_bounds().begin()), attack_by_colour.size() - 1);
             // red has no critical hits, blue and better add to an affinity above 0
             const int added = affinity <= 0 || colour < blue ? 0 : colour == blue ? 5 : 10;
-            const double critical = colour == 0 ? 1.0 : 1 + std::clamp(affinity + added, -100, 100) / 400.0;
+            const int chance = std::clamp(affinity + added, -100, 100);
+            const double critical = colour == 0 ? 1.0 : 1 + chance / 400.0;
+            if (colour > 0) {
+                lowest = std::min(lowest, chance);
+                highest = std::max(highest, chance);
+            }
             hits_by_colour.at(colour)++;
             with_colour += power * attack_by_colour.at(colour);
             with_critical += power * attack_by_colour.at(colour) * critical;
@@ -157,8 +166,10 @@ namespace user_data {
         running_parts out;
         out.reach(damage_source::attack, power * attacks, {static_cast<int>(std::lround(average_attack(kind) * 10)), attack});
         out.reach(damage_source::sharpness, with_colour, std::move(hits_by_colour));
-        out.reach(damage_source::critical_hits, with_critical, {affinity});
-        out.reach(damage_source::element, whole, {static_cast<int>(std::lround(element))});
+        out.reach(damage_source::critical_hits, with_critical, {lowest, highest});
+        std::vector<int> element_facts = {static_cast<int>(std::lround(element_share(kind) * 1000))};
+        element_facts.append_range(elements);
+        out.reach(damage_source::element, whole, std::move(element_facts));
         return std::move(out).take();
     }
 
@@ -178,7 +189,7 @@ namespace user_data {
         running_parts out;
         out.reach(damage_source::normal_shot, static_cast<double>(std::max(1LL, power_at(100))) * attacks, {attack});
         out.reach(damage_source::critical_distance, static_cast<double>(near(100)) * attacks);
-        out.reach(damage_source::critical_hits, expected(affinity, near) * attacks, {affinity});
+        out.reach(damage_source::critical_hits, expected(affinity, near) * attacks, {affinity, affinity});
         out.reach(damage_source::bowgun, expected(affinity, [&](const int percent) { return near(percent) * bowgun_factor / 100; }) * attacks);
         return std::move(out).take();
     }

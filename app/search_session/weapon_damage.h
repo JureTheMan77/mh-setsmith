@@ -18,8 +18,9 @@ namespace user_data {
 
     // attack and element are the raw numbers of the game, affinity is without what the colour of the blade adds
 
-    // a hundred hits with the average attack of the class, the blade wears down
-    [[nodiscard]] std::vector<damage_part> blade_damage(data_structures::weapon_class kind, int attack, int affinity, double element, const weapon_sharpness& sharpness,
+    // a hundred hits with the average attack of the class, the blade wears down;
+    // one element for the weapon, or one for each of two swords
+    [[nodiscard]] std::vector<damage_part> blade_damage(data_structures::weapon_class kind, int attack, int affinity, const std::vector<int>& elements, const weapon_sharpness& sharpness,
                                                         int level, bool sharp_sword);
 
     // a hundred shots at the charge that does the most, from the critical distance

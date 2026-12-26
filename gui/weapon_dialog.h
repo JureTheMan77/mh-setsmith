@@ -22,6 +22,7 @@
 
 class QComboBox;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QTreeView;
 class weapon_filter;
@@ -37,6 +38,7 @@ private:
     QComboBox* classes = nullptr;
     QComboBox* attributes = nullptr;
     QPushButton* choose = nullptr;
+    QLineEdit* name = nullptr;
     QLabel* skills = nullptr;
     std::shared_ptr<const game_icons> icons;
     std::vector<data_structures::skill_threshold> thresholds;

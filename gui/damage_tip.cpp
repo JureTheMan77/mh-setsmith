@@ -39,12 +39,26 @@ namespace {
         return {};
     }
 
+    // only an affinity above 0 changes with the colour
+    QString affinity_text(const int lowest, const int highest) {
+        return lowest != highest ? u"%1–%2%"_s.arg(lowest).arg(highest) : (lowest < 0 ? u"−%1%"_s : u"%1%"_s).arg(std::abs(lowest));
+    }
+
+    QString element_text(const std::vector<int>& facts) {
+        QStringList swords;
+        for (std::size_t at = 1; at < facts.size(); at++) {
+            swords.append(QString::number(facts.at(at)));
+        }
+        const QString raw = swords.join(" and ") + " raw";
+        return facts.at(0) == 1000 ? raw : u"%1% of %2"_s.arg(facts.at(0) / 10.0, 0, 'f', 1).arg(raw);
+    }
+
     QString fact_of(const user_data::damage_part& part) {
         const std::vector<int>& facts = part.get_facts();
         switch (part.get_source()) {
             case damage_source::attack: return u"%1% of %2 raw"_s.arg(facts.at(0) / 10.0, 0, 'f', 1).arg(facts.at(1));
-            case damage_source::critical_hits: return (facts.at(0) < 0 ? u"−%1%"_s : u"%1%"_s).arg(std::abs(facts.at(0)));
-            case damage_source::element: return u"%1 raw"_s.arg(facts.at(0));
+            case damage_source::critical_hits: return affinity_text(facts.at(0), facts.at(1));
+            case damage_source::element: return element_text(facts);
             case damage_source::arrows: return u"charge %1, %2 raw"_s.arg(facts.at(0)).arg(facts.at(1));
             case damage_source::critical_distance: return u"×1.5"_s;
             case damage_source::normal_shot: return u"%1 raw"_s.arg(facts.at(0));

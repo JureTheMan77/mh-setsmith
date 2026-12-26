@@ -108,13 +108,15 @@ private Q_SLOTS:
 
     static std::vector<user_data::damage_part> made_up_damage() {
         using enum user_data::damage_source;
-        return {{attack, 1400, {140, 100}}, {sharpness, 340, {0, 0, 0, 0, 80, 20, 0}}, {critical_hits, -175, {-40}}, {element, 2125, {20}}};
+        return {{attack, 1400, {140, 100}}, {sharpness, 340, {0, 0, 0, 0, 80, 20, 0}}, {critical_hits, -175, {-40, -40}}, {element, 2125, {1000, 20}}};
     }
 
     void damage_tip_tells_every_part() {
         const damage_tip tip(made_up_damage(), "100 hits", nullptr);
         QCOMPARE(tip.text_lines(), QStringList({"Damage 3690", "100 hits", "Attack | 14.0% of 100 raw | 1400", "Sharpness | 80 blue, 20 white | +340",
                                                 "Critical hits | −40% | −175", "Element | 20 raw | +2125"}));
+        const damage_tip dual({{user_data::damage_source::critical_hits, 10, {10, 15}}, {user_data::damage_source::element, 20, {624, 15, 0}}}, "100 hits", nullptr);
+        QCOMPARE(dual.text_lines().mid(2), QStringList({"Critical hits | 10–15% | 10", "Element | 62.4% of 15 and 0 raw | +20"}));
         const damage_tip bow({{user_data::damage_source::arrows, 900, {3, 200}}, {user_data::damage_source::critical_distance, 450, {}}}, "100 shots", nullptr);
         QCOMPARE(bow.text_lines().mid(2), QStringList({"Arrows | charge 3, 200 raw | 900", "Critical distance | ×1.5 | +450"}));
         const damage_tip bowgun({{user_data::damage_source::normal_shot, 2400, {200}}, {user_data::damage_source::bowgun, 360, {}}}, "100 shots", nullptr);
@@ -144,10 +146,12 @@ private Q_SLOTS:
         QCOMPARE(tip->pos(), QPoint(200, 150));
         // behind other programs together with its window
         QCOMPARE(tip->windowType(), Qt::Tool);
+        // places tell of themselves only while their window is active
+        QVERIFY(tip->windowFlags().testFlag(Qt::WindowDoesNotAcceptFocus));
         drag(QPoint(40, 25));
         QCOMPARE(tip->pos(), QPoint(240, 175));
-        // the mouse goes on without the button
-        QMouseEvent after(QEvent::MouseMove, QPointF(90, 90), tip->mapToGlobal(QPointF(90, 90)), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        // let go, another button does not take it along
+        QMouseEvent after(QEvent::MouseMove, QPointF(90, 90), tip->mapToGlobal(QPointF(90, 90)), Qt::NoButton, Qt::RightButton, Qt::NoModifier);
         QApplication::sendEvent(tip, &after);
         QCOMPARE(tip->pos(), QPoint(240, 175));
         QTest::mouseClick(close, Qt::LeftButton);

@@ -264,7 +264,9 @@ const data_structures::weapon* search_form::chosen_weapon() const {
 void search_form::show_weapon() {
     const data_structures::weapon* chosen = chosen_weapon();
     const auto* kind = std::get_if<hunter_kind>(&weapon);
-    weapon_button->setText(chosen != nullptr ? QString::fromStdString(chosen->get_name()) : QString(hunter_kind_name(kind != nullptr ? *kind : hunter_kind::blademaster)));
+    const QString name = chosen != nullptr ? QString::fromStdString(chosen->get_name()) : QString(hunter_kind_name(kind != nullptr ? *kind : hunter_kind::blademaster));
+    // one alone would mark a letter
+    weapon_button->setText(QString(name).replace("&", "&&"));
     weapon_button->setEnabled(game != nullptr);
     if (game == nullptr || icons == nullptr) {
         weapon_button->setIcon({});

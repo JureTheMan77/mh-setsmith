@@ -1,5 +1,6 @@
 #include "window_tips.h"
 
+#include <algorithm>
 #include <utility>
 
 #include <QAbstractItemView>
@@ -20,6 +21,15 @@
 
 namespace {
     constexpr int WAY_TO_TIP = 300; // ms
+
+    // below the last row
+    QRect empty_part(const QAbstractItemView& view) {
+        QRect out = view.viewport()->rect();
+        if (const int rows = view.model() != nullptr ? view.model()->rowCount(view.rootIndex()) : 0; rows > 0) {
+            out.setTop(std::max(out.top(), view.visualRect(view.model()->index(rows - 1, 0, view.rootIndex())).bottom() + 1));
+        }
+        return out;
+    }
 }
 
 window_tips::window_tips(QWidget* window) : QObject(window), window(window) {
@@ -85,7 +95,7 @@ std::optional<window_tips::target> window_tips::target_at(QWidget* widget, const
     if (const auto* view = qobject_cast<const QAbstractItemView*>(widget->parentWidget()); view != nullptr && view->viewport() == widget) {
         const QModelIndex index = view->indexAt(at);
         const QString note = index.data(Qt::ToolTipRole).toString();
-        if (const auto found = target_of(gear_in(index.data(GEAR_ROLE)), damage_in(index.data(DAMAGE_ROLE)), note.isEmpty() ? view->toolTip() : note, view->visualRect(index))) {
+        if (const auto found = target_of(gear_in(index.data(GEAR_ROLE)), damage_in(index.data(DAMAGE_ROLE)), note.isEmpty() ? view->toolTip() : note, index.isValid() ? view->visualRect(index) : empty_part(*view))) {
             return found;
         }
         first = view->parentWidget();
@@ -132,7 +142,9 @@ bool window_tips::show_tip(QWidget* widget, const QPoint& at, const QPoint& curs
         return false;
     }
     QToolTip::hideText();
-    const QRect screen = widget->screen()->availableGeometry();
+    // the window may stand on two screens
+    const QScreen* under_mouse = QGuiApplication::screenAt(cursor);
+    const QRect screen = (under_mouse != nullptr ? under_mouse : widget->screen())->availableGeometry();
     tip = made_tip(*found, screen.size(), widget->window());
     tip->adjustSize();
     tip->move(tip_window::place(cursor, tip->size(), screen));
@@ -147,7 +159,7 @@ bool window_tips::show_tip(QWidget* widget, const QPoint& at, const QPoint& curs
     });
     connect(tip, &tip_window::pinned, this, &window_tips::keep_pinned);
     // a search draws its cards again under the mouse
-    connect(widget, &QObject::destroyed, tip, [this] {
+    place_goes = connect(widget, &QObject::destroyed, this, [this] {
         if (!on_tip) {
             hide_tip();
         }
@@ -163,6 +175,7 @@ void window_tips::hide_tip() {
     leaving.stop();
     waiting.reset();
     on_tip = false;
+    disconnect(place_goes);
     if (tip != nullptr) {
         tip->disconnect(this);
         tip->hide();
@@ -195,9 +208,6 @@ void window_tips::keep_pinned() {
     pinned.push_back(tip);
     // from now on it goes only with its window
     tip->disconnect(this);
-    if (over != nullptr) {
-        over->disconnect(tip);
-    }
     tip = nullptr;
     hide_tip();
 }

@@ -97,7 +97,7 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     layout->addWidget(skills);
 
     auto* filters = new QHBoxLayout();
-    auto* name = new QLineEdit(this);
+    name = new QLineEdit(this);
     name->setObjectName("find_weapon");
     name->setPlaceholderText("Find a weapon");
     name->setAccessibleName("Find a weapon");
@@ -232,7 +232,12 @@ void weapon_dialog::change_rows(const std::function<void()>& change) {
         const QScopedValueRollback quiet(rows_change, true);
         change();
         const std::optional<int> row = picked ? table->row_of(*picked) : std::nullopt;
-        if (const QModelIndex index = row ? filter->mapFromSource(table->index(*row, 0)) : QModelIndex(); index.isValid()) {
+        QModelIndex index = row ? filter->mapFromSource(table->index(*row, 0)) : QModelIndex();
+        if (row && table->kind_at(*row) && !name->text().isEmpty()) {
+            // a typed name asks for a weapon, the first one found comes after the kinds
+            index = filter->index(HUNTER_KINDS, 0);
+        }
+        if (index.isValid()) {
             list->setCurrentIndex(index);
             list->scrollTo(index, QAbstractItemView::PositionAtCenter);
         } else {

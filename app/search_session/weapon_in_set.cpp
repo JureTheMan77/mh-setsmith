@@ -102,13 +102,13 @@ namespace user_data {
             return static_cast<int>(static_cast<float>(stored.get_value()) * factor) * 10;
         }
 
-        // of the average hit: only dual blades have two attributes, and then each sword has its own
-        double raw_element(const std::vector<attribute_value>& shown) {
-            double sum = 0;
+        // only dual blades have two attributes, and then each sword has its own
+        std::vector<int> raw_elements(const std::vector<attribute_value>& shown) {
+            std::vector<int> out;
             for (const attribute_value& one : shown) {
-                sum += is_status(one.get_kind()) ? 0 : one.get_value() / 10;
+                out.push_back(is_status(one.get_kind()) ? 0 : one.get_value() / 10);
             }
-            return shown.empty() ? 0 : sum / static_cast<double>(shown.size());
+            return out;
         }
 
         int shot_bonus(const int kind, const std::set<int>& thresholds) {
@@ -154,14 +154,15 @@ namespace user_data {
 
             std::vector<damage_part> damage;
             if (stats.get_sharpness()) {
-                damage = blade_damage(stats.get_class(), raw, own_affinity, raw_element(attributes), *stats.get_sharpness(), sharpness_level(*stats.get_sharpness(), thresholds),
+                damage = blade_damage(stats.get_class(), raw, own_affinity, raw_elements(attributes), *stats.get_sharpness(), sharpness_level(*stats.get_sharpness(), thresholds),
                                       thresholds.contains(sharp_sword));
             }
             else if (stats.get_bowgun()) {
                 damage = bowgun_damage(raw, own_affinity, shot_bonus(0, thresholds));
             }
             else {
-                damage = bow_damage(raw, own_affinity, static_cast<int>(raw_element(attributes)), shots);
+                const std::vector<int> elements = raw_elements(attributes);
+                damage = bow_damage(raw, own_affinity, elements.empty() ? 0 : elements.front(), shots);
             }
             return {attack, affinity, stats.get_defence(), std::move(attributes), sharpness, reload, recoil, std::move(shots), std::move(damage)};
         }

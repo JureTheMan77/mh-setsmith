@@ -34,8 +34,8 @@ namespace user_data {
         // what it comes from:
         // attack        the average hit in tenths of a percent, the raw attack
         // sharpness     the hits in every colour, red first
-        // critical_hits the affinity without what the colour adds
-        // element       the raw element
+        // critical_hits the lowest and the highest affinity of the hits
+        // element       the share of a hit in tenths of a percent, the raw element, of dual blades with two attributes one for each sword
         // arrows        the charge level from 1, the raw attack
         // normal_shot   the raw attack
         [[nodiscard]] const std::vector<int>& get_facts() const {

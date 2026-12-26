@@ -1004,6 +1004,35 @@ private Q_SLOTS:
         QVERIFY(search_dialog(blade)->findChild<QPushButton*>("no_weapon") == nullptr);
     }
 
+    // Enter takes the weapon that is typed, not the kind that stays on top
+    void typed_name_is_picked() {
+        const std::unique_ptr<weapon_dialog> dialog = search_dialog(hunter_kind::blademaster);
+        std::vector<weapon_pick> heard;
+        connect(dialog.get(), &weapon_dialog::chosen_for_search, dialog.get(), [&heard](const weapon_pick& pick) { heard.push_back(pick); });
+        const auto* choose = child<QPushButton>(*dialog, "choose_weapon");
+        const auto selected = [&dialog] { return child<QTreeView>(*dialog, "weapon_list")->currentIndex().siblingAtColumn(0).data().toString(); };
+        auto* name = child<QLineEdit>(*dialog, "find_weapon");
+        name->setText("zzz");
+        QVERIFY(!choose->isEnabled());
+        name->clear();
+        QCOMPARE(selected(), QString("Blademaster"));
+        QVERIFY(choose->isEnabled());
+        name->setText("Executioner G");
+        QCOMPARE(selected(), QString("Executioner G"));
+        QTest::keyClick(name, Qt::Key_Return);
+        QVERIFY(heard == std::vector<weapon_pick>{reference()->game->get_weapons().find("Executioner G")->get_id()});
+    }
+
+    void ampersand_stays_in_the_weapon_name() {
+        exclusion_list exclusions;
+        search_form form(&exclusions);
+        form.set_choices(user_data::choices_of(*reference()->game));
+        QVERIFY(form.set_conditions(user_data::search_conditions({"Guts"}, true, true, 0, "Ultimus Heaven&Earth", data_structures::exclusions(), 1000, 100)).empty());
+        const auto* button = child<QPushButton>(form, "weapon_button");
+        QCOMPARE(button->text(), QString("Ultimus Heaven&&Earth"));
+        QVERIFY(button->shortcut().isEmpty());
+    }
+
     void form_opens_the_weapon_window() {
         exclusion_list exclusions;
         owned_state owned;
@@ -1034,15 +1063,17 @@ private Q_SLOTS:
             settle();
             QVERIFY(form.findChild<weapon_dialog*>() == nullptr);
         };
-        const data_structures::weapon blade = *reference()->game->get_weapons().find("Akantor Broadswrd S");
-        pick("Akantor Broadswrd S");
+        const data_structures::weapon blade = *reference()->game->get_weapons().find("Executioner G");
+        // its slots go into the form with it
+        QVERIFY(blade.get_decoration_slots() > 0 && slots->value() == 0);
+        pick("Executioner G");
         QCOMPARE(changed.size(), 1);
-        QCOMPARE(button->text(), QString("Akantor Broadswrd S"));
+        QCOMPARE(button->text(), QString("Executioner G"));
         QVERIFY(!slots->isEnabled());
         QCOMPARE(slots->value(), blade.get_decoration_slots());
-        QCOMPARE(form.conditions().get_weapon_name(), std::string("Akantor Broadswrd S"));
+        QCOMPARE(form.conditions().get_weapon_name(), std::string("Executioner G"));
         pick("");
-        pick("Akantor Broadswrd S");
+        pick("Executioner G");
         QCOMPARE(changed.size(), 1);
         pick("Gunner");
         QCOMPARE(changed.size(), 2);
@@ -7183,6 +7214,44 @@ private Q_SLOTS:
         QVERIFY(tip != nullptr && tip->isVisible());
         send(*tip, QEvent::Leave);
         QTRY_VERIFY(shown_tip() == nullptr);
+    }
+
+    void old_place_does_not_close_the_next_tip() {
+        const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
+        auto* old = new QLabel("Old", window.get());
+        old->setToolTip("Old");
+        old->show();
+        QCOMPARE(tip_over(*old), QStringList({"Old"}));
+        QTest::mouseClick(old, Qt::LeftButton);
+        QVERIFY(!tip_over(*child<QLabel>(*window, "here")).isEmpty());
+        delete old;
+        QVERIFY(shown_tip() != nullptr);
+    }
+
+    void tip_stays_over_the_empty_part_of_a_list() {
+        const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
+        auto* list = new QListWidget(window.get());
+        list->addItem("One");
+        list->setToolTip("Click to put back");
+        list->resize(200, 200);
+        list->show();
+        const auto send_at = [list](const QEvent::Type type, const QPoint& at) {
+            if (type == QEvent::ToolTip) {
+                QHelpEvent help(type, at, list->viewport()->mapToGlobal(at));
+                QApplication::sendEvent(list->viewport(), &help);
+                return;
+            }
+            QMouseEvent move(type, QPointF(at), list->viewport()->mapToGlobal(QPointF(at)), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(list->viewport(), &move);
+        };
+        list->viewport()->setMouseTracking(true);
+        send_at(QEvent::ToolTip, QPoint(50, 150));
+        QVERIFY(shown_tip() != nullptr);
+        send_at(QEvent::MouseMove, QPoint(51, 150));
+        QVERIFY(shown_tip() != nullptr);
+        // the row is another place
+        send_at(QEvent::MouseMove, QPoint(51, 5));
+        QVERIFY(shown_tip() == nullptr);
     }
 
     void pinned_tips_stay() {

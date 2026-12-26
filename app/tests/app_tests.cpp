@@ -2730,10 +2730,10 @@ namespace {
         using enum data_structures::weapon_class;
         const user_data::weapon_sharpness blue(0, {0, 0, 0, 0, 450, 450, 450});
         const user_data::weapon_sharpness red(0, {450, 450, 450, 450, 450, 450, 450});
-        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, 0, 0, blue, 0, false)) == 1750);
-        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, 10, 0, blue, 0, false)) == 1816); // blue adds 5
-        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, -40, 0, blue, 0, false)) == 1575);
-        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, 10, 0, red, 0, false)) == 700); // no critical hits
+        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, 0, {}, blue, 0, false)) == 1750);
+        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, 10, {}, blue, 0, false)) == 1816); // blue adds 5
+        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, -40, {}, blue, 0, false)) == 1575);
+        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, 10, {}, red, 0, false)) == 700); // no critical hits
         const std::vector<user_data::bow_shot> harp = {{9, false}, {1, false}, {0, false}};
         CHECK(user_data::total_of(user_data::bow_damage(200, 30, 30, harp)) == 13710); // the lowest charge
         CHECK(user_data::total_of(user_data::bowgun_damage(200, 0, 0)) == 4100);
@@ -2758,17 +2758,26 @@ namespace {
         using enum user_data::damage_source;
         const user_data::weapon_sharpness blue(0, {0, 0, 0, 0, 450, 450, 450});
         const user_data::weapon_sharpness red(0, {450, 450, 450, 450, 450, 450, 450});
-        const std::vector<user_data::damage_part> plain = user_data::blade_damage(sword_and_shield, 100, 10, 20, blue, 0, false);
+        const std::vector<user_data::damage_part> plain = user_data::blade_damage(sword_and_shield, 100, 10, {20}, blue, 0, false);
         CHECK(sources(plain) == std::vector({attack, sharpness, critical_hits, element}));
         CHECK(amounts(plain) == std::vector({1400, 350, 66, 2125}));
         CHECK(plain.at(0).get_facts() == std::vector({140, 100}) && plain.at(1).get_facts() == std::vector({0, 0, 0, 0, 100, 0, 0}));
-        CHECK(plain.at(2).get_facts() == std::vector({10}) && plain.at(3).get_facts() == std::vector({20}));
+        CHECK(plain.at(2).get_facts() == std::vector({15, 15}) && plain.at(3).get_facts() == std::vector({1000, 20}));
+        // blue adds 5, green nothing
+        const user_data::weapon_sharpness short_blue(0, {0, 0, 0, 100, 450, 450, 450});
+        CHECK(user_data::blade_damage(sword_and_shield, 100, 10, {}, short_blue, 0, false).at(2).get_facts() == std::vector({10, 15}));
+        CHECK(user_data::blade_damage(sword_and_shield, 100, -40, {}, short_blue, 0, false).at(2).get_facts() == std::vector({-40, -40}));
+        // each of the two swords has its own element
+        const std::vector<user_data::damage_part> two = user_data::blade_damage(dual_blades, 100, 0, {15, 0}, blue, 0, false);
+        CHECK(two.back().get_source() == element && two.back().get_facts() == std::vector({624, 15, 0}));
+        CHECK(user_data::total_of(two) == user_data::total_of(user_data::blade_damage(dual_blades, 100, 0, {10, 5}, blue, 0, false)));
         // a bad colour and a negative affinity take away
-        CHECK(amounts(user_data::blade_damage(sword_and_shield, 100, -40, 0, blue, 0, false)) == std::vector({1400, 350, -175}));
-        CHECK(amounts(user_data::blade_damage(sword_and_shield, 100, 10, 0, red, 0, false)) == std::vector({1400, -700}));
+        CHECK(amounts(user_data::blade_damage(sword_and_shield, 100, -40, {}, blue, 0, false)) == std::vector({1400, 350, -175}));
+        CHECK(amounts(user_data::blade_damage(sword_and_shield, 100, 10, {}, red, 0, false)) == std::vector({1400, -700}));
         // the lowest charge does the most
         const std::vector<user_data::damage_part> harp = user_data::bow_damage(200, 30, 30, {{9, false}, {1, false}, {0, false}});
         CHECK(sources(harp) == std::vector({arrows, critical_distance, critical_hits, element}));
+        CHECK(harp.at(2).get_facts() == std::vector({30, 30}) && harp.at(3).get_facts() == std::vector({1000, 30}));
         CHECK(harp.at(0).get_facts() == std::vector({1, 200}) && harp.at(3).get_amount() == 10500);
         const std::vector<user_data::damage_part> shot = user_data::bowgun_damage(200, 20, 0);
         CHECK(sources(shot) == std::vector({normal_shot, critical_distance, critical_hits, bowgun}));

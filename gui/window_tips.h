@@ -60,6 +60,8 @@ private:
     bool on_tip = false;
     std::optional<waiting_place> waiting;
     std::vector<QPointer<tip_window>> pinned;
+    // the end of the place
+    QMetaObject::Connection place_goes;
 
     // the window or one of its dialogs
     [[nodiscard]] bool is_ours(const QWidget* widget) const;

@@ -87,7 +87,8 @@ void tip_window::pin() {
     // a tool goes behind other programs together with its window, a tool tip stays over them
     const QPoint corner = pos();
     const bool shown = isVisible();
-    setWindowFlags(Qt::Tool | Qt::FramelessWindowHint);
+    // the window stays active, or its places would open no tips
+    setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
     move(corner);
     setVisible(shown);
     setCursor(Qt::SizeAllCursor);

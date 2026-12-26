@@ -35,6 +35,8 @@ else ()
 endif ()
 
 enable_testing()
+# a long test file takes one thread most of a minute with -O3, what it tests keeps the flags of the build
+set(TEST_OPTIMIZATION -O0)
 # the tests that need the game data get this file, the test game_data builds it from the ISO in SETSMITH_ISO
 set(GAME_DATA_FOR_TESTS ${CMAKE_BINARY_DIR}/test-data/game.sqlite3)
 

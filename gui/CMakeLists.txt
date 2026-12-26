@@ -229,14 +229,14 @@ endif ()
 
 # the window tests without game data
 add_executable(setsmith_gui_tests tests/gui_tests.cpp tests/test_support.h)
-target_compile_options(setsmith_gui_tests PRIVATE -Wall -Wextra)
+target_compile_options(setsmith_gui_tests PRIVATE -Wall -Wextra ${TEST_OPTIMIZATION})
 target_link_libraries(setsmith_gui_tests PRIVATE setsmith_window mhfu_test_support Qt6::Test)
 add_test(NAME setsmith_gui_tests COMMAND setsmith_gui_tests)
 set_tests_properties(setsmith_gui_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen ENVIRONMENT_MODIFICATION SETSMITH_DB=unset:)
 
 # the window tests on the game data ctest builds from the ISO, skipped with 77 without it
 add_executable(setsmith_gui_game_tests tests/gui_game_tests.cpp tests/test_support.h)
-target_compile_options(setsmith_gui_game_tests PRIVATE -Wall -Wextra)
+target_compile_options(setsmith_gui_game_tests PRIVATE -Wall -Wextra ${TEST_OPTIMIZATION})
 target_link_libraries(setsmith_gui_game_tests PRIVATE setsmith_window mhfu_test_support Qt6::Test)
 # by far the longest test, so ctest -j runs its parts side by side
 set(GUI_GAME_TEST_PARTS 8)
@@ -260,5 +260,5 @@ endif ()
 
 # pictures to look at, run by hand with SETSMITH_DB and SETSMITH_PICTURES, not a ctest entry
 add_executable(setsmith_pictures tests/pictures.cpp tests/test_support.h)
-target_compile_options(setsmith_pictures PRIVATE -Wall -Wextra)
+target_compile_options(setsmith_pictures PRIVATE -Wall -Wextra ${TEST_OPTIMIZATION})
 target_link_libraries(setsmith_pictures PRIVATE setsmith_window mhfu_test_support Qt6::Test)

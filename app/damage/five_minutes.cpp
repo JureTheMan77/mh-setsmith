@@ -9,8 +9,10 @@
 
 #include "blade_fight.h"
 #include "blade_plans.h"
+#include "blade_poison.h"
 #include "bow_shots.h"
 #include "bowgun_shots.h"
+#include "poison.h"
 #include "song_effects.h"
 #include "song_plan.h"
 
@@ -74,7 +76,11 @@ namespace user_data {
             blade_plans plans(weapon, monster.get_parts().at(part), book);
             const blade_fight fight = best_fight(weapon, book, plans);
             const chain& cycle = plans.plan_of(plans.get_top(), song_effects(weapon, book)).get_cycle();
-            return {fight.get_damage(), cycle.get_moves(), part, fight.get_sharpenings(), cycle.is_bouncing(), fight.get_songs().get_replays()};
+            damage_split damage = fight.get_damage();
+            if (monster.get_poison()) {
+                damage.add(damage_source::poison, poison_damage(*monster.get_poison(), blade_doses(weapon, fight.get_hits())));
+            }
+            return {damage, cycle.get_moves(), part, fight.get_sharpenings(), cycle.is_bouncing(), fight.get_songs().get_replays()};
         }
     }
 

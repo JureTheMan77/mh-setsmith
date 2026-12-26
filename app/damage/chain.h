@@ -21,11 +21,12 @@ namespace user_data {
         double wear;
         double gauge;
         bool bounces;
+        double hits;
         ////
 
     public:
-        chain(std::vector<std::string> moves, const double frames, const damage_split& damage, const double wear, const double gauge, const bool bounces)
-            : moves(std::move(moves)), frames(frames), damage(damage), wear(wear), gauge(gauge), bounces(bounces) {
+        chain(std::vector<std::string> moves, const double frames, const damage_split& damage, const double wear, const double gauge, const bool bounces, const double hits = 0)
+            : moves(std::move(moves)), frames(frames), damage(damage), wear(wear), gauge(gauge), bounces(bounces), hits(hits) {
         }
 
         // the labels in the order they are made
@@ -57,14 +58,19 @@ namespace user_data {
             return bounces;
         }
 
+        // with the blade
+        [[nodiscard]] double get_hits() const {
+            return hits;
+        }
+
         [[nodiscard]] chain with_damage(const damage_split& other) const {
-            return {moves, frames, other, wear, gauge, bounces};
+            return {moves, frames, other, wear, gauge, bounces, hits};
         }
 
         [[nodiscard]] chain repeated(const double times) const {
             damage_split sum;
             sum.add(damage, times);
-            return {moves, frames * times, sum, wear * times, gauge * times, bounces};
+            return {moves, frames * times, sum, wear * times, gauge * times, bounces, hits * times};
         }
 
         // this one and then the other
@@ -73,7 +79,7 @@ namespace user_data {
             all.append_range(other.moves);
             damage_split sum = damage;
             sum.add(other.damage);
-            return {std::move(all), frames + other.frames, sum, wear + other.wear, gauge + other.gauge, bounces || other.bounces};
+            return {std::move(all), frames + other.frames, sum, wear + other.wear, gauge + other.gauge, bounces || other.bounces, hits + other.hits};
         }
 
         // damage in a frame when every unit of wear costs so many frames more

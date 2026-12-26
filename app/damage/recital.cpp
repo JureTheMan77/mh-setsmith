@@ -57,7 +57,7 @@ namespace user_data {
                 const std::size_t to = place_of(following);
                 const auto found = std::ranges::find_if(steps, [&](const move_edge& one) { return one.get_from() == from && one.get_to() == to; });
                 if (found != steps.end()) {
-                    return {{}, found->get_frames(), found->get_damage(), found->get_wear(), 0, false};
+                    return {{}, found->get_frames(), found->get_damage(), found->get_wear(), 0, false, found->get_hits()};
                 }
                 const auto next = std::ranges::find(moves.at(from).get_next(), to, &move_next::get_to);
                 if (next == moves.at(from).get_next().end()) {

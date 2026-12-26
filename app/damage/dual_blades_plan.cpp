@@ -48,7 +48,7 @@ namespace user_data {
         const chain rested = level_chain(mix_of(steps, frames_of_wear), steps, moves);
         const std::vector<move_edge> demon = blade_steps(weapon, part, colour, book, stance::demon);
         for (const move_edge& step : demon) {
-            steps.emplace_back(step.get_from() + moves.size(), step.get_to() + moves.size(), step.get_frames(), step.get_damage(), step.get_wear(), step.get_gauge());
+            steps.emplace_back(step.get_from() + moves.size(), step.get_to() + moves.size(), step.get_frames(), step.get_damage(), step.get_wear(), step.get_gauge(), step.get_hits());
         }
         const gauge_mix mix = mix_of(steps, frames_of_wear);
         if (!mix.get_filling() || steps.at(mix.get_spending().front()).get_from() < moves.size()) {

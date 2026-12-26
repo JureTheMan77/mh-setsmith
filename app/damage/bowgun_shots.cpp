@@ -11,17 +11,36 @@
 
 #include "class_plan.h"
 #include "named_moves.h"
+#include "poison_state.h"
 #include "shot_damage.h"
 #include "threshold_ids.h"
 
 namespace user_data {
     namespace {
+        // one ammo in this bowgun, all of it for one pull of the trigger
+        struct ready_ammo {
+            const ammo* kind;
+            double frames;
+            double reload;
+            int clip;
+            bool once; // it is loaded once and for all
+            damage_split damage;
+            std::vector<int> doses; // of poison
+        };
+
         // everything the hunter carries of one ammo, or as much as the fight takes
         struct ammo_supply {
             std::string name;
             double count;
             double frames; // with the reloads
             damage_split damage;
+        };
+
+        // the poison ammo of the fight, spread so that the poison goes on
+        struct poisoned_part {
+            double frames = 0;
+            damage_split damage{};
+            std::vector<fired_shots> fired{};
         };
 
         int cut(const double value) {
@@ -104,58 +123,141 @@ namespace user_data {
             return frames_between(book.moves_of(weapon.get_class()), "reload", "idle") / speed;
         }
 
-        ammo_supply supply_of(const attacker& weapon, const target& monster, const std::size_t part, const loaded_ammo& loaded, const move_book& book) {
+        // 0x09B6B670, all the shots of rapid fire carry it
+        std::vector<int> doses_of(const attacker& weapon, const loaded_ammo& loaded, const ammo& one, const move_book& book) {
+            if (one.get_kind() != weapon_attribute::poison) {
+                return {};
+            }
+            constexpr int strongest = 255;
+            const int raised = std::min(strongest, cut(one.get_value() * (weapon.has(threshold_ids::status_up) ? book.get("shot.status_up") : 1)));
+            if (!loaded.get_rapid()) {
+                return {raised};
+            }
+            return std::vector<int>(static_cast<std::size_t>(loaded.get_rapid()->get_shots()), cut(raised * loaded.get_rapid()->get_factor()));
+        }
+
+        ready_ammo ready(const attacker& weapon, const target& monster, const std::size_t part, const loaded_ammo& loaded, const move_book& book) {
             const ammo& one = book.get_shots().ammo_of(loaded.get_ammo_id());
             const std::optional<rapid_fire>& rapid = loaded.get_rapid();
-            const double shot = rapid ? rapid_frames(weapon, *rapid, book) : recoil_frames(weapon, one, book);
-            const double reload = reload_frames(weapon, one, book);
-            const int clip = loaded.get_clip() + (weapon.has(threshold_ids::capacity_up) ? 1 : 0);
+            damage_split damage;
+            damage.add(damage_of(weapon, monster, part, one, rapid ? rapid->get_factor() : 1, book), rapid ? rapid->get_shots() : 1);
             // Auto-Reload keeps the clip full, but rapid fire empties it all the same
-            const bool once = weapon.has(threshold_ids::auto_reload) && !rapid;
-            damage_split damage = damage_of(weapon, monster, part, one, rapid ? rapid->get_factor() : 1, book);
-            damage_split of_all;
+            return {&one,
+                    rapid ? rapid_frames(weapon, *rapid, book) : recoil_frames(weapon, one, book),
+                    reload_frames(weapon, one, book),
+                    loaded.get_clip() + (weapon.has(threshold_ids::capacity_up) ? 1 : 0),
+                    weapon.has(threshold_ids::auto_reload) && !rapid,
+                    damage,
+                    doses_of(weapon, loaded, one, book)};
+        }
+
+        ammo_supply supply_of(const ready_ammo& one) {
             double count = 0;
             double frames = fight_frames;
-            if (one.get_carried()) {
-                count = *one.get_carried();
-                frames = count * shot + (once ? 1 : std::ceil(count / clip)) * reload;
+            if (one.kind->get_carried()) {
+                count = *one.kind->get_carried();
+                frames = count * one.frames + (one.once ? 1 : std::ceil(count / one.clip)) * one.reload;
             }
             else {
-                count = once ? (fight_frames - reload) / shot : fight_frames / (shot + reload / clip);
+                count = one.once ? (fight_frames - one.reload) / one.frames : fight_frames / (one.frames + one.reload / one.clip);
             }
-            of_all.add(damage, count * (rapid ? rapid->get_shots() : 1));
-            return {one.get_name(), count, frames, of_all};
+            damage_split damage;
+            damage.add(one.damage, count);
+            return {one.kind->get_name(), count, frames, damage};
+        }
+
+        // Up to every shot that begins a new poison. When nothing more can build up the hunter shoots something else until the poison is over.
+        std::vector<poisoned_part> poisoned_parts(const std::vector<ready_ammo>& ammo, const monster_poison& poison) {
+            std::vector<poisoned_part> out;
+            poisoned_part now;
+            poison_state state(poison);
+            double at = 0;
+            for (const ready_ammo& one : ammo) {
+                if (one.doses.empty()) {
+                    continue;
+                }
+                now.fired.emplace_back(one.kind->get_name(), 0, 0, damage_split());
+                int in_clip = 0;
+                for (int shot = 1; shot <= one.kind->get_carried().value_or(0); shot++) {
+                    if (const double next = state.next_use(at); next > at) {
+                        at = next;
+                        in_clip = 0;
+                    }
+                    const double load = in_clip == 0 ? one.reload : 0;
+                    if (at + load + one.frames > fight_frames) {
+                        return out;
+                    }
+                    in_clip = (in_clip == 0 ? one.clip : in_clip) - (one.once ? 0 : 1);
+                    const double before = state.get_damage();
+                    for (const int value : one.doses) {
+                        state.give(at + load, value);
+                    }
+                    const double more = state.get_damage() - before;
+                    at += load + one.frames;
+                    now.frames += load + one.frames;
+                    damage_split sum = one.damage;
+                    sum.add(damage_source::poison, more);
+                    now.damage.add(sum);
+                    sum.add(now.fired.back().get_damage());
+                    now.fired.back() = fired_shots(one.kind->get_name(), 0, shot, sum);
+                    if (more > 0) {
+                        out.push_back(now);
+                    }
+                }
+            }
+            return out;
         }
 
         double rate_of(const ammo_supply& one) {
             return one.damage.get_total() / one.frames;
         }
+
+        // the rest of the time goes to the ammo that does the most in it
+        damage_result shot_out(const poisoned_part& poisoned, const std::vector<ammo_supply>& supplies, const std::size_t part) {
+            constexpr double instant = 1e-6;
+            damage_split whole = poisoned.damage;
+            std::vector<fired_shots> fired = poisoned.fired;
+            double left = fight_frames - poisoned.frames;
+            for (const ammo_supply& one : supplies) {
+                if (left < instant) {
+                    break;
+                }
+                if (std::ranges::contains(poisoned.fired, one.name, &fired_shots::get_name)) {
+                    continue;
+                }
+                const double share = std::min(1.0, left / one.frames);
+                damage_split sum;
+                sum.add(one.damage, share);
+                whole.add(sum);
+                fired.emplace_back(one.name, 0, one.count * share, sum);
+                left -= one.frames * share;
+            }
+            return {whole, {}, part, 0, false, 0, std::move(fired)};
+        }
     }
 
     damage_result bowgun_shots(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book) {
+        std::vector<ready_ammo> ammo;
         std::vector<ammo_supply> supplies;
         for (const loaded_ammo& loaded : weapon.get_gun()->get_ammo()) {
             // Sleep S does no damage at all
             if (book.get_shots().ammo_of(loaded.get_ammo_id()).get_power() > 0) {
-                supplies.push_back(supply_of(weapon, monster, part, loaded, book));
+                ammo.push_back(ready(weapon, monster, part, loaded, book));
+                supplies.push_back(supply_of(ammo.back()));
             }
         }
         std::ranges::stable_sort(supplies, std::greater{}, rate_of);
-        damage_split whole;
-        std::vector<fired_shots> fired;
-        constexpr double instant = 1e-6;
-        double left = fight_frames;
-        for (const ammo_supply& one : supplies) {
-            if (left < instant) {
-                break;
+        damage_result best = shot_out({}, supplies, part);
+        if (monster.get_poison()) {
+            // the strongest first
+            std::ranges::stable_sort(ammo, std::greater{}, &ready_ammo::doses);
+            for (const poisoned_part& one : poisoned_parts(ammo, *monster.get_poison())) {
+                damage_result other = shot_out(one, supplies, part);
+                if (other.get_damage().get_total() > best.get_damage().get_total()) {
+                    best = std::move(other);
+                }
             }
-            const double share = std::min(1.0, left / one.frames);
-            damage_split sum;
-            sum.add(one.damage, share);
-            whole.add(sum);
-            fired.emplace_back(one.name, 0, one.count * share, sum);
-            left -= one.frames * share;
         }
-        return {whole, {}, part, 0, false, 0, std::move(fired)};
+        return best;
     }
 } // user_data

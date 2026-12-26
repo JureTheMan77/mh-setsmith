@@ -16,6 +16,13 @@ namespace user_data {
     blade_fight::blade_fight(blade_plans& plans, song_plan songs) : plans(&plans), songs(std::move(songs)) {
     }
 
+    void blade_fight::strike(const chain& one, const double times) {
+        const double frames = times * one.get_frames();
+        damage.add(one.get_damage(), times);
+        hits.emplace_back(now, frames, times * one.get_hits());
+        now += frames;
+    }
+
     // attacks until so much of the bar is gone or the time is up, a red blade cannot get worse
     void blade_fight::attack(const int colour, double wear) {
         while (fight_frames - now > nothing && (colour == blade_bar::red || wear > nothing)) {
@@ -29,9 +36,8 @@ namespace user_data {
             if (one.get_wear() > 0 && colour > blade_bar::red) {
                 times = std::min(times, std::max(wear, 0.0) / one.get_wear());
             }
-            damage.add(one.get_damage(), times);
+            strike(one, times);
             wear -= times * one.get_wear();
-            now += times * one.get_frames();
             attacking += times * one.get_frames();
         }
     }
@@ -58,8 +64,7 @@ namespace user_data {
             return 0;
         }
         songs.play(one, now);
-        damage.add(played.get_damage());
-        now += played.get_frames();
+        strike(played, 1);
         return played.get_wear();
     }
 
@@ -78,8 +83,7 @@ namespace user_data {
         const int top = plans->get_top();
         double worn = 0;
         if (const std::optional<chain>& opening = plans->plan_of(top, songs.active_at(now)).get_opening()) {
-            damage.add(opening->get_damage());
-            now += opening->get_frames();
+            strike(*opening, 1);
             attacking += opening->get_frames();
             worn = opening->get_wear();
         }

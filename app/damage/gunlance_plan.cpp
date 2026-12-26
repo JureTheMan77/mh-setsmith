@@ -63,7 +63,7 @@ namespace user_data {
                 sum.add(damage_source::shells, shoots ? damage : 0);
                 for (std::size_t shells = shoots ? 1 : 0; shells <= most; shells++) {
                     const std::size_t left = has_hit(one, hit_kind::reload) ? most : shoots ? shells - 1 : shells;
-                    out.emplace_back(step.get_from() + shells * moves.size(), step.get_to() + left * moves.size(), step.get_frames(), sum, step.get_wear() + (shoots ? wear : 0));
+                    out.emplace_back(step.get_from() + shells * moves.size(), step.get_to() + left * moves.size(), step.get_frames(), sum, step.get_wear() + (shoots ? wear : 0), 0, step.get_hits());
                 }
             }
             return out;

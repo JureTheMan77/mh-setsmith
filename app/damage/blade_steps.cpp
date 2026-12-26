@@ -27,6 +27,7 @@ namespace user_data {
             damage_split damage{};
             double wear = 0;
             int spirit = 0;
+            int hits = 0;
         };
 
         double frozen_frames(const int freeze, const double effect, const move_book& book) {
@@ -140,10 +141,11 @@ namespace user_data {
                 const double effect = effect_of(weapon, part, blow, colour, book);
                 sum.damage.add(hit_damage(weapon, part, blow, colour, book));
                 sum.wear += wear_of(weapon, effect, book);
+                sum.hits++;
                 sum.spirit += spirit_of(weapon, hit.get_spirit(), effect, book);
                 if (one.can_bounce() && bounces(weapon, effect, book)) {
                     const double frames = hit.get_at() / units_in_frame + sum.frames;
-                    steps.emplace_back(from, place_of(moves, "bounce"), frames, sum.damage, sum.wear, gauge_of(weapon, one, sum, frames, book, how));
+                    steps.emplace_back(from, place_of(moves, "bounce"), frames, sum.damage, sum.wear, gauge_of(weapon, one, sum, frames, book, how), sum.hits);
                     return;
                 }
                 // two hits at once hold the animation once
@@ -159,7 +161,7 @@ namespace user_data {
                 const auto landed = std::ranges::count_if(one.get_hits(), [&](const move_hit& hit) { return hit.get_at() < next.get_at(); });
                 const so_far done = landed > 0 ? after.at(static_cast<std::size_t>(landed) - 1) : so_far{};
                 const double frames = next.get_at() / units_in_frame + frames_of_charge(weapon, next.get_charge(), book) + done.frames;
-                steps.emplace_back(from, next.get_to(), frames, done.damage, done.wear, gauge_of(weapon, one, done, frames, book, how));
+                steps.emplace_back(from, next.get_to(), frames, done.damage, done.wear, gauge_of(weapon, one, done, frames, book, how), done.hits);
             }
         }
 
@@ -189,6 +191,7 @@ namespace user_data {
         double frames = 0;
         double wear = 0;
         double gauge = 0;
+        double hits = 0;
         damage_split damage;
         bool bouncing = false;
         for (const std::size_t index : circle) {
@@ -201,8 +204,9 @@ namespace user_data {
             frames += step.get_frames();
             wear += step.get_wear();
             gauge += step.get_gauge();
+            hits += step.get_hits();
             damage.add(step.get_damage());
         }
-        return {std::move(labels), frames, damage, wear, gauge, bouncing};
+        return {std::move(labels), frames, damage, wear, gauge, bouncing, hits};
     }
 } // user_data

@@ -14,6 +14,8 @@ add_library(mhfu_app STATIC
         damage/blade_fight.h
         damage/blade_plans.cpp
         damage/blade_plans.h
+        damage/blade_poison.cpp
+        damage/blade_poison.h
         damage/blade_steps.cpp
         damage/blade_steps.h
         damage/blast.h
@@ -46,6 +48,7 @@ add_library(mhfu_app STATIC
         damage/hit_kind.h
         damage/long_sword_plan.cpp
         damage/long_sword_plan.h
+        damage/hit_run.h
         damage/monster_poison.h
         damage/move_book.cpp
         damage/move_book.h
@@ -54,6 +57,11 @@ add_library(mhfu_app STATIC
         damage/move_next.h
         damage/named_moves.cpp
         damage/named_moves.h
+        damage/poison.cpp
+        damage/poison.h
+        damage/poison_dose.h
+        damage/poison_state.cpp
+        damage/poison_state.h
         damage/recital.cpp
         damage/recital.h
         damage/shot_book.h

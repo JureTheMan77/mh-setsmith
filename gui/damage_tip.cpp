@@ -39,6 +39,7 @@ namespace {
             case damage_source::songs: return "Songs";
             case damage_source::ammo: return "Ammo";
             case damage_source::coatings: return "Coatings";
+            case damage_source::poison: return "Poison";
         }
         return {};
     }
@@ -71,6 +72,7 @@ namespace {
             case damage_source::songs:
             case damage_source::ammo:
             case damage_source::coatings:
+            case damage_source::poison:
             case damage_source::sharpness: break;
         }
         QStringList hits;

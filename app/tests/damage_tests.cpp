@@ -13,6 +13,7 @@
 #include <iostream>
 #include <map>
 #include <optional>
+#include <random>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -30,6 +31,7 @@
 #include "damage/five_minutes.h"
 #include "damage/hit.h"
 #include "damage/move_book.h"
+#include "damage/poison.h"
 #include "damage/recital.h"
 #include "damage/shot_damage.h"
 #include "damage/song_effects.h"
@@ -651,6 +653,160 @@ namespace {
         near(fight(gun_with(rapid, 200), 100).get_damage().get_total(), 9000 / ((26 + 20 + 44) / 2.0 + 77 / 6.0) * 3 * 11, 1e-6, "three weaker ones from one of the clip");
     }
 
+    user_data::monster_poison poison_of(const int threshold, const int growth) {
+        return {threshold, 150, 10, 20, 1800, 150, growth};
+    }
+
+    std::vector<user_data::poison_dose> doses_every(const double frames, const int count, const int value) {
+        std::vector<user_data::poison_dose> out;
+        for (int index = 1; index <= count; index++) {
+            out.emplace_back(index * frames, value);
+        }
+        return out;
+    }
+
+    void poison_builds_up() {
+        const user_data::monster_poison rathian = poison_of(200, 75);
+        near(poison_damage(rathian, {}), 0, 0, "no doses");
+        near(poison_damage(rathian, doses_every(90, 6, 30)), 0, 0, "six doses of 30 are 180");
+        near(poison_damage(rathian, doses_every(90, 7, 30)), 240, 0, "the seventh poisons, twelve ticks of 20");
+        near(poison_damage(rathian, doses_every(149, 7, 30)), 240, 0, "every dose holds the drain back");
+        near(poison_damage(rathian, doses_every(150, 7, 30)), 0, 0, "ten of every dose are gone before the next");
+        near(poison_damage(rathian, {{8800, 200}}), 40, 0, "the fight ends before the third tick");
+        near(poison_damage(rathian, {{100, 200}, {200, 1000}, {1899, 1}}), 240, 0, "nothing new begins before the poison is over");
+        near(poison_damage(rathian, {{100, 200}, {200, 1000}, {1901, 85}}), 240, 0, "199 stay, 10 of them drain at once and 275 are needed");
+        near(poison_damage(rathian, {{100, 200}, {200, 1000}, {1901, 86}}), 480, 0, "one more is enough");
+        near(poison_damage(poison_of(-1, 0), doses_every(90, 90, 50)), 0, 0, "nothing poisons Yian Garuga");
+    }
+
+    // the two functions of the game, 0x09AC7450 and 0x09ACD860, called for every frame
+    double poison_as_the_game(const user_data::monster_poison& poison, const std::vector<user_data::poison_dose>& doses) {
+        int threshold = poison.get_threshold();
+        int built = 0;
+        int timer = 0;
+        int left = 0;
+        int grown = 0;
+        bool poisoned = false;
+        double damage = 0;
+        std::size_t next = 0;
+        for (int frame = 0; frame <= 9000; frame++) {
+            if (frame > 0 && !poisoned && built != 0 && --timer < 1) {
+                timer = poison.get_drain_frames();
+                built -= poison.get_drain();
+                if (built < 1) {
+                    built = 0;
+                    timer = 0;
+                }
+            }
+            else if (frame > 0 && poisoned) {
+                if (--left < 1) {
+                    poisoned = false;
+                    timer = 0;
+                    if (grown < 4) {
+                        grown++;
+                        threshold += poison.get_growth();
+                    }
+                }
+                else if (--timer < 1) {
+                    timer = poison.get_tick_frames();
+                    damage += poison.get_tick_damage();
+                }
+            }
+            for (; next < doses.size() && doses.at(next).get_at() <= frame; next++) {
+                built += doses.at(next).get_value();
+                if (!poisoned) {
+                    timer = poison.get_drain_frames();
+                    if (threshold <= built) {
+                        built = 0;
+                        poisoned = true;
+                        left = poison.get_length();
+                        timer = 0;
+                    }
+                }
+                else if (threshold <= built) {
+                    built = threshold - 1;
+                }
+            }
+        }
+        return damage;
+    }
+
+    void poison_frame_by_frame() {
+        std::mt19937 random(20261226);
+        const auto any = [&](const int from, const int to) { return from + static_cast<int>(random() % static_cast<unsigned>(to - from + 1)); };
+        int poisoned = 0;
+        for (int round = 0; round < 3000; round++) {
+            const user_data::monster_poison poison(any(20, 400), any(1, 200), any(1, 40), any(1, 40), any(10, 3600), any(1, 200), any(0, 100));
+            std::vector<user_data::poison_dose> doses;
+            const int longest = any(1, 400);
+            for (int at = any(0, longest); at <= 9000; at += any(0, longest)) {
+                doses.emplace_back(at, any(1, 60));
+            }
+            const double expected = poison_as_the_game(poison, doses);
+            poisoned += expected > 0 ? 1 : 0;
+            near(poison_damage(poison, doses), expected, 0, std::format("poison {} of threshold {}", round, poison.get_threshold()));
+        }
+        check(poisoned > 1500, "most of them poison");
+    }
+
+    void poison_of_the_game(const user_data::loaded_game& game) {
+        const move_book& book = game.get_moves();
+        const auto monster = [&](const std::string_view name) -> const user_data::target& { return *std::ranges::find(game.get_monsters(), name, &user_data::target::get_name); };
+        const user_data::target& rathian = monster("Rathian");
+        const user_data::target healthy("", rathian.get_parts(), std::nullopt);
+        const auto poison = [&](const attacker& weapon, const user_data::target& against) { return user_data::five_minutes(weapon, against, book).get_damage().get(damage_source::poison); };
+        const auto blade = [](const user_data::weapon_stats& stats, std::vector<user_data::attribute_value> attributes) {
+            return attacker(stats.get_class(), stats.get_attack(), stats.get_affinity(), std::move(attributes), stats.get_sharpness(), {}, stats.get_shells(), stats.get_notes());
+        };
+        int with_poison = 0;
+        for (const auto& [name, stats] : weapons_of(game, {weapon_class::great_sword, weapon_class::hammer, weapon_class::sword_and_shield, weapon_class::lance, weapon_class::dual_blades, weapon_class::long_sword, weapon_class::gunlance,
+                                                           weapon_class::hunting_horn})) {
+            const std::vector<user_data::attribute_value>& attributes = stats.get_attributes();
+            if (std::ranges::contains(attributes, weapon_attribute::poison, &user_data::attribute_value::get_kind)) {
+                with_poison++;
+                const attacker weapon = blade(stats, attributes);
+                const double done = poison(weapon, rathian);
+                // 12 of its poison come every 195 frames and 10 of them drain
+                check((done >= 240) == (name != "Shell Hammer") && std::fmod(done, 20) == 0, std::format("{} poisons, {}", name, done));
+                near(user_data::five_minutes(weapon, rathian, book).get_damage().get_total() - user_data::five_minutes(weapon, healthy, book).get_damage().get_total(), done, 1e-6, "the poison is all that changes: " + name);
+                near(poison(weapon, monster("Yian Garuga")), 0, 0, "Yian Garuga does not mind " + name);
+                near(poison(weapon, user_data::target::none()), 0, 0, "no monster, no poison: " + name);
+            }
+            else if (stats.get_class() == weapon_class::hammer) {
+                near(poison(blade(stats, attributes), rathian), 0, 0, "no poison on " + name);
+            }
+        }
+        check(with_poison == 93, std::format("the blades with poison, {}", with_poison));
+
+        int coated = 0;
+        for (const auto& [name, stats] : weapons_of(game, {weapon_class::bow, weapon_class::light_bowgun, weapon_class::heavy_bowgun})) {
+            const attacker weapon = shooter(stats, {});
+            const user_data::damage_result sick = user_data::five_minutes(weapon, rathian, book);
+            check(sick.get_total() >= user_data::five_minutes(weapon, healthy, book).get_total(), "poison only when it pays: " + name);
+            near(poison(weapon, monster("Yian Garuga")), 0, 0, "Yian Garuga does not mind " + name);
+            const double shot = shots_of(sick, "Poison Coating");
+            check(shot == 0 || (stats.get_coatings().has_poison() && shot <= 20 + 1e-9), "Poison Coatings: " + name);
+            check(shots_of(sick, "Poison S Lv1") <= 12 && shots_of(sick, "Poison S Lv2") <= 8, "Poison S: " + name);
+            coated += shot > 0 ? 1 : 0;
+        }
+        check(coated > 0, "some bows poison Rathian");
+
+        // four shots poison, four more are kept for the end, three of the new threshold of 150 are missing then
+        const user_data::target weak("", {{0, 0, 50, 0, 0, 0, 0, 0}}, poison_of(100, 50));
+        constexpr int poison_1 = 22;
+        near(poison(gun_with({poison_1, 3, std::nullopt}, 200), weak), 480, 0, "the ammo waits for the end of the poison");
+        near(poison(gun_with({poison_1, 3, std::nullopt}, 200, {ids::status_up}), weak), 480, 0, "28 of each");
+
+        // Rapid Lv1 without a charge: 13 * 0.5 is 6, 7 with Status Attack Up, 9 from a bow that raises it, 20 arrows
+        const auto poisons = [&](const int threshold, const bool improved, std::set<int> thresholds) {
+            const attacker bow = attacker(weapon_class::bow, 200, 0, {}, std::nullopt, std::move(thresholds)).with_bow({user_data::bow_shot(0, false)}, user_data::bow_coatings(false, true, improved));
+            return poison(bow, {"", {{0, 0, 50, 0, 0, 0, 0, 0}}, poison_of(threshold, 500)}) > 0;
+        };
+        check(poisons(120, false, {}) && !poisons(121, false, {}), "6 of each arrow");
+        check(poisons(140, false, {ids::status_up}) && !poisons(141, false, {ids::status_up}), "7 of each arrow with Status Attack Up");
+        check(poisons(180, true, {}) && !poisons(181, true, {}), "9 of each arrow");
+    }
+
     int finish() {
         std::cout << checks - failures << "/" << checks << " checks passed\n";
         return failures > 0 ? 1 : 0;
@@ -680,6 +836,7 @@ int main(const int argc, char** argv) {
             bows_of_the_game(game);
             ammo_of_the_game(game.get_moves());
             bowguns_of_the_game(game);
+            poison_of_the_game(game);
             return finish();
         }
         one_hit();
@@ -691,6 +848,8 @@ int main(const int argc, char** argv) {
         best_of_two_circles();
         shares_within_limits();
         one_shot();
+        poison_builds_up();
+        poison_frame_by_frame();
         return finish();
     }
     catch (const std::exception& error) {

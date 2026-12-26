@@ -72,7 +72,7 @@ bool key_tips::show_tip(QWidget* widget, const QHelpEvent& event) {
     static const user_data::owned_list nothing({}, {}, {}, {});
     tip = new key_tip(game, icons, found->thing, owned != nullptr ? owned->get() : nothing, found->note, screen.size(), widget->window());
     tip->adjustSize();
-    tip->move(key_tip::place(event.globalPos(), tip->size(), screen));
+    tip->move(tip_window::place(event.globalPos(), tip->size(), screen));
     tip->show();
     // a search draws its cards again under the mouse
     connect(widget, &QObject::destroyed, tip, &QWidget::hide);

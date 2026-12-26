@@ -41,6 +41,10 @@ namespace {
     }
 }
 
+QColor sharpness_colour(const int colour) {
+    return QColor::fromRgb(COLOURS.at(static_cast<std::size_t>(colour)));
+}
+
 QSize sharpness_bar_size() {
     return {UNITS / UNITS_PER_PIXEL + 2 * BORDER, COLOURS_HEIGHT + 2 * BORDER};
 }

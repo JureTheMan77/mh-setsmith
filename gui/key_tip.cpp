@@ -5,7 +5,6 @@
 #include <set>
 #include <utility>
 
-#include <QApplication>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -14,7 +13,6 @@
 #include "card_colours.h"
 #include "card_parts.h"
 #include "common/felyne_quests.h"
-#include "floating_ground.h"
 #include "game_icons.h"
 #include "rarity_colors.h"
 #include "ratio_label.h"
@@ -31,7 +29,6 @@ namespace {
     constexpr int ICON = 16;
     constexpr int GAP = 5;
     constexpr int COLUMN_GAP = 16;
-    constexpr int PADDING = 10;
     // a longer list goes into columns
     constexpr int ROWS = 16;
 
@@ -104,20 +101,11 @@ namespace {
 
 key_tip::key_tip(std::shared_ptr<const user_data::loaded_game> game_arg, std::shared_ptr<const game_icons> icons_arg, const shown_thing& thing,
                  const user_data::owned_list& owned, const QString& note, const QSize& room, QWidget* parent)
-    : QFrame(parent, Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowTransparentForInput), game(std::move(game_arg)),
+    : tip_window(true, parent), game(std::move(game_arg)),
       icons(card_parts::or_none(std::move(icons_arg))) {
     setObjectName("key_tip");
-    setAttribute(Qt::WA_TranslucentBackground);
-    setAttribute(Qt::WA_ShowWithoutActivating);
-    setAttribute(Qt::WA_TransparentForMouseEvents);
-    layout = new QVBoxLayout(this);
-    layout->setContentsMargins(PADDING, PADDING - 2, PADDING, PADDING - 2);
-    layout->setSpacing(4);
-    layout->setSizeConstraint(QLayout::SetFixedSize);
-
     const auto [name, draw] = look_of(*game, icons, thing);
-    auto* head = new QHBoxLayout();
-    head->setSpacing(6);
+    QHBoxLayout* head = head_row();
     head->addWidget(new ratio_label([draw](const qreal ratio) { return draw(card_parts::PIECE_ICON, ratio); }, card_parts::PIECE_ICON, this));
     QLabel* title = card_parts::text_label(name, this);
     QFont bold = title->font();
@@ -133,8 +121,7 @@ key_tip::key_tip(std::shared_ptr<const user_data::loaded_game> game_arg, std::sh
         first += u" ✓ obtained"_s;
     }
     head->addStretch(1);
-    layout->addLayout(head);
-    lines.append(first);
+    add_text_line(first);
 
     if (item != nullptr) {
         if (const std::vector<gear_ref>& gear = game->get_smithy().key_for(*item); !gear.empty()) {
@@ -146,26 +133,15 @@ key_tip::key_tip(std::shared_ptr<const user_data::loaded_game> game_arg, std::sh
     }
     add_draws(thing, owned);
     if (!note.isEmpty() && note != name) {
-        layout->addSpacing(2);
-        layout->addWidget(new tinted_label(note, muted_colour, this));
-        lines.append(note);
+        rows()->addSpacing(2);
+        rows()->addWidget(new tinted_label(note, muted_colour, this));
+        add_text_line(note);
     }
 }
 
 void key_tip::add_heading(const QString& text) {
-    layout->addWidget(new tinted_label(text, muted_colour, this));
-    lines.append(text);
-}
-
-void key_tip::add_line() {
-    auto* line = new QFrame(this);
-    line->setObjectName("key_tip_rule");
-    line->setFixedHeight(1);
-    line->setAutoFillBackground(true);
-    QPalette colours = line->palette();
-    colours.setColor(QPalette::Window, line_colour(QApplication::palette()));
-    line->setPalette(colours);
-    layout->addWidget(line);
+    rows()->addWidget(new tinted_label(text, muted_colour, this));
+    add_text_line(text);
 }
 
 void key_tip::add_draws(const shown_thing& thing, const user_data::owned_list& owned) {
@@ -173,8 +149,8 @@ void key_tip::add_draws(const shown_thing& thing, const user_data::owned_list& o
     if (draws.empty()) {
         return;
     }
-    if (lines.size() > 1) {
-        add_line();
+    if (text_lines().size() > 1) {
+        add_rule();
     }
     add_heading(QString::fromStdString(user_data::start_kind_text(data_structures::step_kind::draw)));
     const bool of_stone = std::holds_alternative<int>(thing);
@@ -182,7 +158,7 @@ void key_tip::add_draws(const shown_thing& thing, const user_data::owned_list& o
     for (const data_structures::weapon_draw& draw : draws) {
         const int stone = draw.get_stone().get_item_id();
         const shown_thing other = of_stone ? shown_thing(gear_ref(gear_kind::weapon, draw.get_weapon_id())) : shown_thing(stone);
-        layout->addWidget(entry(other, obtained.has_value(), obtained && obtained->contains(stone), u", %1%"_s.arg(draw.get_chance())));
+        rows()->addWidget(entry(other, obtained.has_value(), obtained && obtained->contains(stone), u", %1%"_s.arg(draw.get_chance())));
     }
 }
 
@@ -200,7 +176,7 @@ QWidget* key_tip::entry(const shown_thing& thing, const bool with_mark, const bo
     parts->addWidget(new ratio_label([draw](const qreal ratio) { return draw(ICON, ratio); }, ICON, row));
     parts->addWidget(card_parts::text_label(name + more, row));
     parts->addStretch(1);
-    lines.append((is_marked ? u"✓ "_s + name : name) + more);
+    add_text_line((is_marked ? u"✓ "_s + name : name) + more);
     return row;
 }
 
@@ -222,12 +198,12 @@ void key_tip::add_recipes(const user_data::gear_ref& gear, const user_data::owne
     }
     for (const user_data::smithy_recipe* recipe : told) {
         if (recipe != told.front()) {
-            add_line();
+            add_rule();
         }
         switch (recipe->get_rule()) {
             case user_data::smithy_rule::always:
-                layout->addWidget(card_parts::text_label("Always in the smithy", this));
-                lines.append("Always in the smithy");
+                rows()->addWidget(card_parts::text_label("Always in the smithy", this));
+                add_text_line("Always in the smithy");
                 break;
             case user_data::smithy_rule::last_quest: {
                 const bool done = owned.get_progress().has_value() && owned.get_progress()->get_level() >= common::LAST_LEVEL;
@@ -239,13 +215,13 @@ void key_tip::add_recipes(const user_data::gear_ref& gear, const user_data::owne
                 }
                 row->addWidget(card_parts::text_label(text, this));
                 row->addStretch(1);
-                layout->addLayout(row);
-                lines.append(done ? u"✓ "_s + text : text);
+                rows()->addLayout(row);
+                add_text_line(done ? u"✓ "_s + text : text);
                 break;
             }
             case user_data::smithy_rule::keys:
                 for (const int item : recipe->get_keys()) {
-                    layout->addWidget(entry(item, obtained.has_value(), obtained && obtained->contains(item)));
+                    rows()->addWidget(entry(item, obtained.has_value(), obtained && obtained->contains(item)));
                 }
                 break;
         }
@@ -272,7 +248,7 @@ void key_tip::add_gear(const std::vector<user_data::gear_ref>& gear, const QSize
     for (int index = 0; index < static_cast<int>(entries.size()); index++) {
         grid->addWidget(entries.at(static_cast<std::size_t>(index)), index % rows, index / rows);
     }
-    layout->addLayout(grid);
+    this->rows()->addLayout(grid);
 }
 
 bool key_tip::tells_of(const user_data::loaded_game& game, const shown_thing& thing) {
@@ -283,22 +259,4 @@ bool key_tip::tells_of(const user_data::loaded_game& game, const shown_thing& th
         return !game.get_smithy().key_for(*item).empty();
     }
     return !game.get_smithy().recipes_of(std::get<gear_ref>(thing)).empty();
-}
-
-QPoint key_tip::place(const QPoint& cursor, const QSize& size, const QRect& screen) {
-    // below the arrow of the mouse
-    constexpr int below = 18;
-    constexpr int above = 4;
-    int y = cursor.y() + below;
-    if (y + size.height() > screen.bottom() + 1) {
-        y = cursor.y() - above - size.height();
-    }
-    // where neither side has the room the tip covers the cursor
-    y = std::clamp(y, screen.top(), std::max(screen.top(), screen.bottom() + 1 - size.height()));
-    const int x = std::clamp(cursor.x() + 2, screen.left(), std::max(screen.left(), screen.right() + 1 - size.width()));
-    return {x, y};
-}
-
-void key_tip::paintEvent(QPaintEvent*) {
-    paint_floating_ground(*this);
 }

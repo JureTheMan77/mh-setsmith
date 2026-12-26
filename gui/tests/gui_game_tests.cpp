@@ -6859,11 +6859,27 @@ private Q_SLOTS:
         const key_tip small(reference()->game, reference()->icons, piece_ref("Chrome Metal Boots"), user_data::owned_list({}, {}, {}, {}), QString(), screen.size(), nullptr);
         for (const QSize& each : {size, small.sizeHint()}) {
             for (const QPoint& cursor : {screen.topLeft(), screen.topRight(), screen.bottomLeft(), screen.bottomRight(), screen.center()}) {
-                QVERIFY(screen.contains(QRect(key_tip::place(cursor, each, screen), each)));
+                QVERIFY(screen.contains(QRect(tip_window::place(cursor, each, screen), each)));
             }
         }
         // a small one never covers the cursor
-        QVERIFY(!QRect(key_tip::place(screen.bottomRight(), small.sizeHint(), screen), small.sizeHint()).contains(screen.bottomRight()));
+        QVERIFY(!QRect(tip_window::place(screen.bottomRight(), small.sizeHint(), screen), small.sizeHint()).contains(screen.bottomRight()));
+    }
+
+    // for every class of weapons and skills that change each part
+    void damage_tip_adds_up() {
+        const user_data::loaded_game& game = *reference()->game;
+        for (const char* name : {"Teostra del Sol", "Fire and Ice", "Dragonhead Harp III", "Raven Heirloom", "Ukanlos Slicer"}) {
+            const user_data::weapon_values values =
+                user_data::weapon_with_skills(game.weapon_stats_of(game.get_weapons().find(name)->get_id()), {29, 33}, {}).get_with_skills();
+            const damage_tip tip(values.get_damage_parts(), "About", nullptr);
+            QCOMPARE(tip.text_lines().front(), QString("Damage %1").arg(values.get_damage()));
+            int sum = 0;
+            for (const QLabel* amount : tip.findChildren<QLabel*>("damage_amount")) {
+                sum += amount->text().replace(u'−', u'-').toInt();
+            }
+            QCOMPARE(sum, values.get_damage());
+        }
     }
 
     void tip_goes_with_the_mouse() {

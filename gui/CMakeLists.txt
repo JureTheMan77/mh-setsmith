@@ -143,6 +143,14 @@ add_library(setsmith_window STATIC
         bowgun_panel.h
         floating_ground.cpp
         floating_ground.h
+        damage_tip.cpp
+        damage_tip.h
+        plain_tip.cpp
+        plain_tip.h
+        tip_button.cpp
+        tip_button.h
+        tip_window.cpp
+        tip_window.h
         key_tip.cpp
         key_tip.h
         key_tips.cpp

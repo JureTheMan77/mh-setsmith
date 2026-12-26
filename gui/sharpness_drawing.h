@@ -6,7 +6,11 @@
 #include <QRect>
 #include <QSize>
 
+class QColor;
 class QPainter;
+
+// 0 red to 6 purple
+[[nodiscard]] QColor sharpness_colour(int colour);
 
 // the bar alone, 2 units of the lengths take a pixel
 [[nodiscard]] QSize sharpness_bar_size();

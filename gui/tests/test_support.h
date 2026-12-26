@@ -72,7 +72,9 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include "app_files.h"
+#include "damage_tip.h"
 #include "key_tip.h"
+#include "plain_tip.h"
 #include "key_tips.h"
 #include "shown_gear.h"
 #include "card_colours.h"

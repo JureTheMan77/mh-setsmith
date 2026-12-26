@@ -94,6 +94,77 @@ private Q_SLOTS:
         QVERIFY(empty == std::vector<diagram_place>({{kind::group, {}, 0, 0, 0}, {kind::group, {0}, 0, 1, 0}, {kind::add_group, {}, 0, 1, 1}}));
     }
 
+    void tip_stands_right_of_the_cursor() {
+        const QRect screen(100, 50, 1366, 768);
+        const QSize size(300, 200);
+        QCOMPARE(tip_window::place(QPoint(500, 300), size, screen), QPoint(516, 300));
+        // no room on the right, or below
+        QCOMPARE(tip_window::place(QPoint(1400, 300), size, screen), QPoint(1084, 300));
+        QCOMPARE(tip_window::place(QPoint(500, 800), size, screen), QPoint(516, 618));
+        // the last place that fits, and one more
+        QCOMPARE(tip_window::place(QPoint(1150, 300), size, screen).x(), 1166);
+        QCOMPARE(tip_window::place(QPoint(1151, 300), size, screen).x(), 835);
+    }
+
+    static std::vector<user_data::damage_part> made_up_damage() {
+        using enum user_data::damage_source;
+        return {{attack, 1400, {140, 100}}, {sharpness, 340, {0, 0, 0, 0, 80, 20, 0}}, {critical_hits, -175, {-40}}, {element, 2125, {20}}};
+    }
+
+    void damage_tip_tells_every_part() {
+        const damage_tip tip(made_up_damage(), "100 hits", nullptr);
+        QCOMPARE(tip.text_lines(), QStringList({"Damage 3690", "100 hits", "Attack | 14.0% of 100 raw | 1400", "Sharpness | 80 blue, 20 white | +340",
+                                                "Critical hits | −40% | −175", "Element | 20 raw | +2125"}));
+        const damage_tip bow({{user_data::damage_source::arrows, 900, {3, 200}}, {user_data::damage_source::critical_distance, 450, {}}}, "100 shots", nullptr);
+        QCOMPARE(bow.text_lines().mid(2), QStringList({"Arrows | charge 3, 200 raw | 900", "Critical distance | ×1.5 | +450"}));
+        const damage_tip bowgun({{user_data::damage_source::normal_shot, 2400, {200}}, {user_data::damage_source::bowgun, 360, {}}}, "100 shots", nullptr);
+        QCOMPARE(bowgun.text_lines().mid(2), QStringList({"Normal S Lv2 | 200 raw | 2400", "Bowgun | ×1.15 | +360"}));
+    }
+
+    void pinned_tip_moves_and_closes() {
+        QWidget window;
+        window.show();
+        QPointer<damage_tip> tip = new damage_tip(made_up_damage(), "100 hits", &window);
+        tip->move(200, 150);
+        tip->show();
+        auto* pin = tip->findChild<QAbstractButton*>("tip_pin");
+        auto* close = tip->findChild<QAbstractButton*>("tip_close");
+        const auto drag = [&](const QPoint& way) {
+            QTest::mousePress(tip, Qt::LeftButton, Qt::NoModifier, QPoint(5, 40));
+            QMouseEvent move(QEvent::MouseMove, QPointF(5, 40) + way, tip->mapToGlobal(QPointF(5, 40) + way), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(tip, &move);
+            QTest::mouseRelease(tip, Qt::LeftButton, Qt::NoModifier, QPoint(5, 40));
+        };
+        QVERIFY(pin->isVisible() && close->isHidden() && !tip->is_pinned());
+        // it does not move before it is pinned
+        drag(QPoint(40, 25));
+        QCOMPARE(tip->pos(), QPoint(200, 150));
+        QTest::mouseClick(pin, Qt::LeftButton);
+        QVERIFY(tip->is_pinned() && tip->isVisible() && pin->isHidden() && close->isVisible());
+        QCOMPARE(tip->pos(), QPoint(200, 150));
+        // behind other programs together with its window
+        QCOMPARE(tip->windowType(), Qt::Tool);
+        drag(QPoint(40, 25));
+        QCOMPARE(tip->pos(), QPoint(240, 175));
+        // the mouse goes on without the button
+        QMouseEvent after(QEvent::MouseMove, QPointF(90, 90), tip->mapToGlobal(QPointF(90, 90)), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(tip, &after);
+        QCOMPARE(tip->pos(), QPoint(240, 175));
+        QTest::mouseClick(close, Qt::LeftButton);
+        QVERIFY(tip->isHidden());
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(tip.isNull());
+    }
+
+    void plain_tip_has_no_pin() {
+        plain_tip tip("One\nTwo", nullptr);
+        QCOMPARE(tip.text_lines(), QStringList({"One", "Two"}));
+        QVERIFY(!tip.can_pin() && tip.findChildren<QAbstractButton*>().isEmpty());
+        QVERIFY(tip.windowFlags().testFlag(Qt::WindowTransparentForInput));
+        // a long text breaks
+        QVERIFY(plain_tip(QString("word ").repeated(100), nullptr).sizeHint().width() < 520);
+    }
+
     // the money is green when it pays for the set, red when it does not, without a tone when it pays only the known part of the price
     // as many columns as fit, each as wide as its widest item
     void flow_layout_fills_columns() {

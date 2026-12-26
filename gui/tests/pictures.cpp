@@ -481,6 +481,26 @@ private Q_SLOTS:
                 tip.render(&picture, QPoint(8, 8), QRegion(), QWidget::DrawChildren);
                 QVERIFY(picture.save(QDir(pictures).filePath(QString("tip-%1-%2.png").arg(name, tone))));
             }
+            const auto save = [&](tip_window& tip, const char* name) {
+                tip.show();
+                QCoreApplication::processEvents();
+                QPixmap picture((tip.size() + QSize(16, 16)) * tip.devicePixelRatioF());
+                picture.setDevicePixelRatio(tip.devicePixelRatioF());
+                picture.fill(picture_palette(dark).color(QPalette::Base));
+                tip.render(&picture, QPoint(8, 8), QRegion(), QWidget::DrawChildren);
+                QVERIFY(picture.save(QDir(pictures).filePath(QString("tip-%1-%2.png").arg(name, tone))));
+            };
+            for (const auto& [name, file] : {std::pair("Teostra del Sol", "damage-blade"), {"Dragonhead Harp III", "damage-bow"}, {"Raven Heirloom", "damage-bowgun"},
+                                             {"Ukanlos Slicer", "damage-negative"}}) {
+                const auto values = user_data::weapon_with_skills(game.weapon_stats_of(game.get_weapons().find(name)->get_id()), {29}, {}).get_with_skills();
+                damage_tip tip(values.get_damage_parts(), "100 hits with an average attack, no resistances", nullptr);
+                save(tip, file);
+            }
+            key_tip pinned(reference()->game, reference()->icons, piece_ref("Chrome Metal Boots"), owned, QString(), QSize(1366, 768), nullptr);
+            pinned.pin();
+            save(pinned, "pinned");
+            plain_tip plain("After the search", nullptr);
+            save(plain, "plain");
         }
     }
 

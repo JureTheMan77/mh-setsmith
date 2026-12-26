@@ -1,6 +1,8 @@
 #include "game_data.h"
 #include "loaded_module.h"
 #include "monster_reader.h"
+#include "move_list.h"
+#include "move_reader.h"
 #include "song_reader.h"
 #include "weapon_properties.h"
 
@@ -111,6 +113,12 @@ namespace {
     constexpr size_t quest_text_subfile = 4755;
     constexpr size_t quest_text_section = 2;
     constexpr int hunting_horn_class = 8;
+
+    // the animations of the hunter, one pack for all classes and one for each
+    constexpr size_t shared_animation_subfile = 60;
+    constexpr size_t first_animation_subfile = 3376;
+    constexpr int weapon_classes = 11;
+    constexpr int first_class_animation = 1000;
 
     constexpr size_t upgrade_record = 28;
     constexpr size_t melee_upgrades = 1356916;
@@ -612,6 +620,12 @@ game::data game::read(const iso::iso_image& image) {
     out.monsters = read_monsters(task, monster_names(archive.strings(monster_name_section)));
     out.note_colours = read_note_colours(eboot);
     out.songs = read_songs(eboot, task, iso::text_archive::from_iso(image, quest_text_subfile).strings(quest_text_section));
+    out.animations.emplace(shared_animations, read_animation_lengths(iso::data_bin::subfile(image, shared_animation_subfile), 0));
+    for (int weapon_class = 0; weapon_class < weapon_classes; weapon_class++) {
+        out.animations.emplace(weapon_class, read_animation_lengths(iso::data_bin::subfile(image, first_animation_subfile + static_cast<size_t>(weapon_class)), first_class_animation));
+    }
+    out.moves = read_moves({eboot, task}, out.animations, move_sources());
+    out.code_values = read_code_values({eboot, task}, code_value_sources());
     const std::vector<rgba_image> sheet = tmh_images(iso::data_bin::subfile(image, icon_subfile));
     out.icons = read_icons(binary, sheet);
     std::ranges::move(read_status_icons(binary, tmh_images(iso::data_bin::subfile(image, status_subfile))), std::back_inserter(out.icons));

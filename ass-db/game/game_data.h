@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -24,7 +25,10 @@
 #include "icon_sheet.h"
 #include "save_keys.h"
 
+#include "animation_reader.h"
+#include "code_value.h"
 #include "monster.h"
+#include "move.h"
 #include "song.h"
 
 namespace game {
@@ -245,6 +249,9 @@ namespace game {
         std::vector<monster> monsters;
         std::vector<int> note_colours; // of the notes 1 to 7, 0xRRGGBB
         std::vector<song> songs;
+        std::map<int, animation_lengths> animations; // by weapon class, -1 for the ones every class has
+        std::vector<move> moves;
+        std::vector<code_value> code_values;
         std::vector<icon> icons; // the 36 of read_icons, the 3 of read_status_icons, then item_<n> for every icon an item has
         std::vector<item_look> item_looks; // index as item_names
         save_cipher save;

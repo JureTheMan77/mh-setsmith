@@ -471,6 +471,72 @@ CREATE TABLE IF NOT EXISTS SONG_NOTES
 );
 
 
+-- The lengths of the hunter's animations. Two units pass in a frame, 60 in a second.
+CREATE TABLE IF NOT EXISTS ANIMATION
+(
+    CLASS  INTEGER NOT NULL, -- of the weapon, as in WEAPON, or -1 for the ones every class has.
+    NUMBER INTEGER NOT NULL,
+    LENGTH INTEGER NOT NULL,
+    PRIMARY KEY (CLASS, NUMBER)
+);
+
+
+-- The moves of the blade classes. Together with MOVE_NEXT they are a graph, the damage looks for its best circle.
+-- idle, dodge, hop, guard and bounce are moves too. Every time is in units from the start of the move.
+CREATE TABLE IF NOT EXISTS MOVE
+(
+    ID      INTEGER NOT NULL,
+    CLASS   INTEGER NOT NULL,
+    NAME    TEXT    NOT NULL,
+    LABEL   TEXT    NOT NULL, -- as the window shows it, empty for idle.
+    LENGTH  INTEGER NOT NULL,
+    SPIRIT  INTEGER NOT NULL, -- what it takes from the gauge of a long sword.
+    BOUNCES INTEGER NOT NULL, -- 0 when the move goes through even with too little sharpness.
+    PRIMARY KEY (ID),
+    UNIQUE (CLASS, NAME)
+);
+
+
+-- What a move does to a monster and when.
+CREATE TABLE IF NOT EXISTS MOVE_HIT
+(
+    MOVE_ID  INTEGER NOT NULL,
+    POSITION INTEGER NOT NULL,
+    KIND     TEXT    NOT NULL CHECK (KIND IN ('blade', 'shell', 'wyvern', 'reload')),
+    AT       INTEGER NOT NULL,
+    POWER    INTEGER NOT NULL, -- in percent of the attack, 0 for all but the blade.
+    FREEZE   INTEGER NOT NULL, -- frames a good hit holds the animation.
+    SPIRIT   INTEGER NOT NULL, -- what it adds to the gauge.
+    FACTOR   INTEGER NOT NULL, -- of the sharpness, in percent, above 100 for a charged slash.
+    PRIMARY KEY (MOVE_ID, POSITION),
+    CONSTRAINT XFK_MOVE_HIT_MOVE__MOVE FOREIGN KEY (MOVE_ID) REFERENCES MOVE (ID)
+);
+
+
+-- Which move can follow and from when. A hit counts when it comes before the next move.
+CREATE TABLE IF NOT EXISTS MOVE_NEXT
+(
+    MOVE_ID     INTEGER NOT NULL,
+    NEXT_ID     INTEGER NOT NULL,
+    AT          INTEGER NOT NULL,
+    CHARGE      INTEGER NOT NULL, -- frames of charging after AT, Focus makes them fewer.
+    SPIRIT_FROM INTEGER NOT NULL, -- the gauge it needs, 0 to 100.
+    SPIRIT_TO   INTEGER NOT NULL,
+    PRIMARY KEY (MOVE_ID, NEXT_ID),
+    CONSTRAINT XFK_MOVE_NEXT_MOVE__MOVE FOREIGN KEY (MOVE_ID) REFERENCES MOVE (ID),
+    CONSTRAINT XFK_MOVE_NEXT_NEXT__MOVE FOREIGN KEY (NEXT_ID) REFERENCES MOVE (ID)
+);
+
+
+-- Single numbers of the game's code the damage uses, <subject>.<field>.
+CREATE TABLE IF NOT EXISTS CODE_VALUE
+(
+    NAME  TEXT NOT NULL,
+    VALUE REAL NOT NULL,
+    PRIMARY KEY (NAME)
+);
+
+
 -- The icons of the game the window draws, cut from the game's texture by setsmith-import. They come
 -- from the player's own copy of the game and never go into the repository.
 CREATE TABLE IF NOT EXISTS ICONS

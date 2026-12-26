@@ -627,6 +627,53 @@ namespace {
         keep(state, std::move(song_notes));
     }
 
+    std::string_view kind_name(const game::hit_kind kind) {
+        switch (kind) {
+            case game::hit_kind::shell: return "shell";
+            case game::hit_kind::wyvern: return "wyvern";
+            case game::hit_kind::reload: return "reload";
+            default: return "blade";
+        }
+    }
+
+    void build_moves(context& state) {
+        model::table animations = new_table("ANIMATION", {"CLASS", "NUMBER", "LENGTH"});
+        for (const auto& [weapon_class, lengths] : state.game.animations) {
+            for (const auto& [number, length] : lengths) {
+                animations.rows.push_back({value::number(weapon_class), value::number(number), value::number(length)});
+            }
+        }
+        std::map<std::pair<int, std::string>, long long> ids;
+        for (const game::move& move : state.game.moves) {
+            ids.emplace(std::pair(move.weapon_class, move.name), static_cast<long long>(ids.size()) + 1);
+        }
+        model::table moves = new_table("MOVE", {"ID", "CLASS", "NAME", "LABEL", "LENGTH", "SPIRIT", "BOUNCES"});
+        model::table hits = new_table("MOVE_HIT", {"MOVE_ID", "POSITION", "KIND", "AT", "POWER", "FREEZE", "SPIRIT", "FACTOR"});
+        model::table next = new_table("MOVE_NEXT", {"MOVE_ID", "NEXT_ID", "AT", "CHARGE", "SPIRIT_FROM", "SPIRIT_TO"});
+        for (const game::move& move : state.game.moves) {
+            const value id = value::number(ids.at({move.weapon_class, move.name}));
+            moves.rows.push_back({id, value::number(move.weapon_class), value::text(move.name), value::text(move.label), value::number(move.length), value::number(move.spirit), value::flag(move.bounces)});
+            for (size_t position = 0; position < move.hits.size(); position++) {
+                const game::move_hit& hit = move.hits.at(position);
+                hits.rows.push_back({id, value::number(static_cast<long long>(position)), value::text(std::string(kind_name(hit.kind))), value::number(hit.at), value::number(hit.power), value::number(hit.freeze),
+                                     value::number(hit.spirit), value::number(hit.factor)});
+            }
+            for (const game::move_next& one : move.next) {
+                next.rows.push_back({id, value::number(ids.at({move.weapon_class, one.name})), value::number(one.at), value::number(one.charge), value::number(one.spirit_from), value::number(one.spirit_to)});
+            }
+        }
+        model::table values = new_table("CODE_VALUE", {"NAME", "VALUE"});
+        for (const game::code_value& one : state.game.code_values) {
+            values.rows.push_back({value::text(one.name), value::real(one.value)});
+        }
+        note(state, std::format("moves {}", moves.rows.size()));
+        keep(state, std::move(animations));
+        keep(state, std::move(moves));
+        keep(state, std::move(hits));
+        keep(state, std::move(next));
+        keep(state, std::move(values));
+    }
+
     void build_icons(context& state) {
         model::table icons = new_table("ICONS", {"NAME", "SIZE", "WIDTH", "HEIGHT", "PIXELS"});
         for (const game::icon& icon : state.game.icons) {
@@ -654,6 +701,13 @@ model::value model::value::number(const long long content) {
     value out;
     out.which = kind::number;
     out.numeric = content;
+    return out;
+}
+
+model::value model::value::real(const double content) {
+    value out;
+    out.which = kind::real;
+    out.decimal = content;
     return out;
 }
 
@@ -688,6 +742,7 @@ std::string model::value::literal() const {
     switch (which) {
         case kind::null: return "NULL";
         case kind::number: return std::to_string(numeric);
+        case kind::real: return std::format("{}", decimal);
         case kind::flag: return numeric != 0 ? "true" : "false";
         case kind::blob: {
             static constexpr char digits[] = "0123456789abcdef";
@@ -718,7 +773,7 @@ const model::table& model::database::find(const std::string& name) const {
 const std::vector<std::string>& model::table_names() {
     static const std::vector<std::string> names = {
         "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "DECORATIONS", "DECORATION_SKILLS", "ITEM",
-        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_POISON", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ICONS",
+        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_POISON", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "ICONS",
         "SAVE_KEYS", "SAVE_CIPHER",
     };
     return names;
@@ -742,6 +797,7 @@ model::database model::build(const game::data& from_game) {
     build_quests(state);
     build_monsters(state);
     build_songs(state);
+    build_moves(state);
     build_icons(state);
     build_save(state);
 

@@ -1,0 +1,393 @@
+#include "move_list.h"
+
+#include <iterator>
+#include <ranges>
+
+namespace {
+    using game::hit_kind;
+    using game::move_source;
+    using game::next_source;
+    using game::place;
+    using game::place_kind;
+
+    using names = std::vector<std::string>;
+    using follow_ups = std::vector<next_source>;
+
+    // the moves the same window opens
+    follow_ups from(const place window, const names& moves, const std::size_t piece = game::last_piece) {
+        follow_ups out;
+        for (const std::string& name : moves) {
+            out.push_back({.name = name, .from = window, .piece = piece});
+        }
+        return out;
+    }
+
+    follow_ups operator+(follow_ups first, const follow_ups& second) {
+        first.append_range(second);
+        return first;
+    }
+
+    // charged slashes: the window counts from, charge is how many frames a level takes
+    constexpr place level_1 = 0x088D4584;
+    constexpr place level_2 = 0x088D458C;
+    constexpr place level_3 = 0x088D459C;
+
+    constexpr std::uint32_t dodge_call = 0x09A98EEC;
+    constexpr std::uint32_t hop_call = 0x09A9F520; // backwards, the shortest
+    constexpr place hop_window = 0x09A9F894;
+
+    // standing with the weapon drawn, takes no time
+    move_source idle(const int weapon_class, const names& moves) {
+        return {.weapon_class = weapon_class, .name = "idle", .next = from({}, moves), .bounces = false, .held = true};
+    }
+
+    move_source dodge(const int weapon_class, follow_ups next = {}) {
+        return {.weapon_class = weapon_class, .name = "dodge", .label = "Dodge", .pieces = {{.call = dodge_call}}, .next = std::move(next), .bounces = false};
+    }
+
+    move_source hop(const int weapon_class, const names& moves) {
+        follow_ups next = from(hop_window, moves);
+        for (next_source& one : next) {
+            one.before_end = true;
+        }
+        return {.weapon_class = weapon_class, .name = "hop", .label = "Hop", .pieces = {{.call = hop_call}}, .next = std::move(next), .bounces = false};
+    }
+
+    move_source bounce(const int weapon_class, const std::uint32_t call, const place window, const std::string& move) {
+        return {.weapon_class = weapon_class, .name = "bounce", .label = "Bounce", .pieces = {{.call = call}}, .next = from(window, {move}), .bounces = false};
+    }
+
+    std::vector<move_source> great_sword() {
+        constexpr int own = 0;
+        const follow_ups after_side = from(0x09B9C118, {"up_after_side", "charge_after_side", "dodge"});
+        const follow_ups after_up = from(0x09B9C594, {"side_after_up", "charge_after_up", "dodge"});
+        const follow_ups after_slash = from(0x09B9DA9C, {"side_after_charge", "up_after_charge", "dodge"});
+        const auto charge = [](const std::string& name, const std::vector<game::piece_source>& pieces, const place count, const place release, const std::string& way) {
+            return move_source{.weapon_class = own, .name = name, .label = "Charge", .pieces = pieces,
+                               .next = {{.name = "slash_0" + way, .from = release}, {.name = "slash_1" + way, .from = count, .charge = level_1},
+                                        {.name = "slash_2" + way, .from = count, .charge = level_2}, {.name = "slash_3" + way, .from = count, .charge = level_3}},
+                               .bounces = false, .held = true};
+        };
+        std::vector<move_source> out = {
+            idle(own, {"side", "up", "charge"}),
+            {.weapon_class = own, .name = "side", .label = "Side Slash", .pieces = {{.call = 0x09B9BF20}}, .hits = {{.record = 0x09B9BF44}}, .next = after_side},
+            {.weapon_class = own, .name = "side_after_charge", .label = "Side Slash", .pieces = {{.call = 0x09B9BFD4, .blend = 0x09B9BF98}, {.call = 0x09B9C0BC, .blend = 0x09B9C074}},
+             .hits = {{.record = 0x09B9C0E0, .piece = 1}}, .next = after_side},
+            {.weapon_class = own, .name = "side_after_up", .label = "Side Slash", .pieces = {{.call = 0x09B9BFE8, .blend = 0x09B9BF98}, {.call = 0x09B9C08C, .blend = 0x09B9C074}},
+             .hits = {{.record = 0x09B9C0E0, .piece = 1}}, .next = after_side},
+            {.weapon_class = own, .name = "up", .label = "Upswing", .pieces = {{.call = 0x09B9C350}}, .hits = {{.record = 0x09B9C36C}}, .next = after_up},
+            {.weapon_class = own, .name = "up_after_charge", .label = "Upswing", .pieces = {{.call = 0x09B9C3FC, .blend = 0x09B9C3C0}, {.call = 0x09B9C4A8}}, .hits = {{.record = 0x09B9C4E8, .piece = 1}}, .next = after_up},
+            {.weapon_class = own, .name = "up_after_side", .label = "Upswing", .pieces = {{.call = 0x09B9C410, .blend = 0x09B9C3C0}, {.call = 0x09B9C4C4}}, .hits = {{.record = 0x09B9C4E8, .piece = 1}}, .next = after_up},
+            charge("charge", {{.call = 0x09B9D360}}, 0x09B9D5BC, 0x09B9D5D8, ""),
+            charge("charge_after_side", {{.call = 0x09B9D3CC}}, 0x09B9D3D0, 0x09B9D5A8, "_after_side"),
+            charge("charge_after_up", {{.call = 0x09B9D3A4}, {.call = 0x09B9D560, .blend = 0x09B9D224}}, 0x09B9D5BC, 0x09B9D5D8, ""),
+            {.weapon_class = own, .name = "slash_after_bounce", .label = "Overhead Slash",
+             .pieces = {{.call = 0x09B9C8A8}, {.call = 0x09B9CB18, .blend = {0x09C06D18, place_kind::byte}, .start = {0x09C06D19, place_kind::byte}}}, .hits = {{.record = 0x09B9CB3C, .piece = 1}}, .next = after_slash},
+            bounce(own, 0x09B9D03C, 0x09B9D058, "slash_after_bounce"),
+            dodge(own),
+        };
+        struct level {
+            std::string number;
+            std::string label;
+            place record;
+            place factor;
+        };
+        const std::vector<level> levels = {{"0", "Overhead Slash", 0x09B9E3FC, 0x09B9E3E4}, {"1", "Charged Slash I", 0x09B9E420, 0x09B9E3E0}, {"2", "Charged Slash II", 0x09B9E444, 0x09B9E3D4},
+                                           {"3", "Charged Slash III", 0x09B9E46C, 0x09B9E454}};
+        for (const level& one : levels) {
+            out.push_back({.weapon_class = own, .name = "slash_" + one.number, .label = one.label, .pieces = {{.call = 0x09B9D858}}, .hits = {{.record = one.record, .factor = one.factor}}, .next = after_slash});
+            out.push_back({.weapon_class = own, .name = "slash_" + one.number + "_after_side", .label = one.label, .pieces = {{.call = 0x09B9D884}, {.call = 0x09B9D9A0}},
+                           .hits = {{.record = one.record, .piece = 1, .factor = one.factor}}, .next = after_slash});
+        }
+        return out;
+    }
+
+    std::vector<move_source> hammer() {
+        constexpr int own = 2;
+        const follow_ups after_second = from(0x09B9FD68, {"third_swing"}) + from(0x09B9FD14, {"dodge"});
+        // the charge counts from the last piece, a level takes the same 30 frames as in the EBOOT, 0x09BA1B38 divides by it
+        const auto charge = [](const std::string& name, std::vector<game::piece_source> pieces) {
+            const std::size_t loop = pieces.size();
+            pieces.push_back({.call = 0x09BA02F0});
+            return move_source{.weapon_class = own, .name = name, .label = "Charge", .pieces = std::move(pieces),
+                               .next = {{.name = "release_0", .piece = loop - 1}, {.name = "release_1", .piece = loop - 1, .charge = level_1}, {.name = "release_2", .piece = loop - 1, .charge = level_2}},
+                               .bounces = false, .held = true};
+        };
+        return {
+            idle(own, {"first_swing", "second_swing", "charge"}),
+            {.weapon_class = own, .name = "first_swing", .label = "Side Swing", .pieces = {{.call = 0x09B9F904}}, .hits = {{.record = 0x09B9F91C}},
+             .next = from(0x09B9F9A8, {"second_swing_after_first", "dodge"}) + from(0x09B9F9FC, {"charge_after_swing"})},
+            {.weapon_class = own, .name = "second_swing", .label = "Pound", .pieces = {{.call = 0x09B9FAF4}}, .hits = {{.record = 0x09B9FB2C}}, .next = after_second},
+            {.weapon_class = own, .name = "second_swing_after_first", .label = "Pound", .pieces = {{.call = 0x09B9FB78}, {.call = 0x09B9FBCC}}, .hits = {{.record = 0x09B9FBF0, .piece = 1}}, .next = after_second},
+            {.weapon_class = own, .name = "third_swing", .label = "Second Pound", .pieces = {{.call = 0x09B9FE1C, .blend = 0x09B9FDE8}, {.call = 0x09B9FEE8}}, .hits = {{.record = 0x09B9FE4C}},
+             .next = from({}, {"golf_swing"}, 0) + from(0x09BA0008, {"dodge"})},
+            {.weapon_class = own, .name = "golf_swing", .label = "Golf Swing", .pieces = {{.call = 0x09BA111C}, {.call = 0x09BA1194}}, .hits = {{.record = 0x09BA11AC, .piece = 1}}, .next = from(0x09BA1204, {"dodge"}), .bounces = false},
+            charge("charge", {{.call = 0x09BA01E8}}),
+            charge("charge_after_swing", {{.call = 0x09BA0260}, {.call = 0x09BA0298}}),
+            charge("charge_after_release", {{.call = 0x09BA01D0}}),
+            {.weapon_class = own, .name = "release_0", .label = "Side Smash", .pieces = {{.call = 0x09BA0810, .blend = 0x09BA07E8, .until = 0x09BA07D0}, {.call = 0x09BA0B18}}, .hits = {{.record = 0x09BA083C}},
+             .next = from(0x09BA0B8C, {"charge_after_release"}) + from(0x09BA0BAC, {"dodge"})},
+            {.weapon_class = own, .name = "release_1", .label = "Charged Uppercut", .pieces = {{.call = 0x09BA0810, .blend = 0x09BA07E8}}, .hits = {{.record = 0x09BA083C}, {.record = 0x09BA09B8, .at = 0x09BA097C}},
+             .next = from(0x09BA0A1C, {"charge_after_release"}) + from(0x09BA0A34, {"dodge"})},
+            {.weapon_class = own, .name = "release_2", .label = "Superpound", .pieces = {{.call = 0x09BA0CC8}}, .hits = {{.record = 0x09BA0CF4}, {.record = 0x09BA0D3C, .at = 0x09BA0CB8}}, .next = from(0x09BA0D98, {"dodge"}), .bounces = false},
+            {.weapon_class = own, .name = "smash_after_bounce", .label = "Side Smash", .pieces = {{.call = 0x09BA07F8, .blend = 0x09BA07B8, .until = 0x09BA07D0}, {.call = 0x09BA0B18}}, .hits = {{.record = 0x09BA083C}},
+             .next = from(0x09BA0B8C, {"charge_after_release"}) + from(0x09BA0BAC, {"dodge"})},
+            bounce(own, 0x09BA12E0, 0x09BA12FC, "smash_after_bounce"),
+            dodge(own, from(0x09A990E4, {"charge"})),
+        };
+    }
+
+    std::vector<move_source> lance() {
+        constexpr int own = 3;
+        constexpr place thrust = 0x09BA1FC4;
+        constexpr place up = 0x09BA2260;
+        const names second = {"second_thrust", "second_up", "hop"};
+        const names third = {"third_thrust", "third_up", "hop"};
+        return {
+            idle(own, {"thrust", "up"}),
+            {.weapon_class = own, .name = "thrust", .label = "Thrust", .pieces = {{.call = 0x09BA1E1C}}, .hits = {{.record = 0x09BA1E34}}, .next = from(thrust, second)},
+            {.weapon_class = own, .name = "second_thrust", .label = "Thrust", .pieces = {{.call = 0x09BA1EA8}}, .hits = {{.record = 0x09BA1EE8}}, .next = from(thrust, third)},
+            {.weapon_class = own, .name = "third_thrust", .label = "Last Thrust", .pieces = {{.call = 0x09BA1EA8}}, .hits = {{.record = 0x09BA1ECC}}, .next = from(thrust, {"hop"})},
+            {.weapon_class = own, .name = "up", .label = "Upward Thrust", .pieces = {{.call = 0x09BA2178}}, .hits = {{.record = 0x09BA2190}}, .next = from(up, second)},
+            {.weapon_class = own, .name = "second_up", .label = "Upward Thrust", .pieces = {{.call = 0x09BA21AC}}, .hits = {{.record = 0x09BA21EC}}, .next = from(up, third)},
+            {.weapon_class = own, .name = "third_up", .label = "Last Upward Thrust", .pieces = {{.call = 0x09BA21AC}}, .hits = {{.record = 0x09BA21D0}}, .next = from(up, {"hop"})},
+            {.weapon_class = own, .name = "thrust_after_bounce", .label = "Thrust", .pieces = {{.call = 0x09BA1F04, .blend = 0x09BA1DD8}}, .hits = {{.record = 0x09BA1F1C}}, .next = from(thrust, second)},
+            bounce(own, 0x09BA2CD8, 0x09BA2D1C, "thrust_after_bounce"),
+            hop(own, {"thrust", "up"}),
+        };
+    }
+
+    std::vector<move_source> sword_and_shield() {
+        constexpr int own = 4;
+        const follow_ups after_first = from(0x09BA33F4, {"side", "round", "dodge"});
+        const follow_ups after_rising = from(0x09BA3CC4, {"first_after_rising", "round", "dodge"});
+        return {
+            idle(own, {"first", "lunge", "round"}),
+            {.weapon_class = own, .name = "first", .label = "Vertical Slash", .pieces = {{.call = 0x09BA3224}}, .hits = {{.record = 0x09BA323C}}, .next = after_first},
+            {.weapon_class = own, .name = "first_after_rising", .label = "Vertical Slash", .pieces = {{.call = 0x09BA32AC}}, .hits = {{.record = 0x09BA32C4}}, .next = after_first},
+            {.weapon_class = own, .name = "side", .label = "Side Slash", .pieces = {{.call = 0x09BA3250, .blend = 0x09BA3200}}, .hits = {{.record = 0x09BA3268}}, .next = from(0x09BA33E8, {"return", "round", "dodge"})},
+            {.weapon_class = own, .name = "return", .label = "Return Slash", .pieces = {{.call = 0x09BA327C, .blend = 0x09BA3200}}, .hits = {{.record = 0x09BA3294}, {.record = 0x09BA35E0, .at = 0x09BA3414}},
+             .next = from(0x09BA33E0, {"round", "dodge"})},
+            {.weapon_class = own, .name = "round", .label = "Round Slash", .pieces = {{.call = 0x09BA38EC}}, .hits = {{.record = 0x09BA3918}}, .next = from(0x09BA398C, {"dodge"})},
+            {.weapon_class = own, .name = "lunge", .label = "Lunging Slash", .pieces = {{.call = 0x09BA3674}}, .hits = {{.record = 0x09BA368C}}, .next = from(0x09BA3820, {"rising", "dodge"})},
+            {.weapon_class = own, .name = "lunge_after_bounce", .label = "Lunging Slash", .pieces = {{.call = 0x09BA36E0}}, .hits = {{.record = 0x09BA36F8}}, .next = from(0x09BA3820, {"rising", "dodge"})},
+            {.weapon_class = own, .name = "rising", .label = "Rising Slash", .pieces = {{.call = 0x09BA3B04}}, .hits = {{.record = 0x09BA3B1C}}, .next = after_rising},
+            {.weapon_class = own, .name = "rising_after_dodge", .label = "Rising Slash", .pieces = {{.call = 0x09BA3B34, .blend = 0x09BA3ADC}}, .hits = {{.record = 0x09BA3B4C}}, .next = after_rising},
+            bounce(own, 0x09BA3DA8, 0x09BA3DEC, "lunge_after_bounce"),
+            dodge(own, from(0x09A99110, {"rising_after_dodge"})),
+        };
+    }
+
+    // in demon mode, without it the dance does not exist
+    std::vector<move_source> dual_blades() {
+        constexpr int own = 6;
+        constexpr std::uint32_t dance_times = 0x09C06D50;
+        constexpr std::uint32_t dance_records = 0x09C06D78;
+        const follow_ups after_first = from(0x09BA45DC, {"second", "spin", "demon_dance", "dodge"});
+        const follow_ups after_rush = from(0x09BA4D30, {"reverse", "dodge"});
+        const follow_ups after_reverse = from(0x09BA4F9C, {"first_after_reverse", "spin", "dodge"});
+        const auto rush = [&](const std::string& name, const game::piece_source& piece, const place first, const place second) {
+            return move_source{.weapon_class = own, .name = name, .label = "Rush Slash", .pieces = {piece},
+                               .hits = {{.record = first}, {.record = second}, {.record = 0x09BA4D58, .at = 0x09BA4D00}, {.record = 0x09BA4D70, .at = 0x09BA4D00}}, .next = after_rush};
+        };
+        std::vector<game::hit_source> dance = {{.record = 0x09BA590C}};
+        for (std::uint32_t index = 0; index < 8; index++) {
+            dance.push_back({.record = {dance_records + index, place_kind::byte}, .at = {dance_times + 4 * index, place_kind::real}});
+        }
+        // the last step is two hits at once
+        dance.push_back({.record = 0x09BA5A1C, .at = {dance_times + 32, place_kind::real}});
+        dance.push_back({.record = 0x09BA5A34, .at = {dance_times + 32, place_kind::real}});
+        return {
+            idle(own, {"first", "spin", "demon_dance"}),
+            {.weapon_class = own, .name = "first", .label = "First Slash", .pieces = {{.call = 0x09BA43D4}}, .hits = {{.record = 0x09BA43EC}}, .next = after_first},
+            {.weapon_class = own, .name = "first_after_reverse", .label = "First Slash", .pieces = {{.call = 0x09BA445C}}, .hits = {{.record = 0x09BA4474}}, .next = after_first},
+            {.weapon_class = own, .name = "second", .label = "Second Slash", .pieces = {{.call = 0x09BA4400, .blend = 0x09BA43B0}}, .hits = {{.record = 0x09BA4418}, {.record = 0x09BA47C4, .at = 0x09BA46D8}},
+             .next = from(0x09BA45D0, {"third", "spin", "demon_dance", "dodge"})},
+            {.weapon_class = own, .name = "third", .label = "Third Slash", .pieces = {{.call = 0x09BA442C, .blend = 0x09BA43B0}},
+             .hits = {{.record = 0x09BA4444}, {.record = 0x09BA48B4, .at = 0x09BA47EC}, {.record = 0x09BA48EC, .at = 0x09BA48A0}}, .next = from(0x09BA45C8, {"spin", "demon_dance", "dodge"})},
+            {.weapon_class = own, .name = "spin", .label = "Spinning Slash", .pieces = {{.call = 0x09BA539C, .until = 0x09BA5354}, {.call = 0x09BA5414}},
+             .hits = {{.record = 0x09BA53CC}, {.record = 0x09BA54A0, .at = 0x09BA5470}, {.record = 0x09BA54D8, .at = 0x09BA548C}, {.record = 0x09BA5448, .piece = 1}, {.record = 0x09BA555C, .at = 0x09BA552C, .piece = 1},
+                      {.record = 0x09BA5594, .at = 0x09BA5548, .piece = 1}},
+             .next = from(0x09BA55CC, {"rush", "demon_dance", "dodge"})},
+            rush("rush", {.call = 0x09BA4B18}, 0x09BA4B30, 0x09BA4B48),
+            rush("rush_after_bounce", {.call = 0x09BA4BA0}, 0x09BA4BB8, 0x09BA4BD0),
+            {.weapon_class = own, .name = "reverse", .label = "Reverse Slash", .pieces = {{.call = 0x09BA4E80}}, .hits = {{.record = 0x09BA4E98}}, .next = after_reverse},
+            {.weapon_class = own, .name = "reverse_after_dodge", .label = "Reverse Slash", .pieces = {{.call = 0x09BA4E80, .start = 0x09BA4E70}}, .hits = {{.record = 0x09BA4E98}}, .next = after_reverse},
+            {.weapon_class = own, .name = "demon_dance", .label = "Demon Dance", .pieces = {{.call = 0x09BA58D8}}, .hits = dance, .next = from(0x09BA5A80, {"dodge"}), .bounces = false},
+            {.weapon_class = own, .name = "demon_mode", .label = "Demon Mode", .pieces = {{.call = 0x09BA511C, .until = 0x09BA5180}}, .bounces = false},
+            bounce(own, 0x09BA5B90, 0x09BA5BD4, "rush_after_bounce"),
+            dodge(own, from(0x09A99110, {"reverse_after_dodge"})),
+        };
+    }
+
+    std::vector<move_source> long_sword() {
+        constexpr int own = 7;
+        // a spirit slash the gauge is too low for becomes the weak one, the later ones do not start
+        const auto spirit = [](const place window, const place needed, const std::string& full, const std::string& empty) {
+            follow_ups out = {{.name = full, .from = window, .spirit = needed}};
+            if (!empty.empty()) {
+                out.push_back({.name = empty, .from = window, .spirit = needed, .spirit_missing = true});
+            }
+            return out;
+        };
+        constexpr place slash_window = 0x09BA6788;
+        constexpr place second_window = 0x09BA6AB4;
+        constexpr place fade_window = 0x09BA72B0;
+        constexpr place spirit_window = 0x09BA77F0;
+        constexpr place rise_window = 0x09BA7AFC;
+        constexpr place spirit_2_window = 0x09BA7E60;
+        constexpr place fade_2_window = 0x09BA80B8;
+        constexpr place fade_3_window = 0x09BA83DC;
+        const follow_ups after_slash = from(slash_window, {"second_slash", "stab_after_slash", "fade"}) + spirit(slash_window, 0x09BA8F44, "spirit_slash", "spirit_slash_empty") + from(0x09BA6808, {"dodge"});
+        const follow_ups after_second = from(second_window, {"stab_after_slash", "fade"}) + spirit(second_window, 0x09BA8F44, "spirit_slash", "spirit_slash_empty") + from(0x09BA6B50, {"dodge"});
+        const follow_ups after_spirit = from(spirit_window, {"rise", "stab_after_spirit"}) + spirit(spirit_window, 0x09BA901C, "spirit_slash_2", "") + from(0x09BA78C0, {"dodge"});
+        const follow_ups after_empty = from(spirit_window, {"rise", "stab_after_spirit"}) + from(0x09BA78C0, {"dodge"});
+        const follow_ups after_spirit_2 = from(spirit_2_window, {"rise_2", "stab_after_spirit_2"}) + spirit(spirit_2_window, 0x09BA90BC, "spirit_combo", "") + from(0x09BA7EFC, {"dodge"});
+        const follow_ups after_combo = from(0x09BA884C, {"stab_after_slash"}) + from(0x09BA88E8, {"dodge"});
+        const auto stab = [](const std::string& name, const std::vector<game::piece_source>& pieces, const place record) {
+            return move_source{.weapon_class = own, .name = name, .label = "Stab", .pieces = pieces, .hits = {{.record = record, .piece = pieces.size() - 1}}, .next = from(0x09BA6F88, {"dodge"})};
+        };
+        const auto combo_hits = [](const std::size_t piece, const place first) {
+            return std::vector<game::hit_source>{{.record = first, .piece = piece}, {.record = 0x09BA87EC, .at = 0x09BA8790, .piece = piece}, {.record = 0x09BA8838, .at = 0x09BA87C4, .piece = piece}};
+        };
+        return {
+            {.weapon_class = own, .name = "idle", .next = from({}, {"slash", "stab", "fade"}) + spirit({}, 0x09BA8A5C, "spirit_slash", "spirit_slash_empty"), .bounces = false, .held = true},
+            {.weapon_class = own, .name = "slash", .label = "Vertical Slash", .pieces = {{.call = 0x09BA6498}}, .hits = {{.record = 0x09BA64B0}}, .next = after_slash},
+            {.weapon_class = own, .name = "slash_after_bounce", .label = "Vertical Slash", .pieces = {{.call = 0x09BA64E8, .blend = 0x09BA6468}, {.call = 0x09BA6520}}, .hits = {{.record = 0x09BA6544, .piece = 1}}, .next = after_slash},
+            {.weapon_class = own, .name = "second_slash", .label = "Second Vertical Slash", .pieces = {{.call = 0x09BA6914}}, .hits = {{.record = 0x09BA6938}}, .next = after_second},
+            {.weapon_class = own, .name = "second_slash_after_fade", .label = "Second Vertical Slash", .pieces = {{.call = 0x09BA69B0}, {.call = 0x09BA69F8}}, .hits = {{.record = 0x09BA6A1C, .piece = 1}}, .next = after_second},
+            {.weapon_class = own, .name = "fade", .label = "Fade Slash", .pieces = {{.call = 0x09BA71F8}}, .hits = {{.record = 0x09BA721C}},
+             .next = from(fade_window, {"rise_after_fade", "stab_after_rise"}) + spirit(fade_window, 0x09BA8F44, "spirit_slash", "spirit_slash_empty") + from(0x09BA734C, {"dodge"})},
+            {.weapon_class = own, .name = "spirit_slash", .label = "Spirit Slash I", .pieces = {{.call = 0x09BA74A0}}, .hits = {{.record = 0x09BA74CC}}, .next = after_spirit, .bounces = false, .spirit = 0x09BA74DC},
+            {.weapon_class = own, .name = "spirit_slash_after_fade", .label = "Spirit Slash I", .pieces = {{.call = 0x09BA758C}, {.call = 0x09BA765C}}, .hits = {{.record = 0x09BA76B4, .piece = 1}}, .next = after_spirit, .bounces = false,
+             .spirit = 0x09BA75D8},
+            {.weapon_class = own, .name = "spirit_slash_empty", .label = "Weak Spirit Slash", .pieces = {{.call = 0x09BA74A0}}, .hits = {{.record = 0x09BA7508}}, .next = after_empty},
+            {.weapon_class = own, .name = "spirit_slash_empty_after_fade", .label = "Weak Spirit Slash", .pieces = {{.call = 0x09BA758C}, {.call = 0x09BA765C}}, .hits = {{.record = 0x09BA76D0, .piece = 1}}, .next = after_empty},
+            {.weapon_class = own, .name = "rise", .label = "Rising Slash", .pieces = {{.call = 0x09BA7A08}, {.call = 0x09BA7A44}}, .hits = {{.record = 0x09BA7A68, .piece = 1}},
+             .next = from(rise_window, {"stab_after_rise"}) + spirit(rise_window, 0x09BA8FB0, "spirit_slash_2_after_rise", "") + from(0x09BA7B98, {"dodge"})},
+            {.weapon_class = own, .name = "spirit_slash_2", .label = "Spirit Slash II", .pieces = {{.call = 0x09BA7CB0}}, .hits = {{.record = 0x09BA7CD4}}, .next = after_spirit_2, .bounces = false, .spirit = 0x09BA7CE4},
+            {.weapon_class = own, .name = "spirit_slash_2_after_rise", .label = "Spirit Slash II", .pieces = {{.call = 0x09BA7D54}, {.call = 0x09BA7DBC}}, .hits = {{.record = 0x09BA7DE0, .piece = 1}}, .next = after_spirit_2, .bounces = false,
+             .spirit = 0x09BA7D70},
+            {.weapon_class = own, .name = "rise_2", .label = "Second Rising Slash", .pieces = {{.call = 0x09BA7FFC}}, .hits = {{.record = 0x09BA8020}},
+             .next = from(fade_2_window, {"stab_after_rise_2"}) + spirit(fade_2_window, 0x09BA910C, "spirit_combo_after_rise", "") + from(0x09BA8154, {"dodge"})},
+            {.weapon_class = own, .name = "rise_after_fade", .label = "Second Rising Slash", .pieces = {{.call = 0x09BA82D4}, {.call = 0x09BA831C}}, .hits = {{.record = 0x09BA8340, .piece = 1}},
+             .next = from(fade_3_window, {"second_slash_after_fade", "stab_after_rise_2"}) + spirit(fade_3_window, 0x09BA8A5C, "spirit_slash_after_fade", "spirit_slash_empty_after_fade") + from(0x09BA8478, {"dodge"})},
+            {.weapon_class = own, .name = "spirit_combo", .label = "Spirit Slash III", .pieces = {{.call = 0x09BA8594}}, .hits = combo_hits(0, 0x09BA85B8), .next = after_combo, .bounces = false, .spirit = 0x09BA85C8},
+            {.weapon_class = own, .name = "spirit_combo_after_rise", .label = "Spirit Slash III", .pieces = {{.call = 0x09BA8638}, {.call = 0x09BA86A8}}, .hits = combo_hits(1, 0x09BA86CC), .next = after_combo, .bounces = false,
+             .spirit = 0x09BA865C},
+            stab("stab", {{.call = 0x09BA6C84}}, 0x09BA6CA8),
+            stab("stab_after_slash", {{.call = 0x09BA6D14}, {.call = 0x09BA6DF0}}, 0x09BA6E5C),
+            stab("stab_after_rise", {{.call = 0x09BA6D2C}, {.call = 0x09BA6E08}}, 0x09BA6E5C),
+            stab("stab_after_rise_2", {{.call = 0x09BA6D44}, {.call = 0x09BA6E08}}, 0x09BA6E5C),
+            stab("stab_after_spirit", {{.call = 0x09BA6D5C}, {.call = 0x09BA6E20}}, 0x09BA6E5C),
+            stab("stab_after_spirit_2", {{.call = 0x09BA6D74}, {.call = 0x09BA6E38}}, 0x09BA6E5C),
+            bounce(own, 0x09BA707C, 0x09BA7098, "slash_after_bounce"),
+            dodge(own),
+        };
+    }
+
+    std::vector<move_source> hunting_horn() {
+        constexpr int own = 8;
+        const follow_ups after_right = from(0x09BAA12C, {"left", "pound"}) + from(0x09BAA0A4, {"dodge"});
+        return {
+            idle(own, {"right", "left", "poke", "pound"}),
+            {.weapon_class = own, .name = "right", .label = "Right Swing", .pieces = {{.call = 0x09BA9E5C}}, .hits = {{.record = 0x09BA9E74}}, .next = after_right},
+            {.weapon_class = own, .name = "right_after_bounce", .label = "Right Swing", .pieces = {{.call = 0x09BA9EBC, .blend = 0x09BA9E30}, {.call = 0x09BA9F44, .animation = 0x09BA9EF4}}, .hits = {{.record = 0x09BA9F68, .piece = 1}},
+             .next = after_right},
+            {.weapon_class = own, .name = "left", .label = "Left Swing", .pieces = {{.call = 0x09BAA1F8}}, .hits = {{.record = 0x09BAA21C}}, .next = from(0x09BAA3E8, {"right", "pound"}) + from(0x09BAA368, {"dodge"})},
+            {.weapon_class = own, .name = "poke", .label = "Hilt Stab", .pieces = {{.call = 0x09BAA4B0}}, .hits = {{.record = 0x09BAA4D4}}, .next = from(0x09BAA560, {"right", "left", "pound", "second_poke"}) + from(0x09BAA5B4, {"dodge"})},
+            {.weapon_class = own, .name = "second_poke", .label = "Hilt Stab", .pieces = {{.call = 0x09BAA6F4}, {.call = 0x09BAA738}}, .hits = {{.record = 0x09BAA75C, .piece = 1}},
+             .next = from(0x09BAA7D8, {"right", "left", "pound", "third_poke"}) + from(0x09BAA82C, {"dodge"})},
+            {.weapon_class = own, .name = "third_poke", .label = "Hilt Stab", .pieces = {{.call = 0x09BAA6F4}, {.call = 0x09BAA738}}, .hits = {{.record = 0x09BAA75C, .piece = 1}}, .next = from(0x09BAA7D4, {"dodge"})},
+            {.weapon_class = own, .name = "pound", .label = "Pound", .pieces = {{.call = 0x09BAB148}}, .hits = {{.record = 0x09BAB16C}, {.record = 0x09BAB1D4, .at = 0x09BAB18C}}, .next = from(0x09BAB230, {"dodge"}), .bounces = false},
+            bounce(own, 0x09BAB304, 0x09BAB348, "right_after_bounce"),
+            dodge(own),
+        };
+    }
+
+    std::vector<move_source> gunlance() {
+        constexpr int own = 9;
+        constexpr std::uint32_t shot_call = 0x09BAE47C;
+        constexpr place shot_at = 0x09BAE5A0;
+        constexpr place thrust_window = 0x09BAE2CC;
+        constexpr place slam_window = 0x09BAF144;
+        constexpr place swing_window = 0x09BAEABC;
+        const follow_ups after_thrust = from(thrust_window, {"second_thrust", "slam_after_thrust", "shot", "hop"});
+        const follow_ups after_slam = from(slam_window, {"shot_after_slam", "hop"});
+        const follow_ups swing_hop = from(0x09BAEB2C, {"hop"});
+        const auto shot = [](const std::string& name, const std::uint32_t way, const std::vector<game::piece_source>& second, follow_ups next) {
+            std::vector<game::piece_source> pieces = {{.call = shot_call, .animation = {0x09C06F98 + 2 * way, place_kind::half}, .blend = {0x09C06FA8 + way, place_kind::byte}}};
+            pieces.append_range(second);
+            return move_source{.weapon_class = own, .name = name, .label = "Shell", .pieces = pieces, .hits = {{.at = shot_at, .piece = pieces.size() - 1, .kind = hit_kind::shell}}, .next = std::move(next), .bounces = false};
+        };
+        const follow_ups after_shot = from(0x09BAE688, {"next_shot"}) + from(0x09BAE738, {"thrust_after_shot", "slam"});
+        const follow_ups after_swing_shot = from(0x09BAE6A0, {"next_shot_after_swing"}) + from(0x09BAE81C, {"swing"});
+        const follow_ups after_slam_shot = from(0x09BAE6B8, {"next_shot_after_slam"}) + from(0x09BAE81C, {"swing"});
+        const auto swing = [&](const std::string& name, const std::vector<game::piece_source>& pieces, const place record, const names& next) {
+            return move_source{.weapon_class = own, .name = name, .label = "Guard Thrust", .pieces = pieces, .hits = {{.record = record, .piece = pieces.size() - 1}}, .next = from(swing_window, next) + swing_hop};
+        };
+        return {
+            idle(own, {"thrust", "slam", "drawn_shot", "guard"}),
+            {.weapon_class = own, .name = "guard", .label = "Guard", .next = from(0x09A89148, {"reload", "swing", "wyvern_fire"}), .bounces = false, .held = true},
+            {.weapon_class = own, .name = "thrust", .label = "Thrust", .pieces = {{.call = 0x09BAE050}}, .hits = {{.record = 0x09BAE068}}, .next = after_thrust},
+            {.weapon_class = own, .name = "thrust_after_shot", .label = "Thrust", .pieces = {{.call = 0x09BAE180}}, .hits = {{.record = 0x09BAE198}}, .next = after_thrust},
+            {.weapon_class = own, .name = "thrust_after_bounce", .label = "Thrust", .pieces = {{.call = 0x09BAE13C}}, .hits = {{.record = 0x09BAE154}}, .next = after_thrust},
+            {.weapon_class = own, .name = "second_thrust", .label = "Thrust", .pieces = {{.call = 0x09BAE0D8}}, .hits = {{.record = 0x09BAE118}}, .next = from(thrust_window, {"third_thrust", "slam_after_second", "shot", "hop"})},
+            {.weapon_class = own, .name = "third_thrust", .label = "Last Thrust", .pieces = {{.call = 0x09BAE0D8}}, .hits = {{.record = 0x09BAE0FC}}, .next = from(thrust_window, {"shot", "hop"})},
+            {.weapon_class = own, .name = "slam", .label = "Upswing", .pieces = {{.call = 0x09BAEFFC}}, .hits = {{.record = 0x09BAF03C}}, .next = from(slam_window, {"swing_after_slam"}) + after_slam},
+            {.weapon_class = own, .name = "slam_after_thrust", .label = "Upswing", .pieces = {{.call = 0x09BAF01C}}, .hits = {{.record = 0x09BAF03C}}, .next = from(slam_window, {"last_swing_after_slam"}) + after_slam},
+            {.weapon_class = own, .name = "slam_after_second", .label = "Upswing", .pieces = {{.call = 0x09BAF01C}}, .hits = {{.record = 0x09BAF03C}}, .next = after_slam},
+            swing("swing", {{.call = 0x09BAE98C}}, 0x09BAE9A4, {"second_swing", "slam_after_thrust", "shot_after_swing"}),
+            swing("second_swing", {{.call = 0x09BAE98C}}, 0x09BAE9A4, {"third_swing", "slam_after_second", "shot_after_swing"}),
+            swing("third_swing", {{.call = 0x09BAE98C}}, 0x09BAE9A4, {"shot_after_swing"}),
+            swing("swing_after_slam", {{.call = 0x09BAE9CC}, {.call = 0x09BAE9F8}}, 0x09BAEA10, {"third_swing", "slam_after_second", "shot_after_swing"}),
+            swing("last_swing_after_slam", {{.call = 0x09BAE9CC}, {.call = 0x09BAE9F8}}, 0x09BAEA10, {"shot_after_swing"}),
+            shot("shot", 0, {}, after_shot),
+            shot("shot_after_swing", 1, {}, after_swing_shot),
+            shot("shot_after_slam", 2, {}, after_slam_shot),
+            shot("drawn_shot", 3, {{.call = 0x09BAE504}}, after_shot),
+            shot("next_shot", 4, {}, after_shot),
+            shot("next_shot_after_swing", 5, {{.call = 0x09BAE518, .animation = 0x09BAE4E4}}, after_swing_shot),
+            shot("next_shot_after_slam", 6, {{.call = 0x09BAE52C, .animation = 0x09BAE4D8}}, after_slam_shot),
+            {.weapon_class = own, .name = "reload", .label = "Reload", .pieces = {{.call = 0x09BAF2B0}}, .hits = {{.at = 0x09BAF2E8, .kind = hit_kind::reload}}, .bounces = false},
+            {.weapon_class = own, .name = "quick_reload", .label = "Reload", .pieces = {{.call = 0x09BAF2C8}}, .hits = {{.at = 0x09BAF2E8, .kind = hit_kind::reload}}, .bounces = false},
+            {.weapon_class = own, .name = "wyvern_fire", .label = "Wyvern's Fire", .pieces = {{.call = 0x09BAEC4C}, {.call = 0x09BAEC98, .frames = 0x09BAECF4}, {.call = 0x09BAED78}},
+             .hits = {{.at = 0x09BAEE20, .piece = 2, .kind = hit_kind::wyvern}}, .bounces = false},
+            bounce(own, 0x09BAF788, 0x09BAF7CC, "thrust_after_bounce"),
+            hop(own, {"thrust", "slam", "quick_reload"}),
+        };
+    }
+}
+
+std::vector<game::move_source> game::move_sources() {
+    std::vector<move_source> out;
+    for (const std::vector<move_source>& own : {great_sword(), hammer(), lance(), sword_and_shield(), dual_blades(), long_sword(), hunting_horn(), gunlance()}) {
+        out.append_range(own);
+    }
+    // a move nothing follows ends in the idle stance
+    for (move_source& one : out) {
+        if (!one.held) {
+            one.next.push_back({.name = "idle"});
+        }
+    }
+    return out;
+}
+
+std::vector<game::code_value_source> game::code_value_sources() {
+    return {
+        {"sharpen.effect", 0x09A9ED40}, // the unit the sharpness comes back
+        {"sharpen.skip_from", 0x09A9ED0C}, // Sharpening Skl Inc jumps from here
+        {"sharpen.skip_to", 0x09A9ED3C},
+        {"sharpen.restored", 0x09A9EDA8}, // by a whetstone, 50 to a colour
+        {"focus.charge", 0x088D4528}, // Focus counts a frame of charging as this many
+        {"distracted.charge", 0x088D4564},
+        {"wyvern_fire.cooldown", 0x09BAEEC4}, // frames
+        {"wyvern_fire.cooldown_short", 0x09BAEEC8},
+        {"spirit.boost_frames", 0x09BA95C4}, // how long a full gauge raises the attack
+        {"spirit.boost", 0x09A6346C}, // in percent
+        {"spirit.drain_frames", 0x09A646E0}, // the gauge falls by one this often
+        {"spirit.focus", 0x09BA94EC},
+        {"spirit.distracted", 0x09BA952C},
+        {"demon_mode.power", 0x09B63C38},
+    };
+}

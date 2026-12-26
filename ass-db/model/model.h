@@ -17,6 +17,7 @@ namespace model {
     class value {
     public:
         static value number(long long content);
+        static value real(double content);
         static value text(std::string content);
         static value flag(bool content);
         // raw bytes, written as X'...'
@@ -28,10 +29,11 @@ namespace model {
         [[nodiscard]] bool is_valid_utf8() const;
 
     private:
-        enum class kind { number, text, flag, blob, null };
+        enum class kind { number, real, text, flag, blob, null };
 
         kind which;
         long long numeric = 0;
+        double decimal = 0;
         std::string content;
     };
 

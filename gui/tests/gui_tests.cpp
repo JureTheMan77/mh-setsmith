@@ -96,9 +96,9 @@ private Q_SLOTS:
 
     // the money is green when it pays for the set, red when it does not, without a tone when it pays only the known part of the price
     // as many columns as fit, each as wide as its widest item
-    void flow_layout_aligns_columns() {
+    void flow_layout_fills_columns() {
         QWidget area;
-        auto* flow = new flow_layout(10, &area, flow_layout::rows::in_columns);
+        auto* flow = new flow_layout(10, &area, flow_layout::order::by_columns);
         QList<QWidget*> items;
         for (const int width : {50, 80, 40, 70, 30, 60, 20}) {
             auto* item = new QWidget(&area);
@@ -115,13 +115,13 @@ private Q_SLOTS:
             }
             return out;
         };
-        // 70 + 80 + 60 and two gaps
-        const QList<QPoint> three = {{0, 0}, {80, 0}, {170, 0}, {0, 30}, {80, 30}, {170, 30}, {0, 60}};
-        QCOMPARE(places(230), three);
-        QCOMPARE(flow->heightForWidth(230), 80);
-        // one point less leaves two columns of 50 and 80
-        const QList<QPoint> two = {{0, 0}, {60, 0}, {0, 30}, {60, 30}, {0, 60}, {60, 60}, {0, 90}};
-        QCOMPARE(places(229), two);
+        // down the first column, then the next; 80 + 70 + 20 and two gaps
+        const QList<QPoint> three = {{0, 0}, {0, 30}, {0, 60}, {90, 0}, {90, 30}, {90, 60}, {170, 0}};
+        QCOMPARE(places(190), three);
+        QCOMPARE(flow->heightForWidth(190), 80);
+        // one point less takes a fourth row, columns of 80 and 60
+        const QList<QPoint> two = {{0, 0}, {0, 30}, {0, 60}, {0, 90}, {90, 0}, {90, 30}, {90, 60}};
+        QCOMPARE(places(189), two);
         QCOMPARE(places(10).last(), QPoint(0, 180));
         QCOMPARE(flow->heightForWidth(flow->sizeHint().width()), 20);
         // a hidden item takes no place in the columns

@@ -2264,8 +2264,8 @@ private Q_SLOTS:
         QCOMPARE(child<QLabel>(*card, "hunter_money")->property("tone").toString(), QString());
     }
 
-    // the box covers its count, not the text of the next item
-    void count_box_leaves_the_next_item() {
+    // the box covers its count and no other text of the card, beside it, above or below
+    void count_box_covers_no_other_text() {
         QTemporaryDir directory;
         own_the_sketch_start(directory);
         owned_state owned;
@@ -2284,22 +2284,16 @@ private Q_SLOTS:
         holder.show();
         QCoreApplication::processEvents();
         const auto place = [&holder](const QWidget* widget) { return QRect(widget->mapTo(&holder, QPoint()), widget->size()); };
-        for (const auto& [item, next] : {std::pair<QString, QString>("Firestone", "Firecell Stone"), {"Fierce Jewel", "3× Fierce Jewel"}}) {
+        for (const QString item : {"Firestone", "Fierce Jewel"}) {
             have_label* count = count_label(*card, item);
             QVERIFY(count != nullptr);
-            QLabel* beside = nullptr;
-            for (QLabel* label : card->findChildren<QLabel*>()) {
-                if (label->text().startsWith(next) && label->isVisible()) {
-                    beside = label;
-                    break;
-                }
-            }
-            QVERIFY(beside != nullptr);
             const QRect covered = place(open_count_box(*count));
             QVERIFY2(covered.contains(place(count).topLeft()), qPrintable(item));
             // within the room of the count itself, so that no style or font makes it reach the next item
             QVERIFY2(covered.right() <= place(count).right(), qPrintable(QString("%1: %2 past %3").arg(item).arg(covered.right()).arg(place(count).right())));
-            QVERIFY2(covered.right() < place(beside).left(), qPrintable(QString("%1: %2 to %3").arg(item).arg(covered.right()).arg(place(beside).left())));
+            for (const QLabel* label : card->findChildren<QLabel*>()) {
+                QVERIFY2(label == count || !label->isVisible() || label->text().isEmpty() || !covered.intersects(place(label)), qPrintable(item + " covers " + label->text()));
+            }
             QTest::keyClick(card->findChild<QSpinBox*>("have_box"), Qt::Key_Escape);
             settle();
         }

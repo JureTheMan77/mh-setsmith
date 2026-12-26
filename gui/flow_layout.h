@@ -6,25 +6,32 @@
 
 #include <QLayout>
 
-// lays its widgets out left to right and wraps them into a new row when the width runs out, for chips and materials
+// lays its widgets out in as few rows as fit the width, for chips and materials
 class flow_layout : public QLayout {
 public:
-    // packed: each item follows the one before it; in_columns: the items of all rows line up
-    enum class rows { packed, in_columns };
+    // by_rows: each item follows the one before it, left to right; by_columns: down one column after the other, as on the Owned page
+    enum class order { by_rows, by_columns };
 
 private:
     std::vector<std::unique_ptr<QLayoutItem>> items;
     int spacing;
-    rows kind;
+    order kind;
 
-    // the most columns that fit the width, each as wide as its widest item, at least one
-    [[nodiscard]] std::vector<int> column_widths(int width) const;
+    // a hidden widget takes no place
+    [[nodiscard]] std::vector<QLayoutItem*> shown_items() const;
+
+    // the fewest rows whose columns, each as wide as its widest item, fit the width; one column when none do
+    [[nodiscard]] std::size_t row_count(const std::vector<QLayoutItem*>& shown, int width) const;
+
+    // the bottom of the items in this place, and places them when apply is set
+    int arrange_rows(const QRect& inner, bool apply) const;
+    int arrange_columns(const QRect& inner, bool apply) const;
 
     // the height the items take at this width, and places them when apply is set
     int arrange(const QRect& area, bool apply) const;
 
 public:
-    explicit flow_layout(int spacing, QWidget* parent = nullptr, rows kind = rows::packed);
+    explicit flow_layout(int spacing, QWidget* parent = nullptr, order kind = order::by_rows);
     ~flow_layout() override;
 
     void addItem(QLayoutItem* item) override;

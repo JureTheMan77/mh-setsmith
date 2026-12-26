@@ -22,6 +22,7 @@ namespace {
     constexpr std::uint32_t shot_record = 24;
     constexpr std::uint32_t behaviour_table = 0x09BF9950;
     constexpr std::uint32_t behaviour_record = 36;
+    constexpr std::uint32_t distance_pointers = 0x09BF9F60; // to s16, how far the ammo flies before its power changes
     constexpr std::uint32_t bomb_table = 0x09BF9FB8; // pairs of u16, the second is how many
     constexpr std::uint32_t blast_table = 0x09BFD950;
     constexpr std::uint32_t blast_record = 24;
@@ -76,6 +77,22 @@ namespace {
         constexpr std::array repeating = {6, 8, 9};
         const std::uint32_t record = behaviour_table + behaviour_record * static_cast<std::uint32_t>(number);
         return std::ranges::contains(repeating, task.u8(record + 0x22)) ? task.u8(record + 0x23) : 1;
+    }
+
+    // 0x09B6BF50 mirrors the way it flies on the part of the monster and turns it a little at random
+    bool ricochets(const game::loaded_module& task, const int number) {
+        constexpr int ricochet = 6;
+        return task.u8(behaviour_table + behaviour_record * static_cast<std::uint32_t>(number) + 0x22) == ricochet;
+    }
+
+    // 0x09B6BDA0 changes the power of these hits only, 0x09B6D610 counts how far they are
+    bool has_critical_distance(const game::loaded_module& task, const int number) {
+        constexpr int first_hit = 9;
+        constexpr int last_hit = 16;
+        const int hit = task.u8(shot_table + shot_record * static_cast<std::uint32_t>(number + 1) + 15);
+        const std::uint32_t distances = task.u32(distance_pointers + 4 * static_cast<std::uint32_t>(task.u16(behaviour_table + behaviour_record * static_cast<std::uint32_t>(number) + 4)));
+        const bool changes = task.u16(distances + 2) != 0xFFFF;
+        return hit >= first_hit && hit <= last_hit && changes;
     }
 
     // the explosion of Crag S and the bombs of Clust S, 0x09B7C968 and 0x09B6D278
@@ -157,7 +174,7 @@ std::vector<game::ammo> game::read_ammo(const loaded_module& eboot, const loaded
         const int carried = eboot.u8(of_item + 3);
         const std::optional<attribute_kind> kind = kind_of(task.u16(shot + 12), number);
         ammo one{number, item_names.at(static_cast<std::size_t>(item)), task.u8(shot + 2), kind, kind ? task.u16(shot + 14) & 0xFF : 0, number >= first_by_attack && number <= last_by_attack,
-                 ammo_hits(task, number), carried == carry_any ? std::nullopt : std::optional(carried), eboot.u8(recoil), eboot.u8(recoil + 1), 0, 0, 0};
+                 ammo_hits(task, number), ricochets(task, number), carried == carry_any ? std::nullopt : std::optional(carried), eboot.u8(recoil), eboot.u8(recoil + 1), has_critical_distance(task, number), 0, 0, 0};
         add_blast(task, one);
         if (one.power > 100 || one.most_hits < 1 || one.most_hits > 5 || one.recoil < 1 || one.recoil > 20 || one.reload < 1 || one.reload > 20 || carried < 1) {
             throw std::runtime_error(std::format("The ammo {} is none of the game", one.name));

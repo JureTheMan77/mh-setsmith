@@ -32,9 +32,11 @@ namespace game {
         int value;
         bool by_attack; // value is percent of the attack
         int most_hits;
+        bool ricochets; // thrown back by the part it hits, so the other hits can miss
         std::optional<int> carried; // none for as many as you like
         int recoil;
         int reload;
+        bool critical_distance; // hits harder from the right distance
         int blast_power; // of one explosion, the hide of the monster does not matter
         int blast_fire;
         int blasts;

@@ -9,6 +9,8 @@
 
 #include "blade_fight.h"
 #include "blade_plans.h"
+#include "bow_shots.h"
+#include "bowgun_shots.h"
 #include "song_effects.h"
 #include "song_plan.h"
 
@@ -60,14 +62,28 @@ namespace user_data {
         }
     }
 
+    namespace {
+        // on one part of the monster
+        damage_result fight_on(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book) {
+            if (weapon.get_class() == data_structures::weapon_class::bow) {
+                return bow_shots(weapon, monster, part, book);
+            }
+            if (data_structures::is_bowgun(weapon.get_class())) {
+                return bowgun_shots(weapon, monster, part, book);
+            }
+            blade_plans plans(weapon, monster.get_parts().at(part), book);
+            const blade_fight fight = best_fight(weapon, book, plans);
+            const chain& cycle = plans.plan_of(plans.get_top(), song_effects(weapon, book)).get_cycle();
+            return {fight.get_damage(), cycle.get_moves(), part, fight.get_sharpenings(), cycle.is_bouncing(), fight.get_songs().get_replays()};
+        }
+    }
+
     damage_result five_minutes(const attacker& weapon, const target& monster, const move_book& book) {
         std::optional<damage_result> best;
         for (std::size_t index = 0; index < monster.get_parts().size(); index++) {
-            blade_plans plans(weapon, monster.get_parts().at(index), book);
-            const blade_fight fight = best_fight(weapon, book, plans);
-            if (!best || fight.get_damage().get_total() > best->get_damage().get_total()) {
-                const chain& cycle = plans.plan_of(plans.get_top(), song_effects(weapon, book)).get_cycle();
-                best = damage_result(fight.get_damage(), cycle.get_moves(), index, fight.get_sharpenings(), cycle.is_bouncing(), fight.get_songs().get_replays());
+            damage_result one = fight_on(weapon, monster, index, book);
+            if (!best || one.get_damage().get_total() > best->get_damage().get_total()) {
+                best = std::move(one);
             }
         }
         if (!best) {

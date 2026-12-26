@@ -8,9 +8,9 @@
 #include <cstddef>
 
 namespace user_data {
-    enum class damage_source { attack, sharpness, critical_hits, element, arrows, critical_distance, normal_shot, bowgun, shells, songs };
+    enum class damage_source { attack, sharpness, critical_hits, element, arrows, critical_distance, normal_shot, bowgun, shells, songs, ammo, coatings };
 
-    inline constexpr std::size_t damage_source_count = 10;
+    inline constexpr std::size_t damage_source_count = 12;
 } // user_data
 
 #endif //MHFU_APP_DAMAGE_SOURCE_H

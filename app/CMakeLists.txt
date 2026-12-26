@@ -1,8 +1,12 @@
 # what the window program needs and can be checked without a window
 add_library(mhfu_app STATIC
+        damage/ammo.h
+        damage/arrow.h
         damage/attacker.h
         damage/best_cycle.cpp
         damage/best_cycle.h
+        damage/best_shares.cpp
+        damage/best_shares.h
         damage/blade_bar.h
         damage/blade_chain.cpp
         damage/blade_chain.h
@@ -12,6 +16,11 @@ add_library(mhfu_app STATIC
         damage/blade_plans.h
         damage/blade_steps.cpp
         damage/blade_steps.h
+        damage/blast.h
+        damage/bow_shots.cpp
+        damage/bow_shots.h
+        damage/bowgun_shots.cpp
+        damage/bowgun_shots.h
         damage/chain.h
         damage/class_factor.h
         damage/class_plan.cpp
@@ -25,6 +34,7 @@ add_library(mhfu_app STATIC
         damage/fight_plan.h
         damage/fight_rows.cpp
         damage/fight_rows.h
+        damage/fired_shots.h
         damage/five_minutes.cpp
         damage/five_minutes.h
         damage/gauge_mix.cpp
@@ -42,13 +52,21 @@ add_library(mhfu_app STATIC
         damage/move_edge.h
         damage/move_hit.h
         damage/move_next.h
+        damage/named_moves.cpp
+        damage/named_moves.h
         damage/recital.cpp
         damage/recital.h
+        damage/shot_book.h
+        damage/shot_damage.cpp
+        damage/shot_damage.h
+        damage/shot_hit.h
         damage/song.h
         damage/song_effects.cpp
         damage/song_effects.h
         damage/song_plan.cpp
         damage/song_plan.h
+        damage/stamina.cpp
+        damage/stamina.h
         damage/stance.h
         damage/swing.h
         damage/target.h
@@ -94,7 +112,10 @@ add_library(mhfu_app STATIC
         search_session/set_costing.h
         search_session/weapon_choice.cpp
         search_session/weapon_choice.h
+        search_session/attribute_name.cpp
+        search_session/attribute_name.h
         search_session/attribute_value.h
+        search_session/bow_coatings.h
         search_session/bow_shot.h
         search_session/bowgun_stats.h
         search_session/weapon_attribute.h
@@ -128,6 +149,7 @@ add_library(mhfu_app STATIC
         search_session/form_choices.h
         search_session/live_results.cpp
         search_session/live_results.h
+        search_session/loaded_ammo.h
         search_session/loaded_game.cpp
         search_session/loaded_game.h
         search_session/material_entry.h

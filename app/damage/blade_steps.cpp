@@ -12,6 +12,7 @@
 #include "hit.h"
 #include "move_edge.h"
 #include "swing.h"
+#include "stamina.h"
 #include "threshold_ids.h"
 
 namespace user_data {
@@ -78,18 +79,13 @@ namespace user_data {
             return weapon.has(threshold_ids::constitution_minus_2) ? scaled(full, book.get("stamina.constitution_2")) : full;
         }
 
-        // the demon mode takes one every frame, Runner spares every other, Flat Footed takes every fifth twice
-        double stamina_of_demon_mode(const attacker& weapon, const move_book& book) {
-            return book.get("stamina.demon_mode") * (weapon.has(threshold_ids::runner) ? 0.5 : 1) * (weapon.has(threshold_ids::flat_footed) ? 1.2 : 1);
-        }
-
         double gauge_of(const attacker& weapon, const weapon_move& one, const so_far& done, const double frames, const move_book& book, const stance how) {
             const bool dodge = one.get_name() == "dodge";
             switch (how) {
                 case stance::rested:
                     return dodge ? stamina_of_dodge(weapon, book) : frames * book.get("stamina.back");
                 case stance::demon:
-                    return frames * stamina_of_demon_mode(weapon, book) + (dodge ? stamina_of_dodge(weapon, book) : 0);
+                    return frames * drained_stamina(weapon, book.get("stamina.demon_mode")) + (dodge ? stamina_of_dodge(weapon, book) : 0);
                 case stance::spirited:
                     return done.spirit - scaled(one.get_spirit(), spirit_skill(weapon, book));
                 case stance::filling:

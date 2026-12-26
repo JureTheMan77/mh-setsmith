@@ -485,6 +485,7 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"stamina.back", 0x09A647F0}, // every frame
         {"stamina.dodge", 0x09A98E50},
         {"stamina.demon_mode", 0x09A64A28}, // every frame
+        {"stamina.draw", 0x09BB1EDC}, // every frame a bow is drawn
         {"stamina.constitution_1", 0x09A658C8}, // of a dodge with Constitution -1 and -2, +1 and +2 save a quarter and a half
         {"stamina.constitution_2", 0x09A658F8},
         {"hit.bounce", 0x09C3E504}, // a hide this hard throws the weapon back
@@ -538,7 +539,14 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"bow.poison.3", {0x09C012AC, place_kind::real}},
         {"power_coating.power", 0x09B89730},
         {"poison_coating.improved", 0x09B89624},
+        {"power_coating.carried", {0x0899AE6B, place_kind::byte}}, // the most a hunter takes along
+        {"poison_coating.carried", {0x0899AE83, place_kind::byte}},
         {"shot.critical_distance", {0x09C01334, place_kind::real}},
+        {"shot.skill.0", 0x09B6B7A0}, // Rapid and Normal, Scatter and Pellet, Pierce, as the kinds of a bow's shot by five
+        {"shot.skill.1", 0x09B6B804},
+        {"shot.skill.2", 0x09B6B7E0},
+        {"shot.element_up", 0x09B6BA54}, // of Flaming S and the other elements
+        {"shot.status_up", 0x09B6B8E4},
         {"bowgun.damage", 0x09C3F1F4},
         {"bowgun.weak_recoil", 0x09A6A970}, // below it the shortest animation
         {"bowgun.medium_recoil", 0x09A6A980},

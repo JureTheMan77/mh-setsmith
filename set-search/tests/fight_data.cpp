@@ -212,6 +212,9 @@ namespace {
             const std::string found = one_row(std::vformat(ammo, std::make_format_args(name)), 11);
             check(found == row, std::format("{}: {}, found {}", name, row, found));
         }
+        check(rows(database, "select NAME from AMMO where CRITICAL_DISTANCE = 1 order by ID", 1)
+                  == std::vector<std::string>{"Normal S Lv1", "Normal S Lv2", "Normal S Lv3", "Pierce S Lv1", "Pierce S Lv2", "Pierce S Lv3", "Crag S Lv1", "Crag S Lv2", "Crag S Lv3"}, "the ammo with a critical distance");
+        check(rows(database, "select NAME from AMMO where RICOCHETS = 1", 1) == std::vector<std::string>{"Normal S Lv3"}, "the ammo that bounces off the monster and on");
         check(number(database, "select count(*) from WEAPON_AMMO a join AMMO b on b.ID = a.AMMO_ID where b.NAME = 'Normal S Lv2'") == 236, "every bowgun loads Normal S Lv2");
         check(number(database, "select count(*) from WEAPON_AMMO where CLIP < 1") == 0, "every loadable ammo has a clip");
         check(number(database, "select count(distinct WEAPON_ID) from WEAPON_RAPID") == 80, "Light Bowguns with rapid fire, two more have it for Recov S only");
@@ -231,13 +234,13 @@ namespace {
             {"sharpness.element.0", 0.25}, {"sharpness.element.1", 0.5}, {"sharpness.element.2", 0.75}, {"sharpness.element.3", 1.0}, {"sharpness.element.4", 1.0625}, {"sharpness.element.5", 1.125}, {"sharpness.element.6", 1.2},
             {"bow.attack.0", 0.4}, {"bow.attack.1", 1.0}, {"bow.attack.2", 1.5}, {"bow.attack.3", 1.7}, {"bow.element.0", 0.7}, {"bow.element.1", 0.85}, {"bow.element.2", 1.0}, {"bow.element.3", 1.125},
             {"bowgun.damage", 1.15}, {"shot.critical_distance", 1.5}, {"critical.better", 1.25}, {"critical.worse", 0.75}, {"dual_blades.element", 0.7}, {"dual_blades.dance_element", 0.7},
-            {"hit.bounce", 0.25}, {"hit.good", 0.45}, {"power_coating.power", 1.5}, {"shell.low_sharpness", 0.75}, {"artillery.shell", 1.1}, {"artillery_god.shell", 1.2}, {"artillery.crag", 1.5}, {"artillery_god.crag", 2.0},
+            {"hit.bounce", 0.25}, {"hit.good", 0.45}, {"power_coating.power", 1.5}, {"shot.skill.0", 1.1}, {"shot.skill.1", 1.3}, {"shot.skill.2", 1.1}, {"shot.element_up", 1.2}, {"shot.status_up", 1.125}, {"shell.low_sharpness", 0.75}, {"artillery.shell", 1.1}, {"artillery_god.shell", 1.2}, {"artillery.crag", 1.5}, {"artillery_god.crag", 2.0},
             {"sharpness.hit", -1}, {"sharpness.bounce", -2}, {"shell.loaded.0", 5}, {"shell.loaded.1", 2}, {"shell.loaded.2", 3}, {"shell.sharpness.0", -3}, {"shell.sharpness.1", -7}, {"shell.sharpness.2", -4},
             {"wyvern_fire.sharpness", -20}, {"spirit.gain_weak", 0.75}, {"spirit.gain", 1.0}, {"spirit.gain_good", 1.1}, {"bow.poison.0", 0.5}, {"bow.poison.3", 1.5}, {"poison_coating.improved", 1.5},
             {"song.first_note", 40}, {"song.next_note", 60}, {"song.length.0", 5400}, {"song.more.0", 2700}, {"song.length_expert.0", 7200}, {"song.more_expert.0", 3600}, {"song.length.1", 3600}, {"song.more.1", 2700},
             {"song.length_expert.1", 4500}, {"song.more_expert.1", 3600}, {"song.length.2", 2700}, {"song.more.2", 1800}, {"song.length_expert.2", 3600}, {"song.more_expert.2", 2700}, {"song.length.30", 2700}, {"song.more.30", 1800},
             {"song.length_expert.30", 3600}, {"song.more_expert.30", 2700}, {"song.power.1", 1.15}, {"song.power.2", 1.2}, {"song.power.30", 1.2},
-            {"spirit.attack", 10}, {"stamina.full", 300}, {"stamina.back", 2}, {"stamina.dodge", -75}, {"stamina.demon_mode", -1}, {"stamina.constitution_1", 1.2}, {"stamina.constitution_2", 1.35},
+            {"spirit.attack", 10}, {"stamina.full", 300}, {"stamina.back", 2}, {"stamina.dodge", -75}, {"stamina.demon_mode", -1}, {"stamina.draw", -1}, {"power_coating.carried", 50}, {"poison_coating.carried", 20}, {"stamina.constitution_1", 1.2}, {"stamina.constitution_2", 1.35},
             {"bowgun.weak_recoil", 9}, {"bowgun.medium_recoil", 11}, {"bowgun.recoil_silencer", -1}, {"bowgun.recoil_1", -2}, {"bowgun.recoil_2", -4}, {"bowgun.recoil_auto_reload", -1},
             {"bowgun.fast_reload", 5}, {"bowgun.medium_reload", 8}, {"bowgun.reload_skill.49", -3}, {"bowgun.reload_skill.52", 3}, {"bow.coat_speed.47", 1.17647}, {"bow.coat_speed.52", 0.76923},
             {"bowgun.reload_speed_fast", 1.25}, {"bowgun.reload_speed_slow", 0.75}};

@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "common/sqlite_statement.h"
+#include "search_session/attribute_name.h"
 
 namespace user_data {
     namespace {
@@ -89,13 +90,37 @@ namespace user_data {
         }
     }
 
+    namespace {
+        shot_book read_shots(const common::sqlite_database& database) {
+            std::vector<ammo> kinds;
+            common::sqlite_statement rows = database.prepare("SELECT ID, NAME, POWER, KIND, VALUE, BY_ATTACK, MOST_HITS, RICOCHETS, CARRIED, RECOIL, RELOAD, CRITICAL_DISTANCE, BLAST_POWER, BLAST_FIRE, BLASTS"
+                                                             " FROM AMMO ORDER BY ID");
+            while (rows.step()) {
+                kinds.emplace_back(rows.column_int(0), rows.column_text(1), rows.column_int(2), rows.column_is_null(3) ? std::nullopt : std::optional(attribute_named(rows.column_text(3))),
+                                   rows.column_int(4), rows.column_int(5) != 0, rows.column_int(6), rows.column_int(7) != 0, rows.column_is_null(8) ? std::nullopt : std::optional(rows.column_int(8)),
+                                   rows.column_int(9), rows.column_int(10), rows.column_int(11) != 0, blast(rows.column_int(12), rows.column_int(13), rows.column_int(14)));
+            }
+            std::map<int, std::vector<arrow>> arrows;
+            common::sqlite_statement arrow_rows = database.prepare("SELECT SHOT_KIND, POWER, MOST_HITS FROM ARROW ORDER BY SHOT_KIND, POSITION");
+            while (arrow_rows.step()) {
+                arrows[arrow_rows.column_int(0)].emplace_back(arrow_rows.column_int(1), arrow_rows.column_int(2));
+            }
+            std::map<int, int> poison;
+            common::sqlite_statement poison_rows = database.prepare("SELECT SHOT_KIND, VALUE FROM ARROW_POISON");
+            while (poison_rows.step()) {
+                poison.emplace(poison_rows.column_int(0), poison_rows.column_int(1));
+            }
+            return {std::move(kinds), std::move(arrows), std::move(poison)};
+        }
+    }
+
     move_book read_move_book(const common::sqlite_database& database) {
         std::map<weapon_class, class_factor> factors;
         common::sqlite_statement rows = database.prepare("SELECT CLASS, CUT, IMPACT FROM CLASS_FACTOR");
         while (rows.step()) {
             factors.emplace(static_cast<weapon_class>(rows.column_int(0)), class_factor(rows.column_int(1), rows.column_int(2)));
         }
-        return {read_values(database), std::move(factors), read_moves(database), read_songs(database)};
+        return {read_values(database), std::move(factors), read_moves(database), read_songs(database), read_shots(database)};
     }
 
     std::vector<target> read_monsters(const common::sqlite_database& database) {

@@ -697,10 +697,10 @@ namespace {
             }
             return out;
         };
-        model::table ammo = new_table("AMMO", {"ID", "NAME", "POWER", "KIND", "VALUE", "BY_ATTACK", "MOST_HITS", "CARRIED", "RECOIL", "RELOAD", "BLAST_POWER", "BLAST_FIRE", "BLASTS"});
+        model::table ammo = new_table("AMMO", {"ID", "NAME", "POWER", "KIND", "VALUE", "BY_ATTACK", "MOST_HITS", "RICOCHETS", "CARRIED", "RECOIL", "RELOAD", "CRITICAL_DISTANCE", "BLAST_POWER", "BLAST_FIRE", "BLASTS"});
         for (const game::ammo& one : state.game.ammo_kinds) {
             ammo.rows.push_back({value::number(one.id), value::text(trimmed(one.name)), value::number(one.power), one.kind ? value::text(attribute_text(*one.kind)) : value::null(), value::number(one.value),
-                                 value::flag(one.by_attack), value::number(one.most_hits), one.carried ? value::number(*one.carried) : value::null(), value::number(one.recoil), value::number(one.reload),
+                                 value::flag(one.by_attack), value::number(one.most_hits), value::flag(one.ricochets), one.carried ? value::number(*one.carried) : value::null(), value::number(one.recoil), value::number(one.reload), value::flag(one.critical_distance),
                                  value::number(one.blast_power), value::number(one.blast_fire), value::number(one.blasts)});
         }
         model::table arrows = new_table("ARROW", {"SHOT_KIND", "POSITION", "POWER", "MOST_HITS"});

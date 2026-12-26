@@ -1,0 +1,19 @@
+//
+// Five minutes of a bowgun: the ammo that does the most in its time until there is none, then the next one.
+//
+
+#ifndef MHFU_APP_BOWGUN_SHOTS_H
+#define MHFU_APP_BOWGUN_SHOTS_H
+
+#include <cstddef>
+
+#include "attacker.h"
+#include "damage_result.h"
+#include "move_book.h"
+#include "target.h"
+
+namespace user_data {
+    [[nodiscard]] damage_result bowgun_shots(const attacker& weapon, const target& monster, std::size_t part, const move_book& book);
+} // user_data
+
+#endif //MHFU_APP_BOWGUN_SHOTS_H

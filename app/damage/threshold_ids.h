@@ -9,6 +9,13 @@ namespace user_data::threshold_ids {
     inline constexpr int sharp_sword = 27;
     inline constexpr int esp = 31;
     inline constexpr int fast_sharpening = 38;
+    inline constexpr int recoil_1 = 53;
+    inline constexpr int recoil_2 = 54;
+    inline constexpr int normal_up = 55; // Rapid of a bow too
+    inline constexpr int pierce_up = 56;
+    inline constexpr int pellet_up = 57; // Scatter of a bow too
+    inline constexpr int status_up = 67;
+    inline constexpr int element_up = 68;
     inline constexpr int runner = 168;
     inline constexpr int flat_footed = 169;
     inline constexpr int capacity_up = 170;
@@ -20,8 +27,10 @@ namespace user_data::threshold_ids {
     inline constexpr int constitution_2 = 202;
     inline constexpr int constitution_minus_1 = 203;
     inline constexpr int constitution_minus_2 = 204;
+    inline constexpr int every_shot_up = 210;
     inline constexpr int focus = 215;
     inline constexpr int distracted = 216;
+    inline constexpr int auto_reload = 217;
 } // user_data::threshold_ids
 
 #endif //MHFU_APP_THRESHOLD_IDS_H

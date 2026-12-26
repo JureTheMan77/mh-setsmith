@@ -1,0 +1,155 @@
+#include "bow_shots.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "best_shares.h"
+#include "class_plan.h"
+#include "named_moves.h"
+#include "shot_damage.h"
+#include "stamina.h"
+#include "threshold_ids.h"
+
+namespace user_data {
+    namespace {
+        constexpr int charge_frames = 30; // of one level, 0x09BB1DA8 divides by it
+        constexpr int kinds_in_group = 5; // Rapid, Scatter and Pierce 1 to 5
+
+        // one charge, its shot and the pause before the next one
+        struct charged_shot {
+            int charge;
+            double frames;
+            double stamina; // it takes, below 0 what it gives
+            damage_split plain;
+            damage_split powered;
+        };
+
+        // the game counts the frames times the skill and cuts them
+        int frames_of(const attacker& weapon, const int charge, const move_book& book) {
+            const float speed = weapon.has(threshold_ids::focus)        ? static_cast<float>(book.get("focus.charge"))
+                                : weapon.has(threshold_ids::distracted) ? static_cast<float>(book.get("distracted.charge"))
+                                                                        : 1.0F;
+            int frames = 0;
+            while (static_cast<int>(static_cast<float>(frames) * speed) < charge * charge_frames) {
+                frames++;
+            }
+            return frames;
+        }
+
+        damage_split damage_of(const attacker& weapon, const target& monster, const std::size_t part, const int charge, const double coating, const move_book& book) {
+            const int kind = weapon.get_shots().at(static_cast<std::size_t>(charge)).get_kind();
+            const int group = kind / kinds_in_group;
+            std::optional<weapon_attribute> attribute;
+            int element = 0;
+            if (!weapon.get_attributes().empty()) {
+                attribute = weapon.get_attributes().front().get_kind();
+                element = std::max(1, static_cast<int>(static_cast<float>(weapon.get_attributes().front().get_value()) * static_cast<float>(book.get("bow.element", charge))));
+            }
+            damage_split out;
+            bool first = true;
+            for (const arrow& one : book.get_shots().arrows_of(kind)) {
+                const shot_hit hit(one.get_power(), book.get("bow.attack", charge) * coating * shot_skill(weapon, group, book), true, 1, attribute, element);
+                // the other arrows of Scatter spread over the monster
+                const bool elsewhere = group == 1 && !first;
+                out.add(elsewhere ? average_damage(weapon, monster, hit, damage_source::arrows, book) : shot_damage(weapon, monster, part, hit, one.get_most_hits(), damage_source::arrows, book));
+                first = false;
+            }
+            return out;
+        }
+
+        // what the coating adds to the arrows has its own place
+        damage_split powered_damage(const damage_split& plain, damage_split powered) {
+            const double more = powered.get(damage_source::arrows) - plain.get(damage_source::arrows);
+            powered.add(damage_source::arrows, -more);
+            powered.add(damage_source::coatings, more);
+            return powered;
+        }
+
+        std::vector<charged_shot> shots_by_charge(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book) {
+            const std::vector<weapon_move>& moves = book.moves_of(weapon.get_class());
+            const double drawn = drained_stamina(weapon, -book.get("stamina.draw"));
+            std::vector<charged_shot> out;
+            for (std::size_t charge = 0; charge < weapon.get_shots().size(); charge++) {
+                if (weapon.get_shots().at(charge).is_from_skill() && !weapon.has(threshold_ids::capacity_up)) {
+                    continue;
+                }
+                const int level = static_cast<int>(charge);
+                const std::string name = level > 0 ? "shot" : "shot_uncharged";
+                const double draw = std::max<double>(frames_between(moves, "draw", name), frames_of(weapon, level, book));
+                const double pause = frames_between(moves, name, "draw");
+                const damage_split plain = damage_of(weapon, monster, part, level, 1, book);
+                out.push_back({level, draw + pause, draw * drawn - pause * book.get("stamina.back"), plain,
+                               powered_damage(plain, damage_of(weapon, monster, part, level, book.get("power_coating.power"), book))});
+            }
+            return out;
+        }
+
+        // how long the coating takes, Auto-Reload does it at once
+        double coating_frames(const attacker& weapon, const move_book& book) {
+            constexpr int first_reload_skill = 47;
+            constexpr int last_reload_skill = 52;
+            if (weapon.has(threshold_ids::auto_reload)) {
+                return 0;
+            }
+            double speed = 1;
+            for (int skill = first_reload_skill; skill <= last_reload_skill; skill++) {
+                if (weapon.has(skill)) {
+                    speed = book.get("bow.coat_speed", skill);
+                    break;
+                }
+            }
+            return frames_between(book.moves_of(weapon.get_class()), "coat", "idle") / speed;
+        }
+
+        // the best shares of the shots with so much of the coating, the rest of the time gives the stamina back
+        damage_result shot_out(const std::vector<charged_shot>& shots, const std::size_t part, const double coatings, const double coating_time, const move_book& book) {
+            std::vector<double> gains;
+            std::vector<std::vector<double>> costs(3);
+            const auto choice = [&](const double gain, const double frames, const double stamina, const double coating) {
+                gains.push_back(gain);
+                costs.at(0).push_back(frames);
+                costs.at(1).push_back(stamina);
+                costs.at(2).push_back(coating);
+            };
+            for (const charged_shot& one : shots) {
+                choice(one.powered.get_total(), one.frames, one.stamina, 1);
+            }
+            for (const charged_shot& one : shots) {
+                choice(one.plain.get_total(), one.frames, one.stamina, 0);
+            }
+            choice(0, 1, -book.get("stamina.back"), 0);
+            const std::vector<double> shares = best_shares(gains, costs, {fight_frames - coating_time, book.get("stamina.full") + coating_time * book.get("stamina.back"), coatings});
+
+            damage_split whole;
+            std::vector<fired_shots> fired;
+            for (std::size_t place = 0; place < 2 * shots.size(); place++) {
+                if (shares.at(place) <= 0) {
+                    continue;
+                }
+                const bool powered = place < shots.size();
+                const charged_shot& one = shots.at(place % shots.size());
+                damage_split sum;
+                sum.add(powered ? one.powered : one.plain, shares.at(place));
+                whole.add(sum);
+                fired.emplace_back(powered ? "Power Coating" : "", one.charge, shares.at(place), sum);
+            }
+            return {whole, {}, part, 0, false, 0, std::move(fired)};
+        }
+    }
+
+    damage_result bow_shots(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book) {
+        const std::vector<charged_shot> shots = shots_by_charge(weapon, monster, part, book);
+        damage_result best = shot_out(shots, part, 0, 0, book);
+        if (weapon.get_coatings().has_power()) {
+            damage_result powered = shot_out(shots, part, book.get("power_coating.carried"), coating_frames(weapon, book), book);
+            if (powered.get_damage().get_total() > best.get_damage().get_total()) {
+                best = std::move(powered);
+            }
+        }
+        return best;
+    }
+} // user_data

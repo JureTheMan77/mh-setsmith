@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "damage_split.h"
+#include "fired_shots.h"
 
 namespace user_data {
     class damage_result {
@@ -23,11 +24,12 @@ namespace user_data {
         int sharpenings;
         bool bounces;
         int recitals;
+        std::vector<fired_shots> shots;
         ////
 
     public:
-        damage_result(const damage_split& damage, std::vector<std::string> moves, const std::size_t part, const int sharpenings, const bool bounces, const int recitals = 0)
-            : damage(damage), moves(std::move(moves)), part(part), sharpenings(sharpenings), bounces(bounces), recitals(recitals) {
+        damage_result(const damage_split& damage, std::vector<std::string> moves, const std::size_t part, const int sharpenings, const bool bounces, const int recitals = 0, std::vector<fired_shots> shots = {})
+            : damage(damage), moves(std::move(moves)), part(part), sharpenings(sharpenings), bounces(bounces), recitals(recitals), shots(std::move(shots)) {
         }
 
         [[nodiscard]] const damage_split& get_damage() const {
@@ -60,6 +62,11 @@ namespace user_data {
         // how many times the songs are played again
         [[nodiscard]] int get_recitals() const {
             return recitals;
+        }
+
+        // of a bow or a bowgun, in the order they are shot
+        [[nodiscard]] const std::vector<fired_shots>& get_shots() const {
+            return shots;
         }
     };
 } // user_data

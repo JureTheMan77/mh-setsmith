@@ -12,13 +12,13 @@
 #include "best_cycle.h"
 #include "blade_steps.h"
 #include "class_plan.h"
+#include "named_moves.h"
 #include "threshold_ids.h"
 
 namespace user_data {
     namespace {
         constexpr int yellow = 2;
         constexpr int wyvern_hits = 4; // http://www.mhp2g.com/bbs_weapon/index.cgi?mode=view&no=2011&p=14
-        constexpr double units_in_frame = 2;
 
         int scaled(const int amount, const double times) {
             return static_cast<int>(static_cast<float>(amount) * static_cast<float>(times));
@@ -43,14 +43,6 @@ namespace user_data {
 
         bool has_hit(const weapon_move& one, const hit_kind kind) {
             return std::ranges::contains(one.get_hits(), kind, &move_hit::get_kind);
-        }
-
-        const weapon_move& move_of(const std::vector<weapon_move>& moves, const std::string_view name) {
-            const auto found = std::ranges::find(moves, name, &weapon_move::get_name);
-            if (found == moves.end()) {
-                throw std::runtime_error("The game data has no Wyvern's Fire");
-            }
-            return *found;
         }
 
         // the same moves for every number of shells left, a place is the move and as many times all the moves as there are shells
@@ -80,8 +72,8 @@ namespace user_data {
         // every one of the fight, the first at once and the others when it has cooled down
         chain wyvern_fires(const attacker& weapon, const target_part& part, const move_book& book) {
             const std::vector<weapon_move>& moves = book.moves_of(weapon.get_class());
-            const weapon_move& fire = move_of(moves, "wyvern_fire");
-            const std::vector<move_next>& guard = move_of(moves, "guard").get_next();
+            const weapon_move& fire = move_named(moves, "wyvern_fire");
+            const std::vector<move_next>& guard = move_named(moves, "guard").get_next();
             const auto start = std::ranges::find_if(guard, [&](const move_next& next) { return moves.at(next.get_to()).get_name() == "wyvern_fire"; });
             if (start == guard.end() || fire.get_next().empty()) {
                 throw std::runtime_error("The game data has no way into Wyvern's Fire");

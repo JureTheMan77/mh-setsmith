@@ -8,8 +8,8 @@ namespace user_data {
     using data_structures::weapon_class;
 
     move_book::move_book(std::map<std::string, double, std::less<>> values, std::map<weapon_class, class_factor> factors, std::map<weapon_class, std::vector<weapon_move>> moves,
-                         std::vector<song> songs)
-        : values(std::move(values)), factors(std::move(factors)), moves(std::move(moves)), songs(std::move(songs)) {
+                         std::vector<song> songs, shot_book shots)
+        : values(std::move(values)), factors(std::move(factors)), moves(std::move(moves)), songs(std::move(songs)), shots(std::move(shots)) {
     }
 
     double move_book::get(const std::string_view name) const {

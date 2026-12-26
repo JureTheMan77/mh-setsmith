@@ -17,10 +17,12 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "damage/attacker.h"
 #include "damage/best_cycle.h"
+#include "damage/best_shares.h"
 #include "damage/blade_chain.h"
 #include "damage/blade_fight.h"
 #include "damage/blade_plans.h"
@@ -29,6 +31,7 @@
 #include "damage/hit.h"
 #include "damage/move_book.h"
 #include "damage/recital.h"
+#include "damage/shot_damage.h"
 #include "damage/song_effects.h"
 #include "damage/song_plan.h"
 #include "damage/swing.h"
@@ -473,6 +476,181 @@ namespace {
         check(one.get_songs().get_replays() >= 3, "both songs are kept up");
     }
 
+    void shares_within_limits() {
+        // three of the first one and the time left for the second
+        const std::vector<double> bag = user_data::best_shares({10, 3}, {{2, 1}, {1, 0}}, {10, 3});
+        check(bag.size() == 2 && std::abs(bag.at(0) - 3) < 1e-9 && std::abs(bag.at(1) - 4) < 1e-9, "3 and 4");
+        // the second choice gives nothing but fills what the first one takes
+        const std::vector<double> rest = user_data::best_shares({10, 0}, {{1, 1}, {4, -2}}, {30, 0});
+        check(std::abs(rest.at(0) - 10) < 1e-9 && std::abs(rest.at(1) - 20) < 1e-9, "10 shots and 20 frames of rest");
+        try {
+            static_cast<void>(user_data::best_shares({1}, {{-1}}, {5}));
+            check(false, "a choice that costs nothing goes on forever");
+        }
+        catch (const std::invalid_argument&) {
+            check(true, "a choice that costs nothing goes on forever");
+        }
+    }
+
+    move_book book_of_shots() {
+        return {{{"critical.better", 1.25}, {"critical.worse", 0.75}, {"shot.critical_distance", 1.5}, {"shot.skill.0", 1.1F}, {"shot.skill.1", 1.3F}, {"shot.skill.2", 1.1F}}, {}, {}};
+    }
+
+    void one_shot() {
+        const move_book book = book_of_shots();
+        const auto of_bow = [](const int affinity, std::set<int> thresholds = {}) { return attacker(weapon_class::bow, 200, affinity, {}, std::nullopt, std::move(thresholds)); };
+        const auto damage = [&](const attacker& weapon, const target_part& part, const user_data::shot_hit& one) {
+            return user_data::shot_damage(weapon, part, one, damage_source::arrows, book).get_total();
+        };
+        const target_part part(0, 0, 45, 30, 0, 0, 0, 0);
+        const user_data::shot_hit arrow(12, 1, true, 1, std::nullopt, 0);
+        near(damage(of_bow(0), part, arrow), 16, 0, "24, from the critical distance 36, 45 percent of it 16.2");
+        near(damage(of_bow(100), part, arrow), 20, 0, "30, 45 and 20.25");
+        near(damage(of_bow(-50), part, arrow), 0.5 * 16 + 0.5 * 12, 1e-9, "18, 27 and 12.15 every other time");
+        near(damage(of_bow(0), part, {12, 1, false, 1, std::nullopt, 0}), 10, 0, "10.8 from elsewhere");
+        near(damage(of_bow(0), part, {12, 1, true, 1.15F, std::nullopt, 0}), 18, 0, "a bowgun hits harder, 18.63");
+        near(damage(of_bow(0), part, {12, 1, true, 1, weapon_attribute::fire, 15}), 16 + 4, 0, "4.5 of the fire");
+        near(damage(of_bow(0), part, {12, 1, true, 1, weapon_attribute::poison, 15}), 16, 0, "a status does no damage");
+        near(damage(of_bow(0), flesh(100), arrow), 1, 0, "a part that lets no shots through still takes 1");
+        near(damage(of_bow(0), target_part(0, 0, 100, 0, 0, 0, 0, 0), {100, 1.7, true, 1, std::nullopt, 0}), 255, 0, "a shot is never stronger than 255");
+        // the first hit where it hurts, two more on 45 and 5 percent
+        const user_data::target monster("", {part, {0, 0, 5, 0, 0, 0, 0, 0}}, std::nullopt);
+        near(user_data::shot_damage(of_bow(0), monster, 0, arrow, 3, damage_source::arrows, book).get_total(), 16 + 2 * (16 + 1) / 2.0, 1e-9, "through the monster");
+        near(user_data::shot_skill(of_bow(0), 0, book), 1, 0, "no skill");
+        near(user_data::shot_skill(of_bow(0, {ids::normal_up}), 0, book), 1.1F, 0, "Rapid and Normal");
+        near(user_data::shot_skill(of_bow(0, {ids::normal_up}), 1, book), 1, 0, "Scatter has its own");
+        near(user_data::shot_skill(of_bow(0, {ids::pellet_up}), 1, book), 1.3F, 0, "Scatter and Pellet");
+        near(user_data::shot_skill(of_bow(0, {ids::pierce_up}), 2, book), 1.1F, 0, "Pierce");
+        near(user_data::shot_skill(of_bow(0, {ids::every_shot_up}), 2, book), 1.1F, 0, "a skill for all of them");
+    }
+
+    // with the raw numbers of the game, the skills change nothing but the shots
+    attacker shooter(const user_data::weapon_stats& stats, std::set<int> thresholds, const bool silencer = false, const int more_attack = 0) {
+        const attacker out(stats.get_class(), stats.get_attack() + more_attack, stats.get_affinity(), stats.get_attributes(), std::nullopt, std::move(thresholds));
+        return stats.get_bowgun() ? out.with_gun(*stats.get_bowgun(), silencer) : out.with_bow(stats.get_shots(), stats.get_coatings());
+    }
+
+    std::vector<std::pair<std::string, user_data::weapon_stats>> weapons_of(const user_data::loaded_game& game, const std::set<weapon_class>& kinds) {
+        std::vector<std::pair<std::string, user_data::weapon_stats>> out;
+        for (const data_structures::weapon& one : game.get_weapons().get_weapons()) {
+            if (const user_data::weapon_stats& stats = game.weapon_stats_of(one.get_id()); kinds.contains(stats.get_class())) {
+                out.emplace_back(one.get_name(), stats);
+            }
+        }
+        return out;
+    }
+
+    double shots_of(const user_data::damage_result& result, const std::string_view name) {
+        double sum = 0;
+        for (const user_data::fired_shots& one : result.get_shots()) {
+            sum += one.get_name() == name ? one.get_count() : 0;
+        }
+        return sum;
+    }
+
+    double damage_of_shots(const user_data::damage_result& result) {
+        double sum = 0;
+        for (const user_data::fired_shots& one : result.get_shots()) {
+            sum += one.get_damage().get_total();
+        }
+        return sum;
+    }
+
+    user_data::target two_parts() {
+        return {"", {{50, 50, 45, 20, 10, 0, 5, 15}, {20, 20, 15, 5, 5, 5, 5, 5}}, std::nullopt};
+    }
+
+    void bows_of_the_game(const user_data::loaded_game& game) {
+        const move_book& book = game.get_moves();
+        const auto bows = weapons_of(game, {weapon_class::bow});
+        check(bows.size() == 117, "every bow of the game");
+        int with_power = 0;
+        for (const auto& [name, stats] : bows) {
+            const auto with = [&](std::set<int> thresholds) { return user_data::five_minutes(shooter(stats, std::move(thresholds)), two_parts(), book); };
+            const user_data::damage_result bare = with({});
+            near(damage_of_shots(bare), bare.get_damage().get_total(), 1e-6, "the shots add up: " + name);
+            check(bare.get_total() > 0 && bare.get_part() == 0, "the soft part: " + name);
+            check(with({ids::focus}).get_total() > bare.get_total(), "Focus: " + name);
+            check(with({ids::distracted}).get_total() < bare.get_total(), "Distracted: " + name);
+            check(with({ids::runner}).get_total() >= bare.get_total(), "Runner: " + name);
+            check(with({ids::flat_footed}).get_total() <= bare.get_total(), "Flat Footed: " + name);
+            check(with({ids::capacity_up}).get_total() >= bare.get_total(), "Capacity Up: " + name);
+            check(with({ids::auto_reload}).get_total() >= bare.get_total(), "Auto-Reload puts the coating on at once: " + name);
+            check(with({ids::every_shot_up}).get_total() >= bare.get_total(), "a skill for the shots: " + name);
+            check(shots_of(bare, "Power Coating") <= 50 + 1e-9, "no more than 50 Power Coatings: " + name);
+            const double coatings = bare.get_damage().get(damage_source::coatings);
+            check(stats.get_coatings().has_power() ? coatings > 0 : coatings == 0, "Power Coating only for a bow that takes it: " + name);
+            with_power += stats.get_coatings().has_power() ? 1 : 0;
+        }
+        check(with_power == 105, "the bows with Power Coating");
+    }
+
+    void bowguns_of_the_game(const user_data::loaded_game& game) {
+        const move_book& book = game.get_moves();
+        const auto guns = weapons_of(game, {weapon_class::light_bowgun, weapon_class::heavy_bowgun});
+        check(guns.size() == 236, "every bowgun of the game");
+        int with_crag = 0;
+        for (const auto& [name, stats] : guns) {
+            const auto with = [&](std::set<int> thresholds, const bool silencer = false) { return user_data::five_minutes(shooter(stats, std::move(thresholds), silencer), two_parts(), book); };
+            const user_data::damage_result bare = with({});
+            near(damage_of_shots(bare), bare.get_damage().get_total(), 1e-6, "the ammo adds up: " + name);
+            check(bare.get_total() > 0, "something hits: " + name);
+            for (const user_data::loaded_ammo& loaded : stats.get_bowgun()->get_ammo()) {
+                const user_data::ammo& one = book.get_shots().ammo_of(loaded.get_ammo_id());
+                check(!one.get_carried() || shots_of(bare, one.get_name()) <= *one.get_carried() + 1e-9, std::format("{} of {}", one.get_name(), name));
+            }
+            const auto best_of = [&](const std::vector<int>& thresholds) {
+                double last = bare.get_damage().get_total();
+                for (const int threshold : thresholds) {
+                    const double now = with({threshold}).get_damage().get_total();
+                    check(now >= last - 1e-6, std::format("{} for {}: {} after {}", threshold, name, now, last));
+                    last = now;
+                }
+            };
+            best_of({ids::recoil_1, ids::recoil_2});
+            best_of({47, 48, 49});
+            best_of({ids::gunnery_master, ids::gunnery_king});
+            best_of({ids::capacity_up});
+            check(with({}, true).get_total() >= bare.get_total(), "a silencer: " + name);
+            check(with({52}).get_total() <= bare.get_total(), "Reload Speed -3: " + name);
+            with_crag += with({ids::gunnery_king}).get_total() > bare.get_total() ? 1 : 0;
+        }
+        check(with_crag > 0, "Artillery raises the damage of some of them");
+    }
+
+    // nothing but one kind of ammo
+    attacker gun_with(const user_data::loaded_ammo& loaded, const int attack, std::set<int> thresholds = {}, const int recoil = 0) {
+        const weapon_class kind = loaded.get_rapid() ? weapon_class::light_bowgun : weapon_class::heavy_bowgun;
+        return attacker(kind, attack, 0, {}, std::nullopt, std::move(thresholds)).with_gun({3, recoil, {}, {loaded}}, false);
+    }
+
+    void ammo_of_the_game(const move_book& book) {
+        const auto fight = [&](const attacker& weapon, const int part) { return user_data::five_minutes(weapon, {"", {{0, 0, part, 0, 0, 0, 0, 0}}, std::nullopt}, book); };
+        constexpr int normal_1 = 0;
+        constexpr int normal_2 = 1;
+        constexpr int crag_1 = 9;
+        const user_data::loaded_ammo crag(crag_1, 1, std::nullopt);
+        const auto blasts = [&](const int attack, const int part, std::set<int> thresholds = {}) { return fight(gun_with(crag, attack, std::move(thresholds)), part).get_damage().get_total(); };
+        // the shell hits with 3 percent of the attack, 4 at 100 and at 101 with the critical distance
+        near(blasts(100, 1), 9 * (1 + 20), 1e-9, "nine shells of 1 and 20");
+        near(blasts(101, 1), blasts(100, 1), 1e-9, "the explosion does not know the attack");
+        near(blasts(100, 60), 9 * (2 + 20), 1e-9, "nor the part");
+        near(blasts(100, 1, {ids::gunnery_master}), 9 * (1 + 30), 1e-9, "Artillery Expert");
+        near(blasts(100, 1, {ids::gunnery_king}), 9 * (1 + 40), 1e-9, "Artillery God");
+
+        // 24 * 1.5 * 1.15 is 41, a shot of 55 frames and one of six of the reload of 77
+        const user_data::loaded_ammo normal(normal_2, 6, std::nullopt);
+        near(fight(gun_with(normal, 200), 100).get_damage().get_total(), 99 * 41, 1e-9, "all 99 in the five minutes");
+        const user_data::loaded_ammo ricochet(2, 6, std::nullopt);
+        near(fight(gun_with(ricochet, 200), 100).get_damage().get_total(), 99 * 34, 1e-9, "20 * 1.5 * 1.15 is 34, where a ricochet goes nobody knows");
+        const user_data::loaded_ammo endless(normal_1, 6, std::nullopt);
+        near(fight(gun_with(endless, 200), 100).get_damage().get_total(), 9000 / (25 + 77 / 6.0) * 20, 1e-6, "12 * 1.5 * 1.15 is 20, the recoil of 8 plays the shortest animation");
+        near(fight(gun_with(endless, 200, {ids::auto_reload}), 100).get_damage().get_total(), (9000 - 77) / 25.0 * 20, 1e-6, "Auto-Reload loads once");
+        const user_data::loaded_ammo rapid(normal_1, 6, user_data::rapid_fire(3, 0.6, 0));
+        // 7 * 1.5 is 10, 11 with the bowgun
+        near(fight(gun_with(rapid, 200), 100).get_damage().get_total(), 9000 / ((26 + 20 + 44) / 2.0 + 77 / 6.0) * 3 * 11, 1e-6, "three weaker ones from one of the clip");
+    }
+
     int finish() {
         std::cout << checks - failures << "/" << checks << " checks passed\n";
         return failures > 0 ? 1 : 0;
@@ -499,6 +677,9 @@ int main(const int argc, char** argv) {
             recitals(game.get_moves());
             lengths_of_songs(game.get_moves());
             songs_in_a_fight(game);
+            bows_of_the_game(game);
+            ammo_of_the_game(game.get_moves());
+            bowguns_of_the_game(game);
             return finish();
         }
         one_hit();
@@ -508,6 +689,8 @@ int main(const int argc, char** argv) {
         parts_add_up();
         unknown_names();
         best_of_two_circles();
+        shares_within_limits();
+        one_shot();
         return finish();
     }
     catch (const std::exception& error) {

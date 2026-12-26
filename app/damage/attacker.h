@@ -12,6 +12,9 @@
 
 #include "data_structures/weapon_class.h"
 #include "search_session/attribute_value.h"
+#include "search_session/bow_coatings.h"
+#include "search_session/bow_shot.h"
+#include "search_session/bowgun_stats.h"
 #include "search_session/weapon_sharpness.h"
 #include "search_session/weapon_shells.h"
 
@@ -27,6 +30,10 @@ namespace user_data {
         std::set<int> thresholds;
         std::optional<weapon_shells> shells;
         std::vector<int> notes;
+        std::vector<bow_shot> shots;
+        bow_coatings coatings;
+        std::optional<bowgun_stats> gun;
+        bool silencer = false;
         ////
 
     public:
@@ -78,8 +85,42 @@ namespace user_data {
             return notes;
         }
 
+        // of a bow by charge, with the one of Capacity Up
+        [[nodiscard]] const std::vector<bow_shot>& get_shots() const {
+            return shots;
+        }
+
+        [[nodiscard]] const bow_coatings& get_coatings() const {
+            return coatings;
+        }
+
+        // of a bowgun
+        [[nodiscard]] const std::optional<bowgun_stats>& get_gun() const {
+            return gun;
+        }
+
+        [[nodiscard]] bool has_silencer() const {
+            return silencer;
+        }
+
         [[nodiscard]] attacker with_attack(const int other) const {
-            return {kind, other, affinity, attributes, sharpness, thresholds, shells, notes};
+            attacker out = *this;
+            out.attack = other;
+            return out;
+        }
+
+        [[nodiscard]] attacker with_bow(std::vector<bow_shot> its_shots, const bow_coatings& its_coatings) const {
+            attacker out = *this;
+            out.shots = std::move(its_shots);
+            out.coatings = its_coatings;
+            return out;
+        }
+
+        [[nodiscard]] attacker with_gun(const bowgun_stats& its_gun, const bool its_silencer) const {
+            attacker out = *this;
+            out.gun = its_gun;
+            out.silencer = its_silencer;
+            return out;
         }
     };
 } // user_data

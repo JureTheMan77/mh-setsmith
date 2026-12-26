@@ -14,6 +14,7 @@
 
 #include "class_factor.h"
 #include "data_structures/weapon_class.h"
+#include "shot_book.h"
 #include "song.h"
 #include "weapon_move.h"
 
@@ -25,6 +26,7 @@ namespace user_data {
         std::map<data_structures::weapon_class, class_factor> factors;
         std::map<data_structures::weapon_class, std::vector<weapon_move>> moves;
         std::vector<song> songs;
+        shot_book shots;
         ////
 
     public:
@@ -32,7 +34,7 @@ namespace user_data {
         move_book() = default;
 
         move_book(std::map<std::string, double, std::less<>> values, std::map<data_structures::weapon_class, class_factor> factors,
-                  std::map<data_structures::weapon_class, std::vector<weapon_move>> moves, std::vector<song> songs = {});
+                  std::map<data_structures::weapon_class, std::vector<weapon_move>> moves, std::vector<song> songs = {}, shot_book shots = {});
 
         // a value of CODE_VALUE, out_of_range for a name that is not there
         [[nodiscard]] double get(std::string_view name) const;
@@ -49,6 +51,10 @@ namespace user_data {
         // in the order of the game
         [[nodiscard]] const std::vector<song>& get_songs() const {
             return songs;
+        }
+
+        [[nodiscard]] const shot_book& get_shots() const {
+            return shots;
         }
     };
 } // user_data

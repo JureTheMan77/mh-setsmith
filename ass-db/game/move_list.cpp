@@ -63,7 +63,7 @@ namespace {
         const follow_ups after_up = from(0x09B9C594, {"side_after_up", "charge_after_up", "dodge"});
         const follow_ups after_slash = from(0x09B9DA9C, {"side_after_charge", "up_after_charge", "dodge"});
         const auto charge = [](const std::string& name, const std::vector<game::piece_source>& pieces, const place count, const place release, const std::string& way) {
-            return move_source{.weapon_class = own, .name = name, .label = "Charge", .pieces = pieces,
+            return move_source{.weapon_class = own, .name = name, .pieces = pieces,
                                .next = {{.name = "slash_0" + way, .from = release}, {.name = "slash_1" + way, .from = count, .charge = level_1},
                                         {.name = "slash_2" + way, .from = count, .charge = level_2}, {.name = "slash_3" + way, .from = count, .charge = level_3}},
                                .bounces = false, .held = true};
@@ -113,7 +113,7 @@ namespace {
         const auto charge = [](const std::string& name, std::vector<game::piece_source> pieces) {
             const std::size_t loop = pieces.size();
             pieces.push_back({.call = 0x09BA02F0});
-            return move_source{.weapon_class = own, .name = name, .label = "Charge", .pieces = std::move(pieces),
+            return move_source{.weapon_class = own, .name = name, .pieces = std::move(pieces),
                                .next = {{.name = "release_0", .piece = loop - 1}, {.name = "release_1", .piece = loop - 1, .charge = level_1}, {.name = "release_2", .piece = loop - 1, .charge = level_2}},
                                .bounces = false, .held = true};
         };

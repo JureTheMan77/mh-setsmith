@@ -488,7 +488,7 @@ CREATE TABLE IF NOT EXISTS MOVE
     ID      INTEGER NOT NULL,
     CLASS   INTEGER NOT NULL,
     NAME    TEXT    NOT NULL,
-    LABEL   TEXT    NOT NULL, -- as the window shows it, empty for idle.
+    LABEL   TEXT    NOT NULL, -- as the window shows it, empty for idle and for charging.
     LENGTH  INTEGER NOT NULL,
     SPIRIT  INTEGER NOT NULL, -- what it takes from the gauge of a long sword.
     BOUNCES INTEGER NOT NULL, -- 0 when the move goes through even with too little sharpness.

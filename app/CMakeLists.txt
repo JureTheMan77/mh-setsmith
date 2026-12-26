@@ -1,18 +1,27 @@
 # what the window program needs and can be checked without a window
 add_library(mhfu_app STATIC
         damage/attacker.h
+        damage/best_cycle.cpp
+        damage/best_cycle.h
+        damage/blade_chain.cpp
+        damage/blade_chain.h
+        damage/chain.h
         damage/class_factor.h
         damage/damage_part.h
+        damage/damage_result.h
         damage/damage_source.h
         damage/damage_split.h
         damage/fight_rows.cpp
         damage/fight_rows.h
+        damage/five_minutes.cpp
+        damage/five_minutes.h
         damage/hit.cpp
         damage/hit.h
         damage/hit_kind.h
         damage/monster_poison.h
         damage/move_book.cpp
         damage/move_book.h
+        damage/move_edge.h
         damage/move_hit.h
         damage/move_next.h
         damage/swing.h

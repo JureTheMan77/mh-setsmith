@@ -12,12 +12,16 @@
 #include <iostream>
 #include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "damage/attacker.h"
+#include "damage/best_cycle.h"
+#include "damage/blade_chain.h"
+#include "damage/five_minutes.h"
 #include "damage/hit.h"
 #include "damage/move_book.h"
 #include "damage/swing.h"
@@ -176,6 +180,113 @@ namespace {
         near(book.get("sharpen.length"), 362, 0, "the length of the sharpening");
     }
 
+    user_data::move_edge step(const std::size_t from, const std::size_t to, const double frames, const double damage, const double wear = 0) {
+        user_data::damage_split split;
+        split.add(damage_source::attack, damage);
+        return {from, to, frames, split, wear};
+    }
+
+    void best_of_two_circles() {
+        // 0 > 1 > 0 gives 10 in 5 frames, 0 > 2 > 0 gives 30 in 20
+        const std::vector<user_data::move_edge> steps = {step(0, 2, 10, 30), step(2, 0, 10, 0), step(0, 1, 5, 10, 4), step(1, 0, 0, 0), step(1, 3, 1, 100)};
+        check(user_data::best_cycle(steps) == std::vector<std::size_t>{2, 3}, "the faster circle, not the dead end");
+        check(user_data::best_cycle(steps, 5) == std::vector<std::size_t>{0, 1}, "wear makes the faster one slower");
+        check(!user_data::best_cycle({step(0, 1, 5, 10), step(1, 2, 5, 10)}), "no circle");
+        check(!user_data::best_cycle({}), "nothing at all");
+        check(user_data::best_cycle({step(0, 0, 5, 1), step(1, 1, 5, 2)}) == std::vector<std::size_t>{1}, "circles that do not meet");
+        check(user_data::best_cycle({step(0, 1, 5, 0), step(1, 0, 5, 0)}).has_value(), "a circle without damage is still one");
+    }
+
+    // against the calculation in krog.py, which finds the circle in another way from the same rows
+    void chains_of_the_game(const move_book& book) {
+        using enum weapon_class;
+        struct expected {
+            weapon_class kind;
+            int part;
+            int element;
+            bool esp;
+            bool focus;
+            double rate;
+        };
+        const std::vector<expected> all = {
+            {great_sword, 20, 0, false, false, 0.59375}, {great_sword, 20, 0, false, true, 0.59375}, {great_sword, 20, 30, false, false, 0.75000},
+            {great_sword, 20, 30, false, true, 0.75000}, {great_sword, 20, 0, true, false, 0.47973}, {great_sword, 20, 0, true, true, 0.53788},
+            {great_sword, 20, 30, true, false, 0.55263}, {great_sword, 20, 30, true, true, 0.61364}, {great_sword, 60, 0, false, false, 1.36306},
+            {great_sword, 60, 0, false, true, 1.51773}, {great_sword, 60, 30, false, false, 1.42675}, {great_sword, 60, 30, false, true, 1.58865},
+            {great_sword, 60, 0, true, false, 1.36306}, {great_sword, 60, 0, true, true, 1.51773}, {great_sword, 60, 30, true, false, 1.42675},
+            {great_sword, 60, 30, true, true, 1.58865}, {great_sword, 120, 0, false, false, 2.55357}, {great_sword, 120, 0, false, true, 2.82237},
+            {great_sword, 120, 30, false, false, 2.61310}, {great_sword, 120, 30, false, true, 2.88816}, {great_sword, 120, 0, true, false, 2.55357},
+            {great_sword, 120, 0, true, true, 2.82237}, {great_sword, 120, 30, true, false, 2.61310}, {great_sword, 120, 30, true, true, 2.88816},
+            {hammer, 20, 0, false, false, 0.66667}, {hammer, 20, 30, false, false, 0.85185}, {hammer, 20, 0, true, false, 0.46258},
+            {hammer, 20, 30, true, false, 0.56463}, {hammer, 60, 0, false, false, 1.32818}, {hammer, 60, 30, false, false, 1.42489},
+            {hammer, 60, 0, true, false, 1.32818}, {hammer, 60, 30, true, false, 1.42489}, {hammer, 120, 0, false, false, 2.49697},
+            {hammer, 120, 30, false, false, 2.58788}, {hammer, 120, 0, true, false, 2.49697}, {hammer, 120, 30, true, false, 2.58788},
+            {lance, 20, 0, false, false, 0.32143}, {lance, 20, 30, false, false, 0.50000}, {lance, 20, 0, true, false, 0.50000},
+            {lance, 20, 30, true, false, 0.72059}, {lance, 60, 0, false, false, 1.38965}, {lance, 60, 30, false, false, 1.59401},
+            {lance, 60, 0, true, false, 1.38965}, {lance, 60, 30, true, false, 1.59401}, {lance, 120, 0, false, false, 2.57500},
+            {lance, 120, 30, false, false, 2.76250}, {lance, 120, 0, true, false, 2.57500}, {lance, 120, 30, true, false, 2.76250},
+            {sword_and_shield, 20, 0, false, false, 0.23810}, {sword_and_shield, 20, 30, false, false, 0.35714}, {sword_and_shield, 20, 0, true, false, 0.33784},
+            {sword_and_shield, 20, 30, true, false, 0.60870}, {sword_and_shield, 60, 0, false, false, 0.99754}, {sword_and_shield, 60, 30, false, false, 1.24384},
+            {sword_and_shield, 60, 0, true, false, 0.99754}, {sword_and_shield, 60, 30, true, false, 1.24384}, {sword_and_shield, 120, 0, false, false, 1.82222},
+            {sword_and_shield, 120, 30, false, false, 2.04444}, {sword_and_shield, 120, 0, true, false, 1.82222}, {sword_and_shield, 120, 30, true, false, 2.04444},
+            {hunting_horn, 20, 0, false, false, 0.32258}, {hunting_horn, 20, 30, false, false, 0.48387}, {hunting_horn, 20, 0, true, false, 0.30864},
+            {hunting_horn, 20, 30, true, false, 0.46087}, {hunting_horn, 60, 0, false, false, 0.86806}, {hunting_horn, 60, 30, false, false, 0.98380},
+            {hunting_horn, 60, 0, true, false, 0.86806}, {hunting_horn, 60, 30, true, false, 0.98380}, {hunting_horn, 120, 0, false, false, 1.62366},
+            {hunting_horn, 120, 30, false, false, 1.73118}, {hunting_horn, 120, 0, true, false, 1.62366}, {hunting_horn, 120, 30, true, false, 1.73118}
+        };
+        for (const expected& one : all) {
+            std::set<int> thresholds;
+            if (one.esp) {
+                thresholds.insert(ids::esp);
+            }
+            if (one.focus) {
+                thresholds.insert(ids::focus);
+            }
+            const attacker weapon(one.kind, 200, 0, {{weapon_attribute::fire, one.element}}, std::nullopt, thresholds);
+            const user_data::chain found = user_data::blade_chain(weapon, {one.part, one.part, 0, 25, 0, 0, 0, 0}, yellow, book);
+            near(found.get_damage().get_total() / found.get_frames(), one.rate, one.rate / 1000,
+                 std::format("class {} on {} with element {}{}{}", static_cast<int>(one.kind), one.part, one.element, one.esp ? ", ESP" : "", one.focus ? ", Focus" : ""));
+        }
+    }
+
+    user_data::damage_result fight(const user_data::loaded_game& game, const std::string& weapon, const int cut, const std::set<int>& thresholds = {}) {
+        const user_data::weapon_stats& stats = game.weapon_stats_of(game.get_weapons().find(weapon)->get_id());
+        return user_data::five_minutes({stats.get_class(), stats.get_attack(), stats.get_affinity(), stats.get_attributes(), stats.get_sharpness(), thresholds},
+                                       {"", {{cut, cut, 0, 0, 0, 0, 0, 0}, {cut / 2, cut / 2, 0, 0, 0, 0, 0, 0}}, std::nullopt}, game.get_moves());
+    }
+
+    void sharpening(const user_data::loaded_game& game) {
+        const user_data::damage_result rusted = fight(game, "Rusted Sword", 100);
+        check(rusted.get_sharpenings() == 0 && rusted.get_total() > 0, "a blade with nothing but red is not sharpened");
+        const auto blade = [&](const int length, const std::set<int>& thresholds = {}, const int cut = 60) {
+            const int lower = user_data::weapon_sharpness::length_at(6) - length;
+            return user_data::five_minutes({weapon_class::sword_and_shield, 200, 0, {}, user_data::weapon_sharpness(6, {50, 60, 70, lower, 450, 450, 450}), thresholds},
+                                           {"", {{cut, cut, 0, 0, 0, 0, 0, 0}}, std::nullopt}, game.get_moves());
+        };
+        const user_data::damage_result little = blade(10);
+        const user_data::damage_result much = blade(200);
+        check(little.get_sharpenings() > much.get_sharpenings() && much.get_sharpenings() > 0, "less of the best colour needs more sharpening");
+        check(little.get_total() < much.get_total(), "and does less");
+        check(blade(10, {ids::fast_sharpening}).get_total() > little.get_total(), "Sharpening Skl Inc saves time");
+        check(blade(200, {ids::sharp_sword}).get_total() > much.get_total(), "Sharp Sword wears the blade less");
+        check(blade(200, {}, 15).is_bouncing() && !blade(200, {ids::esp}, 15).is_bouncing() && !much.is_bouncing(), "a hard part stops the blade");
+        check(blade(200, {ids::esp}, 15).get_total() > blade(200, {}, 15).get_total(), "ESP goes on through a hard part");
+        check(much.get_part() == 0, "the part that takes the most");
+        // a hundredth of a colour more never does less
+        check(blade(450).get_sharpenings() < much.get_sharpenings(), "a long bar needs the fewest");
+    }
+
+    void drawn_slashes(const user_data::loaded_game& game) {
+        const auto slashes = [&](const int affinity, const std::set<int>& thresholds) {
+            return user_data::five_minutes({weapon_class::great_sword, 200, affinity, {}, user_data::weapon_sharpness(6, {50, 60, 70, 80, 450, 450, 450}), thresholds},
+                                           {"", {{60, 60, 0, 0, 0, 0, 0, 0}}, std::nullopt}, game.get_moves());
+        };
+        check(slashes(0, {ids::art_of_unsheathing}).get_total() == slashes(0, {}).get_total(), "putting the sword away costs more than a sure critical hit gives");
+        const user_data::damage_result drawn = slashes(-100, {ids::art_of_unsheathing});
+        check(drawn.get_total() > slashes(-100, {}).get_total(), "but not with a bad affinity");
+        check(drawn.get_moves() == std::vector<std::string>{"Sheathe", "Charged Slash III", "Dodge"}, "every slash is drawn then");
+    }
+
     int finish() {
         std::cout << checks - failures << "/" << checks << " checks passed\n";
         return failures > 0 ? 1 : 0;
@@ -192,6 +303,9 @@ int main(const int argc, char** argv) {
             }
             const user_data::loaded_game game = user_data::loaded_game::load(file);
             data_of_the_game(game);
+            chains_of_the_game(game.get_moves());
+            sharpening(game);
+            drawn_slashes(game);
             return finish();
         }
         one_hit();
@@ -200,6 +314,7 @@ int main(const int argc, char** argv) {
         hard_parts();
         parts_add_up();
         unknown_names();
+        best_of_two_circles();
         return finish();
     }
     catch (const std::exception& error) {

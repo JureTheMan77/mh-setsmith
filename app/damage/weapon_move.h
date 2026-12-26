@@ -33,7 +33,7 @@ namespace user_data {
             return name;
         }
 
-        // as the window shows it, empty for the idle stance
+        // as the window shows it, empty for the idle stance and for charging
         [[nodiscard]] const std::string& get_label() const {
             return label;
         }

@@ -143,6 +143,7 @@ add_library(setsmith_window STATIC
         bowgun_panel.h
         floating_ground.cpp
         floating_ground.h
+        hunter_kind.h
         damage_tip.cpp
         damage_words.cpp
         damage_words.h

@@ -2,12 +2,12 @@
 #include "search_form.h"
 
 #include <algorithm>
+#include <utility>
 
 #include <QIcon>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
-#include <QCompleter>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -17,16 +17,21 @@
 #include <QFontMetrics>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QUndoStack>
 #include <QVBoxLayout>
 
+#include "card_parts.h"
 #include "condition_diagram.h"
 #include "exclusion_list.h"
 #include "group_label.h"
 #include "history_buttons.h"
 #include "name_picker.h"
+#include "owned_state.h"
+#include "rarity_colors.h"
+#include "weapon_dialog.h"
 #include "skill_icons.h"
 #include "reason_line.h"
 #include "skills_state.h"
@@ -104,13 +109,11 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     auto* sex = new QButtonGroup(this);
     sex->addButton(male);
     sex->addButton(female);
-    weapon_box = new QComboBox;
-    weapon_box->setObjectName("weapon_box");
-    weapon_box->setEditable(true);
-    weapon_box->setInsertPolicy(QComboBox::NoInsert);
-    weapon_box->completer()->setFilterMode(Qt::MatchContains);
-    weapon_box->completer()->setCaseSensitivity(Qt::CaseInsensitive);
-    weapon_box->completer()->setCompletionMode(QCompleter::PopupCompletion);
+    weapon_button = new QPushButton;
+    weapon_button->setObjectName("weapon_button");
+    weapon_button->setIconSize(QSize(card_parts::JEWEL_ICON, card_parts::JEWEL_ICON));
+    weapon_button->setAccessibleDescription("Weapon");
+    connect(weapon_button, &QPushButton::clicked, this, &search_form::open_weapons);
     weapon_slots = spin("weapon_slots", 0, 3, 0);
     sex_source = new tinted_label("Locked to savefile", muted_colour, this);
     sex_source->setObjectName("sex_source");
@@ -123,7 +126,10 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     auto* hunter_box = new QGroupBox("Hunter");
     auto* hunter = new QFormLayout(hunter_box);
     hunter->addRow("Sex", sex_row);
-    hunter->addRow("Weapon", weapon_box);
+    auto* weapon_row = new QHBoxLayout;
+    weapon_row->addWidget(weapon_button);
+    weapon_row->addStretch();
+    hunter->addRow("Weapon", weapon_row);
     hunter->addRow("Weapon slots", weapon_slots);
 
     max_penalties = new QComboBox;
@@ -187,7 +193,6 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     layout->addLayout(buttons);
     layout->addWidget(search_reason);
 
-    connect(weapon_box, &QComboBox::currentIndexChanged, this, &search_form::weapon_chosen);
     connect(min_rarity, &QSpinBox::valueChanged, this, [this](const int value) {
         if (max_rarity->value() < value) {
             max_rarity->setValue(value);
@@ -208,7 +213,6 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     connect(exclusions, &exclusion_list::changed, this, &search_form::show_leave_out_count);
     connect(exclusions, &exclusion_list::changed, this, &search_form::changed);
     connect(male, &QRadioButton::toggled, this, &search_form::changed);
-    connect(weapon_box, &QComboBox::currentIndexChanged, this, &search_form::changed);
     connect(max_penalties, &QComboBox::currentIndexChanged, this, &search_form::changed);
     connect(only_reachable, &QCheckBox::toggled, this, &search_form::changed);
     for (const QSpinBox* box : {weapon_slots, min_rarity, max_rarity, max_solutions}) {
@@ -230,15 +234,8 @@ void search_form::set_choices(const user_data::form_choices& choices) {
     for (const exclusion_kind kind : {exclusion_kind::piece, exclusion_kind::decoration, exclusion_kind::material}) {
         exclusions->replace(kind, {});
     }
-    const QSignalBlocker blocker(weapon_box);
-    weapon_box->clear();
-    weapon_box->addItem("Blademaster");
-    weapon_box->addItem("Gunner");
-    for (const data_structures::weapon& weapon : weapons) {
-        weapon_box->addItem(QString::fromStdString(weapon.get_name()));
-    }
-    weapon_box->setCurrentIndex(0);
-    weapon_chosen(0);
+    weapon = hunter_kind::blademaster;
+    show_weapon();
     tree = user_data::condition_group::all_of({});
     selected = {};
     show_condition();
@@ -251,25 +248,63 @@ void search_form::clear_history() {
     exclusions->clear_history();
 }
 
-void search_form::weapon_chosen(const int index) {
-    const bool pseudo = index < PSEUDO_WEAPONS;
-    weapon_slots->setEnabled(pseudo);
-    if (!pseudo && index - PSEUDO_WEAPONS < static_cast<int>(weapons.size())) {
-        weapon_slots->setValue(weapons.at(index - PSEUDO_WEAPONS).get_decoration_slots());
+void search_form::set_game(std::shared_ptr<const user_data::loaded_game> new_game, std::shared_ptr<const game_icons> new_icons, const owned_state* new_owned) {
+    game = std::move(new_game);
+    icons = std::move(new_icons);
+    owned = new_owned;
+    show_weapon();
+}
+
+const data_structures::weapon* search_form::chosen_weapon() const {
+    const int* id = std::get_if<int>(&weapon);
+    const auto found = id != nullptr ? std::ranges::find(weapons, *id, &data_structures::weapon::get_id) : weapons.end();
+    return found != weapons.end() ? &*found : nullptr;
+}
+
+void search_form::show_weapon() {
+    const data_structures::weapon* chosen = chosen_weapon();
+    const auto* kind = std::get_if<hunter_kind>(&weapon);
+    weapon_button->setText(chosen != nullptr ? QString::fromStdString(chosen->get_name()) : QString(hunter_kind_name(kind != nullptr ? *kind : hunter_kind::blademaster)));
+    weapon_button->setEnabled(game != nullptr);
+    if (game == nullptr || icons == nullptr) {
+        weapon_button->setIcon({});
+    }
+    else if (chosen != nullptr) {
+        weapon_button->setIcon(card_parts::weapon_icon(*icons, chosen->get_class(), rarity_color(game->weapon_rarity_of(chosen->get_id()))));
+    }
+    else {
+        weapon_button->setIcon(card_parts::weapon_icon(*icons, icon_class_of(kind != nullptr ? *kind : hunter_kind::blademaster), rarity_color(1)));
+    }
+    weapon_slots->setEnabled(chosen == nullptr);
+    if (chosen != nullptr) {
+        weapon_slots->setValue(chosen->get_decoration_slots());
     }
 }
 
-user_data::search_conditions search_form::conditions() const {
-    const int index = std::max(0, weapon_box->currentIndex());
-    bool blademaster = index == 0;
-    int slots = weapon_slots->value();
-    std::string weapon_name;
-    if (index >= PSEUDO_WEAPONS) {
-        const data_structures::weapon& weapon = weapons.at(index - PSEUDO_WEAPONS);
-        blademaster = !weapon.is_ranged();
-        slots = weapon.get_decoration_slots();
-        weapon_name = weapon.get_name();
+void search_form::choose_weapon(const weapon_pick& pick) {
+    if (pick == weapon) {
+        return;
     }
+    weapon = pick;
+    {
+        const QSignalBlocker quiet(weapon_slots);
+        show_weapon();
+    }
+    Q_EMIT changed();
+}
+
+void search_form::open_weapons() {
+    const user_data::owned_list nothing({}, {}, {}, {});
+    weapon_dialog* dialog = weapon_dialog::for_search(game, icons, weapons, owned != nullptr ? owned->get() : nothing, weapon, this);
+    connect(dialog, &weapon_dialog::chosen_for_search, this, &search_form::choose_weapon);
+    dialog->open();
+}
+
+user_data::search_conditions search_form::conditions() const {
+    const data_structures::weapon* chosen = chosen_weapon();
+    const bool blademaster = chosen != nullptr ? !chosen->is_ranged() : weapon != weapon_pick(hunter_kind::gunner);
+    const int slots = chosen != nullptr ? chosen->get_decoration_slots() : weapon_slots->value();
+    const std::string weapon_name = chosen != nullptr ? chosen->get_name() : std::string();
     return user_data::search_conditions(
         tree, blademaster, male->isChecked(), slots, weapon_name,
         data_structures::exclusions(exclusions->names(exclusion_kind::piece), exclusions->names(exclusion_kind::decoration), exclusions->names(exclusion_kind::material),
@@ -324,11 +359,11 @@ user_data::search_conditions search_form::as_filled(const user_data::search_cond
     (void) keep_known(exclusion_kind::decoration, excluded.get_decoration_names(), lists);
     (void) keep_known(exclusion_kind::material, excluded.get_material_names(), lists);
     const bool is_male = locked_sex.has_value() ? *locked_sex == search_logic::hunter_sex::male : wanted.is_male();
-    const auto weapon = wanted.get_weapon_name().empty() ? weapons.end() : std::ranges::find(weapons, wanted.get_weapon_name(), &data_structures::weapon::get_name);
-    const bool armed = weapon != weapons.end();
+    const auto known_weapon = wanted.get_weapon_name().empty() ? weapons.end() : std::ranges::find(weapons, wanted.get_weapon_name(), &data_structures::weapon::get_name);
+    const bool armed = known_weapon != weapons.end();
     return user_data::search_conditions(
-        known_tree, armed ? !weapon->is_ranged() : wanted.is_blademaster(), is_male, armed ? weapon->get_decoration_slots() : wanted.get_weapon_decoration_slots(),
-        armed ? weapon->get_name() : std::string(),
+        known_tree, armed ? !known_weapon->is_ranged() : wanted.is_blademaster(), is_male, armed ? known_weapon->get_decoration_slots() : wanted.get_weapon_decoration_slots(),
+        armed ? known_weapon->get_name() : std::string(),
         data_structures::exclusions(lists.at(static_cast<std::size_t>(exclusion_kind::piece)), lists.at(static_cast<std::size_t>(exclusion_kind::decoration)),
                                     lists.at(static_cast<std::size_t>(exclusion_kind::material)), excluded.get_min_rarity(), excluded.get_max_rarity()),
         wanted.get_max_negative_thresholds(), wanted.get_max_solutions()
@@ -341,15 +376,14 @@ std::vector<user_data::missing_name> search_form::set_conditions(const user_data
     add_missing(missing, "skill threshold", unknown_thresholds(user_data::leaf_names(wanted.get_condition())));
     change_tree(filled.get_condition(), {}, "set skills");
     (filled.is_male() ? male : female)->setChecked(true);
-    int weapon_index = filled.is_blademaster() ? 0 : 1;
+    weapon_pick pick = filled.is_blademaster() ? hunter_kind::blademaster : hunter_kind::gunner;
     if (!filled.get_weapon_name().empty()) {
-        weapon_index = weapon_box->findText(QString::fromStdString(filled.get_weapon_name()), Qt::MatchExactly);
+        pick = std::ranges::find(weapons, filled.get_weapon_name(), &data_structures::weapon::get_name)->get_id();
     }
     else if (!wanted.get_weapon_name().empty()) {
         missing.emplace_back("weapon", wanted.get_weapon_name());
     }
-    weapon_box->setCurrentIndex(weapon_index);
-    weapon_chosen(weapon_index);
+    choose_weapon(pick);
     weapon_slots->setValue(filled.get_weapon_decoration_slots());
     const data_structures::exclusions& excluded = wanted.get_excluded();
     exclusion_lists lists;

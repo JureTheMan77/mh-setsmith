@@ -304,6 +304,12 @@ private Q_SLOTS:
             QVERIFY(diagram_node(window, "0")->property("selected").toBool());
             QCoreApplication::processEvents();
             bool saved = window.grab().save(QDir(pictures).filePath(dark ? "window-dark.png" : "window-light.png"));
+            child<QPushButton>(window, "weapon_button")->click();
+            auto* weapons = window.findChild<weapon_dialog*>();
+            QVERIFY(weapons != nullptr);
+            QCoreApplication::processEvents();
+            saved = weapons->grab().save(QDir(pictures).filePath(dark ? "choose-search-dark.png" : "choose-search-light.png")) && saved;
+            weapons->close();
             auto* groups = child<name_picker>(window, "skill_picker")->findChild<QComboBox*>("group_filter");
             QVERIFY(groups != nullptr);
             groups->setCurrentIndex(groups->findText("Bow"));

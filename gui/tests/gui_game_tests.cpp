@@ -942,6 +942,115 @@ private Q_SLOTS:
                  QString("100 shots at the best charge from the critical distance, no resistances"));
     }
 
+    static std::unique_ptr<weapon_dialog> search_dialog(const weapon_pick& current, const user_data::owned_list& owned = user_data::owned_list({}, {}, {}, {})) {
+        std::unique_ptr<weapon_dialog> dialog(
+            weapon_dialog::for_search(reference()->game, reference()->icons, user_data::choices_of(*reference()->game).get_weapons(), owned, current, nullptr));
+        dialog->setAttribute(Qt::WA_DeleteOnClose, false);
+        dialog->show();
+        return dialog;
+    }
+
+    void hunter_kinds_stay_on_top() {
+        const std::unique_ptr<weapon_dialog> dialog = search_dialog(hunter_kind::blademaster, user_data::owned_list({}, {}, {}, {{false, "Bone Blade", std::nullopt}}));
+        const QAbstractItemModel* model = rows_of(*dialog);
+        const auto on_top = [model] {
+            return model->rowCount() >= 2 && model->index(0, 0).data().toString() == "Blademaster" && model->index(1, 0).data().toString() == "Gunner";
+        };
+        auto* classes = child<QComboBox>(*dialog, "weapon_class");
+        QCOMPARE(classes->count(), 11);
+        for (int kind = 0; kind < classes->count(); kind++) {
+            classes->setCurrentIndex(kind);
+            QVERIFY(model->rowCount() > 2);
+            for (int column = 0; column < model->columnCount(); column++) {
+                for (const Qt::SortOrder order : {Qt::AscendingOrder, Qt::DescendingOrder}) {
+                    child<QTreeView>(*dialog, "weapon_list")->sortByColumn(column, order);
+                    QVERIFY2(on_top(), qPrintable(QString("class %1, column %2").arg(kind).arg(column)));
+                }
+                QVERIFY(column == 0 || model->index(0, column).data().toString().isEmpty());
+                QVERIFY(!model->index(1, column).data(Qt::ToolTipRole).isValid() && !model->index(1, column).data(DAMAGE_ROLE).isValid());
+            }
+        }
+        // drawn without a weapon behind them
+        QVERIFY(!dialog->grab().isNull());
+        classes->setCurrentIndex(0);
+        child<QCheckBox>(*dialog, "owned_only")->setChecked(true);
+        QVERIFY(on_top());
+        child<QLineEdit>(*dialog, "find_weapon")->setText("zzz");
+        QVERIFY(on_top() && model->rowCount() == 2);
+        // the window of a card has none
+        const std::unique_ptr<weapon_dialog> card = made_dialog(true, {}, "Bone Blade");
+        QVERIFY(!weapon_row(*card, "Blademaster", Qt::DisplayRole).isValid() && !weapon_row(*card, "Gunner", Qt::DisplayRole).isValid());
+    }
+
+    void hunter_kind_is_picked() {
+        const auto heard_from = [](const std::function<void(weapon_dialog&)>& act, const weapon_pick& current) {
+            const std::unique_ptr<weapon_dialog> dialog = search_dialog(current);
+            std::vector<weapon_pick> heard;
+            connect(dialog.get(), &weapon_dialog::chosen_for_search, dialog.get(), [&heard](const weapon_pick& pick) { heard.push_back(pick); });
+            act(*dialog);
+            return heard;
+        };
+        const auto choose = [](weapon_dialog& dialog) { child<QPushButton>(dialog, "choose_weapon")->click(); };
+        const int blade = reference()->game->get_weapons().find("Bone Blade")->get_id();
+        // the one chosen now is selected
+        for (const weapon_pick& current : {weapon_pick(hunter_kind::blademaster), weapon_pick(hunter_kind::gunner), weapon_pick(blade)}) {
+            QVERIFY(heard_from(choose, current) == std::vector<weapon_pick>{current});
+        }
+        QVERIFY(heard_from([](weapon_dialog& dialog) { Q_EMIT child<QTreeView>(dialog, "weapon_list")->doubleClicked(rows_of(dialog)->index(1, 0)); }, blade)
+                == std::vector<weapon_pick>{hunter_kind::gunner});
+        QVERIFY(heard_from([](weapon_dialog& dialog) { dialog.reject(); }, blade).empty());
+        // a gunner starts among the weapons of one, and there is always a weapon
+        QCOMPARE(child<QComboBox>(*search_dialog(hunter_kind::gunner), "weapon_class")->currentText(), QString("Heavy Bowgun"));
+        QVERIFY(search_dialog(blade)->findChild<QPushButton*>("no_weapon") == nullptr);
+    }
+
+    void form_opens_the_weapon_window() {
+        exclusion_list exclusions;
+        owned_state owned;
+        search_form form(&exclusions);
+        form.set_choices(user_data::choices_of(*reference()->game));
+        form.set_game(reference()->game, reference()->icons, &owned);
+        form.show();
+        auto* button = child<QPushButton>(form, "weapon_button");
+        const auto* slots = child<QSpinBox>(form, "weapon_slots");
+        QVERIFY(button->isEnabled() && !button->icon().isNull());
+        const QSignalSpy changed(&form, &search_form::changed);
+        const auto pick = [&](const QString& name) {
+            button->click();
+            auto* dialog = form.findChild<weapon_dialog*>();
+            QVERIFY(dialog != nullptr && dialog->isVisible());
+            if (name.isEmpty()) {
+                dialog->reject();
+            }
+            else {
+                auto* classes = child<QComboBox>(*dialog, "weapon_class");
+                for (int kind = 0; !weapon_row(*dialog, name, Qt::DisplayRole).isValid() && kind < classes->count(); kind++) {
+                    classes->setCurrentIndex(kind);
+                }
+                const QModelIndex row = weapon_row(*dialog, name, Qt::DisplayRole);
+                QVERIFY(row.isValid());
+                Q_EMIT child<QTreeView>(*dialog, "weapon_list")->doubleClicked(row);
+            }
+            settle();
+            QVERIFY(form.findChild<weapon_dialog*>() == nullptr);
+        };
+        const data_structures::weapon blade = *reference()->game->get_weapons().find("Akantor Broadswrd S");
+        pick("Akantor Broadswrd S");
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(button->text(), QString("Akantor Broadswrd S"));
+        QVERIFY(!slots->isEnabled());
+        QCOMPARE(slots->value(), blade.get_decoration_slots());
+        QCOMPARE(form.conditions().get_weapon_name(), std::string("Akantor Broadswrd S"));
+        pick("");
+        pick("Akantor Broadswrd S");
+        QCOMPARE(changed.size(), 1);
+        pick("Gunner");
+        QCOMPARE(changed.size(), 2);
+        QVERIFY(slots->isEnabled() && !form.conditions().is_blademaster() && form.conditions().get_weapon_name().empty());
+        form.set_game(nullptr, game_icons::none(), &owned);
+        QVERIFY(!button->isEnabled() && button->icon().isNull());
+    }
+
     void weapon_dialog_filters() {
         const user_data::owned_list owned({}, {}, {}, {user_data::owned_weapon(false, "Knockout Dragonsword", std::nullopt)});
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Knockout Dragonsword", owned);

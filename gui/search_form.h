@@ -2,16 +2,19 @@
 #define SETSMITH_SEARCH_FORM_H
 
 #include <array>
+#include <memory>
 #include <optional>
 #include <vector>
 
 #include <QWidget>
 
 #include "exclusion_kind.h"
+#include "hunter_kind.h"
 #include "data_structures/skill_threshold.h"
 #include "data_structures/weapon.h"
 #include "search_logic/hunter_sex.h"
 #include "search_session/form_choices.h"
+#include "search_session/loaded_game.h"
 #include "user_data/condition_group.h"
 #include "user_data/condition_tree.h"
 #include "user_data/missing_name.h"
@@ -29,6 +32,8 @@ class skill_icons;
 class QSplitter;
 class exclusion_list;
 class name_picker;
+class game_icons;
+class owned_state;
 class QUndoStack;
 struct skills_state;
 
@@ -37,8 +42,6 @@ class search_form : public QWidget {
     Q_OBJECT
 
 private:
-    // Blademaster and Gunner come first in the weapon box, the game's weapons after them
-    static constexpr int PSEUDO_WEAPONS = 2;
     // "any" penalties, the command line's default, which no set reaches
     static constexpr int ANY_PENALTIES = user_data::ANY_PENALTIES;
 
@@ -55,7 +58,12 @@ private:
     // shown while a save sets the sex
     QLabel* sex_source = nullptr;
     std::optional<search_logic::hunter_sex> locked_sex;
-    QComboBox* weapon_box = nullptr;
+    // opens Choose Weapon, works once there is a game
+    QPushButton* weapon_button = nullptr;
+    weapon_pick weapon = hunter_kind::blademaster;
+    std::shared_ptr<const user_data::loaded_game> game;
+    std::shared_ptr<const game_icons> icons;
+    const owned_state* owned = nullptr;
     QSpinBox* weapon_slots = nullptr;
     QComboBox* max_penalties = nullptr;
     QSpinBox* min_rarity = nullptr;
@@ -83,7 +91,12 @@ private:
     // why Search and Extra skills do not work
     reason_line* search_reason = nullptr;
 
-    void weapon_chosen(int index);
+    // nothing for a kind of hunter
+    [[nodiscard]] const data_structures::weapon* chosen_weapon() const;
+    // the name, icon and slots; tells changed once when it is another one
+    void choose_weapon(const weapon_pick& pick);
+    void show_weapon();
+    void open_weapons();
     void select_penalties(int value);
     [[nodiscard]] std::vector<std::string> unknown_thresholds(std::vector<std::string> names) const;
     // the names of the game data go into the list of their kind, returns the others
@@ -110,6 +123,9 @@ public:
     explicit search_form(exclusion_list* exclusions, QWidget* parent = nullptr);
 
     void set_choices(const user_data::form_choices& choices);
+
+    // for Choose Weapon, nothing without game data
+    void set_game(std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons, const owned_state* owned);
 
     // the icons of the skills to pick, kept for later choices
     void set_skill_icons(std::shared_ptr<const skill_icons> icons);

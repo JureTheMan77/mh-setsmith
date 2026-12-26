@@ -49,7 +49,20 @@ namespace {
 weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,
                              const std::vector<data_structures::weapon>& weapons, const std::vector<data_structures::skill_threshold>& thresholds,
                              const user_data::owned_list& owned, const user_data::cost_choices& choices, const std::optional<int> current, const bool offer_none, QWidget* parent)
-    : QDialog(parent), icons(card_parts::or_none(icons)), thresholds(thresholds), picked(current) {
+    : weapon_dialog(game, icons, weapons, thresholds, owned, choices, current.transform([](const int id) { return weapon_pick(id); }), offer_none ? use::card_or_none : use::card,
+                    parent) {
+}
+
+weapon_dialog* weapon_dialog::for_search(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,
+                                         const std::vector<data_structures::weapon>& weapons, const user_data::owned_list& owned, const weapon_pick& current, QWidget* parent) {
+    return new weapon_dialog(game, icons, weapons, {}, owned, {}, current, use::search, parent);
+}
+
+weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,
+                             const std::vector<data_structures::weapon>& weapons, const std::vector<data_structures::skill_threshold>& thresholds,
+                             const user_data::owned_list& owned, const user_data::cost_choices& choices, const std::optional<weapon_pick>& current, const use opened_for,
+                             QWidget* parent)
+    : QDialog(parent), icons(card_parts::or_none(icons)), thresholds(thresholds), picked(current), searching(opened_for == use::search) {
     setWindowTitle("Choose Weapon");
     setAttribute(Qt::WA_DeleteOnClose);
     std::set<int> ids;
@@ -57,7 +70,20 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
         ids.insert(threshold.get_threshold_id());
     }
     table = new weapon_table_model(game, icons, weapons, std::move(ids), owned, choices, this);
+    if (opened_for == use::search) {
+        table->show_hunter_kinds();
+    }
     filter = new weapon_filter(table, this);
+    // of the weapon chosen now, or the first one a gunner has
+    const auto now = std::ranges::find_if(weapons, [&](const data_structures::weapon& weapon) { return current == weapon_pick(weapon.get_id()); });
+    std::optional<weapon_class> first_class = now != weapons.end() ? std::optional(now->get_class()) : std::nullopt;
+    if (current == weapon_pick(hunter_kind::gunner)) {
+        for (const data_structures::weapon& weapon : weapons) {
+            if (weapon.is_ranged() && (!first_class || weapon.get_class() < *first_class)) {
+                first_class = weapon.get_class();
+            }
+        }
+    }
     std::set<weapon_class> kinds;
     for (const data_structures::weapon& weapon : weapons) {
         kinds.insert(weapon.get_class());
@@ -84,7 +110,7 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     for (const weapon_class kind : kinds) {
         classes->addItem(QIcon(this->icons->weapon(kind, rarity_color(1), card_parts::PIECE_ICON, devicePixelRatioF())), QString::fromStdString(user_data::class_name(kind)),
                          std::to_underlying(kind));
-        if (std::ranges::any_of(weapons, [&](const data_structures::weapon& weapon) { return weapon.get_id() == current && weapon.get_class() == kind; })) {
+        if (first_class == kind) {
             classes->setCurrentIndex(classes->count() - 1);
         }
     }
@@ -121,7 +147,7 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     choose->setObjectName("choose_weapon");
     choose->setIcon(QIcon::fromTheme("dialog-ok-apply"));
     choose->setDefault(true);
-    if (offer_none) {
+    if (opened_for == use::card_or_none) {
         QPushButton* none = buttons->addButton("No Weapon", QDialogButtonBox::ActionRole);
         none->setObjectName("no_weapon");
         connect(none, &QPushButton::clicked, this, [this] { take(std::nullopt); });
@@ -139,10 +165,10 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
         }
     });
     // the row under the mouse, with Ctrl it is no longer selected
-    connect(list, &QTreeView::doubleClicked, this, [this](const QModelIndex& index) { take(index.data(weapon_table_model::ID_ROLE).toInt()); });
+    connect(list, &QTreeView::doubleClicked, this, [this](const QModelIndex& index) { take(table->pick_at(filter->mapToSource(index).row())); });
     connect(buttons, &QDialogButtonBox::accepted, this, [this] {
-        if (const std::optional<int> id = selected()) {
-            take(id);
+        if (const std::optional<weapon_pick> pick = selected()) {
+            take(pick);
         }
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -224,12 +250,17 @@ void weapon_dialog::show_attribute() {
     change_rows([&] { filter->set_attribute(kind < 0 || bowgun ? std::nullopt : std::optional(static_cast<weapon_attribute>(kind))); });
 }
 
-std::optional<int> weapon_dialog::selected() const {
+std::optional<weapon_pick> weapon_dialog::selected() const {
     const QModelIndexList rows = list->selectionModel()->selectedRows();
-    return rows.isEmpty() ? std::nullopt : std::optional(rows.front().data(weapon_table_model::ID_ROLE).toInt());
+    return rows.isEmpty() ? std::nullopt : std::optional(table->pick_at(filter->mapToSource(rows.front()).row()));
 }
 
-void weapon_dialog::take(const std::optional<int> weapon_id) {
-    Q_EMIT chosen(weapon_id);
+void weapon_dialog::take(const std::optional<weapon_pick>& pick) {
+    if (searching) {
+        Q_EMIT chosen_for_search(*pick);
+    }
+    else {
+        Q_EMIT chosen(pick.transform([](const weapon_pick& one) { return std::get<int>(one); }));
+    }
     accept();
 }

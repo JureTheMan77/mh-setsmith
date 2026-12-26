@@ -411,6 +411,7 @@ void main_window::show_state(const bool reload) {
         icons = game_icons::none();
         owned->set_game(nullptr, icons);
         tips->set_game(nullptr, icons);
+        form->set_game(nullptr, icons, owned_list);
         set_saved_game();
         update_actions();
         return;
@@ -457,6 +458,7 @@ void main_window::show_state(const bool reload) {
     extra_page->set_icons(icons);
     leave_out->set_game(game, icons);
     tips->set_game(game, icons);
+    form->set_game(game, icons, owned_list);
     set_saved_game();
     if (game_problem && import_problem) {
         // the old game data cannot be used, the import that failed says why

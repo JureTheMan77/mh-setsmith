@@ -70,7 +70,7 @@ void weapon_delegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
     painter->save();
     painter->setClipRect(option.rect);
     const QRect inside = option.rect.adjusted(MARGIN, 0, -MARGIN, 0);
-    if (column == weapon_table_model::column::sharpness) {
+    if (column == weapon_table_model::column::sharpness && !table->kind_at(source.row())) {
         const user_data::weapon_in_set& values = table->entry_at(source.row()).get_values();
         if (values.get_with_skills().get_sharpness()) {
             QRect bar(QPoint(), sharpness_bar_size());

@@ -18,6 +18,7 @@
 
 #include "data_structures/weapon.h"
 #include "game_icons.h"
+#include "hunter_kind.h"
 #include "search_session/loaded_game.h"
 #include "search_session/weapon_attribute.h"
 #include "search_session/weapon_in_set.h"
@@ -107,6 +108,14 @@ private:
     std::vector<column> columns;
     // only of the shown class
     std::vector<entry> entries;
+    // Blademaster and Gunner in the first rows, whatever the class
+    bool with_kinds = false;
+
+    [[nodiscard]] int kind_rows() const {
+        return with_kinds ? HUNTER_KINDS : 0;
+    }
+
+    [[nodiscard]] QVariant kind_data(hunter_kind kind, column of, int role) const;
 
 public:
     weapon_table_model(std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons, std::vector<data_structures::weapon> weapons,
@@ -115,9 +124,20 @@ public:
     // the weapons and columns of this class
     void show_class(data_structures::weapon_class kind);
 
-    [[nodiscard]] const entry& entry_at(const int row) const {
-        return entries.at(static_cast<std::size_t>(row));
+    // before the first show_class
+    void show_hunter_kinds();
+
+    // nothing for a row of a weapon
+    [[nodiscard]] std::optional<hunter_kind> kind_at(const int row) const {
+        return row < kind_rows() ? std::optional(static_cast<hunter_kind>(row)) : std::nullopt;
     }
+
+    // only of a row without a kind
+    [[nodiscard]] const entry& entry_at(const int row) const {
+        return entries.at(static_cast<std::size_t>(row - kind_rows()));
+    }
+
+    [[nodiscard]] weapon_pick pick_at(int row) const;
 
     [[nodiscard]] column column_at(const int section) const {
         return columns.at(static_cast<std::size_t>(section));
@@ -125,12 +145,12 @@ public:
 
     // nothing when the shown class has no such column
     [[nodiscard]] std::optional<int> section_of(column wanted) const;
-    [[nodiscard]] std::optional<int> row_of(int weapon_id) const;
+    [[nodiscard]] std::optional<int> row_of(const weapon_pick& pick) const;
 
     [[nodiscard]] bool has_attribute(user_data::weapon_attribute kind) const;
     // what the cell shows, empty for the sharpness, which is a picture
     [[nodiscard]] std::vector<cell_piece> pieces_of(const QModelIndex& index) const;
-    // by the value of the column alone
+    // by the value of the column alone, of two weapons
     [[nodiscard]] std::strong_ordering compare(int section, int left_row, int right_row) const;
 
     [[nodiscard]] int rowCount(const QModelIndex& parent) const override;

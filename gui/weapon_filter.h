@@ -25,7 +25,7 @@ private:
 
 protected:
     [[nodiscard]] bool filterAcceptsRow(int row, const QModelIndex& parent) const override;
-    // equal values stand by name in both directions
+    // the kinds of hunters stay on top, equal values stand by name in both directions
     [[nodiscard]] bool lessThan(const QModelIndex& left, const QModelIndex& right) const override;
 
 public:

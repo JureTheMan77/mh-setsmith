@@ -15,6 +15,7 @@
 #include "data_structures/skill_threshold.h"
 #include "data_structures/weapon.h"
 #include "game_icons.h"
+#include "hunter_kind.h"
 #include "search_session/loaded_game.h"
 #include "user_data/cost_choices.h"
 #include "user_data/owned_list.h"
@@ -40,7 +41,8 @@ private:
     std::shared_ptr<const game_icons> icons;
     std::vector<data_structures::skill_threshold> thresholds;
     // the last choice of the player, at first the weapon of the card, chosen again whenever it is shown
-    std::optional<int> picked;
+    std::optional<weapon_pick> picked;
+    const bool searching;
     // the rows change, what gets selected meanwhile is no choice of the player
     bool rows_change = false;
 
@@ -50,9 +52,16 @@ private:
     void show_attribute();
     // changes the rows and selects the last choice when it is still there, nothing when not
     void change_rows(const std::function<void()>& change);
-    [[nodiscard]] std::optional<int> selected() const;
+    [[nodiscard]] std::optional<weapon_pick> selected() const;
     // tells the choice and closes
-    void take(std::optional<int> weapon_id);
+    void take(const std::optional<weapon_pick>& pick);
+
+    // who opens the window
+    enum class use { card, card_or_none, search };
+
+    weapon_dialog(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons, const std::vector<data_structures::weapon>& weapons,
+                  const std::vector<data_structures::skill_threshold>& thresholds, const user_data::owned_list& owned, const user_data::cost_choices& choices,
+                  const std::optional<weapon_pick>& current, use opened_for, QWidget* parent);
 
 public:
     // weapons already limited to the kind and slots of the set, at least one; thresholds are the reached ones; offer_none for a set searched without a weapon
@@ -60,9 +69,16 @@ public:
                   const std::vector<data_structures::skill_threshold>& thresholds, const user_data::owned_list& owned, const user_data::cost_choices& choices,
                   std::optional<int> current, bool offer_none, QWidget* parent);
 
+    // every weapon without skills, after Blademaster and Gunner; the owner deletes it or it deletes itself when closed
+    [[nodiscard]] static weapon_dialog* for_search(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,
+                                                   const std::vector<data_structures::weapon>& weapons, const user_data::owned_list& owned, const weapon_pick& current,
+                                                   QWidget* parent);
+
 Q_SIGNALS:
-    // nothing for no weapon
+    // of a card, nothing for no weapon
     void chosen(std::optional<int> weapon_id);
+    // of a search
+    void chosen_for_search(const weapon_pick& pick);
 };
 
 #endif //SETSMITH_WEAPON_DIALOG_H

@@ -86,9 +86,22 @@ std::optional<int> weapon_table_model::section_of(const column wanted) const {
     return found != columns.end() ? std::optional(static_cast<int>(found - columns.begin())) : std::nullopt;
 }
 
-std::optional<int> weapon_table_model::row_of(const int weapon_id) const {
+void weapon_table_model::show_hunter_kinds() {
+    with_kinds = true;
+}
+
+weapon_pick weapon_table_model::pick_at(const int row) const {
+    const std::optional<hunter_kind> kind = kind_at(row);
+    return kind ? weapon_pick(*kind) : weapon_pick(entry_at(row).get_weapon().get_id());
+}
+
+std::optional<int> weapon_table_model::row_of(const weapon_pick& pick) const {
+    if (const auto* kind = std::get_if<hunter_kind>(&pick)) {
+        return with_kinds ? std::optional(std::to_underlying(*kind)) : std::nullopt;
+    }
+    const int weapon_id = std::get<int>(pick);
     const auto found = std::ranges::find_if(entries, [weapon_id](const entry& one) { return one.get_weapon().get_id() == weapon_id; });
-    return found != entries.end() ? std::optional(static_cast<int>(found - entries.begin())) : std::nullopt;
+    return found != entries.end() ? std::optional(static_cast<int>(found - entries.begin()) + kind_rows()) : std::nullopt;
 }
 
 bool weapon_table_model::has_attribute(const user_data::weapon_attribute kind) const {
@@ -99,6 +112,9 @@ bool weapon_table_model::has_attribute(const user_data::weapon_attribute kind) c
 
 std::vector<cell_piece> weapon_table_model::pieces_of(const QModelIndex& index) const {
     using look = cell_piece::look;
+    if (const std::optional<hunter_kind> kind = kind_at(index.row())) {
+        return column_at(index.column()) == column::name ? std::vector{cell_piece(hunter_kind_name(*kind))} : std::vector<cell_piece>{};
+    }
     const entry& one = entry_at(index.row());
     const user_data::weapon_values& now = one.get_values().get_with_skills();
     const user_data::weapon_values& plain = one.get_values().get_plain();
@@ -189,19 +205,37 @@ std::strong_ordering weapon_table_model::compare(const int section, const int le
 }
 
 int weapon_table_model::rowCount(const QModelIndex& parent) const {
-    return parent.isValid() ? 0 : static_cast<int>(entries.size());
+    return parent.isValid() ? 0 : static_cast<int>(entries.size()) + kind_rows();
 }
 
 int weapon_table_model::columnCount(const QModelIndex& parent) const {
     return parent.isValid() ? 0 : static_cast<int>(columns.size());
 }
 
+QVariant weapon_table_model::kind_data(const hunter_kind kind, const column of, const int role) const {
+    if (of != column::name) {
+        return {};
+    }
+    switch (role) {
+    case Qt::DisplayRole:
+    case Qt::AccessibleTextRole:
+        return QString(hunter_kind_name(kind));
+    case Qt::DecorationRole:
+        return card_parts::weapon_icon(*icons, icon_class_of(kind), rarity_color(1));
+    default:
+        return {};
+    }
+}
+
 QVariant weapon_table_model::data(const QModelIndex& index, const int role) const {
     if (!index.isValid()) {
         return {};
     }
-    const entry& one = entry_at(index.row());
     const column kind = column_at(index.column());
+    if (const std::optional<hunter_kind> hunter = kind_at(index.row())) {
+        return kind_data(*hunter, kind, role);
+    }
+    const entry& one = entry_at(index.row());
     switch (role) {
     case ID_ROLE:
         return one.get_weapon().get_id();

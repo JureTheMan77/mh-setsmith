@@ -1132,21 +1132,35 @@ private Q_SLOTS:
         QVERIFY(form.conditions() == conditions);
     }
 
+    // without game data the button names the weapon, it opens nothing
     void real_weapon_sets_style_and_slots() {
         exclusion_list exclusions;
         search_form form(&exclusions);
         form.set_choices(made_up_choices());
-        QComboBox* weapon = form.findChild<QComboBox*>("weapon_box");
-        QVERIFY(weapon != nullptr);
-        weapon->setCurrentIndex(weapon->findText("Hunter's Bow"));
+        const auto* weapon = form.findChild<QPushButton*>("weapon_button");
+        const auto* slots = form.findChild<QSpinBox*>("weapon_slots");
+        const auto fill = [&form](const bool blademaster, const std::string& name) {
+            return form.set_conditions(user_data::search_conditions({"Guts"}, blademaster, true, 1, name, data_structures::exclusions(), 1000, 100));
+        };
+        QVERIFY(weapon != nullptr && !weapon->isEnabled());
+        QCOMPARE(weapon->text(), QString("Blademaster"));
+        QVERIFY(fill(false, "Hunter's Bow").empty());
         const user_data::search_conditions conditions = form.conditions();
         QVERIFY(!conditions.is_blademaster());
         QCOMPARE(conditions.get_weapon_decoration_slots(), 2);
         QCOMPARE(conditions.get_weapon_name(), std::string("Hunter's Bow"));
-        QVERIFY(!form.findChild<QSpinBox*>("weapon_slots")->isEnabled());
-        weapon->setCurrentIndex(weapon->findText("Blademaster"));
-        QVERIFY(form.findChild<QSpinBox*>("weapon_slots")->isEnabled());
-        QVERIFY(form.conditions().is_blademaster() && form.conditions().get_weapon_name().empty());
+        QCOMPARE(weapon->text(), QString("Hunter's Bow"));
+        QVERIFY(!slots->isEnabled());
+        QVERIFY(fill(true, "").empty());
+        QCOMPARE(weapon->text(), QString("Blademaster"));
+        QVERIFY(slots->isEnabled() && form.conditions().is_blademaster() && form.conditions().get_weapon_name().empty());
+        QCOMPARE(form.conditions().get_weapon_decoration_slots(), 1);
+        // a weapon of other game data leaves its kind
+        QCOMPARE(fill(false, "Gone").size(), std::size_t{1});
+        QCOMPARE(weapon->text(), QString("Gunner"));
+        QVERIFY(slots->isEnabled() && !form.conditions().is_blademaster());
+        form.set_choices(made_up_choices());
+        QCOMPARE(weapon->text(), QString("Blademaster"));
     }
 
     void unknown_names_are_returned() {

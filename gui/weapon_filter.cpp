@@ -11,6 +11,9 @@ weapon_filter::weapon_filter(weapon_table_model* table, QObject* parent) : QSort
 }
 
 bool weapon_filter::filterAcceptsRow(const int row, const QModelIndex&) const {
+    if (table->kind_at(row)) {
+        return true;
+    }
     const weapon_table_model::entry& one = table->entry_at(row);
     if (only_owned && !one.is_owned()) {
         return false;
@@ -22,6 +25,10 @@ bool weapon_filter::filterAcceptsRow(const int row, const QModelIndex&) const {
 }
 
 bool weapon_filter::lessThan(const QModelIndex& left, const QModelIndex& right) const {
+    if (table->kind_at(left.row()) || table->kind_at(right.row())) {
+        // their rows come first in the model
+        return sortOrder() == Qt::AscendingOrder ? left.row() < right.row() : right.row() < left.row();
+    }
     const std::strong_ordering order = table->compare(left.column(), left.row(), right.row());
     if (order != std::strong_ordering::equal) {
         return order == std::strong_ordering::less;

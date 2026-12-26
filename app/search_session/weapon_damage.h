@@ -15,7 +15,7 @@ namespace user_data {
     // attack and element are the raw numbers of the game, affinity is without what the colour of the blade adds
 
     // a hundred hits with the average attack of the class, the blade wears down
-    [[nodiscard]] int blade_damage(data_structures::weapon_class kind, int attack, int affinity, int element, const weapon_sharpness& sharpness, int level, bool sharp_sword);
+    [[nodiscard]] int blade_damage(data_structures::weapon_class kind, int attack, int affinity, double element, const weapon_sharpness& sharpness, int level, bool sharp_sword);
 
     // a hundred shots at the charge that does the most, from the critical distance
     [[nodiscard]] int bow_damage(int attack, int affinity, int element, const std::vector<bow_shot>& shots);

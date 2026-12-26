@@ -52,9 +52,9 @@ namespace user_data {
             }
         }
 
-        // each blade of a pair hits half the time with 0.7 of its element, 8 of the 22 attacks are the demon dance with 0.7 again
+        // every hit of dual blades has 0.7 of the element, 8 of the 22 attacks are the demon dance with 0.7 again
         double element_share(const weapon_class kind) {
-            return kind == weapon_class::dual_blades ? 0.5 * 0.7 * (14 + 8 * 0.7) / 22 : 1.0;
+            return kind == weapon_class::dual_blades ? 0.7 * (14 + 8 * 0.7) / 22 : 1.0;
         }
 
         int critical_percent(const int affinity) {
@@ -87,7 +87,7 @@ namespace user_data {
         }
     }
 
-    int blade_damage(const weapon_class kind, const int attack, const int affinity, const int element, const weapon_sharpness& sharpness, const int level, const bool sharp_sword) {
+    int blade_damage(const weapon_class kind, const int attack, const int affinity, const double element, const weapon_sharpness& sharpness, const int level, const bool sharp_sword) {
         const double power = average_attack(kind) / 100 * attack;
         const double element_power = element * element_share(kind);
         // Sharp Sword spares every other hit

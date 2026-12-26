@@ -93,12 +93,13 @@ namespace user_data {
             return static_cast<int>(static_cast<float>(stored.get_value()) * factor) * 10;
         }
 
-        int raw_element(const std::vector<attribute_value>& shown) {
-            int sum = 0;
+        // of the average hit: only dual blades have two attributes, and then each sword has its own
+        double raw_element(const std::vector<attribute_value>& shown) {
+            double sum = 0;
             for (const attribute_value& one : shown) {
                 sum += is_status(one.get_kind()) ? 0 : one.get_value() / 10;
             }
-            return sum;
+            return shown.empty() ? 0 : sum / static_cast<double>(shown.size());
         }
 
         int shot_bonus(const int kind, const std::set<int>& thresholds) {
@@ -154,7 +155,7 @@ namespace user_data {
                 damage = bowgun_damage(raw, own_affinity, shot_bonus(0, thresholds));
             }
             else {
-                damage = bow_damage(raw, own_affinity, raw_element(attributes), shots);
+                damage = bow_damage(raw, own_affinity, static_cast<int>(raw_element(attributes)), shots);
             }
             return {attack, affinity, stats.get_defence(), std::move(attributes), sharpness, reload, recoil, std::move(shots), damage};
         }

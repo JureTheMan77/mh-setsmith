@@ -2798,6 +2798,14 @@ namespace {
         CHECK(damage("Teostra del Sol", {}) == 27883 && damage("Teostra del Sol", {29}) == 29900);
         CHECK(damage("Teostra del Sol", {27}) == 28505 && damage("Teostra del Sol", {27, 29}) == 31295);
         CHECK(damage("Fire and Ice", {}) == 6522); // 8 of 22 hits are the demon dance, with less of the element
+        // both swords have the only element there is, with two of any kind each sword has its own
+        CHECK(damage("Amezari Claws", {}) == 6606 && damage("Fatalis Dual Sky", {}) == 5677);
+        CHECK(damage("Melting Wail+", {}) == 3118); // no poison
+        // the attack of the stage and the barrel, Normal S of the skill
+        const auto bowgun = [&](const std::set<int>& thresholds) {
+            return with("Raven Heirloom", thresholds, bowgun_state(2, {power_barrel})).get_with_skills().get_damage();
+        };
+        CHECK(bowgun({}) == 5500 && bowgun({55}) == 5900);
         CHECK(damage("Dragonhead Harp III", {}) == 13710 && damage("Dragonhead Harp III", {170}) == 32550);
         CHECK(damage("Blue Blade Bow II", {}) == 16500);
         CHECK(with("Hunter's Bow I", {}).get_with_skills().get_shots().size() == 3);

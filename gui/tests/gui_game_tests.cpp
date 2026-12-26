@@ -3259,7 +3259,8 @@ private Q_SLOTS:
         QVERIFY(QTest::qWaitForWindowExposed(&again));
         QCOMPARE(again.size(), size);
         QCOMPARE(child<QSplitter>(again, "main_splitter")->sizes(), sides);
-        QCOMPARE(child<QSplitter>(again, "skills_splitter")->sizes(), skills);
+        // the form is laid out once more after the window is there
+        QTRY_COMPARE(child<QSplitter>(again, "skills_splitter")->sizes(), skills);
     }
 
     void bad_window_state_is_ignored() {

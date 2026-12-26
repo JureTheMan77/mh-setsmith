@@ -577,6 +577,28 @@ namespace {
         keep(state, std::move(quests));
     }
 
+    void build_monsters(context& state) {
+        model::table monsters = new_table("MONSTER", {"ID", "NAME"});
+        model::table parts = new_table("MONSTER_PART", {"MONSTER_ID", "POSITION", "CUT", "IMPACT", "SHOT", "FIRE", "WATER", "ICE", "THUNDER", "DRAGON"});
+        model::table poison = new_table("MONSTER_POISON", {"MONSTER_ID", "THRESHOLD", "DRAIN_FRAMES", "DRAIN", "TICK_DAMAGE", "LENGTH", "TICK_FRAMES", "GROWTH"});
+        for (const game::monster& monster : state.game.monsters) {
+            const value id = value::number(monster.kind);
+            monsters.rows.push_back({id, value::text(trimmed(monster.name))});
+            for (size_t position = 0; position < monster.parts.size(); position++) {
+                const game::monster_part& part = monster.parts.at(position);
+                parts.rows.push_back({id, value::number(static_cast<long long>(position)), value::number(part.cut), value::number(part.impact), value::number(part.shot),
+                                      value::number(part.fire), value::number(part.water), value::number(part.ice), value::number(part.thunder), value::number(part.dragon)});
+            }
+            const game::monster_poison& one = monster.poison;
+            poison.rows.push_back({id, value::number(one.threshold), value::number(one.drain_frames), value::number(one.drain), value::number(one.tick_damage),
+                                   value::number(one.length), value::number(one.tick_frames), value::number(one.growth)});
+        }
+        note(state, std::format("monsters {}", monsters.rows.size()));
+        keep(state, std::move(monsters));
+        keep(state, std::move(parts));
+        keep(state, std::move(poison));
+    }
+
     void build_icons(context& state) {
         model::table icons = new_table("ICONS", {"NAME", "SIZE", "WIDTH", "HEIGHT", "PIXELS"});
         for (const game::icon& icon : state.game.icons) {
@@ -668,7 +690,7 @@ const model::table& model::database::find(const std::string& name) const {
 const std::vector<std::string>& model::table_names() {
     static const std::vector<std::string> names = {
         "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "DECORATIONS", "DECORATION_SKILLS", "ITEM",
-        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "ICONS",
+        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_POISON", "ICONS",
         "SAVE_KEYS", "SAVE_CIPHER",
     };
     return names;
@@ -690,6 +712,7 @@ model::database model::build(const game::data& from_game) {
     build_piece_upgrades(state);
     build_felyne(state);
     build_quests(state);
+    build_monsters(state);
     build_icons(state);
     build_save(state);
 

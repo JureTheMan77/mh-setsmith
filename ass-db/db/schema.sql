@@ -27,7 +27,7 @@
 -- ITEM.ICON, ITEM.COLOR, the item icons in ICONS, SAVE_KEYS and SAVE_CIPHER, version 6 DECORATIONS.PRICE,
 -- version 7 WEAPON.DEFENCE, AFFINITY and ATTACK_FACTOR, WEAPON_ATTRIBUTES, WEAPON_SHARPNESS, WEAPON_BOWGUNS and WEAPON_SHOTS,
 -- version 8 KEY_MATERIAL and RULE of the three tables of materials.
-PRAGMA user_version = 10;
+PRAGMA user_version = 11;
 
 
 -- Armor piece types.
@@ -380,6 +380,50 @@ CREATE TABLE IF NOT EXISTS QUESTS
     ID   INTEGER NOT NULL,                -- Quest number of the game.
     NAME TEXT    NOT NULL COLLATE NOCASE,
     PRIMARY KEY (ID)
+);
+
+
+-- The large monsters, by the number the game gives a kind. A name the game gives to several has a number.
+CREATE TABLE IF NOT EXISTS MONSTER
+(
+    ID   INTEGER NOT NULL,
+    NAME TEXT    NOT NULL COLLATE NOCASE,
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_MONSTER_NAME UNIQUE (NAME)
+);
+
+
+-- What each part of a monster lets through, in percent.
+CREATE TABLE IF NOT EXISTS MONSTER_PART
+(
+    MONSTER_ID INTEGER NOT NULL,
+    POSITION   INTEGER NOT NULL,
+    CUT        INTEGER NOT NULL,
+    IMPACT     INTEGER NOT NULL,
+    SHOT       INTEGER NOT NULL,
+    FIRE       INTEGER NOT NULL,
+    WATER      INTEGER NOT NULL,
+    ICE        INTEGER NOT NULL,
+    THUNDER    INTEGER NOT NULL,
+    DRAGON     INTEGER NOT NULL,
+    PRIMARY KEY (MONSTER_ID, POSITION),
+    CONSTRAINT XFK_MONSTER_PART_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
+);
+
+
+-- How poison builds up in a monster and what it does. Times are frames, 30 in a second.
+CREATE TABLE IF NOT EXISTS MONSTER_POISON
+(
+    MONSTER_ID   INTEGER NOT NULL,
+    THRESHOLD    INTEGER NOT NULL, -- -1 when nothing poisons it.
+    DRAIN_FRAMES INTEGER NOT NULL, -- What built up falls by DRAIN this often.
+    DRAIN        INTEGER NOT NULL,
+    TICK_DAMAGE  INTEGER NOT NULL,
+    LENGTH       INTEGER NOT NULL,
+    TICK_FRAMES  INTEGER NOT NULL,
+    GROWTH       INTEGER NOT NULL, -- Of the threshold after each poisoning.
+    PRIMARY KEY (MONSTER_ID),
+    CONSTRAINT XFK_MONSTER_POISON_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
 );
 
 

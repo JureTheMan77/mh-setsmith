@@ -121,6 +121,13 @@ target_link_libraries(mhfu_known_sets PRIVATE mhfu_core)
 add_test(NAME mhfu_known_sets COMMAND mhfu_known_sets)
 set_tests_properties(mhfu_known_sets PROPERTIES FIXTURES_REQUIRED game_data ENVIRONMENT SETSMITH_DB=${GAME_DATA_FOR_TESTS} SKIP_RETURN_CODE 77)
 
+# what the import reads for the damage against a monster
+add_executable(mhfu_fight_data tests/fight_data.cpp)
+target_compile_options(mhfu_fight_data PRIVATE -Wall -Wextra)
+target_link_libraries(mhfu_fight_data PRIVATE mhfu_core mhfu_import)
+add_test(NAME mhfu_fight_data COMMAND mhfu_fight_data)
+set_tests_properties(mhfu_fight_data PROPERTIES FIXTURES_REQUIRED game_data ENVIRONMENT SETSMITH_DB=${GAME_DATA_FOR_TESTS} SKIP_RETURN_CODE 77)
+
 # the command line program refuses both signs of one skill, skips itself like mhfu_known_sets
 add_test(NAME setsmith_search_both_signs COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:setsmith-search> -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/both_signs.cmake)
 set_tests_properties(setsmith_search_both_signs PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED" FIXTURES_REQUIRED game_data ENVIRONMENT SETSMITH_DB=${GAME_DATA_FOR_TESTS})

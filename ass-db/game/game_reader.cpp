@@ -1,4 +1,6 @@
 #include "game_data.h"
+#include "monster_reader.h"
+#include "overlay.h"
 #include "weapon_properties.h"
 
 #include <algorithm>
@@ -99,6 +101,12 @@ namespace {
     constexpr size_t felyne_male_armor_lists = 688248;
     constexpr size_t felyne_female_armor_lists = 688272;
     constexpr size_t weapon_draw_table = 688312; // 0x09B02638
+
+    // the overlay of a quest: monsters, attacks and shots
+    constexpr size_t task_subfile = 50;
+    const std::string task_name = "game_task.ovl";
+    constexpr std::uint32_t task_load_address = 0x09A5A580;
+    constexpr size_t monster_name_section = 1;
 
     constexpr size_t upgrade_record = 28;
     constexpr size_t melee_upgrades = 1356916;
@@ -592,6 +600,8 @@ game::data game::read(const iso::iso_image& image) {
     check_decoration_range(out);
     read_lobby(image, out);
     read_quests(image, out);
+    const overlay task(iso::data_bin::subfile(image, task_subfile), task_name, task_load_address);
+    out.monsters = read_monsters(task, monster_names(archive.strings(monster_name_section)));
     const std::vector<rgba_image> sheet = tmh_images(iso::data_bin::subfile(image, icon_subfile));
     out.icons = read_icons(binary, sheet);
     std::ranges::move(read_status_icons(binary, tmh_images(iso::data_bin::subfile(image, status_subfile))), std::back_inserter(out.icons));

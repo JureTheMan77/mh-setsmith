@@ -24,6 +24,8 @@
 #include "icon_sheet.h"
 #include "save_keys.h"
 
+#include "monster.h"
+
 namespace game {
     // the five armor piece types, with the same ids as mhfu.ARMOR_PIECE_TYPES
     enum class piece_type { helmet = 1, plate = 2, gauntlets = 3, waist = 4, leggings = 5 };
@@ -238,6 +240,7 @@ namespace game {
         std::vector<felyne_piece> felyne_pieces;
         std::vector<felyne_weapon> felyne_weapons;
         std::vector<quest> quests;
+        std::vector<monster> monsters;
         std::vector<icon> icons; // the 36 of read_icons, the 3 of read_status_icons, then item_<n> for every icon an item has
         std::vector<item_look> item_looks; // index as item_names
         save_cipher save;

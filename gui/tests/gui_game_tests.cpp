@@ -11,6 +11,7 @@
 #include "extra_sets_panel.h"
 #include "extra_sets_queue.h"
 #include "goal_name_row.h"
+#include "weapon_ways_table.h"
 #include "search_session/find_extra.h"
 #include "search_session/out_of_reach.h"
 #include "search_logic/console_listener.h"
@@ -1349,6 +1350,92 @@ private Q_SLOTS:
         QVERIFY2(drawn->text(2).contains("Ruststone") && drawn->toolTip(2) == drawn->text(2), qPrintable(drawn->text(2) + "/" + drawn->toolTip(2)));
     }
 
+    // at the size the window opens with every column is in sight
+    void ways_fit_the_first_window() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        QCOMPARE(window.size(), QSize(1280, 820));
+        window.show();
+        window.start_search(user_data::search_conditions({"Guts"}, true, true, 0, "", data_structures::exclusions(), 1000, 1));
+        QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "stop_button")->isHidden(), 30000);
+        set_card* card = window.findChildren<set_card*>().front();
+        open_weapon_section(*card);
+        for (const std::string name : {"Grand Pincer", "Violet Pincer", "Shell Claw Lance", "Knockout Dragonsword"}) {
+            choose_weapon_id(*card, reference()->game->get_weapons().find(name)->get_id());
+            click_change_start(*card);
+            QCoreApplication::processEvents();
+            const QTreeWidget* ways = ways_of(*card);
+            QVERIFY2(ways->header()->length() <= ways->viewport()->width(), qPrintable(u"%1: %2 of %3"_s.arg(QString::fromStdString(name)).arg(ways->header()->length()).arg(ways->viewport()->width())));
+            // Forge and Felyne are told apart
+            QVERIFY2(ways->columnWidth(2) > ways->fontMetrics().horizontalAdvance("Felyne"), name.c_str());
+            // the table is right under its button
+            const auto* button = card->findChild<QPushButton*>("change_start");
+            QVERIFY(ways->mapTo(card, QPoint()).y() - button->mapTo(card, QPoint(0, button->height())).y() < button->height());
+            // the tree gives way only while the table needs its room
+            const auto* tree = card->findChild<QScrollArea*>("weapon_tree_scroll");
+            QVERIFY(name != "Grand Pincer" || tree->isHidden());
+            click_change_start(*card);
+            QCoreApplication::processEvents();
+            QVERIFY2(tree->isVisible(), name.c_str());
+        }
+    }
+
+    // a wide card holds the tree and the table side by side
+    void tree_stays_beside_the_ways() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::unique_ptr<set_card> card = sketch_card(sketch_set().value(), &exclusions, &owned);
+        card->resize(980, 1000);
+        card->show();
+        open_weapon_section(*card);
+        choose_weapon_id(*card, reference()->game->get_weapons().find("Grand Pincer")->get_id());
+        click_change_start(*card);
+        const auto* tree = card->findChild<QScrollArea*>("weapon_tree_scroll");
+        QVERIFY(tree->isVisible());
+        // and follows the width of the card
+        card->resize(600, 1000);
+        QCoreApplication::processEvents();
+        QVERIFY(tree->isHidden());
+        card->resize(980, 1000);
+        QCoreApplication::processEvents();
+        QVERIFY(tree->isVisible());
+    }
+
+    // a click may activate the row too
+    void one_click_picks_one_way() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::unique_ptr<set_card> card = sketch_card(sketch_set().value(), &exclusions, &owned);
+        open_weapon_section(*card);
+        click_change_start(*card);
+        auto* ways = qobject_cast<weapon_ways_table*>(ways_of(*card));
+        const QSignalSpy picked(ways, &weapon_ways_table::picked);
+        QTreeWidgetItem* row = way_row(*card, "Bone Blade", "Forge");
+        Q_EMIT ways->itemClicked(row, 0);
+        Q_EMIT ways->itemActivated(row, 0);
+        QCOMPARE(picked.size(), 1);
+        settle();
+    }
+
+    // Rusted Replica is the only start of Eternal Replica
+    void ways_close_with_the_last_choice() {
+        QTemporaryDir directory;
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        const std::unique_ptr<set_card> card = sketch_card(sketch_set().value(), &exclusions, &owned);
+        open_weapon_section(*card);
+        QVERIFY(owned.set_weapon(false, "Rusted Replica", true, false));
+        settle();
+        choose_weapon_id(*card, reference()->game->get_weapons().find("Eternal Replica")->get_id());
+        click_change_start(*card);
+        QCOMPARE(ways_of(*card)->topLevelItemCount(), 2);
+        QVERIFY(owned.set_weapon(false, "Rusted Replica", false, false));
+        settle();
+        QVERIFY(ways_of(*card) == nullptr && card->findChild<QPushButton*>("change_start") == nullptr);
+    }
+
     // a change in Owned while the table is open
     void open_ways_follow_the_hunter() {
         QTemporaryDir directory;
@@ -1376,6 +1463,10 @@ private Q_SLOTS:
         QVERIFY(owned.set_weapon(false, "Knockout Dragonsword", true, false));
         settle();
         QVERIFY(ways_of(*card) == nullptr && card->findChild<QPushButton*>("change_start") == nullptr);
+        // and the table stays closed without it
+        QVERIFY(owned.set_weapon(false, "Knockout Dragonsword", false, false));
+        settle();
+        QVERIFY(ways_of(*card) == nullptr && card->findChild<QPushButton*>("change_start") != nullptr);
     }
 
     // two weapons upgrade into Bone Katana "Wolf"

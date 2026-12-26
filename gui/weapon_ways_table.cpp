@@ -5,6 +5,7 @@
 
 #include <QEvent>
 #include <QHeaderView>
+#include <QScrollBar>
 #include <QStringList>
 
 #include "card_parts.h"
@@ -89,6 +90,19 @@ void weapon_ways_table::pick(QTreeWidgetItem* item) {
     if (!std::exchange(done, true)) {
         Q_EMIT picked(ways.at(static_cast<std::size_t>(indexOfTopLevelItem(item))).get_path());
     }
+}
+
+int weapon_ways_table::needed_width() const {
+    int width = 2 * frameWidth() + (topLevelItemCount() > most_rows ? verticalScrollBar()->sizeHint().width() : 0);
+    for (int one = 0; one < column_count; one++) {
+        if (isColumnHidden(one)) {
+            continue;
+        }
+        const int whole = std::max(sizeHintForColumn(one), header()->sectionSizeHint(one));
+        // the names of a draw are cut, the others are not
+        width += one == how ? std::min(whole, fontMetrics().horizontalAdvance("Felyne") + 16) : whole;
+    }
+    return width;
 }
 
 void weapon_ways_table::fit_height() {

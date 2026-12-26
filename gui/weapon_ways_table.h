@@ -34,6 +34,8 @@ public:
     // taken is selected; counts_missing when the hunter's materials are known, otherwise the last column counts all of them
     weapon_ways_table(std::vector<user_data::weapon_way> ways, const std::optional<user_data::weapon_path>& taken, bool counts_missing, const user_data::loaded_game& game,
                       const game_icons& icons, QWidget* parent);
+    // with every column in sight
+    [[nodiscard]] int needed_width() const;
 
 Q_SIGNALS:
     // once

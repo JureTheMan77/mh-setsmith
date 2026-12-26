@@ -149,7 +149,7 @@ private Q_SLOTS:
             for (const auto& [name, weapon, blademaster, node] :
                  {std::tuple<QString, std::string, bool, std::string>("sketch", "Knockout Dragonsword", true, ""), {"have-only", "Knockout Dragonsword", true, "Red Dragonsword"},
                   {"bowgun", "Bone Shooter", false, ""}, {"widest", "Violet Pincer", true, ""}, {"status", "Melting Wail+", true, ""}, {"drawn", "Ancient Blade", true, ""}, {"none", "", true, ""},
-                  {"ways", "Knockout Dragonsword", true, ""}, {"most-ways", "Grand Pincer", true, ""}}) {
+                  {"ways", "Knockout Dragonsword", true, ""}, {"most-ways", "Grand Pincer", true, ""}, {"narrow-ways", "Grand Pincer", true, ""}}) {
                 QWidget holder;
                 holder.setPalette(picture_palette(dark));
                 holder.setAutoFillBackground(true);
@@ -166,10 +166,11 @@ private Q_SLOTS:
                 if (name.endsWith("ways")) {
                     click_change_start(*card);
                 }
-                holder.resize(980, 10);
+                const int width = name == "narrow-ways" ? 620 : 980;
+                holder.resize(width, 10);
                 holder.show();
                 QCoreApplication::processEvents();
-                holder.resize(980, std::max(holder.sizeHint().height(), holder.heightForWidth(980)));
+                holder.resize(width, std::max(holder.sizeHint().height(), holder.heightForWidth(width)));
                 QCoreApplication::processEvents();
                 QVERIFY(holder.grab().save(QDir(pictures).filePath(QString("weapon-%1-%2.png").arg(name, dark ? "dark" : "light"))));
             }

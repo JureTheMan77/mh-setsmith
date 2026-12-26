@@ -158,16 +158,18 @@ void weapon_section::redraw() {
         content->hide();
         content->deleteLater();
     }
+    table = nullptr;
     content = new QWidget(this);
     body->addWidget(content, 1, Qt::AlignTop);
     QStringList out = {"Weapon " + chosen->text()};
     const std::optional<int> weapon_id = cost->get_weapon_id();
+    const user_data::cost_row* row = weapon_id ? weapon_row(cost->get_cost()) : nullptr;
+    ways_open = ways_open && row != nullptr && !row->is_owned();
     if (!weapon_id) {
         scroll->hide();
         lines = out.join("\n");
         return;
     }
-    const user_data::cost_row* row = weapon_row(cost->get_cost());
     std::optional<user_data::weapon_path> path;
     if (row != nullptr && row->is_owned()) {
         path = user_data::weapon_path({*weapon_id}, 0, step_kind::owned);
@@ -188,9 +190,6 @@ void weapon_section::redraw() {
     }
     const int shown = selected && shape.find(*selected) != nullptr ? *selected : *weapon_id;
     tree->show_tree(shape, path ? path_ids.front() : -1, path_ids, owned_ids, shown);
-    scroll->show();
-    fit_scroll();
-
     auto* column = new QVBoxLayout(content);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(6);
@@ -199,6 +198,7 @@ void weapon_section::redraw() {
         column->addWidget(card_parts::rule(content));
         column->addLayout(total_part(*row, path, out));
     }
+    fit_scroll();
     lines = out.join("\n");
 }
 
@@ -293,7 +293,7 @@ QVBoxLayout* weapon_section::total_part(const user_data::cost_row& row, const st
         out.append(text);
     }
     if (ways_open) {
-        auto* table = new weapon_ways_table(ways, path, owned != nullptr && !owned->get().get_materials().empty(), *game, *icons, content);
+        table = new weapon_ways_table(ways, path, owned != nullptr && !owned->get().get_materials().empty(), *game, *icons, content);
         connect(table, &weapon_ways_table::picked, this, &weapon_section::pick_way);
         part->addWidget(table);
     }
@@ -341,7 +341,7 @@ void weapon_section::show_ways(const bool open) {
     ways_open = open;
     redraw();
     // the old button went with the old content
-    if (auto* next = content->findChild<QWidget*>(open ? "weapon_ways" : "change_start")) {
+    if (auto* next = table != nullptr ? table : content->findChild<QWidget*>("change_start")) {
         next->setFocus();
     }
 }
@@ -363,11 +363,22 @@ void weapon_section::click_node(const int weapon_id) {
 
 void weapon_section::fit_scroll() {
     const int frame = 2 * scroll->frameWidth();
-    const bool too_wide = tree->width() + frame > scroll->width();
-    scroll->setMaximumWidth(tree->width() + frame);
-    scroll->setMinimumWidth(std::min(tree->width() + frame, 160));
+    const int whole = tree->width() + frame;
+    const int least = std::min(whole, 160);
+    const int room = table != nullptr ? width() - body->spacing() - table->needed_width() : whole;
+    scroll->setVisible(cost->get_weapon_id() && room >= least);
+    const bool too_wide = whole > scroll->width();
+    scroll->setMinimumWidth(least);
+    scroll->setMaximumWidth(std::clamp(room, least, whole));
     scroll->setFixedHeight(tree->height() + frame + (too_wide ? scroll->horizontalScrollBar()->sizeHint().height() : 0));
     scroll->updateGeometry();
+}
+
+void weapon_section::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    if (table != nullptr) {
+        fit_scroll();
+    }
 }
 
 bool weapon_section::eventFilter(QObject* watched, QEvent* event) {

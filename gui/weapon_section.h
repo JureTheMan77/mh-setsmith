@@ -30,6 +30,7 @@ class cost_section;
 class game_icons;
 class owned_state;
 class weapon_tree_view;
+class weapon_ways_table;
 
 // drawn again after every computation of the cost section, which holds the weapon and the ways, or when shown after one
 class weapon_section : public QWidget {
@@ -51,6 +52,7 @@ private:
     QScrollArea* scroll = nullptr;
     weapon_tree_view* tree = nullptr;
     QWidget* content = nullptr;
+    weapon_ways_table* table = nullptr;
     // the weapon of the tree the player looks at, nothing for the weapon of the set
     std::optional<int> selected;
     QString lines;
@@ -73,11 +75,12 @@ private:
     void click_node(int weapon_id);
     // the stage and attachments the bowgun goes to
     [[nodiscard]] QHBoxLayout* mod_row(int weapon_id, const user_data::bowgun_upgrade& refit, QStringList& out);
-    // as high as the tree and its scroll bar when it does not fit
+    // as high as the tree and its scroll bar when it does not fit; without room for both the tree goes while the table is open
     void fit_scroll();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 public:
     // the window offers weapons of the hunter's kind with at least set_slots, and no weapon when no_weapon says what to call it; thresholds are those the set reaches

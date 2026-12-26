@@ -7,15 +7,16 @@
 
 #include <QString>
 
-#include "data_structures/weapon_class.h"
+#include "damage/damage_result.h"
+#include "damage/target.h"
 #include "search_session/weapon_in_set.h"
 #include "shown_gear.h"
 
 // what the number counts
-[[nodiscard]] QString damage_about(data_structures::weapon_class kind);
+[[nodiscard]] QString damage_about(const user_data::target& monster);
 
-// the damage of these values for its tooltip
-[[nodiscard]] shown_damage damage_of(const user_data::weapon_values& values);
+// the damage for its tooltip
+[[nodiscard]] shown_damage damage_of(const user_data::damage_result& result, const user_data::target& monster);
 
 // empty when Sharpness +1 adds nothing to the affinity
 [[nodiscard]] QString affinity_tip(const user_data::weapon_in_set& weapon);

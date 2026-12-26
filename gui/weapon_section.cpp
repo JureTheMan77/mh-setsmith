@@ -128,7 +128,8 @@ void weapon_section::show_name() {
 
 void weapon_section::open_dialog() {
     const user_data::owned_list nothing({}, {}, {}, {});
-    auto* dialog = new weapon_dialog(game, icons, offered, thresholds, owned != nullptr ? owned->get() : nothing, cost->get_choices(), cost->get_weapon_id(), no_weapon.has_value(), this);
+    auto* dialog = new weapon_dialog(game, icons, offered, thresholds, owned != nullptr ? owned->get() : nothing, cost->get_choices(),
+                                     owned != nullptr ? owned->get_monster() : nullptr, cost->get_weapon_id(), no_weapon.has_value(), this);
     connect(dialog, &weapon_dialog::chosen, this, [this](const std::optional<int> id) {
         if (id != cost->get_weapon_id()) {
             selected.reset();

@@ -44,6 +44,10 @@ namespace {
         return values.get_shots().empty() ? -1 : values.get_shots().back().get_kind();
     }
 
+    int damage_total(const weapon_table_model::entry& weapon) {
+        return weapon.get_damage() ? weapon.get_damage()->get_with_skills().get_total() : -1;
+    }
+
     bool is_number(const column kind) {
         return kind == column::attack || kind == column::damage || kind == column::affinity || kind == column::defence;
     }
@@ -58,7 +62,16 @@ weapon_table_model::weapon_table_model(std::shared_ptr<const user_data::loaded_g
                                        std::vector<data_structures::weapon> weapons, std::set<int> thresholds, user_data::owned_list owned, user_data::cost_choices choices,
                                        QObject* parent)
     : QAbstractTableModel(parent), game(std::move(game)), icons(card_parts::or_none(std::move(icons))), weapons(std::move(weapons)), thresholds(std::move(thresholds)),
-      owned(std::move(owned)), choices(std::move(choices)) {
+      owned(std::move(owned)), choices(std::move(choices)), worker(new damage_worker(this->game, this->thresholds, this)) {
+    connect(worker, &damage_worker::counted, this, [this](const std::shared_ptr<const damage_worker::results>& damage) {
+        counting = false;
+        if (damage != nullptr) {
+            counted.emplace(std::pair(shown_class, monster.value_or(std::string())), damage);
+            take_damage(*damage);
+        }
+        tell_damage_changed();
+        Q_EMIT damage_shown();
+    });
 }
 
 void weapon_table_model::show_class(const data_structures::weapon_class kind) {
@@ -74,11 +87,52 @@ void weapon_table_model::show_class(const data_structures::weapon_class kind) {
     for (const data_structures::weapon& weapon : weapons) {
         if (weapon.get_class() == kind) {
             const data_structures::bowgun_state state = user_data::bowgun_goal(weapon, owned, choices);
-            entries.emplace_back(weapon, user_data::weapon_with_skills(game->weapon_stats_of(weapon.get_id()), thresholds, state), state.get_stage(),
+            entries.emplace_back(weapon, user_data::weapon_with_skills(game->weapon_stats_of(weapon.get_id()), thresholds, state), state,
                                  user_data::owned_copy(owned, weapon).has_value());
         }
     }
+    count_damage();
     endResetModel();
+}
+
+void weapon_table_model::show_monster(const std::optional<std::string>& name) {
+    if (name == monster) {
+        return;
+    }
+    monster = name;
+    if (!columns.empty()) {
+        count_damage();
+        tell_damage_changed();
+        Q_EMIT headerDataChanged(Qt::Horizontal, *section_of(column::damage), *section_of(column::damage));
+    }
+}
+
+void weapon_table_model::count_damage() {
+    const auto known = counted.find(std::pair(shown_class, monster.value_or(std::string())));
+    counting = known == counted.end();
+    if (!counting) {
+        worker->stop();
+        take_damage(*known->second);
+        return;
+    }
+    std::vector<damage_worker::job> jobs;
+    for (const entry& one : entries) {
+        jobs.emplace_back(one.get_weapon().get_id(), one.get_state());
+    }
+    worker->start(std::move(jobs), monster);
+}
+
+void weapon_table_model::take_damage(const damage_worker::results& damage) {
+    for (std::size_t at = 0; at < entries.size(); at++) {
+        entries.at(at).set_damage(damage.at(at));
+    }
+}
+
+void weapon_table_model::tell_damage_changed() {
+    if (!entries.empty()) {
+        const int section = *section_of(column::damage);
+        Q_EMIT dataChanged(index(kind_rows(), section), index(rowCount({}) - 1, section));
+    }
 }
 
 std::optional<int> weapon_table_model::section_of(const column wanted) const {
@@ -126,14 +180,22 @@ std::vector<cell_piece> weapon_table_model::pieces_of(const QModelIndex& index) 
     case column::attack: {
         std::vector<cell_piece> out;
         // the header names the highest stage
-        if (data_structures::is_bowgun(one.get_weapon().get_class()) && one.get_stage() != data_structures::bowgun_state::highest_stage) {
-            out.emplace_back(u"(Mod %1)"_s.arg(one.get_stage() + 1), look::muted);
+        if (data_structures::is_bowgun(one.get_weapon().get_class()) && one.get_state().get_stage() != data_structures::bowgun_state::highest_stage) {
+            out.emplace_back(u"(Mod %1)"_s.arg(one.get_state().get_stage() + 1), look::muted);
         }
         out.emplace_back(QString::number(now.get_attack()), tone(now.get_attack(), plain.get_attack()));
         return out;
     }
     case column::damage:
-        return {cell_piece(QString::number(now.get_damage()), tone(now.get_damage(), plain.get_damage()))};
+        if (counting) {
+            return {cell_piece(u"…"_s, look::muted)};
+        }
+        // it failed
+        if (!one.get_damage()) {
+            return {cell_piece(u"−"_s)};
+        }
+        return {cell_piece(QString::number(one.get_damage()->get_with_skills().get_total()),
+                           tone(one.get_damage()->get_with_skills().get_total(), one.get_damage()->get_plain().get_total()))};
     case column::attribute: {
         std::vector<cell_piece> out;
         for (const auto& [value, before] : std::views::zip(now.get_attributes(), plain.get_attributes())) {
@@ -185,7 +247,8 @@ std::strong_ordering weapon_table_model::compare(const int section, const int le
     case column::attack:
         return of_left.get_attack() <=> of_right.get_attack();
     case column::damage:
-        return of_left.get_damage() <=> of_right.get_damage();
+        // while it is counted the rows stay as they were
+        return damage_total(left) <=> damage_total(right);
     case column::attribute:
         return strongest(of_left) <=> strongest(of_right);
     case column::affinity:
@@ -268,7 +331,8 @@ QVariant weapon_table_model::data(const QModelIndex& index, const int role) cons
     case Qt::ToolTipRole:
         return kind == column::affinity ? QVariant(affinity_tip(one.get_values())) : QVariant();
     case DAMAGE_ROLE:
-        return kind == column::damage ? QVariant::fromValue(damage_of(one.get_values().get_with_skills())) : QVariant();
+        return kind == column::damage && !counting && one.get_damage()
+                   ? QVariant::fromValue(damage_of(one.get_damage()->get_with_skills(), game->monster_named(monster))) : QVariant();
     default:
         return {};
     }
@@ -282,7 +346,7 @@ QVariant weapon_table_model::headerData(const int section, const Qt::Orientation
         return QVariant::fromValue(Qt::Alignment(is_number(column_at(section)) ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter));
     }
     if (role == Qt::ToolTipRole && column_at(section) == column::damage) {
-        return damage_about(shown_class);
+        return damage_about(game->monster_named(monster));
     }
     if (role != Qt::DisplayRole) {
         return {};

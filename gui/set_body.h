@@ -42,7 +42,7 @@ private:
     owned_state* owned = nullptr;
     std::optional<weapon_facts> weapon_values;
     QLabel* defence = nullptr;
-    // the Owned list changed while the body was hidden
+    // the Owned list or the monster changed while the body was hidden
     bool stale = false;
     // the weapon row, drawn again when the weapon changes
     QGridLayout* pieces_grid = nullptr;
@@ -89,7 +89,7 @@ public:
     [[nodiscard]] QString cost_text() const;
     // empty while the weapon section is closed
     [[nodiscard]] QString weapon_text() const;
-    // draws the cost again when the Owned list changed while the body was hidden
+    // draws the cost and the weapon again when the Owned list or the monster changed while the body was hidden
     void catch_up();
 };
 

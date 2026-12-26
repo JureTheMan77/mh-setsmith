@@ -8,6 +8,7 @@
 #include <set>
 #include <utility>
 
+#include "damage/attacker.h"
 #include "data_structures/bowgun_state.h"
 #include "data_structures/weapon_class.h"
 #include "weapon_stats.h"
@@ -57,7 +58,10 @@ namespace user_data {
     // the thresholds are ids of reached ones; skills that depend on the health of the hunter are left out
     [[nodiscard]] weapon_in_set weapon_with_skills(const weapon_stats& stats, const std::set<int>& thresholds, const data_structures::bowgun_state& state);
 
-    // whether the threshold can change what weapon_with_skills gives for a weapon of this class
+    // the same weapon as the damage needs it
+    [[nodiscard]] attacker attacker_with(const weapon_stats& stats, const std::set<int>& thresholds, const data_structures::bowgun_state& state);
+
+    // whether the threshold can change the values or the damage of a weapon of this class
     [[nodiscard]] bool changes_weapon(int threshold, data_structures::weapon_class kind);
 } // user_data
 

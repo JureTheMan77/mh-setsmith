@@ -6,9 +6,11 @@
 #define SETSMITH_WEAPON_TABLE_MODEL_H
 
 #include <compare>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -16,6 +18,7 @@
 #include <QIcon>
 #include <QString>
 
+#include "damage_worker.h"
 #include "data_structures/weapon.h"
 #include "game_icons.h"
 #include "hunter_kind.h"
@@ -71,12 +74,14 @@ public:
     private:
         data_structures::weapon weapon;
         user_data::weapon_in_set values;
-        int stage; // of a bowgun, 0 for the rest
+        data_structures::bowgun_state state; // of a bowgun, nothing fitted for the rest
         bool owned;
+        // nothing until it is counted
+        std::optional<user_data::weapon_damage> damage;
 
     public:
-        entry(data_structures::weapon weapon, user_data::weapon_in_set values, const int stage, const bool owned)
-            : weapon(std::move(weapon)), values(std::move(values)), stage(stage), owned(owned) {
+        entry(data_structures::weapon weapon, user_data::weapon_in_set values, const data_structures::bowgun_state& state, const bool owned)
+            : weapon(std::move(weapon)), values(std::move(values)), state(state), owned(owned) {
         }
 
         [[nodiscard]] const data_structures::weapon& get_weapon() const {
@@ -87,12 +92,20 @@ public:
             return values;
         }
 
-        [[nodiscard]] int get_stage() const {
-            return stage;
+        [[nodiscard]] const data_structures::bowgun_state& get_state() const {
+            return state;
         }
 
         [[nodiscard]] bool is_owned() const {
             return owned;
+        }
+
+        [[nodiscard]] const std::optional<user_data::weapon_damage>& get_damage() const {
+            return damage;
+        }
+
+        void set_damage(const user_data::weapon_damage& counted) {
+            damage = counted;
         }
     };
 
@@ -108,12 +121,22 @@ private:
     std::vector<column> columns;
     // only of the shown class
     std::vector<entry> entries;
+    std::optional<std::string> monster;
+    damage_worker* worker;
+    // the damage shown is of another monster, or not counted yet
+    bool counting = false;
+    std::map<std::pair<data_structures::weapon_class, std::string>, std::shared_ptr<const damage_worker::results>> counted;
     // Blademaster and Gunner in the first rows, whatever the class
     bool with_kinds = false;
 
     [[nodiscard]] int kind_rows() const {
         return with_kinds ? HUNTER_KINDS : 0;
     }
+
+    // of the entries against the monster, at once when it was counted before
+    void count_damage();
+    void take_damage(const damage_worker::results& damage);
+    void tell_damage_changed();
 
     [[nodiscard]] QVariant kind_data(hunter_kind kind, column of, int role) const;
 
@@ -123,6 +146,9 @@ public:
 
     // the weapons and columns of this class
     void show_class(data_structures::weapon_class kind);
+
+    // the damage against it, nothing for no monster
+    void show_monster(const std::optional<std::string>& name);
 
     // before the first show_class
     void show_hunter_kinds();
@@ -157,6 +183,10 @@ public:
     [[nodiscard]] int columnCount(const QModelIndex& parent) const override;
     [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
     [[nodiscard]] QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
+
+Q_SIGNALS:
+    // of every row, after a while of counting
+    void damage_shown();
 };
 
 #endif //SETSMITH_WEAPON_TABLE_MODEL_H

@@ -1,0 +1,44 @@
+//
+// What a weapon does to a monster with and without the skills of a set.
+//
+
+#ifndef MHFU_APP_WEAPON_DAMAGE_H
+#define MHFU_APP_WEAPON_DAMAGE_H
+
+#include <set>
+#include <utility>
+
+#include "damage/damage_result.h"
+#include "damage/move_book.h"
+#include "damage/target.h"
+#include "data_structures/bowgun_state.h"
+#include "weapon_stats.h"
+
+namespace user_data {
+    class weapon_damage {
+    private:
+        //// these fields cannot be changed
+        damage_result plain;
+        damage_result with_skills;
+        ////
+
+    public:
+        weapon_damage(damage_result plain, damage_result with_skills) : plain(std::move(plain)), with_skills(std::move(with_skills)) {
+        }
+
+        // with the attachments, without the skills
+        [[nodiscard]] const damage_result& get_plain() const {
+            return plain;
+        }
+
+        [[nodiscard]] const damage_result& get_with_skills() const {
+            return with_skills;
+        }
+    };
+
+    // takes up to a few milliseconds; for the arguments see weapon_with_skills
+    [[nodiscard]] weapon_damage damage_with_skills(const weapon_stats& stats, const std::set<int>& thresholds, const data_structures::bowgun_state& state, const target& monster,
+                                                   const move_book& book);
+} // user_data
+
+#endif //MHFU_APP_WEAPON_DAMAGE_H

@@ -297,7 +297,8 @@ void search_form::choose_weapon(const weapon_pick& pick) {
 
 void search_form::open_weapons() {
     const user_data::owned_list nothing({}, {}, {}, {});
-    weapon_dialog* dialog = weapon_dialog::for_search(game, icons, weapons, owned != nullptr ? owned->get() : nothing, weapon, this);
+    weapon_dialog* dialog = weapon_dialog::for_search(game, icons, weapons, owned != nullptr ? owned->get() : nothing,
+                                                       owned != nullptr ? owned->get_monster() : nullptr, weapon, this);
     connect(dialog, &weapon_dialog::chosen_for_search, this, &search_form::choose_weapon);
     dialog->open();
 }

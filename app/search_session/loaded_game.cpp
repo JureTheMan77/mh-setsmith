@@ -252,4 +252,9 @@ namespace user_data {
         const auto found = quest_names.find(quest_id);
         return found != quest_names.end() ? std::optional<std::string>(found->second) : std::nullopt;
     }
+
+    const target& loaded_game::monster_named(const std::optional<std::string>& name) const {
+        const auto found = name ? std::ranges::find(monsters, *name, &target::get_name) : monsters.end();
+        return found != monsters.end() ? *found : no_monster;
+    }
 } // user_data

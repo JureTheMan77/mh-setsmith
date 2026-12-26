@@ -19,10 +19,12 @@
 #include "exclusion_list.h"
 #include "flow_layout.h"
 #include "icons.h"
+#include "monster_state.h"
 #include "owned_state.h"
 #include "rarity_colors.h"
 #include "search_session/decoration_placement.h"
 #include "search_session/set_costing.h"
+#include "search_session/weapon_damage.h"
 #include "search_session/weapon_in_set.h"
 #include "shown_gear.h"
 #include "slot_row.h"
@@ -221,6 +223,13 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
             }
             stale = true;
         });
+        connect(owned->get_monster(), &monster_state::changed, this, [this] {
+            if (!isHidden()) {
+                show_weapon();
+                return;
+            }
+            stale = true;
+        });
     }
 }
 
@@ -349,7 +358,9 @@ void set_body::show_weapon() {
     }
     const user_data::owned_list nothing({}, {}, {}, {});
     const data_structures::bowgun_state state = user_data::bowgun_goal(*chosen, owned != nullptr ? owned->get() : nothing, cost->get_choices());
-    weapon_values->show(user_data::weapon_with_skills(game->weapon_stats_of(chosen->get_id()), thresholds, state),
+    const user_data::weapon_stats& stats = game->weapon_stats_of(chosen->get_id());
+    const user_data::target& monster = game->monster_named(owned != nullptr ? owned->get_monster()->get_name() : std::nullopt);
+    weapon_values->show(user_data::weapon_with_skills(stats, thresholds, state), user_data::damage_with_skills(stats, thresholds, state, monster, game->get_moves()), monster,
                         data_structures::is_bowgun(chosen->get_class()) ? std::optional(state.get_stage()) : std::nullopt);
 }
 

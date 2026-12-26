@@ -28,6 +28,8 @@ add_library(mhfu_app STATIC
         damage/class_plan.cpp
         damage/class_plan.h
         damage/damage_part.h
+        damage/damage_parts.cpp
+        damage/damage_parts.h
         damage/damage_result.h
         damage/damage_source.h
         damage/damage_split.h
@@ -80,8 +82,6 @@ add_library(mhfu_app STATIC
         damage/target.h
         damage/target_part.h
         damage/threshold_ids.h
-        damage/weapon_damage.cpp
-        damage/weapon_damage.h
         damage/weapon_move.h
         game_data_status/game_data_state.h
         game_data_status/game_data_summary.h
@@ -127,6 +127,8 @@ add_library(mhfu_app STATIC
         search_session/bow_shot.h
         search_session/bowgun_stats.h
         search_session/weapon_attribute.h
+        search_session/weapon_damage.cpp
+        search_session/weapon_damage.h
         search_session/weapon_in_set.cpp
         search_session/weapon_in_set.h
         search_session/weapon_sharpness.h
@@ -192,6 +194,8 @@ add_library(mhfu_app STATIC
         user_data/condition_leaf.h
         user_data/condition_tree.cpp
         user_data/condition_tree.h
+        user_data/chosen_monster.cpp
+        user_data/chosen_monster.h
         user_data/conversion.cpp
         user_data/conversion.h
         user_data/cost_choices.cpp

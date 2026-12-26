@@ -67,7 +67,6 @@
 #include "search_session/combination_book.h"
 #include "search_session/decoration_placement.h"
 #include "search_session/weapon_choice.h"
-#include "damage/weapon_damage.h"
 #include "search_session/weapon_ways.h"
 #include "search_session/weapon_in_set.h"
 #include "search_session/weapon_words.h"
@@ -97,6 +96,7 @@
 #include "user_data/goal_set.h"
 #include "search_session/goal_progress.h"
 #include "user_data/newer_file_error.h"
+#include "user_data/chosen_monster.h"
 #include "user_data/current_search.h"
 #include "user_data/goal_records.h"
 #include "user_data/owned_records.h"
@@ -284,10 +284,13 @@ namespace {
     constexpr char user_schema_8_sql[] = {
 #embed "../user_schema_8.sql"
     };
+    constexpr char user_schema_9_sql[] = {
+#embed "../user_schema_9.sql"
+    };
 
     // gives an empty user file the structure of an older version
     void write_version(common::sqlite_database& database, const int version) {
-        const std::array<std::string, 8> steps = {
+        const std::array<std::string, 9> steps = {
             std::string(user_schema_sql, sizeof user_schema_sql),
             std::string(user_schema_2_sql, sizeof user_schema_2_sql),
             std::string(user_schema_3_sql, sizeof user_schema_3_sql),
@@ -296,6 +299,7 @@ namespace {
             std::string(user_schema_6_sql, sizeof user_schema_6_sql),
             std::string(user_schema_7_sql, sizeof user_schema_7_sql),
             std::string(user_schema_8_sql, sizeof user_schema_8_sql),
+            std::string(user_schema_9_sql, sizeof user_schema_9_sql),
         };
         for (int step = 0; step < version; step++) {
             database.execute(steps.at(step));
@@ -901,7 +905,7 @@ namespace {
             (void) user_data::user_file::open(directory / "new.sqlite3");
         }
         CHECK(count_rows(directory / "new.sqlite3", "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
-        CHECK(user_data::user_file::VERSION == 9);
+        CHECK(user_data::user_file::VERSION == 10);
         // opening again keeps what is there
         {
             user_data::saved_searches again = user_data::saved_searches::open(directory / "new.sqlite3");
@@ -912,7 +916,7 @@ namespace {
         const std::filesystem::path newer = directory / "newer.sqlite3";
         {
             common::sqlite_database database = common::sqlite_database::create_new(newer);
-            database.execute("CREATE TABLE FUTURE (ID INTEGER); PRAGMA user_version = 10");
+            database.execute("CREATE TABLE FUTURE (ID INTEGER); PRAGMA user_version = 11");
         }
         const std::string before = bytes_of(newer);
         int version = 0;
@@ -922,7 +926,7 @@ namespace {
         catch (const user_data::newer_file_error& error) {
             version = error.get_version();
         }
-        CHECK(version == 10);
+        CHECK(version == 11);
         CHECK(bytes_of(newer) == before);
 
         const std::filesystem::path garbage = directory / "garbage.sqlite3";
@@ -1221,6 +1225,33 @@ namespace {
         CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
         CHECK(owned.get_money() == 1026 && owned.get_sex() == search_logic::hunter_sex::female && owned.get_materials().size() == 1);
         CHECK(!owned.get_progress().has_value());
+    }
+
+    // the searches of a version 9 file stay, no monster is chosen
+    void file_of_version_9_has_no_monster() {
+        const std::filesystem::path file = fresh_directory("upgrade-9") / "user-data.sqlite3";
+        {
+            common::sqlite_database database = common::sqlite_database::create_new(file);
+            write_version(database, 9);
+            database.execute("INSERT INTO SAVED_SEARCHES (SAVED_AT, NAME, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, "
+                             "MAX_NEGATIVE_THRESHOLDS, MAX_SOLUTIONS) VALUES ('2026-12-26T10:00:00Z', 'Old', 1, 1, 0, '', 1, 10, 0, 100)");
+        }
+        CHECK(!user_data::chosen_monster::open(file).load().has_value());
+        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
+        const auto searches = user_data::saved_searches::open(file).list();
+        CHECK(searches.size() == 1 && searches.front().get_name() == "Old");
+    }
+
+    void chosen_monster_is_kept() {
+        const std::filesystem::path file = fresh_directory("monster") / "user-data.sqlite3";
+        const auto kept = [&] { return user_data::chosen_monster::open(file).load(); };
+        CHECK(!kept().has_value());
+        user_data::chosen_monster::open(file).save("Rathian");
+        CHECK(kept() == "Rathian");
+        user_data::chosen_monster::open(file).save("Tigrex");
+        CHECK(kept() == "Tigrex");
+        user_data::chosen_monster::open(file).save(std::nullopt);
+        CHECK(!kept().has_value());
     }
 
     // the Torso Inc set of two_sets with every kind of choice
@@ -2725,66 +2756,7 @@ namespace {
         }
     }
 
-    // bars of one colour, for the formula alone
-    void damage_of_a_hundred_attacks() {
-        using enum data_structures::weapon_class;
-        const user_data::weapon_sharpness blue(0, {0, 0, 0, 0, 450, 450, 450});
-        const user_data::weapon_sharpness red(0, {450, 450, 450, 450, 450, 450, 450});
-        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, 0, {}, blue, 0, false)) == 1750);
-        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, 10, {}, blue, 0, false)) == 1816); // blue adds 5
-        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, -40, {}, blue, 0, false)) == 1575);
-        CHECK(user_data::total_of(user_data::blade_damage(sword_and_shield, 100, 10, {}, red, 0, false)) == 700); // no critical hits
-        const std::vector<user_data::bow_shot> harp = {{9, false}, {1, false}, {0, false}};
-        CHECK(user_data::total_of(user_data::bow_damage(200, 30, 30, harp)) == 13710); // the lowest charge
-        CHECK(user_data::total_of(user_data::bowgun_damage(200, 0, 0)) == 4100);
-        CHECK(user_data::total_of(user_data::bowgun_damage(200, 20, 0)) == 4300);
-        CHECK(user_data::total_of(user_data::bowgun_damage(200, 0, 10)) == 4400);
-    }
-
-    std::vector<int> amounts(const std::vector<user_data::damage_part>& parts) {
-        std::vector<int> out;
-        std::ranges::transform(parts, std::back_inserter(out), &user_data::damage_part::get_amount);
-        return out;
-    }
-
-    std::vector<user_data::damage_source> sources(const std::vector<user_data::damage_part>& parts) {
-        std::vector<user_data::damage_source> out;
-        std::ranges::transform(parts, std::back_inserter(out), &user_data::damage_part::get_source);
-        return out;
-    }
-
-    void damage_is_made_of_parts() {
-        using enum data_structures::weapon_class;
-        using enum user_data::damage_source;
-        const user_data::weapon_sharpness blue(0, {0, 0, 0, 0, 450, 450, 450});
-        const user_data::weapon_sharpness red(0, {450, 450, 450, 450, 450, 450, 450});
-        const std::vector<user_data::damage_part> plain = user_data::blade_damage(sword_and_shield, 100, 10, {20}, blue, 0, false);
-        CHECK(sources(plain) == std::vector({attack, sharpness, critical_hits, element}));
-        CHECK(amounts(plain) == std::vector({1400, 350, 66, 2125}));
-        CHECK(plain.at(0).get_facts() == std::vector({140, 100}) && plain.at(1).get_facts() == std::vector({0, 0, 0, 0, 100, 0, 0}));
-        CHECK(plain.at(2).get_facts() == std::vector({15, 15}) && plain.at(3).get_facts() == std::vector({1000, 20}));
-        // blue adds 5, green nothing
-        const user_data::weapon_sharpness short_blue(0, {0, 0, 0, 100, 450, 450, 450});
-        CHECK(user_data::blade_damage(sword_and_shield, 100, 10, {}, short_blue, 0, false).at(2).get_facts() == std::vector({10, 15}));
-        CHECK(user_data::blade_damage(sword_and_shield, 100, -40, {}, short_blue, 0, false).at(2).get_facts() == std::vector({-40, -40}));
-        // each of the two swords has its own element
-        const std::vector<user_data::damage_part> two = user_data::blade_damage(dual_blades, 100, 0, {15, 0}, blue, 0, false);
-        CHECK(two.back().get_source() == element && two.back().get_facts() == std::vector({624, 15, 0}));
-        CHECK(user_data::total_of(two) == user_data::total_of(user_data::blade_damage(dual_blades, 100, 0, {10, 5}, blue, 0, false)));
-        // a bad colour and a negative affinity take away
-        CHECK(amounts(user_data::blade_damage(sword_and_shield, 100, -40, {}, blue, 0, false)) == std::vector({1400, 350, -175}));
-        CHECK(amounts(user_data::blade_damage(sword_and_shield, 100, 10, {}, red, 0, false)) == std::vector({1400, -700}));
-        // the lowest charge does the most
-        const std::vector<user_data::damage_part> harp = user_data::bow_damage(200, 30, 30, {{9, false}, {1, false}, {0, false}});
-        CHECK(sources(harp) == std::vector({arrows, critical_distance, critical_hits, element}));
-        CHECK(harp.at(2).get_facts() == std::vector({30, 30}) && harp.at(3).get_facts() == std::vector({1000, 30}));
-        CHECK(harp.at(0).get_facts() == std::vector({1, 200}) && harp.at(3).get_amount() == 10500);
-        const std::vector<user_data::damage_part> shot = user_data::bowgun_damage(200, 20, 0);
-        CHECK(sources(shot) == std::vector({normal_shot, critical_distance, critical_hits, bowgun}));
-        CHECK(amounts(shot) == std::vector({2400, 1200, 180, 520}));
-    }
-
-    // every threshold said to change a class changes some value of it, every other one none
+    // every threshold that changes some value of a class is said to; what changes only the damage is in damage_tests.cpp
     void skills_change_only_their_weapons() {
         using enum data_structures::weapon_class;
         const std::vector<user_data::attribute_value> both = {{user_data::weapon_attribute::fire, 20}, {user_data::weapon_attribute::poison, 20}};
@@ -2795,7 +2767,7 @@ namespace {
         for (const user_data::weapon_stats& stats : {blade, bowgun, shooting}) {
             for (int threshold = 0; threshold < 256; threshold++) {
                 const user_data::weapon_in_set one = user_data::weapon_with_skills(stats, {threshold}, {});
-                CHECK((one.get_plain() != one.get_with_skills()) == user_data::changes_weapon(threshold, stats.get_class()));
+                CHECK(one.get_plain() == one.get_with_skills() || user_data::changes_weapon(threshold, stats.get_class()));
             }
         }
     }
@@ -2837,20 +2809,6 @@ namespace {
             return std::make_pair(values.get_reload().value(), values.get_recoil().value());
         };
         CHECK(handling({}) == std::make_pair(5, 2) && handling({47, 53}) == std::make_pair(6, 4) && handling({217}) == std::make_pair(5, 1));
-        const auto damage = [&](const std::string& name, const std::set<int>& thresholds) { return with(name, thresholds).get_with_skills().get_damage(); };
-        CHECK(damage("Teostra del Sol", {}) == 27883 && damage("Teostra del Sol", {29}) == 29900);
-        CHECK(damage("Teostra del Sol", {27}) == 28505 && damage("Teostra del Sol", {27, 29}) == 31295);
-        CHECK(damage("Fire and Ice", {}) == 6522); // 8 of 22 hits are the demon dance, with less of the element
-        // both swords have the only element there is, with two of any kind each sword has its own
-        CHECK(damage("Amezari Claws", {}) == 6606 && damage("Fatalis Dual Sky", {}) == 5677);
-        CHECK(damage("Melting Wail+", {}) == 3118); // no poison
-        // the attack of the stage and the barrel, Normal S of the skill
-        const auto bowgun = [&](const std::set<int>& thresholds) {
-            return with("Raven Heirloom", thresholds, bowgun_state(2, {power_barrel})).get_with_skills().get_damage();
-        };
-        CHECK(bowgun({}) == 5500 && bowgun({55}) == 5900);
-        CHECK(damage("Dragonhead Harp III", {}) == 13710 && damage("Dragonhead Harp III", {170}) == 32550);
-        CHECK(damage("Blue Blade Bow II", {}) == 16500);
         CHECK(with("Hunter's Bow I", {}).get_with_skills().get_shots().size() == 3);
         const std::vector<user_data::bow_shot> four = with("Hunter's Bow I", {170}).get_with_skills().get_shots();
         CHECK(four.size() == 4 && four.back().is_from_skill() && !four.at(2).is_from_skill());
@@ -2868,21 +2826,11 @@ namespace {
         CHECK(thrown);
     }
 
-    void damage_parts_of_every_weapon(const std::filesystem::path& file) {
+    void affinity_from_the_sharpness_of_every_weapon(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
         std::set<int> added;
         for (const data_structures::weapon& weapon : game.get_weapons().get_weapons()) {
             const user_data::weapon_stats& stats = game.weapon_stats_of(weapon.get_id());
-            for (const std::set<int>& thresholds : {std::set<int>{}, {29}, {27, 29}, {30}, {55, 170}}) {
-                const user_data::weapon_values values = user_data::weapon_with_skills(stats, thresholds, {}).get_with_skills();
-                const std::vector<user_data::damage_part>& parts = values.get_damage_parts();
-                CHECK(values.get_damage() > 0 && values.get_damage() == std::ranges::fold_left(amounts(parts), 0, std::plus{}));
-                CHECK(!std::ranges::contains(amounts(parts), 0));
-                const std::vector<user_data::damage_source> all = sources(parts);
-                CHECK(std::set(all.begin(), all.end()).size() == all.size());
-                const auto colours = std::ranges::find(parts, user_data::damage_source::sharpness, &user_data::damage_part::get_source);
-                CHECK(colours == parts.end() || std::ranges::fold_left(colours->get_facts(), 0, std::plus{}) == 100);
-            }
             const auto with = [&](const std::set<int>& thresholds) { return user_data::weapon_with_skills(stats, thresholds, {}); };
             const int more = with({29}).affinity_from_sharpness();
             CHECK(more == with({29}).get_with_skills().get_affinity() - with({}).get_with_skills().get_affinity());
@@ -4571,7 +4519,7 @@ int game_part() {
         RUN_CHOSEN(decorations_have_game_colours, database);
         RUN_CHOSEN(weapon_properties_from_the_game, database);
         RUN_CHOSEN(weapons_with_skills_on_real_data, database);
-        RUN_CHOSEN(damage_parts_of_every_weapon, database);
+        RUN_CHOSEN(affinity_from_the_sharpness_of_every_weapon, database);
         RUN_CHOSEN(weapon_ways_on_real_data, database);
         RUN_CHOSEN(bowgun_goal_is_the_target_of_the_cost, database);
         RUN_CHOSEN(extra_without_groups_has_no_branches, database);
@@ -4648,6 +4596,8 @@ int main(const int argc, char** argv) {
     RUN(version_6_file_upgrades_to_7);
     RUN(version_7_file_upgrades_to_8);
     RUN(file_of_version_8_has_no_progress);
+    RUN(file_of_version_9_has_no_monster);
+    RUN(chosen_monster_is_kept);
     RUN(progress_is_kept_with_the_owned_list);
     RUN(recipe_shows_by_the_rule_of_the_game);
     RUN(felyne_stage_follows_the_level);
@@ -4707,8 +4657,6 @@ int main(const int argc, char** argv) {
     RUN(free_slots_by_size);
     RUN(weapon_values_keep_their_bounds);
     RUN(weapon_words_name_every_value);
-    RUN(damage_of_a_hundred_attacks);
-    RUN(damage_is_made_of_parts);
     RUN(skills_change_only_their_weapons);
     RUN(session_starts_idle);
     RUN(import_blocks_and_defers_close);

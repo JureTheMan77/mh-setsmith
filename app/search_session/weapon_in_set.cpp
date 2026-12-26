@@ -3,32 +3,23 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <initializer_list>
 #include <optional>
 #include <utility>
 #include <vector>
 
 #include "damage/hit.h"
 #include "damage/threshold_ids.h"
-#include "damage/weapon_damage.h"
 
 namespace user_data {
     namespace {
         using data_structures::weapon_class;
+        using namespace threshold_ids;
 
-        // ids of SKILL_THRESHOLDS, the numbers the game itself asks for
+        // more ids of SKILL_THRESHOLDS, the damage does not ask for them
         constexpr int sharpness_up = 29;
         constexpr int sharpness_down = 30;
         constexpr int stellar_hunter = 209; // attack and sharpness
-        constexpr int status_up = 67;
-        constexpr int element_up = 68;
-        constexpr int recoil_1 = 53;
-        constexpr int recoil_2 = 54;
-        constexpr int rapid_up = 55;
-        constexpr int pierce_up = 56;
-        constexpr int scatter_up = 57;
-        constexpr int capacity_up = 170;
-        constexpr int every_shot_up = 210;
-        constexpr int auto_reload = 217;
 
         constexpr int highest_reload = 9;
         constexpr int highest_recoil = 6;
@@ -89,33 +80,28 @@ namespace user_data {
             return stats.get_attack() + stats.get_bowgun()->get_stage_attack().at(static_cast<std::size_t>(state.get_stage())) + barrel;
         }
 
-        int shown_attribute(const attribute_value& stored, const std::set<int>& thresholds) {
+        int attack_with(const weapon_stats& stats, const std::set<int>& thresholds, const data_structures::bowgun_state& state) {
+            return std::max(1, raw_attack(stats, state) + first_of(attack_bonuses, thresholds));
+        }
+
+        // the raw number of the game
+        attribute_value attribute_with(const attribute_value& stored, const std::set<int>& thresholds) {
             float factor = 1.0F;
             if (thresholds.contains(is_status(stored.get_kind()) ? status_up : element_up)) {
                 factor = is_status(stored.get_kind()) ? 1.125F : 1.2F;
             }
-            return static_cast<int>(static_cast<float>(stored.get_value()) * factor) * 10;
-        }
-
-        // only dual blades have two attributes, and then each sword has its own
-        std::vector<int> raw_elements(const std::vector<attribute_value>& shown) {
-            std::vector<int> out;
-            for (const attribute_value& one : shown) {
-                out.push_back(is_status(one.get_kind()) ? 0 : one.get_value() / 10);
-            }
-            return out;
+            return {stored.get_kind(), static_cast<int>(static_cast<float>(stored.get_value()) * factor)};
         }
 
         int shot_bonus(const int kind, const std::set<int>& thresholds) {
             // Rapid, Scatter and Pierce
-            constexpr std::array<bonus, 3> by_type = {{{rapid_up, 10}, {scatter_up, 30}, {pierce_up, 10}}};
+            constexpr std::array<bonus, 3> by_type = {{{normal_up, 10}, {pellet_up, 30}, {pierce_up, 10}}};
             const bonus& one = by_type.at(static_cast<std::size_t>(kind / 5));
             return thresholds.contains(one.first) || thresholds.contains(every_shot_up) ? one.second : 0;
         }
 
         weapon_values values_with(const weapon_stats& stats, const std::set<int>& thresholds, const data_structures::bowgun_state& state) {
-            const int raw = std::max(1, raw_attack(stats, state) + first_of(attack_bonuses, thresholds));
-            const int attack = raw * stats.get_attack_factor() / 100;
+            const int attack = attack_with(stats, thresholds, state) * stats.get_attack_factor() / 100;
 
             const int own_affinity = own_affinity_of(stats, thresholds);
             int affinity = own_affinity;
@@ -128,7 +114,7 @@ namespace user_data {
 
             std::vector<attribute_value> attributes;
             for (const attribute_value& stored : stats.get_attributes()) {
-                attributes.emplace_back(stored.get_kind(), shown_attribute(stored, thresholds));
+                attributes.emplace_back(stored.get_kind(), attribute_with(stored, thresholds).get_value() * 10);
             }
 
             std::optional<int> reload;
@@ -147,19 +133,7 @@ namespace user_data {
                 }
             }
 
-            std::vector<damage_part> damage;
-            if (stats.get_sharpness()) {
-                damage = blade_damage(stats.get_class(), raw, own_affinity, raw_elements(attributes), *stats.get_sharpness(), sharpness_level(*stats.get_sharpness(), thresholds),
-                                      thresholds.contains(threshold_ids::sharp_sword));
-            }
-            else if (stats.get_bowgun()) {
-                damage = bowgun_damage(raw, own_affinity, shot_bonus(0, thresholds));
-            }
-            else {
-                const std::vector<int> elements = raw_elements(attributes);
-                damage = bow_damage(raw, own_affinity, elements.empty() ? 0 : elements.front(), shots);
-            }
-            return {attack, affinity, stats.get_defence(), std::move(attributes), sharpness, reload, recoil, std::move(shots), std::move(damage)};
+            return {attack, affinity, stats.get_defence(), std::move(attributes), sharpness, reload, recoil, std::move(shots)};
         }
     }
 
@@ -179,19 +153,42 @@ namespace user_data {
         return {values_with(stats, {}, state), values_with(stats, thresholds, state), change, colour, more_affinity};
     }
 
+    attacker attacker_with(const weapon_stats& stats, const std::set<int>& thresholds, const data_structures::bowgun_state& state) {
+        std::vector<attribute_value> attributes;
+        for (const attribute_value& stored : stats.get_attributes()) {
+            attributes.push_back(attribute_with(stored, thresholds));
+        }
+        const std::optional<weapon_sharpness> sharpness =
+            stats.get_sharpness().transform([&](const weapon_sharpness& one) { return weapon_sharpness(sharpness_level(one, thresholds), one.get_bounds()); });
+        const attacker out(stats.get_class(), attack_with(stats, thresholds, state), own_affinity_of(stats, thresholds), std::move(attributes), sharpness, thresholds, stats.get_shells(),
+                           stats.get_notes());
+        if (stats.get_bowgun()) {
+            return out.with_gun(*stats.get_bowgun(), state.has(data_structures::bowgun_attachment::silencer));
+        }
+        return stats.get_class() == weapon_class::bow ? out.with_bow(stats.get_shots(), stats.get_coatings()) : out;
+    }
+
     bool changes_weapon(const int threshold, const weapon_class kind) {
         if (holds(attack_bonuses, threshold) || holds(affinity_bonuses, threshold)) {
             return true;
         }
-        if (kind == weapon_class::bow) {
-            constexpr std::array bow_skills = {element_up, rapid_up, pierce_up, scatter_up, capacity_up, every_shot_up};
-            return std::ranges::contains(bow_skills, threshold);
+        const auto one_of = [threshold](const std::initializer_list<int> skills) { return std::ranges::contains(skills, threshold); };
+        if (kind == weapon_class::bow || data_structures::is_bowgun(kind)) {
+            if (holds(reload_bonuses, threshold) || one_of({auto_reload, capacity_up, normal_up, pierce_up, pellet_up, every_shot_up, status_up, element_up})) {
+                return true;
+            }
+            return kind == weapon_class::bow ? one_of({focus, distracted, runner, flat_footed}) : holds(recoil_bonuses, threshold) || one_of({gunnery_master, gunnery_king});
         }
-        if (data_structures::is_bowgun(kind)) {
-            return holds(reload_bonuses, threshold) || holds(recoil_bonuses, threshold) || threshold == auto_reload || threshold == rapid_up ||
-                   threshold == every_shot_up;
+        if (one_of({sharp_sword, sharpness_up, sharpness_down, esp, fast_sharpening, status_up, element_up})) {
+            return true;
         }
-        constexpr std::array blade_skills = {threshold_ids::sharp_sword, sharpness_up, sharpness_down, status_up, element_up};
-        return std::ranges::contains(blade_skills, threshold);
+        switch (kind) {
+            case weapon_class::great_sword: return one_of({focus, distracted, art_of_unsheathing});
+            case weapon_class::long_sword: return one_of({focus, distracted});
+            case weapon_class::dual_blades: return one_of({runner, flat_footed, constitution_1, constitution_2, constitution_minus_1, constitution_minus_2});
+            case weapon_class::hunting_horn: return threshold == flute_expert;
+            case weapon_class::gunlance: return one_of({capacity_up, gunnery_master, gunnery_king});
+            default: return false;
+        }
     }
 } // user_data

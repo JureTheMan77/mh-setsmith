@@ -1,5 +1,5 @@
 //
-// The hunter's Owned list of the user file, shared by the Owned tab and the set cards.
+// The hunter's Owned list and the chosen monster of the user file, shared by the Owned tab, the set cards and Choose Weapon.
 //
 
 #ifndef SETSMITH_OWNED_STATE_H
@@ -23,6 +23,8 @@
 #include "user_data/owned_list.h"
 #include "user_data/owned_records.h"
 
+class monster_state;
+
 class owned_state : public QObject {
     Q_OBJECT
 
@@ -32,15 +34,21 @@ private:
     // found once for all the cards, until the list or the game changes
     std::shared_ptr<const user_data::loaded_game> locked_game;
     std::map<search_logic::hunter_sex, user_data::out_of_reach> locked;
+    monster_state* monster;
 
 public:
     explicit owned_state(QObject* parent = nullptr);
 
-    // reads the list, without a file it is empty
+    // reads the list and the monster, without a file there is neither
     void set_file(std::optional<std::filesystem::path> new_file);
 
     [[nodiscard]] const user_data::owned_list& get() const {
         return owned;
+    }
+
+    // the monster the damage is for, goes wherever the list goes
+    [[nodiscard]] monster_state* get_monster() const {
+        return monster;
     }
 
     // whether the hunter cannot get the piece or decoration yet, false for all without a save that told the progress

@@ -72,6 +72,7 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include "app_files.h"
+#include "damage/damage_parts.h"
 #include "damage_tip.h"
 #include "damage_words.h"
 #include "key_tip.h"
@@ -127,6 +128,7 @@
 #include "goal_card.h"
 #include "leave_out_page.h"
 #include "missing_card.h"
+#include "monster_state.h"
 #include "owned_model.h"
 #include "owned_page.h"
 #include "weapon_section.h"
@@ -148,6 +150,8 @@
 #include "search_session/live_results.h"
 #include "search_session/run_search.h"
 #include "search_session/set_overview.h"
+#include "search_session/weapon_damage.h"
+#include "user_data/chosen_monster.h"
 #include "search_session/set_costing.h"
 #include "search_session/weapon_choice.h"
 #include "search_session/weapon_in_set.h"

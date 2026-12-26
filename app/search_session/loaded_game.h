@@ -56,6 +56,7 @@ namespace user_data {
         std::map<int, std::string> quest_names;
         move_book moves;
         std::vector<target> monsters;
+        target no_monster = target::none();
         ////
 
         loaded_game(data_structures::game_data data, data_structures::recipe_book recipes, data_structures::weapon_tree weapons, data_structures::armor_costs male_armor_costs,
@@ -169,6 +170,9 @@ namespace user_data {
         [[nodiscard]] const std::vector<target>& get_monsters() const {
             return monsters;
         }
+
+        // target::none() without a name or for one the data does not have
+        [[nodiscard]] const target& monster_named(const std::optional<std::string>& name) const;
     };
 } // user_data
 

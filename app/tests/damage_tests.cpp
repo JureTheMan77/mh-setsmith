@@ -10,10 +10,12 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <future>
 #include <iostream>
 #include <map>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -40,6 +42,9 @@
 #include "damage/target.h"
 #include "damage/threshold_ids.h"
 #include "search_session/loaded_game.h"
+#include "search_session/weapon_damage.h"
+#include "search_session/weapon_in_set.h"
+#include "search_session/weapon_words.h"
 
 namespace {
     using data_structures::weapon_class;
@@ -807,6 +812,99 @@ namespace {
         check(poisons(180, true, {}) && !poisons(181, true, {}), "9 of each arrow");
     }
 
+    // one from every fifth of the class, one with poison, one with fire and those a rare skill helps
+    std::vector<user_data::weapon_stats> samples_of(const user_data::loaded_game& game, const weapon_class kind) {
+        const std::set<std::string> rare = {"Worn Great Sword", "Tiger Agito", "Amezari Hammer+", "Rampart", "Odyssey", "Great Demon Halberd", "Handmade Frog", "Bone Shooter", "Shooter's Barrel", "Shotgun (Azure)", "Hunter's Bow I"};
+        std::vector<user_data::weapon_stats> out;
+        const auto all = weapons_of(game, {kind});
+        std::set<weapon_attribute> seen;
+        for (std::size_t place = 0; place < all.size(); place++) {
+            const auto& [name, stats] = all.at(place);
+            bool wanted = place % (all.size() / 5) == 0 || rare.contains(name);
+            for (const attribute_value& one : stats.get_attributes()) {
+                wanted |= (one.get_kind() == weapon_attribute::poison || one.get_kind() == weapon_attribute::fire) && seen.insert(one.get_kind()).second;
+            }
+            if (wanted) {
+                out.push_back(stats);
+            }
+        }
+        return out;
+    }
+
+    // every threshold said to change a class changes some value or the damage of it against one of these monsters, every other one nothing against the first
+    void skills_change_their_weapons(const user_data::loaded_game& game) {
+        constexpr int thresholds = 256;
+        std::vector<user_data::target> monsters;
+        for (const std::string_view name : {"Rathian", "Akantor", "Lunastra", "Yian Garuga (2)", "Azure Rathalos", "Gold Rathian", "Blangonga"}) {
+            monsters.push_back(*std::ranges::find(game.get_monsters(), name, &user_data::target::get_name));
+        }
+        std::vector<std::future<std::string>> classes;
+        for (int number = 0; number <= std::to_underlying(weapon_class::bow); number++) {
+            classes.push_back(std::async(std::launch::async, [&, kind = static_cast<weapon_class>(number)] {
+                std::string wrong;
+                const std::vector<user_data::weapon_stats> samples = samples_of(game, kind);
+                for (int threshold = 0; threshold < thresholds; threshold++) {
+                    const bool said = user_data::changes_weapon(threshold, kind);
+                    const bool changed = std::ranges::any_of(samples, [&](const user_data::weapon_stats& stats) {
+                        const user_data::weapon_in_set values = user_data::weapon_with_skills(stats, {threshold}, {});
+                        return values.get_plain() != values.get_with_skills() || std::ranges::any_of(monsters | std::views::take(said ? monsters.size() : 1), [&](const user_data::target& monster) {
+                            // not damage_with_skills, which asks changes_weapon itself
+                            const auto done = [&](const std::set<int>& reached) {
+                                return user_data::five_minutes(user_data::attacker_with(stats, reached, {}), monster, game.get_moves()).get_damage().get_total();
+                            };
+                            return done({threshold}) != done({});
+                        });
+                    });
+                    if (changed != said) {
+                        wrong += std::format(" {}{}", changed ? "+" : "-", threshold);
+                    }
+                }
+                return wrong;
+            }));
+        }
+        for (std::size_t kind = 0; kind < classes.size(); kind++) {
+            const std::string wrong = classes.at(kind).get();
+            check(wrong.empty(), std::format("the skills of {}:{}", user_data::class_name(static_cast<weapon_class>(kind)), wrong));
+        }
+    }
+
+    // the same as an attacker made by hand, with the stage, the barrel and the skills of the attack
+    void damage_in_a_set(const user_data::loaded_game& game) {
+        using data_structures::bowgun_attachment;
+        using data_structures::bowgun_state;
+        const user_data::target& rathian = *std::ranges::find(game.get_monsters(), std::string_view("Rathian"), &user_data::target::get_name);
+        const auto stats_of = [&](const std::string& name) -> const user_data::weapon_stats& { return game.weapon_stats_of(game.get_weapons().find(name)->get_id()); };
+        const auto by_hand = [&](const attacker& weapon) { return user_data::five_minutes(weapon, rathian, game.get_moves()).get_damage().get_total(); };
+        const auto with = [&](const user_data::weapon_stats& stats, const std::set<int>& thresholds, const bowgun_state& state = {}) {
+            return user_data::damage_with_skills(stats, thresholds, state, rathian, game.get_moves());
+        };
+
+        const user_data::weapon_stats& blade = stats_of("Teostra del Sol");
+        // Attack Up (Medium), Critical Eye +1, Sharpness +1 and Element Attack Up
+        const user_data::weapon_damage sharp = with(blade, {77, 32, 29, ids::element_up});
+        const std::vector<attribute_value> raised = {{blade.get_attributes().front().get_kind(), static_cast<int>(static_cast<float>(blade.get_attributes().front().get_value()) * 1.2F)}};
+        const user_data::weapon_sharpness longer(blade.get_sharpness()->get_level() + 1, blade.get_sharpness()->get_bounds());
+        near(sharp.get_with_skills().get_damage().get_total(),
+             by_hand({blade.get_class(), blade.get_attack() + 15, blade.get_affinity() + 10, raised, longer, {77, 32, 29, ids::element_up}}), 0, "a blade with skills");
+        near(sharp.get_plain().get_damage().get_total(), by_hand({blade.get_class(), blade.get_attack(), blade.get_affinity(), blade.get_attributes(), blade.get_sharpness(), {}}), 0,
+             "the same blade without them");
+
+        const user_data::weapon_stats& gun = stats_of("Raven Heirloom");
+        const user_data::weapon_damage silent = with(gun, {76}, bowgun_state(2, {bowgun_attachment::silencer}));
+        const int upgraded = gun.get_bowgun()->get_stage_attack().at(2);
+        near(silent.get_with_skills().get_damage().get_total(), by_hand(shooter(gun, {76}, true, upgraded + 10)), 0, "a bowgun of stage 3 with a silencer");
+        near(silent.get_plain().get_damage().get_total(), by_hand(shooter(gun, {}, true, upgraded)), 0, "the same bowgun without skills");
+        const int barrel = gun.get_attack() / 10;
+        near(with(gun, {}, bowgun_state(0, {bowgun_attachment::power_barrel})).get_plain().get_damage().get_total(),
+             by_hand(shooter(gun, {}, false, gun.get_bowgun()->get_stage_attack().at(0) + barrel)), 0, "a power barrel");
+
+        const user_data::weapon_stats& bow = stats_of("Dragonhead Harp III");
+        near(with(bow, {ids::capacity_up}).get_with_skills().get_damage().get_total(), by_hand(shooter(bow, {ids::capacity_up})), 0, "a bow with Capacity Up");
+        const user_data::weapon_stats& horn = weapons_of(game, {weapon_class::hunting_horn}).back().second;
+        near(with(horn, {}).get_plain().get_damage().get_total(),
+             by_hand({horn.get_class(), horn.get_attack(), horn.get_affinity(), horn.get_attributes(), horn.get_sharpness(), {}, std::nullopt, horn.get_notes()}), 0, "a horn plays its songs");
+    }
+
     int finish() {
         std::cout << checks - failures << "/" << checks << " checks passed\n";
         return failures > 0 ? 1 : 0;
@@ -837,6 +935,8 @@ int main(const int argc, char** argv) {
             ammo_of_the_game(game.get_moves());
             bowguns_of_the_game(game);
             poison_of_the_game(game);
+            damage_in_a_set(game);
+            skills_change_their_weapons(game);
             return finish();
         }
         one_hit();

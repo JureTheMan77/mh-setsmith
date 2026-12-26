@@ -5,13 +5,16 @@
 #include <exception>
 #include <utility>
 
+#include "monster_state.h"
 #include "notices/text_of.h"
 
-owned_state::owned_state(QObject* parent) : QObject(parent) {
+owned_state::owned_state(QObject* parent) : QObject(parent), monster(new monster_state(this)) {
+    connect(monster, &monster_state::failed, this, &owned_state::failed);
 }
 
 void owned_state::set_file(std::optional<std::filesystem::path> new_file) {
     file = std::move(new_file);
+    monster->set_file(file);
     (void) reload();
 }
 

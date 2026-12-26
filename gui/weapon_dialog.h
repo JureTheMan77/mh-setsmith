@@ -25,6 +25,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTreeView;
+class monster_state;
 class weapon_filter;
 class weapon_table_model;
 
@@ -37,6 +38,7 @@ private:
     QTreeView* list = nullptr;
     QComboBox* classes = nullptr;
     QComboBox* attributes = nullptr;
+    QComboBox* monsters = nullptr;
     QPushButton* choose = nullptr;
     QLineEdit* name = nullptr;
     QLabel* skills = nullptr;
@@ -52,6 +54,10 @@ private:
     // the elements and statuses the weapons of the class have
     void fill_attributes(data_structures::weapon_class kind);
     void show_attribute();
+    // No monster and every monster of the game, the choice is shared with the cards
+    void fill_monsters(const user_data::loaded_game& game, monster_state* chosen);
+    // as wide as its numbers, which come after the rest
+    void fit_damage();
     // changes the rows and selects the last choice when it is still there, nothing when not
     void change_rows(const std::function<void()>& change);
     [[nodiscard]] std::optional<weapon_pick> selected() const;
@@ -63,17 +69,18 @@ private:
 
     weapon_dialog(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons, const std::vector<data_structures::weapon>& weapons,
                   const std::vector<data_structures::skill_threshold>& thresholds, const user_data::owned_list& owned, const user_data::cost_choices& choices,
-                  const std::optional<weapon_pick>& current, use opened_for, QWidget* parent);
+                  monster_state* monster, const std::optional<weapon_pick>& current, use opened_for, QWidget* parent);
 
 public:
-    // weapons already limited to the kind and slots of the set, at least one; thresholds are the reached ones; offer_none for a set searched without a weapon
+    // weapons already limited to the kind and slots of the set, at least one; thresholds are the reached ones; offer_none for a set searched without a weapon;
+    // without monster the choice lasts as long as the window
     weapon_dialog(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons, const std::vector<data_structures::weapon>& weapons,
                   const std::vector<data_structures::skill_threshold>& thresholds, const user_data::owned_list& owned, const user_data::cost_choices& choices,
-                  std::optional<int> current, bool offer_none, QWidget* parent);
+                  monster_state* monster, std::optional<int> current, bool offer_none, QWidget* parent);
 
     // every weapon without skills, after Blademaster and Gunner; the owner deletes it or it deletes itself when closed
     [[nodiscard]] static weapon_dialog* for_search(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,
-                                                   const std::vector<data_structures::weapon>& weapons, const user_data::owned_list& owned, const weapon_pick& current,
+                                                   const std::vector<data_structures::weapon>& weapons, const user_data::owned_list& owned, monster_state* monster, const weapon_pick& current,
                                                    QWidget* parent);
 
 Q_SIGNALS:

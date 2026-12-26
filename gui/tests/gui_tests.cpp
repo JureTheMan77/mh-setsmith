@@ -108,25 +108,18 @@ private Q_SLOTS:
 
     static std::vector<user_data::damage_part> made_up_damage() {
         using enum user_data::damage_source;
-        return {{attack, 1400, {140, 100}}, {sharpness, 340, {0, 0, 0, 0, 80, 20, 0}}, {critical_hits, -175, {-40, -40}}, {element, 2125, {1000, 20}}};
+        return {{attack, 1400}, {sharpness, 340}, {critical_hits, -175}, {element, 2125}};
     }
 
     void damage_tip_tells_every_part() {
-        const damage_tip tip(made_up_damage(), "100 hits", nullptr);
-        QCOMPARE(tip.text_lines(), QStringList({"Damage 3690", "100 hits", "Attack | 14.0% of 100 raw | 1400", "Sharpness | 80 blue, 20 white | +340",
-                                                "Critical hits | −40% | −175", "Element | 20 raw | +2125"}));
-        const damage_tip dual({{user_data::damage_source::critical_hits, 10, {10, 15}}, {user_data::damage_source::element, 20, {624, 15, 0}}}, "100 hits", nullptr);
-        QCOMPARE(dual.text_lines().mid(2), QStringList({"Critical hits | 10–15% | 10", "Element | 62.4% of 15 and 0 raw | +20"}));
-        const damage_tip bow({{user_data::damage_source::arrows, 900, {3, 200}}, {user_data::damage_source::critical_distance, 450, {}}}, "100 shots", nullptr);
-        QCOMPARE(bow.text_lines().mid(2), QStringList({"Arrows | charge 3, 200 raw | 900", "Critical distance | ×1.5 | +450"}));
-        const damage_tip bowgun({{user_data::damage_source::normal_shot, 2400, {200}}, {user_data::damage_source::bowgun, 360, {}}}, "100 shots", nullptr);
-        QCOMPARE(bowgun.text_lines().mid(2), QStringList({"Normal S Lv2 | 200 raw | 2400", "Bowgun | ×1.15 | +360"}));
+        const damage_tip tip(made_up_damage(), "About", nullptr);
+        QCOMPARE(tip.text_lines(), QStringList({"Damage 3690", "About", "Attack | 1400", "Sharpness | +340", "Critical hits | −175", "Element | +2125"}));
     }
 
     void pinned_tip_moves_and_closes() {
         QWidget window;
         window.show();
-        QPointer<damage_tip> tip = new damage_tip(made_up_damage(), "100 hits", &window);
+        QPointer<damage_tip> tip = new damage_tip(made_up_damage(), "About", &window);
         tip->move(200, 150);
         tip->show();
         auto* pin = tip->findChild<QAbstractButton*>("tip_pin");

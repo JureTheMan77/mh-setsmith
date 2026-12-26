@@ -39,6 +39,8 @@ add_library(setsmith_window STATIC
         have_label.h
         money_label.cpp
         money_label.h
+        monster_state.cpp
+        monster_state.h
         name_length.cpp
         name_length.h
         history_button.cpp
@@ -147,6 +149,8 @@ add_library(setsmith_window STATIC
         damage_tip.cpp
         damage_words.cpp
         damage_words.h
+        damage_worker.cpp
+        damage_worker.h
         damage_tip.h
         plain_tip.cpp
         plain_tip.h

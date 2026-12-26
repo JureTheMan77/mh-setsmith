@@ -21,6 +21,7 @@
 
 #include "card_parts.h"
 #include "icons.h"
+#include "monster_state.h"
 #include "rarity_colors.h"
 #include "search_session/weapon_in_set.h"
 #include "search_session/weapon_words.h"
@@ -48,20 +49,22 @@ namespace {
 
 weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,
                              const std::vector<data_structures::weapon>& weapons, const std::vector<data_structures::skill_threshold>& thresholds,
-                             const user_data::owned_list& owned, const user_data::cost_choices& choices, const std::optional<int> current, const bool offer_none, QWidget* parent)
-    : weapon_dialog(game, icons, weapons, thresholds, owned, choices, current.transform([](const int id) { return weapon_pick(id); }), offer_none ? use::card_or_none : use::card,
+                             const user_data::owned_list& owned, const user_data::cost_choices& choices, monster_state* monster, const std::optional<int> current,
+                             const bool offer_none, QWidget* parent)
+    : weapon_dialog(game, icons, weapons, thresholds, owned, choices, monster, current.transform([](const int id) { return weapon_pick(id); }), offer_none ? use::card_or_none : use::card,
                     parent) {
 }
 
 weapon_dialog* weapon_dialog::for_search(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,
-                                         const std::vector<data_structures::weapon>& weapons, const user_data::owned_list& owned, const weapon_pick& current, QWidget* parent) {
-    return new weapon_dialog(game, icons, weapons, {}, owned, {}, current, use::search, parent);
+                                         const std::vector<data_structures::weapon>& weapons, const user_data::owned_list& owned, monster_state* monster,
+                                         const weapon_pick& current, QWidget* parent) {
+    return new weapon_dialog(game, icons, weapons, {}, owned, {}, monster, current, use::search, parent);
 }
 
 weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,
                              const std::vector<data_structures::weapon>& weapons, const std::vector<data_structures::skill_threshold>& thresholds,
-                             const user_data::owned_list& owned, const user_data::cost_choices& choices, const std::optional<weapon_pick>& current, const use opened_for,
-                             QWidget* parent)
+                             const user_data::owned_list& owned, const user_data::cost_choices& choices, monster_state* monster,
+                             const std::optional<weapon_pick>& current, const use opened_for, QWidget* parent)
     : QDialog(parent), icons(card_parts::or_none(icons)), thresholds(thresholds), picked(current), searching(opened_for == use::search) {
     setWindowTitle("Choose Weapon");
     setAttribute(Qt::WA_DeleteOnClose);
@@ -123,6 +126,8 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     only_owned->setObjectName("owned_only");
     only_owned->setEnabled(!owned.get_weapons().empty());
     filters->addWidget(only_owned);
+    fill_monsters(*game, monster != nullptr ? monster : new monster_state(this));
+    filters->addWidget(monsters);
     layout->addLayout(filters);
 
     list = new QTreeView(this);
@@ -158,6 +163,13 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     connect(only_owned, &QCheckBox::toggled, this, [this](const bool only) { change_rows([&] { filter->set_only_owned(only); }); });
     connect(attributes, &QComboBox::currentIndexChanged, this, &weapon_dialog::show_attribute);
     connect(classes, &QComboBox::currentIndexChanged, this, &weapon_dialog::show_class);
+    connect(table, &weapon_table_model::damage_shown, this, [this] {
+        fit_damage();
+        // the rows may have a new order
+        if (table->column_at(filter->sortColumn()) == weapon_table_model::column::damage) {
+            list->scrollTo(list->currentIndex(), QAbstractItemView::PositionAtCenter);
+        }
+    });
     connect(list->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
         if (!rows_change) {
             picked = selected();
@@ -206,6 +218,36 @@ void weapon_dialog::show_class() {
     const QMargins edges = layout()->contentsMargins();
     wanted += edges.left() + edges.right() + 2 * list->frameWidth() + style()->pixelMetric(QStyle::PM_ScrollBarExtent) + fontMetrics().averageCharWidth();
     resize(std::max(width(), std::min(wanted, screen()->availableGeometry().width() * 9 / 10)), height());
+}
+
+void weapon_dialog::fit_damage() {
+    const int column = *table->section_of(weapon_table_model::column::damage);
+    const int before = list->columnWidth(column);
+    list->resizeColumnToContents(column);
+    list->setColumnWidth(column, std::max(before, list->columnWidth(column) + fontMetrics().averageCharWidth()));
+}
+
+void weapon_dialog::fill_monsters(const user_data::loaded_game& game, monster_state* chosen) {
+    monsters = new QComboBox(this);
+    monsters->setObjectName("monster");
+    monsters->setAccessibleName("Monster");
+    monsters->setToolTip("Damage against");
+    monsters->addItem("No monster");
+    for (const user_data::target& one : game.get_monsters()) {
+        monsters->addItem(QString::fromStdString(one.get_name()), QString::fromStdString(one.get_name()));
+    }
+    const auto show = [this, chosen] {
+        const QSignalBlocker quiet(monsters);
+        const std::optional<std::string>& name = chosen->get_name();
+        monsters->setCurrentIndex(name ? std::max(0, monsters->findData(QString::fromStdString(*name))) : 0);
+        table->show_monster(name);
+    };
+    show();
+    connect(chosen, &monster_state::changed, this, show);
+    connect(monsters, &QComboBox::currentIndexChanged, this, [this, chosen] {
+        const QVariant name = monsters->currentData();
+        chosen->choose(name.isValid() ? std::optional(name.toString().toStdString()) : std::nullopt);
+    });
 }
 
 void weapon_dialog::fill_attributes(const weapon_class kind) {

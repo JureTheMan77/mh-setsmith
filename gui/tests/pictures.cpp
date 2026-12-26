@@ -183,12 +183,15 @@ private Q_SLOTS:
                 const user_data::loaded_game& all = *reference()->game;
                 const std::vector<std::string> skills = blademaster ? std::vector<std::string>{"Attack Up (Medium)", "Sharpness +1", "Element Attack Up", "Reckless Abandon+1"}
                                                                     : std::vector<std::string>{"Attack Up (Medium)", "Capacity Up", "PelletS/ScattrBow Up", "Reloading Speed +1"};
+                monster_state monster;
+                monster.choose(name == "dual" ? std::nullopt : std::optional<std::string>("Rathian"));
                 auto* dialog = new weapon_dialog(reference()->game, reference()->icons, user_data::swap_weapons(all.get_weapons(), !blademaster, 0),
-                                                 all.get_data().thresholds_of_names(skills), user_data::owned_list({}, {}, {}, {}), {}, all.get_weapons().find(weapon).value().get_id(),
+                                                 all.get_data().thresholds_of_names(skills), user_data::owned_list({}, {}, {}, {}), {}, &monster, all.get_weapons().find(weapon).value().get_id(),
                                                  name == "sword", nullptr);
                 dialog->setPalette(picture_palette(dark));
+                QSignalSpy counted(dialog->findChild<weapon_table_model*>(), &weapon_table_model::damage_shown);
                 dialog->show();
-                QCoreApplication::processEvents();
+                QVERIFY(counted.wait());
                 QVERIFY(dialog->grab().save(QDir(pictures).filePath(QString("choose-%1-%2.png").arg(name, dark ? "dark" : "light"))));
                 dialog->close();
             }
@@ -498,8 +501,10 @@ private Q_SLOTS:
             };
             for (const auto& [name, file] : {std::pair("Teostra del Sol", "damage-blade"), {"Dragonhead Harp III", "damage-bow"}, {"Raven Heirloom", "damage-bowgun"},
                                              {"Ukanlos Slicer", "damage-negative"}}) {
-                const auto values = user_data::weapon_with_skills(game.weapon_stats_of(game.get_weapons().find(name)->get_id()), {29}, {}).get_with_skills();
-                damage_tip tip(values.get_damage_parts(), "100 hits with an average attack, no resistances", nullptr);
+                const user_data::target& monster = game.monster_named("Rathian");
+                const shown_damage damage =
+                    damage_of(user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(name)->get_id()), {29}, {}, monster, game.get_moves()).get_with_skills(), monster);
+                damage_tip tip(damage.get_parts(), damage.get_about(), nullptr);
                 save(tip, file);
             }
             key_tip pinned(reference()->game, reference()->icons, piece_ref("Chrome Metal Boots"), owned, QString(), QSize(1366, 768), nullptr);

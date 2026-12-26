@@ -78,7 +78,7 @@ namespace {
         }
     }
 
-    QWidget* attack_row(const user_data::weapon_in_set& weapon, const std::optional<int> stage, const game_icons& icons, QWidget* parent) {
+    QWidget* attack_row(const user_data::weapon_in_set& weapon, const user_data::weapon_damage& done, const user_data::target& monster, const std::optional<int> stage, const game_icons& icons, QWidget* parent) {
         const user_data::weapon_values& plain = weapon.get_plain();
         const user_data::weapon_values& now = weapon.get_with_skills();
         QWidget* row = new_row(parent, 18);
@@ -94,11 +94,13 @@ namespace {
         }
         const part damage(row);
         damage.name("Damage");
-        set_tone(damage.value("weapon_damage", QString::number(now.get_damage())), now.get_damage(), plain.get_damage());
-        if (const int more = now.get_damage() - plain.get_damage(); more != 0) {
+        const int total = done.get_with_skills().get_total();
+        const int without = done.get_plain().get_total();
+        set_tone(damage.value("weapon_damage", QString::number(total)), total, without);
+        if (const int more = total - without; more != 0) {
             damage.muted_value("weapon_damage_change", u"(%1)"_s.arg(signed_number(more)));
         }
-        show_damage(damage.widget(), damage_of(now));
+        show_damage(damage.widget(), damage_of(done.get_with_skills(), monster));
         for (const auto& [value, before] : std::views::zip(now.get_attributes(), plain.get_attributes())) {
             const part one(row);
             one.name(user_data::is_status(value.get_kind()) ? "Status" : "Element");
@@ -181,10 +183,10 @@ void weapon_facts::clear() {
     cells.clear();
 }
 
-void weapon_facts::show(const user_data::weapon_in_set& weapon, const std::optional<int> stage) {
+void weapon_facts::show(const user_data::weapon_in_set& weapon, const user_data::weapon_damage& damage, const user_data::target& monster, const std::optional<int> stage) {
     clear();
     const user_data::weapon_values& now = weapon.get_with_skills();
-    add_row("Attack", attack_row(weapon, stage, *icons, parent));
+    add_row("Attack", attack_row(weapon, damage, monster, stage, *icons, parent));
     if (now.get_sharpness()) {
         auto* bar = new sharpness_bar(parent);
         bar->setObjectName("weapon_sharpness");

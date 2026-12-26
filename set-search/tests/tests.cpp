@@ -5,9 +5,11 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -115,9 +117,13 @@ namespace {
 
     // a test that throws counts as one failed check, the next test still runs
     void run(const std::string& name, const std::function<void()>& test, std::ostream& errors = std::cerr) {
+        const auto start = std::chrono::steady_clock::now();
         if (!run_one(name, test, errors)) {
             checks++;
             failures++;
+        }
+        if (const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start; took.count() >= 1) {
+            std::cout << std::format("{}: {:.1f} s\n", name, took.count());
         }
     }
 

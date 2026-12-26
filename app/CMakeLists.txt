@@ -184,5 +184,9 @@ target_compile_options(mhfu_app_tests PRIVATE -Wall -Wextra)
 target_link_libraries(mhfu_app_tests PRIVATE mhfu_app mhfu_test_support mhfu_import SQLite3::SQLite3)
 add_test(NAME mhfu_app_tests COMMAND mhfu_app_tests)
 # the checks against the game data, skipped with 77 when there is no ISO
-add_test(NAME mhfu_app_game_tests COMMAND mhfu_app_tests --game)
-set_tests_properties(mhfu_app_game_tests PROPERTIES FIXTURES_REQUIRED game_data ENVIRONMENT SETSMITH_DB=${GAME_DATA_FOR_TESTS} SKIP_RETURN_CODE 77)
+# ctest -j runs the parts side by side
+set(APP_GAME_TEST_PARTS 4)
+foreach (part RANGE 1 ${APP_GAME_TEST_PARTS})
+    add_test(NAME mhfu_app_game_tests_${part} COMMAND mhfu_app_tests --game --part ${part}/${APP_GAME_TEST_PARTS})
+    set_tests_properties(mhfu_app_game_tests_${part} PROPERTIES FIXTURES_REQUIRED game_data ENVIRONMENT SETSMITH_DB=${GAME_DATA_FOR_TESTS} SKIP_RETURN_CODE 77)
+endforeach ()

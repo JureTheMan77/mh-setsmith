@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <expected>
@@ -143,6 +144,46 @@ namespace {
         return false;
     }
 
+    // the tests this process runs: one of several parts, or the named ones
+    class test_choice {
+    private:
+        int part = 1;
+        int parts = 1;
+        std::set<std::string> names;
+        int seen = 0;
+        int taken = 0;
+
+    public:
+        test_choice() = default;
+
+        // --part 2/4 takes every fourth test from the second on, other arguments are names of tests, nullopt for a part that is none
+        [[nodiscard]] static std::optional<test_choice> from(const std::vector<std::string>& arguments) {
+            test_choice out;
+            if (arguments.empty() || arguments.front() != "--part") {
+                out.names = {arguments.begin(), arguments.end()};
+                return out;
+            }
+            char rest = 0;
+            if (arguments.size() != 2 || std::sscanf(arguments.at(1).c_str(), "%2d/%2d%c", &out.part, &out.parts, &rest) != 2 || out.part < 1 || out.part > out.parts) {
+                return std::nullopt;
+            }
+            return out;
+        }
+
+        [[nodiscard]] bool takes(const std::string& name) {
+            const bool out = names.empty() ? seen++ % parts == part - 1 : names.contains(name);
+            taken += out;
+            return out;
+        }
+
+        // false when a name is no test or the part has none
+        [[nodiscard]] bool is_complete() const {
+            return names.empty() ? taken > 0 : taken == static_cast<int>(names.size());
+        }
+    };
+
+    test_choice chosen;
+
     // a test that throws counts as one failed check, the next test still runs
     void run(const std::string& name, const std::function<void()>& test, std::ostream& errors = std::cerr) {
         const auto start = std::chrono::steady_clock::now();
@@ -156,6 +197,7 @@ namespace {
     }
 
 #define RUN(test, ...) run(#test, [&] { test(__VA_ARGS__); })
+#define RUN_CHOSEN(test, ...) if (chosen.takes(#test)) RUN(test, __VA_ARGS__)
 
     void run_one_reports_an_exception_and_goes_on() {
         std::ostringstream errors;
@@ -167,6 +209,26 @@ namespace {
         std::ostringstream quiet;
         CHECK(run_one("fine", [] {}, quiet));
         CHECK(quiet.str().empty());
+    }
+
+    void test_choice_deals_every_test_once() {
+        std::map<std::string, int> taken;
+        for (const std::string part : {"1/3", "2/3", "3/3"}) {
+            test_choice choice = test_choice::from({"--part", part}).value();
+            for (const std::string name : {"a", "b", "c", "d"}) {
+                taken[name] += choice.takes(name);
+            }
+            CHECK(choice.is_complete());
+        }
+        CHECK((taken == std::map<std::string, int>{{"a", 1}, {"b", 1}, {"c", 1}, {"d", 1}}));
+        for (const std::string wrong : {"0/3", "4/3", "2", "2/3x", "a/b", ""}) {
+            CHECK(!test_choice::from({"--part", wrong}));
+        }
+        CHECK(!test_choice::from({"--part"}));
+        test_choice named = test_choice::from({"b", "typo"}).value();
+        CHECK(!named.takes("a") && named.takes("b") && !named.is_complete());
+        test_choice all;
+        CHECK(all.takes("a") && all.takes("b"));
     }
 
     void run_counts_a_thrown_test_as_one_failure() {
@@ -3498,10 +3560,10 @@ namespace {
     }
 
     // the player's case: Attack Up (Medium) and one of three sharpness skills, three branches
-    user_data::search_conditions sharpening_conditions() {
+    user_data::search_conditions sharpening_conditions(const data_structures::exclusions& excluded = {}) {
         const user_data::condition_group tree("", std::nullopt, true, {{"Attack Up (Medium)"}},
                                               {{"Sharpening", 1, true, {{"Sharpness +1"}, {"Sharp Sword"}, {"Sharpening Skl Inc"}}, {}}});
-        return {tree, true, true, 0, "", data_structures::exclusions(), 1000, 100};
+        return {tree, true, true, 0, "", excluded, 1000, 100};
     }
 
     // every search sends one message, so the messages count the searches
@@ -3520,13 +3582,19 @@ namespace {
         }
     };
 
+    // with the two highest rarities the best sets stay and the search takes a seventh of the time, and more rows miss a branch
+    const data_structures::exclusions& high_rarity() {
+        static const data_structures::exclusions EXCLUDED({}, {}, {}, 9, 10);
+        return EXCLUDED;
+    }
+
     // the longest search of these tests, so they share one
     struct extra_search {
         // before the result, which its search tells about
         counting_progress progress;
         user_data::extra_result result;
 
-        explicit extra_search(const std::filesystem::path& file) : result(user_data::find_extra_thresholds(sharpening_conditions(), user_data::loaded_game::load(file), progress)) {
+        explicit extra_search(const std::filesystem::path& file) : result(user_data::find_extra_thresholds(sharpening_conditions(high_rarity()), user_data::loaded_game::load(file), progress)) {
         }
     };
 
@@ -3562,7 +3630,7 @@ namespace {
                 std::vector<std::string> wanted = branches.at(branch);
                 wanted.push_back(extra);
                 user_data::live_results live(1);
-                const user_data::search_conditions alone(wanted, true, true, 0, "", data_structures::exclusions(), 1000, 1);
+                const user_data::search_conditions alone(wanted, true, true, 0, "", high_rarity(), 1000, 1);
                 const search_logic::search_result sets = user_data::run_search(alone, game, live);
                 const std::optional<int> expected = sets.get_sets().empty() ? std::nullopt : std::optional<int>(sets.get_sets().front().get_final_defence());
                 CHECK(found->get_branch_defences().at(branch) == expected);
@@ -4383,73 +4451,83 @@ int game_part() {
         return SKIPPED;
     }
     {
-        RUN(test_reference_search_round_trip, database);
-        RUN(branches_are_named_by_their_thresholds, database);
-        RUN(test_inspect_real_game_data, database);
-        RUN(run_search_matches_the_command_line, database);
-        RUN(nothing_to_search_is_complete, database);
-        RUN(choices_cover_the_game, database);
-        RUN(skill_groups_cover_the_game, database);
-        RUN(set_cost_of_the_sketch, database);
-        RUN(key_items_of_the_sketch, database);
-        RUN(obtained_items_need_a_progress, database);
-        RUN(goal_of_the_sketch_round_trip, database);
-        RUN(resolve_goal_reports_a_missing_weapon, database);
-        RUN(bowgun_refit_on_real_data, database);
-        RUN(knockout_tree_on_real_data, database);
-        RUN(every_weapon_tree_lays_out, database);
-        RUN(every_reference_set_is_placed, database);
-        RUN(default_excluded_pieces_are_the_training_piercings, database);
-        RUN(placement_leaves_the_searchers_free_slots, database);
-        RUN(placement_stays_far_below_its_step_bound, database);
-        RUN(test_extra_matches_the_command_line_for_the_reference, database);
-        RUN(test_extra_for_one_threshold, database);
-        RUN(test_extra_without_base_sets, database);
-        RUN(stop_during_a_candidate_is_not_counted, database);
-        RUN(exclusions_apply_to_the_candidates, database);
-        RUN(live_results_hear_many_branches, database);
-        RUN(extra_on_a_tree_reports_branches, database);
-        RUN(extra_offers_no_threshold_of_a_group, database);
-        RUN(extra_levels_start_above_the_search, database);
-        RUN(extra_leaves_out_lower_ones_of_a_group, database);
-        RUN(extra_on_a_tree_searches_only_branches, database);
-        RUN(game_data_has_icons, database);
-        RUN(game_data_has_every_table, database);
-        RUN(loaded_game_has_icons_and_colours, database);
-        RUN(loaded_game_has_save_data, database);
-        RUN(smithy_book_reads_both_ways, database);
-        RUN(felyne_stage_is_the_lowest, database);
-        RUN(loaded_game_has_game_order, database);
-        RUN(decorations_have_game_colours, database);
-        RUN(weapon_properties_from_the_game, database);
-        RUN(weapons_with_skills_on_real_data, database);
-        RUN(weapon_ways_on_real_data, database);
-        RUN(bowgun_goal_is_the_target_of_the_cost, database);
-        RUN(extra_without_groups_has_no_branches, database);
-        RUN(extra_tells_the_defence_without_extras, database);
-        RUN(extra_sets_match_the_rows, database);
-        RUN(extra_sets_offer_one_without_penalties, database);
-        RUN(extra_sets_count_no_wanted_negative, database);
-        RUN(extra_sets_stopped_are_empty, database);
-        RUN(combinations_match_every_pair, database);
-        RUN(owned_from_rejects_unknown_piece, database);
-        RUN(progress_comes_from_the_save, database);
-        RUN(owned_and_sold_gear_is_in_reach, database);
-        RUN(made_up_save_round_trips, database);
+        RUN_CHOSEN(test_reference_search_round_trip, database);
+        RUN_CHOSEN(branches_are_named_by_their_thresholds, database);
+        RUN_CHOSEN(test_inspect_real_game_data, database);
+        RUN_CHOSEN(run_search_matches_the_command_line, database);
+        RUN_CHOSEN(nothing_to_search_is_complete, database);
+        RUN_CHOSEN(choices_cover_the_game, database);
+        RUN_CHOSEN(skill_groups_cover_the_game, database);
+        RUN_CHOSEN(set_cost_of_the_sketch, database);
+        RUN_CHOSEN(key_items_of_the_sketch, database);
+        RUN_CHOSEN(obtained_items_need_a_progress, database);
+        RUN_CHOSEN(goal_of_the_sketch_round_trip, database);
+        RUN_CHOSEN(resolve_goal_reports_a_missing_weapon, database);
+        RUN_CHOSEN(bowgun_refit_on_real_data, database);
+        RUN_CHOSEN(knockout_tree_on_real_data, database);
+        RUN_CHOSEN(every_weapon_tree_lays_out, database);
+        RUN_CHOSEN(every_reference_set_is_placed, database);
+        RUN_CHOSEN(default_excluded_pieces_are_the_training_piercings, database);
+        RUN_CHOSEN(placement_leaves_the_searchers_free_slots, database);
+        RUN_CHOSEN(placement_stays_far_below_its_step_bound, database);
+        RUN_CHOSEN(test_extra_matches_the_command_line_for_the_reference, database);
+        RUN_CHOSEN(test_extra_for_one_threshold, database);
+        RUN_CHOSEN(test_extra_without_base_sets, database);
+        RUN_CHOSEN(stop_during_a_candidate_is_not_counted, database);
+        RUN_CHOSEN(exclusions_apply_to_the_candidates, database);
+        RUN_CHOSEN(live_results_hear_many_branches, database);
+        RUN_CHOSEN(extra_on_a_tree_reports_branches, database);
+        RUN_CHOSEN(extra_offers_no_threshold_of_a_group, database);
+        RUN_CHOSEN(extra_levels_start_above_the_search, database);
+        RUN_CHOSEN(extra_leaves_out_lower_ones_of_a_group, database);
+        RUN_CHOSEN(extra_on_a_tree_searches_only_branches, database);
+        RUN_CHOSEN(game_data_has_icons, database);
+        RUN_CHOSEN(game_data_has_every_table, database);
+        RUN_CHOSEN(loaded_game_has_icons_and_colours, database);
+        RUN_CHOSEN(loaded_game_has_save_data, database);
+        RUN_CHOSEN(smithy_book_reads_both_ways, database);
+        RUN_CHOSEN(felyne_stage_is_the_lowest, database);
+        RUN_CHOSEN(loaded_game_has_game_order, database);
+        RUN_CHOSEN(decorations_have_game_colours, database);
+        RUN_CHOSEN(weapon_properties_from_the_game, database);
+        RUN_CHOSEN(weapons_with_skills_on_real_data, database);
+        RUN_CHOSEN(weapon_ways_on_real_data, database);
+        RUN_CHOSEN(bowgun_goal_is_the_target_of_the_cost, database);
+        RUN_CHOSEN(extra_without_groups_has_no_branches, database);
+        RUN_CHOSEN(extra_tells_the_defence_without_extras, database);
+        RUN_CHOSEN(extra_sets_match_the_rows, database);
+        RUN_CHOSEN(extra_sets_offer_one_without_penalties, database);
+        RUN_CHOSEN(extra_sets_count_no_wanted_negative, database);
+        RUN_CHOSEN(extra_sets_stopped_are_empty, database);
+        RUN_CHOSEN(combinations_match_every_pair, database);
+        RUN_CHOSEN(owned_from_rejects_unknown_piece, database);
+        RUN_CHOSEN(progress_comes_from_the_save, database);
+        RUN_CHOSEN(owned_and_sold_gear_is_in_reach, database);
+        RUN_CHOSEN(made_up_save_round_trips, database);
     }
 
-    RUN(save_cipher_from_iso, iso_path);
-    RUN(unlock_reports_reasons, database);
+    RUN_CHOSEN(save_cipher_from_iso, iso_path);
+    RUN_CHOSEN(unlock_reports_reasons, database);
 
+    if (!chosen.is_complete()) {
+        check(false, "every named test and at least one test of a part exists", __LINE__);
+    }
     return finish();
 }
 
 int main(const int argc, char** argv) {
     if (argc > 1 && std::string_view(argv[1]) == "--game") {
+        const std::optional<test_choice> choice = test_choice::from({argv + 2, argv + argc});
+        if (!choice) {
+            std::cerr << "--part is a number of all, as 2/4\n";
+            return 2;
+        }
+        chosen = *choice;
         return game_part();
     }
     RUN(run_one_reports_an_exception_and_goes_on);
     RUN(run_counts_a_thrown_test_as_one_failure);
+    RUN(test_choice_deals_every_test_once);
     RUN(aes128_fips197);
     RUN(aes128_cbc_chains);
     RUN(aes128_rejects_bad_lengths);

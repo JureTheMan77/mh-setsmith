@@ -674,6 +674,75 @@ namespace {
         keep(state, std::move(values));
     }
 
+    std::string_view coating_name(const game::coating_kind kind) {
+        switch (kind) {
+            case game::coating_kind::power: return "power";
+            case game::coating_kind::poison: return "poison";
+            case game::coating_kind::paralysis: return "paralysis";
+            case game::coating_kind::sleep: return "sleep";
+            case game::coating_kind::close_range: return "close_range";
+            default: return "paint";
+        }
+    }
+
+    void build_shots(context& state) {
+        model::table factors = new_table("CLASS_FACTOR", {"CLASS", "CUT", "IMPACT"});
+        for (const game::class_factor& one : state.game.class_factors) {
+            factors.rows.push_back({value::number(one.weapon_class), value::number(one.cut), value::number(one.impact)});
+        }
+        const auto shells_in = [](const std::string& name, const std::vector<game::shell>& shells) {
+            model::table out = new_table(name, {"ROW_ID", "POWER", "FIRE"});
+            for (const game::shell& one : shells) {
+                out.rows.push_back({value::number(one.row), value::number(one.power), value::number(one.fire)});
+            }
+            return out;
+        };
+        model::table ammo = new_table("AMMO", {"ID", "NAME", "POWER", "KIND", "VALUE", "BY_ATTACK", "MOST_HITS", "CARRIED", "RECOIL", "RELOAD", "BLAST_POWER", "BLAST_FIRE", "BLASTS"});
+        for (const game::ammo& one : state.game.ammo_kinds) {
+            ammo.rows.push_back({value::number(one.id), value::text(trimmed(one.name)), value::number(one.power), one.kind ? value::text(attribute_text(*one.kind)) : value::null(), value::number(one.value),
+                                 value::flag(one.by_attack), value::number(one.most_hits), one.carried ? value::number(*one.carried) : value::null(), value::number(one.recoil), value::number(one.reload),
+                                 value::number(one.blast_power), value::number(one.blast_fire), value::number(one.blasts)});
+        }
+        model::table arrows = new_table("ARROW", {"SHOT_KIND", "POSITION", "POWER", "MOST_HITS"});
+        for (const game::arrow& one : state.game.arrows) {
+            arrows.rows.push_back({value::number(one.shot_kind), value::number(one.position), value::number(one.power), value::number(one.most_hits)});
+        }
+        model::table poison = new_table("ARROW_POISON", {"SHOT_KIND", "VALUE"});
+        for (size_t kind = 0; kind < state.game.arrow_poison.size(); kind++) {
+            poison.rows.push_back({value::number(static_cast<long long>(kind)), value::number(state.game.arrow_poison.at(kind))});
+        }
+        model::table weapon_shells = new_table("WEAPON_SHELLS", {"WEAPON_ID", "ROW_ID"});
+        model::table weapon_ammo = new_table("WEAPON_AMMO", {"WEAPON_ID", "AMMO_ID", "CLIP"});
+        model::table rapid = new_table("WEAPON_RAPID", {"WEAPON_ID", "AMMO_ID", "SHOTS", "FACTOR", "PACE"});
+        model::table coatings = new_table("WEAPON_COATING", {"WEAPON_ID", "KIND", "IMPROVED"});
+        for (const game::weapon& weapon : state.game.weapons) {
+            const value id = value::number(state.weapon_ids.at({weapon.ranged, weapon.index}));
+            if (weapon.shell) {
+                weapon_shells.rows.push_back({id, value::number(*weapon.shell)});
+            }
+            for (const game::loaded_ammo& one : weapon.ammo) {
+                weapon_ammo.rows.push_back({id, value::number(one.ammo), value::number(one.clip)});
+            }
+            for (const game::rapid_fire& one : weapon.rapid) {
+                rapid.rows.push_back({id, value::number(one.ammo), value::number(one.shots), value::real(one.factor), value::number(one.pace)});
+            }
+            for (const game::coating& one : weapon.coatings) {
+                coatings.rows.push_back({id, value::text(std::string(coating_name(one.kind))), value::flag(one.improved)});
+            }
+        }
+        note(state, std::format("ammo {}", ammo.rows.size()));
+        keep(state, std::move(factors));
+        keep(state, shells_in("SHELL", state.game.shells));
+        keep(state, shells_in("WYVERN_FIRE", state.game.wyvern_fires));
+        keep(state, std::move(weapon_shells));
+        keep(state, std::move(ammo));
+        keep(state, std::move(weapon_ammo));
+        keep(state, std::move(rapid));
+        keep(state, std::move(arrows));
+        keep(state, std::move(poison));
+        keep(state, std::move(coatings));
+    }
+
     void build_icons(context& state) {
         model::table icons = new_table("ICONS", {"NAME", "SIZE", "WIDTH", "HEIGHT", "PIXELS"});
         for (const game::icon& icon : state.game.icons) {
@@ -773,7 +842,7 @@ const model::table& model::database::find(const std::string& name) const {
 const std::vector<std::string>& model::table_names() {
     static const std::vector<std::string> names = {
         "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "DECORATIONS", "DECORATION_SKILLS", "ITEM",
-        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_POISON", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "ICONS",
+        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_POISON", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
         "SAVE_KEYS", "SAVE_CIPHER",
     };
     return names;
@@ -798,6 +867,7 @@ model::database model::build(const game::data& from_game) {
     build_monsters(state);
     build_songs(state);
     build_moves(state);
+    build_shots(state);
     build_icons(state);
     build_save(state);
 

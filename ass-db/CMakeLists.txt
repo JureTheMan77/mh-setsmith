@@ -19,6 +19,7 @@ add_library(mhfu_ass_db_model STATIC
         game/loaded_module.cpp
         game/monster_reader.cpp
         game/quest_file.cpp
+        game/shot_reader.cpp
         game/song_reader.cpp
         game/animation_reader.cpp
         game/move_list.cpp

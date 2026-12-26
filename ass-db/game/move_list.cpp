@@ -357,11 +357,50 @@ namespace {
             hop(own, {"thrust", "slam", "quick_reload"}),
         };
     }
+
+    // a bowgun loads and shoots in whole animations, which one is up to the recoil
+    std::vector<move_source> bowgun(const int own) {
+        constexpr place shot_at = 0x09B9E694;
+        constexpr place rapid_window = 0x09B9EA2C;
+        constexpr place slow_rapid_window = 0x09B9EA30;
+        const auto shot = [&](const std::string& name, const std::uint32_t call, const place until = {}) {
+            return move_source{.weapon_class = own, .name = name, .label = "Shot", .pieces = {{.call = call, .until = until}}, .hits = {{.at = shot_at, .kind = hit_kind::shell}}, .bounces = false};
+        };
+        std::vector<move_source> out = {
+            idle(own, {"shot_weak", "shot_medium", "shot_strong", "reload"}),
+            shot("shot_weak", 0x09B9E760),
+            shot("shot_medium", 0x09B9E738),
+            shot("shot_strong", 0x09B9E784),
+            {.weapon_class = own, .name = "reload", .label = "Reload", .pieces = {{.call = 0x09B9EC80}}, .bounces = false},
+        };
+        constexpr int light_bowgun = 5;
+        if (own == light_bowgun) {
+            // rapid fire: the first shot, the ones between, the last one by its pace
+            out.append_range(std::vector{
+                shot("rapid_first", 0x09B9E760, rapid_window), shot("rapid_first_slow", 0x09B9E760, slow_rapid_window),
+                shot("rapid_next", 0x09B9EBF4, rapid_window), shot("rapid_next_slow", 0x09B9EBDC, slow_rapid_window),
+                shot("rapid_last_0", 0x09B9EB78), shot("rapid_last_1", 0x09B9EB3C), shot("rapid_last_2", 0x09B9EAFC), shot("rapid_last_3", 0x09B9EB9C),
+            });
+        }
+        return out;
+    }
+
+    std::vector<move_source> bow() {
+        constexpr int own = 10;
+        constexpr place shot_at = 0x09BB0424;
+        return {
+            idle(own, {"draw"}),
+            {.weapon_class = own, .name = "draw", .label = "Draw", .pieces = {{.call = 0x09BB0724}}, .next = from({}, {"shot", "shot_uncharged"}), .bounces = false, .held = true},
+            {.weapon_class = own, .name = "shot", .label = "Shot", .pieces = {{.call = 0x09BB02C4}}, .hits = {{.at = shot_at, .kind = hit_kind::shell}}, .next = from(0x09BB048C, {"draw"}), .bounces = false},
+            {.weapon_class = own, .name = "shot_uncharged", .label = "Shot", .pieces = {{.call = 0x09BB02EC}}, .hits = {{.at = shot_at, .kind = hit_kind::shell}}, .next = from(0x09BB0488, {"draw"}), .bounces = false},
+            {.weapon_class = own, .name = "coat", .label = "Coating", .pieces = {{.call = 0x09BB1640}}, .bounces = false},
+        };
+    }
 }
 
 std::vector<game::move_source> game::move_sources() {
     std::vector<move_source> out;
-    for (const std::vector<move_source>& own : {great_sword(), hammer(), lance(), sword_and_shield(), dual_blades(), long_sword(), hunting_horn(), gunlance()}) {
+    for (const std::vector<move_source>& own : {great_sword(), hammer(), lance(), sword_and_shield(), dual_blades(), long_sword(), hunting_horn(), gunlance(), bowgun(1), bowgun(5), bow()}) {
         out.append_range(own);
     }
     // a move nothing follows ends in the idle stance
@@ -389,5 +428,80 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"spirit.focus", 0x09BA94EC},
         {"spirit.distracted", 0x09BA952C},
         {"demon_mode.power", 0x09B63C38},
+        {"hit.bounce", 0x09C3E504}, // a hide this hard throws the weapon back
+        {"hit.good", 0x09C3EC5C}, // from here the animation stands still for a moment
+        {"sharpness.attack.0", {0x09CF46B8, place_kind::real}},
+        {"sharpness.attack.1", {0x09CF46BC, place_kind::real}},
+        {"sharpness.attack.2", {0x09CF46C0, place_kind::real}},
+        {"sharpness.attack.3", {0x09CF46C4, place_kind::real}},
+        {"sharpness.attack.4", {0x09CF46C8, place_kind::real}},
+        {"sharpness.attack.5", {0x09CF46CC, place_kind::real}},
+        {"sharpness.attack.6", {0x09CF46D0, place_kind::real}},
+        {"sharpness.element.0", {0x09CF46D4, place_kind::real}},
+        {"sharpness.element.1", {0x09CF46D8, place_kind::real}},
+        {"sharpness.element.2", {0x09CF46DC, place_kind::real}},
+        {"sharpness.element.3", {0x09CF46E0, place_kind::real}},
+        {"sharpness.element.4", {0x09CF46E4, place_kind::real}},
+        {"sharpness.element.5", {0x09CF46E8, place_kind::real}},
+        {"sharpness.element.6", {0x09CF46EC, place_kind::real}},
+        {"sharpness.hit", {0x09CF46F0, place_kind::half}},
+        {"sharpness.bounce", {0x09CF46F2, place_kind::half}},
+        {"critical.better", 0x09B63B84},
+        {"critical.worse", 0x09B63B18},
+        {"dual_blades.element", 0x09B63DAC},
+        {"dual_blades.dance_element", 0x09B63E50}, // on top of the other one
+        {"spirit.gain_weak", {0x09CF46AC, place_kind::real}}, // of the gauge a hit fills, by how well it hits
+        {"spirit.gain", {0x09CF46B0, place_kind::real}},
+        {"spirit.gain_good", {0x09CF46B4, place_kind::real}},
+        {"shell.loaded.0", 0x09A60B58}, // Normal, Wide, Long
+        {"shell.loaded.1", 0x09A60B34},
+        {"shell.loaded.2", 0x09A60B30},
+        {"shell.sharpness.0", 0x09BB0084},
+        {"shell.sharpness.1", 0x09BB007C},
+        {"shell.sharpness.2", 0x09BB0070},
+        {"wyvern_fire.sharpness", 0x09BAEE8C},
+        {"shell.low_sharpness", 0x09B97718},
+        {"artillery.shell", 0x09B977D8},
+        {"artillery_god.shell", 0x09B97868},
+        {"artillery.crag", 0x09B7CC60},
+        {"artillery_god.crag", 0x09B7CD40},
+        {"bow.attack.0", {0x09C01258, place_kind::real}},
+        {"bow.attack.1", {0x09C0125C, place_kind::real}},
+        {"bow.attack.2", {0x09C01260, place_kind::real}},
+        {"bow.attack.3", {0x09C01264, place_kind::real}},
+        {"bow.element.0", {0x09C01270, place_kind::real}},
+        {"bow.element.1", {0x09C01274, place_kind::real}},
+        {"bow.element.2", {0x09C01278, place_kind::real}},
+        {"bow.element.3", {0x09C0127C, place_kind::real}},
+        {"bow.poison.0", {0x09C012A0, place_kind::real}},
+        {"bow.poison.1", {0x09C012A4, place_kind::real}},
+        {"bow.poison.2", {0x09C012A8, place_kind::real}},
+        {"bow.poison.3", {0x09C012AC, place_kind::real}},
+        {"power_coating.power", 0x09B89730},
+        {"poison_coating.improved", 0x09B89624},
+        {"shot.critical_distance", {0x09C01334, place_kind::real}},
+        {"bowgun.damage", 0x09C3F1F4},
+        {"bowgun.weak_recoil", 0x09A6A970}, // below it the shortest animation
+        {"bowgun.medium_recoil", 0x09A6A980},
+        {"bowgun.recoil_silencer", {0x09A6A928, place_kind::step}},
+        {"bowgun.recoil_1", {0x09A6A968, place_kind::step}}, // Recoil Down +1 and +2
+        {"bowgun.recoil_2", {0x09A6A94C, place_kind::step}},
+        {"bowgun.recoil_auto_reload", {0x09A6A8E8, place_kind::step}},
+        {"bowgun.fast_reload", 0x09B9F4B0}, // below it the fastest animation
+        {"bowgun.medium_reload", 0x09B9F4B8},
+        {"bowgun.reload_speed_fast", 0x09B9ECE4},
+        {"bowgun.reload_speed_slow", 0x09B9ECD0},
+        {"bowgun.reload_skill.47", {0x09C06D22, place_kind::half}}, // by skill threshold
+        {"bowgun.reload_skill.48", {0x09C06D26, place_kind::half}},
+        {"bowgun.reload_skill.49", {0x09C06D2A, place_kind::half}},
+        {"bowgun.reload_skill.50", {0x09C06D2E, place_kind::half}},
+        {"bowgun.reload_skill.51", {0x09C06D32, place_kind::half}},
+        {"bowgun.reload_skill.52", {0x09C06D36, place_kind::half}},
+        {"bow.coat_speed.47", 0x09BB1680},
+        {"bow.coat_speed.48", 0x09BB16A8},
+        {"bow.coat_speed.49", 0x09BB16D0},
+        {"bow.coat_speed.50", 0x09BB16F8},
+        {"bow.coat_speed.51", 0x09BB1720},
+        {"bow.coat_speed.52", 0x09BB1748},
     };
 }

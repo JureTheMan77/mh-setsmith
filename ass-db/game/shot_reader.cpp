@@ -1,0 +1,264 @@
+#include "shot_reader.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <format>
+#include <map>
+#include <optional>
+#include <stdexcept>
+#include <utility>
+
+namespace {
+    // game_task
+    constexpr std::uint32_t class_factor_table = 0x09BB2760; // two u8 by class
+    constexpr std::array blade_classes = {0, 2, 3, 4, 6, 7, 8, 9};
+    constexpr std::uint32_t shell_table = 0x09C06590; // two u8 by row
+    constexpr int shell_rows = 15;
+    constexpr std::uint32_t wyvern_fire_table = 0x09C065B0;
+    constexpr int wyvern_fire_rows = 5;
+    constexpr std::uint32_t shot_table = 0x09BF9600; // the first record is empty
+    constexpr std::uint32_t shot_record = 24;
+    constexpr std::uint32_t behaviour_table = 0x09BF9950;
+    constexpr std::uint32_t behaviour_record = 36;
+    constexpr std::uint32_t bomb_table = 0x09BF9FB8; // pairs of u16, the second is how many
+    constexpr std::uint32_t blast_table = 0x09BFD950;
+    constexpr std::uint32_t blast_record = 24;
+    constexpr std::uint32_t arrow_pointers = 0x09C011A8; // by shot kind to five u8, the numbers of the arrows
+    constexpr std::uint32_t arrow_table = 0x09C00F90;
+    constexpr std::uint32_t arrow_behaviour_table = 0x09C06FB0;
+    constexpr std::uint32_t arrow_behaviour_record = 32;
+    constexpr std::uint32_t arrow_poison_table = 0x09C01310; // u8 by shot kind
+    constexpr int shot_kinds = 15;
+    constexpr int arrows_in_shot = 5;
+    constexpr int no_arrow = 0x10;
+
+    // EBOOT
+    constexpr std::uint32_t item_table = 0x0899A238;
+    constexpr std::uint32_t item_record = 24;
+    constexpr int first_ammo_item = 96;
+    constexpr std::uint32_t recoil_table = 0x08975BB0; // recoil and reload by ammo
+    constexpr std::uint32_t clip_table = 0x08975BF4; // rows of 32 u8 by ammo
+    constexpr std::uint32_t ranged_table = 0x0895E098;
+    constexpr std::uint32_t ranged_record = 28;
+    constexpr std::uint32_t rapid_mode_table = 0x0892E93C; // u32 bit of the ammo, f32 factor, u8 shots, u8 pace
+    constexpr std::uint32_t rapid_mode_record = 12;
+    constexpr int rapid_modes = 22;
+    constexpr std::uint32_t rapid_weapon_table = 0x08976984; // s16 weapon, u32 bits of its modes
+    constexpr std::uint32_t rapid_weapon_record = 8;
+    constexpr int rapid_end = 999;
+    constexpr int most_rapid_weapons = 200;
+
+    constexpr int carry_any = 255;
+    constexpr int ammo_kinds = 32;
+    // 20 and 21 heal the monster, the ones from 28 on do not hurt it
+    constexpr std::array hurting_ammo = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27};
+    // Flaming, Water, Thunder and Freeze S, their element grows with the attack (0x09B6B670)
+    constexpr int first_by_attack = 15;
+    constexpr int last_by_attack = 18;
+
+    std::optional<game::attribute_kind> kind_of(const int flags, const int number) {
+        using enum game::attribute_kind;
+        static const std::map<int, game::attribute_kind> bits = {{0x1, sleep}, {0x2, poison}, {0x4, paralysis}, {0x10, fire}, {0x20, water}, {0x40, thunder}, {0x80, ice}, {0x100, dragon}};
+        if (flags == 0) {
+            return std::nullopt;
+        }
+        const auto found = bits.find(flags);
+        if (found == bits.end()) {
+            throw std::runtime_error(std::format("Ammo {} has the attribute {:#x}, which the game does not have", number, flags));
+        }
+        return found->second;
+    }
+
+    // a shot that goes through or spreads hits more than once
+    int ammo_hits(const game::loaded_module& task, const int number) {
+        constexpr std::array repeating = {6, 8, 9};
+        const std::uint32_t record = behaviour_table + behaviour_record * static_cast<std::uint32_t>(number);
+        return std::ranges::contains(repeating, task.u8(record + 0x22)) ? task.u8(record + 0x23) : 1;
+    }
+
+    // the explosion of Crag S and the bombs of Clust S, 0x09B7C968 and 0x09B6D278
+    void add_blast(const game::loaded_module& task, game::ammo& ammo) {
+        constexpr int bombs = 7;
+        constexpr int bomb_blast = 8;
+        static const std::map<int, int> crag_blasts = {{3, 9}, {4, 15}, {5, 16}};
+        const std::uint32_t record = behaviour_table + behaviour_record * static_cast<std::uint32_t>(ammo.id);
+        const int behaviour = task.u8(record + 0x22);
+        const auto crag = crag_blasts.find(behaviour);
+        if (behaviour != bombs && crag == crag_blasts.end()) {
+            return;
+        }
+        const std::uint32_t blast = blast_table + blast_record * static_cast<std::uint32_t>(behaviour == bombs ? bomb_blast : crag->second);
+        ammo.blast_power = task.u8(blast + 2);
+        ammo.blast_fire = task.u16(blast + 12) == 0x10 ? task.u16(blast + 14) & 0xFF : 0;
+        ammo.blasts = behaviour == bombs ? task.u16(bomb_table + 4 * static_cast<std::uint32_t>(task.u8(record + 0x23)) + 2) : 1;
+        if (ammo.blast_power == 0 || ammo.blasts < 1 || ammo.blasts > 10) {
+            throw std::runtime_error(std::format("Ammo {} has an explosion the game does not have", ammo.id));
+        }
+    }
+
+    std::uint32_t ranged_address(const int weapon) {
+        return ranged_table + ranged_record * static_cast<std::uint32_t>(weapon);
+    }
+
+    std::vector<game::shell> shells_at(const game::loaded_module& task, const std::uint32_t table, const int rows) {
+        std::vector<game::shell> out;
+        for (int row = 0; row < rows; row++) {
+            const std::uint32_t at = table + 2 * static_cast<std::uint32_t>(row);
+            const game::shell one{row, task.u8(at), task.u8(at + 1)};
+            if (one.power < 1 || one.power > 100 || one.fire < 1 || one.fire > 100) {
+                throw std::runtime_error(std::format("The shell {} at {:#x} is none of the game", row, at));
+            }
+            out.push_back(one);
+        }
+        return out;
+    }
+}
+
+std::vector<game::class_factor> game::read_class_factors(const loaded_module& task) {
+    std::vector<class_factor> out;
+    for (const int weapon_class : blade_classes) {
+        const std::uint32_t at = class_factor_table + 2 * static_cast<std::uint32_t>(weapon_class);
+        const class_factor one{weapon_class, task.u8(at), task.u8(at + 1)};
+        if (std::max(one.cut, one.impact) < 50 || std::max(one.cut, one.impact) > 200) {
+            throw std::runtime_error(std::format("Weapon class {} hits with {} and {} percent, which the game does not have", weapon_class, one.cut, one.impact));
+        }
+        out.push_back(one);
+    }
+    return out;
+}
+
+std::vector<game::shell> game::read_shells(const loaded_module& task) {
+    return shells_at(task, shell_table, shell_rows);
+}
+
+std::vector<game::shell> game::read_wyvern_fires(const loaded_module& task) {
+    return shells_at(task, wyvern_fire_table, wyvern_fire_rows);
+}
+
+int game::check_shell_row(const int row) {
+    if (row < 0 || row >= shell_rows) {
+        throw std::runtime_error(std::format("There is no shell {}", row));
+    }
+    return row;
+}
+
+std::vector<game::ammo> game::read_ammo(const loaded_module& eboot, const loaded_module& task, const std::vector<std::string>& item_names) {
+    std::vector<ammo> out;
+    for (const int number : hurting_ammo) {
+        const int item = first_ammo_item + number;
+        const std::uint32_t of_item = item_table + item_record * static_cast<std::uint32_t>(item);
+        if (eboot.u16(of_item + 8) != number) {
+            throw std::runtime_error(std::format("Item {} is not the ammo {}", item, number));
+        }
+        const std::uint32_t shot = shot_table + shot_record * static_cast<std::uint32_t>(number + 1);
+        const std::uint32_t recoil = recoil_table + 2 * static_cast<std::uint32_t>(number);
+        const int carried = eboot.u8(of_item + 3);
+        const std::optional<attribute_kind> kind = kind_of(task.u16(shot + 12), number);
+        ammo one{number, item_names.at(static_cast<std::size_t>(item)), task.u8(shot + 2), kind, kind ? task.u16(shot + 14) & 0xFF : 0, number >= first_by_attack && number <= last_by_attack,
+                 ammo_hits(task, number), carried == carry_any ? std::nullopt : std::optional(carried), eboot.u8(recoil), eboot.u8(recoil + 1), 0, 0, 0};
+        add_blast(task, one);
+        if (one.power > 100 || one.most_hits < 1 || one.most_hits > 5 || one.recoil < 1 || one.recoil > 20 || one.reload < 1 || one.reload > 20 || carried < 1) {
+            throw std::runtime_error(std::format("The ammo {} is none of the game", one.name));
+        }
+        out.push_back(std::move(one));
+    }
+    return out;
+}
+
+std::vector<game::arrow> game::read_arrows(const loaded_module& task) {
+    constexpr int goes_through = 2;
+    std::vector<arrow> out;
+    for (int kind = 0; kind < shot_kinds; kind++) {
+        const std::uint32_t list = task.u32(arrow_pointers + 4 * static_cast<std::uint32_t>(kind));
+        int position = 0;
+        for (std::uint32_t slot = 0; slot < arrows_in_shot; slot++) {
+            const int number = task.u8(list + slot);
+            if (number == no_arrow) {
+                continue;
+            }
+            const std::uint32_t behaviour = arrow_behaviour_table + arrow_behaviour_record * static_cast<std::uint32_t>(number);
+            const int power = task.u8(arrow_table + shot_record * static_cast<std::uint32_t>(number + 1) + 2);
+            const int hits = task.u8(behaviour + 30) == goes_through ? task.u8(behaviour + 31) : 1;
+            if (number > no_arrow || power < 1 || power > 50 || hits < 1 || hits > 5) {
+                throw std::runtime_error(std::format("The shot {} has the arrow {}, which the game does not have", kind, number));
+            }
+            out.push_back({kind, position++, power, hits});
+        }
+    }
+    return out;
+}
+
+std::vector<int> game::read_arrow_poison(const loaded_module& task) {
+    std::vector<int> out;
+    for (std::uint32_t kind = 0; kind < shot_kinds; kind++) {
+        out.push_back(task.u8(arrow_poison_table + kind));
+    }
+    return out;
+}
+
+std::vector<game::loaded_ammo> game::read_loaded_ammo(const loaded_module& eboot, const int weapon) {
+    const std::uint32_t record = ranged_address(weapon);
+    const std::uint32_t row = clip_table + ammo_kinds * static_cast<std::uint32_t>(eboot.u8(record + 16));
+    const std::uint32_t loads = eboot.u32(record + 24);
+    std::vector<loaded_ammo> out;
+    for (const int number : hurting_ammo) {
+        if ((loads >> number & 1) != 0) {
+            out.push_back({number, eboot.u8(row + static_cast<std::uint32_t>(number))});
+        }
+    }
+    return out;
+}
+
+std::vector<game::rapid_fire> game::read_rapid_fire(const loaded_module& eboot, const int weapon) {
+    std::vector<rapid_fire> out;
+    for (std::uint32_t number = 0; number < most_rapid_weapons; number++) {
+        const std::uint32_t record = rapid_weapon_table + rapid_weapon_record * number;
+        const int found = eboot.s16(record);
+        if (found == rapid_end) {
+            return out;
+        }
+        if (found != weapon) {
+            continue;
+        }
+        const std::uint32_t modes = eboot.u32(record + 4);
+        for (std::uint32_t mode = 0; mode < rapid_modes; mode++) {
+            if ((modes >> mode & 1) == 0) {
+                continue;
+            }
+            const std::uint32_t at = rapid_mode_table + rapid_mode_record * mode;
+            const std::uint32_t bit = eboot.u32(at);
+            const auto ammo = std::ranges::find_if(hurting_ammo, [bit](const int one) { return bit == 1U << one; });
+            // the game has a mode for Recov S too
+            if (ammo == hurting_ammo.end()) {
+                continue;
+            }
+            const rapid_fire one{*ammo, eboot.u8(at + 8), static_cast<double>(eboot.f32(at + 4)), eboot.u8(at + 9)};
+            if (one.shots < 2 || one.shots > 5 || !(one.factor > 0 && one.factor <= 1) || one.pace > 3) {
+                throw std::runtime_error(std::format("The rapid fire {} of weapon {} is none of the game", mode, weapon));
+            }
+            out.push_back(one);
+        }
+    }
+    throw std::runtime_error("The table of rapid fire has no end");
+}
+
+std::vector<game::coating> game::read_coatings(const loaded_module& eboot, const int weapon) {
+    using enum coating_kind;
+    struct coating_bits {
+        coating_kind kind;
+        std::uint32_t usable;
+        std::uint32_t improved;
+    };
+    constexpr std::array bits = {coating_bits{power, 0x2, 0}, coating_bits{poison, 0x4, 0x80}, coating_bits{paralysis, 0x8, 0x100},
+                                 coating_bits{sleep, 0x10, 0x200}, coating_bits{close_range, 0x20, 0}, coating_bits{paint, 0x40, 0}};
+    const std::uint32_t takes = eboot.u32(ranged_address(weapon) + 24);
+    std::vector<coating> out;
+    for (const coating_bits& one : bits) {
+        if ((takes & one.usable) != 0) {
+            out.push_back({one.kind, (takes & one.improved) != 0});
+        }
+    }
+    return out;
+}

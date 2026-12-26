@@ -3,6 +3,7 @@
 #include "monster_reader.h"
 #include "move_list.h"
 #include "move_reader.h"
+#include "shot_reader.h"
 #include "song_reader.h"
 #include "weapon_properties.h"
 
@@ -109,10 +110,16 @@ namespace {
     constexpr size_t task_subfile = 50;
     const std::string task_name = "game_task.ovl";
     constexpr std::uint32_t task_load_address = 0x09A5A580;
+    // the rest of a quest, the hits among it
+    constexpr size_t sub_subfile = 55;
+    const std::string sub_name = "game_sub.ovl";
+    constexpr std::uint32_t sub_load_address = 0x09C14280;
     constexpr size_t monster_name_section = 1;
     constexpr size_t quest_text_subfile = 4755;
     constexpr size_t quest_text_section = 2;
     constexpr int hunting_horn_class = 8;
+    constexpr int gunlance_class = 9;
+    constexpr int bow_class = 10;
 
     // the animations of the hunter, one pack for all classes and one for each
     constexpr size_t shared_animation_subfile = 60;
@@ -372,10 +379,18 @@ namespace {
                 weapon.attack_factor = game::read_attack_factor(binary, weapon.weapon_class);
                 if (ranged) {
                     game::read_ranged_properties(binary, offset, weapon);
+                    if (weapon.weapon_class == bow_class) {
+                        weapon.coatings = game::read_coatings(eboot, weapon.index);
+                    } else {
+                        weapon.ammo = game::read_loaded_ammo(eboot, weapon.index);
+                        weapon.rapid = game::read_rapid_fire(eboot, weapon.index);
+                    }
                 } else {
                     game::read_blade_properties(binary, offset, pairs, weapon);
                     if (weapon.weapon_class == hunting_horn_class) {
                         weapon.notes.assign_range(game::read_horn_notes(eboot, bytes::u8(binary, offset + 19)));
+                    } else if (weapon.weapon_class == gunlance_class) {
+                        weapon.shell = game::check_shell_row(bytes::u8(binary, offset + 19));
                     }
                 }
                 out.weapons.push_back(std::move(weapon));
@@ -624,8 +639,15 @@ game::data game::read(const iso::iso_image& image) {
     for (int weapon_class = 0; weapon_class < weapon_classes; weapon_class++) {
         out.animations.emplace(weapon_class, read_animation_lengths(iso::data_bin::subfile(image, first_animation_subfile + static_cast<size_t>(weapon_class)), first_class_animation));
     }
-    out.moves = read_moves({eboot, task}, out.animations, move_sources());
-    out.code_values = read_code_values({eboot, task}, code_value_sources());
+    const loaded_module sub = loaded_module::overlay(iso::data_bin::subfile(image, sub_subfile), sub_name, sub_load_address);
+    out.moves = read_moves({eboot, task, sub}, out.animations, move_sources());
+    out.code_values = read_code_values({eboot, task, sub}, code_value_sources());
+    out.class_factors = read_class_factors(task);
+    out.shells = read_shells(task);
+    out.wyvern_fires = read_wyvern_fires(task);
+    out.ammo_kinds = read_ammo(eboot, task, out.item_names);
+    out.arrows = read_arrows(task);
+    out.arrow_poison = read_arrow_poison(task);
     const std::vector<rgba_image> sheet = tmh_images(iso::data_bin::subfile(image, icon_subfile));
     out.icons = read_icons(binary, sheet);
     std::ranges::move(read_status_icons(binary, tmh_images(iso::data_bin::subfile(image, status_subfile))), std::back_inserter(out.icons));

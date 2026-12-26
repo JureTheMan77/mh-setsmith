@@ -19,6 +19,7 @@ namespace game {
     struct code_modules {
         const loaded_module& eboot;
         const loaded_module& task;
+        const loaded_module& sub; // game_sub, loaded after task
     };
 
     // the animations every class shares

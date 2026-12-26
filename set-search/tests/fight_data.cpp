@@ -113,7 +113,7 @@ namespace {
         const game::loaded_module task = game::loaded_module::overlay(module_with_a_move(), "game_task.ovl", 0x09A5A580);
         const game::loaded_module eboot = game::loaded_module::eboot(std::string(64, '\0'));
         const game::move_source source = {.weapon_class = 0, .name = "swing", .label = "Swing", .pieces = {{.call = play}}, .hits = {{.record = hit}}, .next = {{.name = "swing", .from = window}}};
-        return game::read_moves({eboot, task}, {{0, {{1401, 100}}}}, {source});
+        return game::read_moves({eboot, task, eboot}, {{0, {{1401, 100}}}}, {source});
     }
 
     void moves_come_out_of_the_code() {
@@ -154,7 +154,9 @@ namespace {
             {0, "charge_after_up", "slash_2", "48 60"}, {0, "slash_3", "side_after_charge", "50 0"}, {2, "charge", "release_2", "40 60"}, {2, "third_swing", "golf_swing", "62 0"},
             {2, "dodge", "charge", "42 0"}, {3, "thrust", "second_thrust", "40 0"}, {3, "hop", "thrust", "32 0"}, {4, "dodge", "rising_after_dodge", "46 0"}, {6, "spin", "dodge", "66 0"},
             {7, "bounce", "slash_after_bounce", "22 0"}, {8, "bounce", "right_after_bounce", "32 0"}, {9, "thrust", "shot", "40 0"}, {9, "hop", "quick_reload", "32 0"}, {9, "guard", "wyvern_fire", "19 0"},
-            {0, "side", "idle", "196 0"}, {0, "idle", "side", "0 0"}};
+            {0, "side", "idle", "196 0"}, {0, "idle", "side", "0 0"}, {5, "shot_weak", "idle", "50 0"}, {5, "shot_medium", "idle", "110 0"}, {1, "shot_strong", "idle", "142 0"},
+            {5, "rapid_next", "idle", "20 0"}, {5, "rapid_next_slow", "idle", "34 0"}, {1, "reload", "idle", "154 0"}, {10, "draw", "shot", "30 0"}, {10, "shot", "draw", "40 0"},
+            {10, "shot_uncharged", "draw", "22 0"}, {10, "coat", "idle", "174 0"}};
         for (const edge& one : edges) {
             const std::vector<std::string> found = rows(database, std::format("select n.AT, n.CHARGE from MOVE_NEXT n join MOVE f on f.ID = n.MOVE_ID join MOVE t on t.ID = n.NEXT_ID where f.CLASS = {} and f.NAME = '{}' and t.NAME = '{}'",
                                                                        one.weapon_class, one.from, one.to), 2);
@@ -176,14 +178,65 @@ namespace {
         check(number(database, "select count(*) from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where m.CLASS = 6 and m.NAME = 'demon_dance'") == 11, "the demon dance hits eleven times");
         check(rows(database, "select KIND, AT from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where m.CLASS = 9 and m.NAME in ('shot', 'reload', 'wyvern_fire') order by m.NAME, h.POSITION", 2)
                   == std::vector<std::string>{"reload 46", "shell 2", "wyvern 150"}, "shells, the reload and Wyvern's Fire");
-        check(number(database, "select count(distinct CLASS) from MOVE") == 8, "the eight blade classes with chains");
-        check(number(database, "select count(*) from MOVE m where NAME not in ('idle', 'bounce', 'demon_mode') and not exists (select 1 from MOVE_NEXT n where n.NEXT_ID = m.ID)") == 0, "every move can be reached");
+        check(number(database, "select count(distinct CLASS) from MOVE") == 11, "every class has moves");
+        check(number(database, "select count(*) from MOVE m where CLASS not in (1, 5, 10) and NAME not in ('idle', 'bounce', 'demon_mode') and not exists (select 1 from MOVE_NEXT n where n.NEXT_ID = m.ID)") == 0, "every move can be reached");
         check(number(database, "select count(*) from MOVE m where not exists (select 1 from MOVE_NEXT n where n.MOVE_ID = m.ID)") == 0, "every move goes on");
         check(number(database, "select count(*) from MOVE_NEXT n join MOVE m on m.ID = n.MOVE_ID where n.AT < 0 or n.AT > m.LENGTH") == 0, "every window is inside its move");
         check(number(database, "select count(*) from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where h.AT < 0 or h.AT > m.LENGTH") == 0, "every hit is inside its move");
         check(rows(database, "select f.NAME, t.NAME, n.SPIRIT_FROM, n.SPIRIT_TO from MOVE_NEXT n join MOVE f on f.ID = n.MOVE_ID join MOVE t on t.ID = n.NEXT_ID where f.NAME = 'idle' and t.NAME like 'spirit%' order by t.NAME", 4)
                   == std::vector<std::string>{"idle spirit_slash 15 100", "idle spirit_slash_empty 0 14"}, "the gauge a spirit slash needs");
         check(rows(database, "select VALUE from CODE_VALUE where NAME in ('sharpen.effect', 'sharpen.skip_from', 'sharpen.skip_to') order by NAME", 1) == std::vector<std::string>{"260.0", "98.0", "238.0"}, "the sharpening");
+    }
+
+    void shots_of_the_game(const common::sqlite_database& database) {
+        const auto one_row = [&](const std::string& sql, const int columns) {
+            const std::vector<std::string> found = rows(database, sql, columns);
+            return found.size() == 1 ? found.front() : std::format("{} rows", found.size());
+        };
+        check(rows(database, "select CLASS, CUT, IMPACT from CLASS_FACTOR order by CLASS", 3)
+                  == std::vector<std::string>{"0 100 0", "2 0 100", "3 100 72", "4 112 0", "6 100 0", "7 100 0", "8 0 100", "9 97 0"}, "the factors of the blade classes");
+        check(number(database, "select count(*) from SHELL") == 15 && one_row("select POWER, FIRE from SHELL where ROW_ID = 0", 2) == "12 4" && one_row("select POWER, FIRE from SHELL where ROW_ID = 13", 2) == "48 12", "the shells");
+        check(rows(database, "select POWER, FIRE from WYVERN_FIRE order by ROW_ID", 2) == std::vector<std::string>{"30 10", "36 12", "42 14", "45 15", "48 16"}, "Wyvern's Fire");
+        check(number(database, "select count(*) from WEAPON_SHELLS") == number(database, "select count(*) from WEAPON where CLASS = 9"), "every Gunlance has shells");
+
+        const std::string ammo = "select POWER, ifnull(KIND, '-'), VALUE, BY_ATTACK, MOST_HITS, ifnull(CARRIED, '-'), RECOIL, RELOAD, BLAST_POWER, BLAST_FIRE, BLASTS from AMMO where NAME = '{}'";
+        const std::map<std::string, std::string> expected = {
+            {"Normal S Lv1", "6 - 0 0 1 - 8 5 0 0 0"}, {"Normal S Lv2", "12 - 0 0 1 99 9 6 0 0 0"}, {"Normal S Lv3", "10 - 0 0 4 99 9 7 0 0 0"},
+            {"Pierce S Lv3", "8 - 0 0 5 60 10 8 0 0 0"}, {"Pellet S Lv1", "5 water 5 0 3 60 10 5 0 0 0"}, {"Crag S Lv2", "3 - 0 0 1 9 12 8 30 45 1"}, {"Clust S Lv1", "6 - 0 0 1 3 13 8 32 0 3"},
+            {"Clust S Lv3", "6 - 0 0 1 3 14 10 32 0 5"}, {"Flaming S", "7 fire 45 1 1 60 9 6 0 0 0"}, {"Dragon S", "1 dragon 64 0 5 3 13 9 0 0 0"}, {"Poison S Lv2", "15 poison 50 0 1 8 14 9 0 0 0"}};
+        for (const auto& [name, row] : expected) {
+            const std::string found = one_row(std::vformat(ammo, std::make_format_args(name)), 11);
+            check(found == row, std::format("{}: {}, found {}", name, row, found));
+        }
+        check(number(database, "select count(*) from WEAPON_AMMO a join AMMO b on b.ID = a.AMMO_ID where b.NAME = 'Normal S Lv2'") == 236, "every bowgun loads Normal S Lv2");
+        check(number(database, "select count(*) from WEAPON_AMMO where CLIP < 1") == 0, "every loadable ammo has a clip");
+        check(number(database, "select count(distinct WEAPON_ID) from WEAPON_RAPID") == 80, "Light Bowguns with rapid fire, two more have it for Recov S only");
+        check(number(database, "select count(*) from WEAPON_RAPID r join WEAPON w on w.ID = r.WEAPON_ID where w.CLASS != 5") == 0, "only Light Bowguns have it");
+        check(number(database, "select count(*) from WEAPON_RAPID r join WEAPON w on w.ID = r.WEAPON_ID where w.NAME = 'Absolute Bow'") == 5, "the rapid fire of Absolute Bow");
+        check(number(database, "select count(*) from WEAPON_RAPID r where not exists (select 1 from WEAPON_AMMO a where a.WEAPON_ID = r.WEAPON_ID and a.AMMO_ID = r.AMMO_ID)") == 0, "rapid fire only with ammo the gun loads");
+        check(rows(database, "select KIND, count(*), sum(IMPROVED) from WEAPON_COATING group by KIND order by KIND", 3)
+                  == std::vector<std::string>{"close_range 60 0", "paint 117 0", "paralysis 72 5", "poison 78 7", "power 105 0", "sleep 72 4"}, "the coatings of the bows");
+        check(rows(database, "select VALUE from ARROW_POISON order by SHOT_KIND", 1) == std::vector<std::string>{"13", "7", "5", "4", "4", "5", "6", "4", "4", "4", "5", "4", "4", "4", "4"}, "poison by the kind of a shot");
+        check(rows(database, "select SHOT_KIND, group_concat(POWER, '+'), max(MOST_HITS) from (select * from ARROW order by SHOT_KIND, POSITION) group by SHOT_KIND", 3)
+                  == std::vector<std::string>{"0 12 1", "1 4+12 1", "2 3+4+12 1", "3 2+3+4+12 1", "4 3+3+4+12 1", "5 4+4+5 1", "6 5+5+6 1", "7 4+4+5+5+5 1", "8 4+4+5+5+6 1", "9 5+5+5+5+6 1", "10 6 3", "11 6 4", "12 6 5",
+                                              "13 6 5", "14 6 5"}, "the arrows");
+
+        // what weapon_damage.cpp carried before the import read it
+        const std::map<std::string, double> values = {
+            {"sharpness.attack.0", 0.5}, {"sharpness.attack.1", 0.75}, {"sharpness.attack.2", 1.0}, {"sharpness.attack.3", 1.125}, {"sharpness.attack.4", 1.25}, {"sharpness.attack.5", 1.3}, {"sharpness.attack.6", 1.5},
+            {"sharpness.element.0", 0.25}, {"sharpness.element.1", 0.5}, {"sharpness.element.2", 0.75}, {"sharpness.element.3", 1.0}, {"sharpness.element.4", 1.0625}, {"sharpness.element.5", 1.125}, {"sharpness.element.6", 1.2},
+            {"bow.attack.0", 0.4}, {"bow.attack.1", 1.0}, {"bow.attack.2", 1.5}, {"bow.attack.3", 1.7}, {"bow.element.0", 0.7}, {"bow.element.1", 0.85}, {"bow.element.2", 1.0}, {"bow.element.3", 1.125},
+            {"bowgun.damage", 1.15}, {"shot.critical_distance", 1.5}, {"critical.better", 1.25}, {"critical.worse", 0.75}, {"dual_blades.element", 0.7}, {"dual_blades.dance_element", 0.7},
+            {"hit.bounce", 0.25}, {"hit.good", 0.45}, {"power_coating.power", 1.5}, {"shell.low_sharpness", 0.75}, {"artillery.shell", 1.1}, {"artillery_god.shell", 1.2}, {"artillery.crag", 1.5}, {"artillery_god.crag", 2.0},
+            {"sharpness.hit", -1}, {"sharpness.bounce", -2}, {"shell.loaded.0", 5}, {"shell.loaded.1", 2}, {"shell.loaded.2", 3}, {"shell.sharpness.0", -3}, {"shell.sharpness.1", -7}, {"shell.sharpness.2", -4},
+            {"wyvern_fire.sharpness", -20}, {"spirit.gain_weak", 0.75}, {"spirit.gain", 1.0}, {"spirit.gain_good", 1.1}, {"bow.poison.0", 0.5}, {"bow.poison.3", 1.5}, {"poison_coating.improved", 1.5},
+            {"bowgun.weak_recoil", 9}, {"bowgun.medium_recoil", 11}, {"bowgun.recoil_silencer", -1}, {"bowgun.recoil_1", -2}, {"bowgun.recoil_2", -4}, {"bowgun.recoil_auto_reload", -1},
+            {"bowgun.fast_reload", 5}, {"bowgun.medium_reload", 8}, {"bowgun.reload_skill.49", -3}, {"bowgun.reload_skill.52", 3}, {"bow.coat_speed.47", 1.17647}, {"bow.coat_speed.52", 0.76923},
+            {"bowgun.reload_speed_fast", 1.25}, {"bowgun.reload_speed_slow", 0.75}};
+        for (const auto& [name, value] : values) {
+            const std::vector<std::string> found = rows(database, std::format("select round(VALUE, 5) = {} from CODE_VALUE where NAME = '{}'", value, name), 1);
+            check(found == std::vector<std::string>{"1"}, std::format("{} is {}", name, value));
+        }
     }
 
     void monsters_have_unique_names() {
@@ -265,6 +318,7 @@ int main() {
             monsters_of_the_game(database);
             songs_of_the_game(database);
             moves_of_the_game(database);
+            shots_of_the_game(database);
         }
         catch (const std::exception& error) {
             check(false, error.what());

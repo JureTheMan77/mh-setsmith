@@ -26,9 +26,11 @@
 #include "save_keys.h"
 
 #include "animation_reader.h"
+#include "attribute_kind.h"
 #include "code_value.h"
 #include "monster.h"
 #include "move.h"
+#include "shot.h"
 #include "song.h"
 
 namespace game {
@@ -93,8 +95,6 @@ namespace game {
         std::uint32_t price; // of the item record, the smithy charges half of it
     };
 
-    enum class attribute_kind { fire, water, thunder, dragon, ice, poison, paralysis, sleep };
-
     // an element or a status, the game shows ten times the value
     struct weapon_attribute {
         attribute_kind kind;
@@ -130,6 +130,10 @@ namespace game {
         std::vector<int> shots{}; // of a bow by charge level, 0 to 4 Rapid 1 to 5, then Scatter and Pierce
         int charge_levels = 0; // of a bow, a shot past them needs Capacity Up
         std::vector<int> notes{}; // of a hunting horn, three
+        std::optional<int> shell{}; // the row of a Gunlance
+        std::vector<loaded_ammo> ammo{}; // of a bowgun
+        std::vector<rapid_fire> rapid{};
+        std::vector<coating> coatings{}; // of a bow
     };
 
     // when the smithy shows a recipe
@@ -252,6 +256,12 @@ namespace game {
         std::map<int, animation_lengths> animations; // by weapon class, -1 for the ones every class has
         std::vector<move> moves;
         std::vector<code_value> code_values;
+        std::vector<class_factor> class_factors;
+        std::vector<shell> shells;
+        std::vector<shell> wyvern_fires;
+        std::vector<ammo> ammo_kinds;
+        std::vector<arrow> arrows;
+        std::vector<int> arrow_poison; // by the kind of a shot
         std::vector<icon> icons; // the 36 of read_icons, the 3 of read_status_icons, then item_<n> for every icon an item has
         std::vector<item_look> item_looks; // index as item_names
         save_cipher save;

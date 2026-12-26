@@ -12,6 +12,7 @@
 
 namespace {
     constexpr std::uint32_t task_start = 0x09A5A580;
+    constexpr std::uint32_t sub_start = 0x09C14280;
     constexpr std::uint32_t play_function = 0x088D85BC; // (hunter, animation, blend, start)
     constexpr std::uint32_t hit_function = 0x09B5E0F0; // (manager, hunter, record, 0)
     constexpr std::uint32_t hit_table = 0x09BF7168;
@@ -63,7 +64,10 @@ namespace {
         const game::code_modules& modules;
 
         [[nodiscard]] const game::loaded_module& module_of(const std::uint32_t address) const {
-            return address < task_start ? modules.eboot : modules.task;
+            if (address < task_start) {
+                return modules.eboot;
+            }
+            return address < sub_start ? modules.task : modules.sub;
         }
 
     public:
@@ -82,9 +86,16 @@ namespace {
                 case game::place_kind::real:
                     return static_cast<double>(module_of(at.address).f32(at.address));
                 case game::place_kind::instruction:
+                case game::place_kind::step:
                     break;
             }
             const std::uint32_t found = word(at.address);
+            if (at.kind == game::place_kind::step) {
+                if (found >> 26 != 9 || (found >> 21 & 31) != (found >> 16 & 31)) {
+                    throw std::runtime_error(std::format("{:#x} holds {:#010x}, which adds no number", at.address, found));
+                }
+                return static_cast<std::int16_t>(found & 0xFFFF);
+            }
             const std::optional<loaded_constant> constant = constant_of(found);
             if (!constant || !std::isfinite(constant->value)) {
                 throw std::runtime_error(std::format("{:#x} holds {:#010x}, which loads no number", at.address, found));

@@ -113,6 +113,15 @@ void weapon_ways_table::fit_height() {
     setFixedHeight(height);
 }
 
+bool weapon_ways_table::event(QEvent* event) {
+    // comes here when neither the rows nor the header took it
+    if (event->type() == QEvent::Wheel) {
+        event->accept();
+        return true;
+    }
+    return QTreeWidget::event(event);
+}
+
 void weapon_ways_table::changeEvent(QEvent* event) {
     QTreeWidget::changeEvent(event);
     if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {

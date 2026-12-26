@@ -28,6 +28,8 @@ private:
     void fit_height();
 
 protected:
+    // the wheel stays in the table, also at its ends and over its header
+    bool event(QEvent* event) override;
     void changeEvent(QEvent* event) override;
 
 public:

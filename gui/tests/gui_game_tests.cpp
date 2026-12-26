@@ -1402,6 +1402,43 @@ private Q_SLOTS:
         QVERIFY(tree->isVisible());
     }
 
+    // at the end of the table, over its header and its scroll bar, in a table that has nothing to scroll
+    void wheel_over_the_ways_leaves_the_results() {
+        QTemporaryDir directory;
+        owned_state owned;
+        owned.set_file(to_path(directory.filePath("user-data.sqlite3")));
+        exclusion_list exclusions;
+        QScrollArea results;
+        results.setWidgetResizable(true);
+        results.resize(900, 400);
+        set_card* card = sketch_card(sketch_set().value(), &exclusions, &owned).release();
+        results.setWidget(card);
+        results.show();
+        open_weapon_section(*card);
+        for (const char* name : {"Grand Pincer", "Eternal Replica"}) {
+            QVERIFY(QString(name) != "Eternal Replica" || owned.set_weapon(false, "Rusted Replica", true, false));
+            settle();
+            choose_weapon_id(*card, reference()->game->get_weapons().find(name)->get_id());
+            click_change_start(*card);
+            settle();
+            QTreeWidget* ways = ways_of(*card);
+            QVERIFY(ways != nullptr);
+            QScrollBar* bar = results.verticalScrollBar();
+            QVERIFY(bar->maximum() > 100);
+            for (QWidget* under : {ways->viewport(), ways->header()->viewport(), static_cast<QWidget*>(ways->verticalScrollBar())}) {
+                for (const int turn : {120, -120}) {
+                    ways->verticalScrollBar()->setValue(turn > 0 ? 0 : ways->verticalScrollBar()->maximum());
+                    // the results have room both ways, the place under the mouse is in sight
+                    bar->setValue(std::clamp(under->mapTo(card, QPoint()).y() - 100, 20, bar->maximum() - 20));
+                    const int before = bar->value();
+                    // a real wheel goes on to the parents, a sent event does not
+                    QTest::wheelEvent(results.windowHandle(), under->mapTo(&results, QPointF(3, 3)), QPoint(0, turn));
+                    QVERIFY2(bar->value() == before, qPrintable(QString("%1, %2, %3: %4 to %5").arg(name, under->metaObject()->className()).arg(turn).arg(before).arg(bar->value())));
+                }
+            }
+        }
+    }
+
     // a click may activate the row too
     void one_click_picks_one_way() {
         exclusion_list exclusions;

@@ -73,13 +73,29 @@ namespace user_data {
         }
     }
 
+    namespace {
+        std::vector<song> read_songs(const common::sqlite_database& database) {
+            std::map<int, std::vector<int>> notes;
+            common::sqlite_statement note_rows = database.prepare("SELECT SONG_ID, NOTE_ID FROM SONG_NOTES ORDER BY SONG_ID, POSITION");
+            while (note_rows.step()) {
+                notes[note_rows.column_int(0)].push_back(note_rows.column_int(1));
+            }
+            std::vector<song> out;
+            common::sqlite_statement rows = database.prepare("SELECT ID, EFFECT, NAME FROM SONG ORDER BY ID");
+            while (rows.step()) {
+                out.emplace_back(rows.column_int(1), rows.column_text(2), std::move(notes[rows.column_int(0)]));
+            }
+            return out;
+        }
+    }
+
     move_book read_move_book(const common::sqlite_database& database) {
         std::map<weapon_class, class_factor> factors;
         common::sqlite_statement rows = database.prepare("SELECT CLASS, CUT, IMPACT FROM CLASS_FACTOR");
         while (rows.step()) {
             factors.emplace(static_cast<weapon_class>(rows.column_int(0)), class_factor(rows.column_int(1), rows.column_int(2)));
         }
-        return {read_values(database), std::move(factors), read_moves(database)};
+        return {read_values(database), std::move(factors), read_moves(database), read_songs(database)};
     }
 
     std::vector<target> read_monsters(const common::sqlite_database& database) {

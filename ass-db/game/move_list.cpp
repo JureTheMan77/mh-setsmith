@@ -293,6 +293,22 @@ namespace {
     std::vector<move_source> hunting_horn() {
         constexpr int own = 8;
         const follow_ups after_right = from(0x09BAA12C, {"left", "pound"}) + from(0x09BAA0A4, {"dodge"});
+        // in a recital a swing takes from the stance of one note to that of another, the notes count from the left
+        const auto swing = [](const std::string& name, const std::uint32_t row, const names& next) {
+            constexpr std::uint32_t table = 0x09C06DD8;
+            constexpr std::uint32_t entry = 12;
+            const std::uint32_t at = table + entry * row;
+            const place record = {at + 10, place_kind::byte};
+            const game::piece_source first = {.call = 0x09BAAB70, .animation = {at + 4, place_kind::half}};
+            const game::piece_source second = {.call = 0x09BAABDC, .animation = {at + 6, place_kind::half}, .start = {at + 8, place_kind::half}};
+            const bool turns = row > 3; // out of the stance first
+            return move_source{.weapon_class = own, .name = name, .label = "Recital Swing", .pieces = turns ? std::vector{first, second} : std::vector{first}, .hits = {{.record = record, .piece = turns ? 1U : 0U}},
+                               .next = from({}, next), .held = true};
+        };
+        const auto leave = [](const std::string& name, const std::vector<game::piece_source>& pieces, const place record) {
+            return move_source{.weapon_class = own, .name = name, .label = "End Recital", .pieces = pieces, .hits = {{.record = record, .piece = pieces.size() - 1}}, .next = from(0x09BAB0BC, {"right", "left", "pound"}), .bounces = false};
+        };
+        constexpr place leave_blend = 0x09BAAF74;
         return {
             idle(own, {"right", "left", "poke", "pound"}),
             {.weapon_class = own, .name = "right", .label = "Right Swing", .pieces = {{.call = 0x09BA9E5C}}, .hits = {{.record = 0x09BA9E74}}, .next = after_right},
@@ -303,6 +319,17 @@ namespace {
             {.weapon_class = own, .name = "second_poke", .label = "Hilt Stab", .pieces = {{.call = 0x09BAA6F4}, {.call = 0x09BAA738}}, .hits = {{.record = 0x09BAA75C, .piece = 1}},
              .next = from(0x09BAA7D8, {"right", "left", "pound", "third_poke"}) + from(0x09BAA82C, {"dodge"})},
             {.weapon_class = own, .name = "third_poke", .label = "Hilt Stab", .pieces = {{.call = 0x09BAA6F4}, {.call = 0x09BAA738}}, .hits = {{.record = 0x09BAA75C, .piece = 1}}, .next = from(0x09BAA7D4, {"dodge"})},
+            {.weapon_class = own, .name = "recital", .label = "Recital", .pieces = {{.call = 0x09BAAA38}, {.call = 0x09BAAA80}}, .hits = {{.record = 0x09BAAAA4, .piece = 1}},
+             .next = from({}, {"swing_1_to_2", "swing_1_to_3", "leave_1"}), .bounces = false, .held = true},
+            swing("swing_1_to_2", 0, {"swing_2_to_1", "swing_2_to_3", "leave_2"}),
+            swing("swing_1_to_3", 3, {"swing_3_to_1", "swing_3_to_2", "leave_3"}),
+            swing("swing_2_to_1", 6, {"swing_1_to_2", "swing_1_to_3", "leave_1"}),
+            swing("swing_2_to_3", 7, {"swing_3_to_1", "swing_3_to_2", "leave_3"}),
+            swing("swing_3_to_1", 10, {"swing_1_to_2", "swing_1_to_3", "leave_1"}),
+            swing("swing_3_to_2", 8, {"swing_2_to_1", "swing_2_to_3", "leave_2"}),
+            leave("leave_1", {{.call = 0x09BAAFA4, .blend = leave_blend}}, 0x09BAAFC8),
+            leave("leave_2", {{.call = 0x09BAAFE8, .blend = leave_blend}, {.call = 0x09BAB03C}}, 0x09BAB060),
+            leave("leave_3", {{.call = 0x09BAB008, .blend = leave_blend}, {.call = 0x09BAB03C}}, 0x09BAB060),
             {.weapon_class = own, .name = "pound", .label = "Pound", .pieces = {{.call = 0x09BAB148}}, .hits = {{.record = 0x09BAB16C}, {.record = 0x09BAB1D4, .at = 0x09BAB18C}}, .next = from(0x09BAB230, {"dodge"}), .bounces = false},
             bounce(own, 0x09BAB304, 0x09BAB348, "right_after_bounce"),
             dodge(own),
@@ -431,6 +458,27 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"spirit.drain_frames", 0x09A646E0}, // the gauge falls by one this often
         {"spirit.focus", 0x09BA94EC},
         {"spirit.distracted", 0x09BA952C},
+        {"song.first_note", 0x09BA990C}, // frames in a stance
+        {"song.next_note", 0x09BA9A9C},
+        {"song.length.0", 0x09BAC55C}, // frames of a song by its effect, what playing it again adds, both with Flute Expert
+        {"song.more.0", 0x09BAC564},
+        {"song.length_expert.0", 0x09BAC544},
+        {"song.more_expert.0", 0x09BAC54C},
+        {"song.length.1", 0x09BAC62C},
+        {"song.more.1", 0x09BAC634},
+        {"song.length_expert.1", 0x09BAC604},
+        {"song.more_expert.1", 0x09BAC60C},
+        {"song.length.2", 0x09BAC64C},
+        {"song.more.2", 0x09BAC654},
+        {"song.length_expert.2", 0x09BAC610},
+        {"song.more_expert.2", 0x09BAC614},
+        {"song.length.30", 0x09BAD7E4},
+        {"song.more.30", 0x09BAD7EC},
+        {"song.length_expert.30", 0x09BAD7CC},
+        {"song.more_expert.30", 0x09BAD7D4},
+        {"song.power.1", 0x088DBA54}, // of the attack after the second time, 30 is of the element
+        {"song.power.2", 0x088DBA74},
+        {"song.power.30", 0x088DD1F0},
         {"spirit.attack", {0x088DB8F4, place_kind::step}}, // a full gauge adds it to the raw attack
         {"demon_mode.power", 0x09B63C38},
         {"stamina.full", 0x09A60FA4}, // without food

@@ -14,6 +14,7 @@ namespace user_data::threshold_ids {
     inline constexpr int capacity_up = 170;
     inline constexpr int gunnery_master = 184;
     inline constexpr int gunnery_king = 185;
+    inline constexpr int flute_expert = 186;
     inline constexpr int art_of_unsheathing = 189;
     inline constexpr int constitution_1 = 201;
     inline constexpr int constitution_2 = 202;

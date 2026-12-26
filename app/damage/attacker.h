@@ -26,12 +26,13 @@ namespace user_data {
         std::optional<weapon_sharpness> sharpness;
         std::set<int> thresholds;
         std::optional<weapon_shells> shells;
+        std::vector<int> notes;
         ////
 
     public:
         attacker(const data_structures::weapon_class kind, const int attack, const int affinity, std::vector<attribute_value> attributes, const std::optional<weapon_sharpness>& sharpness,
-                 std::set<int> thresholds, const std::optional<weapon_shells>& shells = std::nullopt)
-            : kind(kind), attack(attack), affinity(affinity), attributes(std::move(attributes)), sharpness(sharpness), thresholds(std::move(thresholds)), shells(shells) {
+                 std::set<int> thresholds, const std::optional<weapon_shells>& shells = std::nullopt, std::vector<int> notes = {})
+            : kind(kind), attack(attack), affinity(affinity), attributes(std::move(attributes)), sharpness(sharpness), thresholds(std::move(thresholds)), shells(shells), notes(std::move(notes)) {
         }
 
         [[nodiscard]] data_structures::weapon_class get_class() const {
@@ -58,6 +59,10 @@ namespace user_data {
             return sharpness;
         }
 
+        [[nodiscard]] const std::set<int>& get_thresholds() const {
+            return thresholds;
+        }
+
         // whether the skill is reached, by its id in threshold_ids
         [[nodiscard]] bool has(const int threshold) const {
             return thresholds.contains(threshold);
@@ -68,8 +73,13 @@ namespace user_data {
             return shells;
         }
 
+        // of a Hunting Horn, ids of NOTE from the left
+        [[nodiscard]] const std::vector<int>& get_notes() const {
+            return notes;
+        }
+
         [[nodiscard]] attacker with_attack(const int other) const {
-            return {kind, other, affinity, attributes, sharpness, thresholds, shells};
+            return {kind, other, affinity, attributes, sharpness, thresholds, shells, notes};
         }
     };
 } // user_data

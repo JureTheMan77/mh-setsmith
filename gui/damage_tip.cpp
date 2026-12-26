@@ -36,6 +36,7 @@ namespace {
             case damage_source::normal_shot: return "Normal S Lv2";
             case damage_source::bowgun: return "Bowgun";
             case damage_source::shells: return "Shells";
+            case damage_source::songs: return "Songs";
         }
         return {};
     }
@@ -65,6 +66,7 @@ namespace {
             case damage_source::normal_shot: return u"%1 raw"_s.arg(facts.at(0));
             case damage_source::bowgun: return u"×1.15"_s;
             case damage_source::shells:
+            case damage_source::songs:
             case damage_source::sharpness: break;
         }
         QStringList hits;

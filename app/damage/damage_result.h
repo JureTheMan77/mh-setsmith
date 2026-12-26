@@ -22,11 +22,12 @@ namespace user_data {
         std::size_t part;
         int sharpenings;
         bool bounces;
+        int recitals;
         ////
 
     public:
-        damage_result(const damage_split& damage, std::vector<std::string> moves, const std::size_t part, const int sharpenings, const bool bounces)
-            : damage(damage), moves(std::move(moves)), part(part), sharpenings(sharpenings), bounces(bounces) {
+        damage_result(const damage_split& damage, std::vector<std::string> moves, const std::size_t part, const int sharpenings, const bool bounces, const int recitals = 0)
+            : damage(damage), moves(std::move(moves)), part(part), sharpenings(sharpenings), bounces(bounces), recitals(recitals) {
         }
 
         [[nodiscard]] const damage_split& get_damage() const {
@@ -54,6 +55,11 @@ namespace user_data {
         // whether the part is too hard for the best colour
         [[nodiscard]] bool is_bouncing() const {
             return bounces;
+        }
+
+        // how many times the songs are played again
+        [[nodiscard]] int get_recitals() const {
+            return recitals;
         }
     };
 } // user_data

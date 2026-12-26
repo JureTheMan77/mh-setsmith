@@ -3,8 +3,13 @@ add_library(mhfu_app STATIC
         damage/attacker.h
         damage/best_cycle.cpp
         damage/best_cycle.h
+        damage/blade_bar.h
         damage/blade_chain.cpp
         damage/blade_chain.h
+        damage/blade_fight.cpp
+        damage/blade_fight.h
+        damage/blade_plans.cpp
+        damage/blade_plans.h
         damage/blade_steps.cpp
         damage/blade_steps.h
         damage/chain.h
@@ -37,6 +42,13 @@ add_library(mhfu_app STATIC
         damage/move_edge.h
         damage/move_hit.h
         damage/move_next.h
+        damage/recital.cpp
+        damage/recital.h
+        damage/song.h
+        damage/song_effects.cpp
+        damage/song_effects.h
+        damage/song_plan.cpp
+        damage/song_plan.h
         damage/stance.h
         damage/swing.h
         damage/target.h

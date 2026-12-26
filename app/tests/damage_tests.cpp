@@ -22,10 +22,15 @@
 #include "damage/attacker.h"
 #include "damage/best_cycle.h"
 #include "damage/blade_chain.h"
+#include "damage/blade_fight.h"
+#include "damage/blade_plans.h"
 #include "damage/class_plan.h"
 #include "damage/five_minutes.h"
 #include "damage/hit.h"
 #include "damage/move_book.h"
+#include "damage/recital.h"
+#include "damage/song_effects.h"
+#include "damage/song_plan.h"
 #include "damage/swing.h"
 #include "damage/target.h"
 #include "damage/threshold_ids.h"
@@ -363,6 +368,111 @@ namespace {
         near(plan.get_cycle().get_gauge(), 0, 1e-6, "the stamina comes back before the next one");
     }
 
+    attacker horn(std::vector<int> notes, std::set<int> thresholds = {}, const int element = 0) {
+        return {weapon_class::hunting_horn, 200, 0, {{weapon_attribute::fire, element}}, user_data::weapon_sharpness(6, {50, 60, 70, 80, 450, 450, 450}), std::move(thresholds), std::nullopt, std::move(notes)};
+    }
+
+    std::vector<std::vector<int>> every_horn(const user_data::loaded_game& game) {
+        std::set<std::vector<int>> out;
+        for (const data_structures::weapon& one : game.get_weapons().get_weapons()) {
+            if (const std::vector<int>& notes = game.weapon_stats_of(one.get_id()).get_notes(); !notes.empty()) {
+                out.insert(notes);
+            }
+        }
+        return {out.begin(), out.end()};
+    }
+
+    void effects_of_songs(const move_book& book) {
+        const auto effects = [&](std::vector<int> notes) { return user_data::song_effects(horn(std::move(notes)), book); };
+        check(effects({2, 3, 5}) == std::set{0, 2} && effects({1, 4, 5}) == std::set{0, 1} && effects({1, 3, 4}) == std::set{0, 30} && effects({2, 4, 7}) == std::set{0}, "the songs of a horn that count");
+        check(effects({}).empty(), "a weapon without notes has none");
+        const attacker weapon = horn({2, 3, 5}, {}, 30);
+        check(user_data::with_songs(weapon, {2}, book).get_attack() == 240 && user_data::with_songs(weapon, {1}, book).get_attack() == 230, "the attack after the second time");
+        const attacker element = user_data::with_songs(weapon, {30}, book);
+        check(element.get_attack() == 200 && element.get_attributes().at(0).get_value() == 36, "the element after the second time");
+        check(user_data::with_songs(weapon, {0}, book).has(ids::esp) && !weapon.has(ids::esp), "Movement Speed Up twice is ESP");
+        user_data::damage_split whole;
+        whole.add(damage_source::attack, 120);
+        whole.add(damage_source::sharpness, 12);
+        whole.add(damage_source::element, 36);
+        const user_data::damage_split split = user_data::split_songs(whole, weapon, user_data::with_songs(weapon, {2, 30}, book));
+        near(split.get(damage_source::attack), 100, 1e-6, "the attack without the songs");
+        near(split.get(damage_source::element), 30, 1e-6, "the element without the songs");
+        near(split.get(damage_source::songs), 28, 1e-6, "what the songs add");
+        near(split.get_total(), whole.get_total(), 1e-6, "nothing is lost");
+    }
+
+    // by hand: 12 frames until the hunter stands, 60 of the recital, 40 to the first note of a stance, 60 to the same one again
+    void recitals(const move_book& book) {
+        const auto played = [&](std::vector<int> notes, const std::set<int>& effects) { return user_data::play_songs(horn(std::move(notes), {ids::esp}), flesh(10), yellow, book, effects); };
+        const user_data::recital attack = played({2, 3, 5}, {2});
+        near(attack.get_chain().get_frames(), 12 + 60 + 40 + 68 + 40 + 60 + 33, 1e-9, "purple, red, red");
+        near(attack.get_sounds().at(2), 12 + 60 + 40 + 68 + 40 + 60, 1e-9, "the song begins with the last note");
+        near(played({2, 3, 5}, {0}).get_chain().get_frames(), 12 + 60 + 40 + 60 + 34, 1e-9, "purple, purple");
+        const user_data::recital both = played({2, 3, 5}, {0, 2});
+        near(both.get_chain().get_frames(), 12 + 60 + 40 + 60 + 68 + 40 + 60 + 33, 1e-9, "purple, purple, red, red are two songs");
+        check(both.get_sounds().at(0) < both.get_sounds().at(2), "one after the other");
+        check(attack.get_chain().get_damage().get_total() > 0 && attack.get_chain().get_wear() > 0, "the swings hit");
+        const user_data::recital hard = user_data::play_songs(horn({2, 3, 5}), flesh(10), yellow, book, {2});
+        near(hard.get_chain().get_frames(), attack.get_chain().get_frames(), 1e-9, "a swing that would bounce does not stop the recital");
+        check(hard.get_chain().get_damage().get_total() < attack.get_chain().get_damage().get_total(), "but does nothing");
+    }
+
+    void lengths_of_songs(const move_book& book) {
+        const user_data::recital again({{}, 100, {}, 0, 0, false}, {{0, 50}, {2, 80}});
+        const auto plan = [&](const std::set<int>& thresholds = {}, const int most = 9, const bool together = false) { return user_data::song_plan(horn({2, 3, 5}, thresholds), book, {0, 2}, most, together); };
+        user_data::song_plan one = plan();
+        check(one.active_at(0) == std::set{0, 2} && one.active_at(2699) == std::set{0, 2} && one.active_at(2700) == std::set{0} && one.active_at(5400).empty(), "both songs last their time");
+        check(one.next_end(0) == 2700 && one.next_end(2700) == 5400 && one.next_end(5400) == user_data::song_plan::never, "and end one after the other");
+        check(plan({ids::flute_expert}).next_end(0) == 3600, "Flute Expert makes them longer");
+        check(one.next_songs(0) == std::set{2} && plan({}, 9, true).next_songs(0) == std::set{0, 2}, "a song is played alone or with the others");
+        check(plan({}, 0).next_songs(0).empty(), "no more than allowed");
+        near(one.latest_start(again), 2620, 1e-9, "the last note comes before the end");
+        one.play(again, 1000);
+        // 2700 + 1800 is more than 2700 from the frame 1080
+        near(one.next_end(0), 1080 + 2700, 1e-9, "playing it again does not give more than the full time");
+        user_data::song_plan late = plan();
+        late.play(again, 2620);
+        near(late.next_end(2700), 2700 + 1800, 1e-9, "at the end it adds its share");
+        check(late.get_replays() == 1 && late.get_frames() == 100, "the time is counted");
+    }
+
+    void songs_in_a_fight(const user_data::loaded_game& game) {
+        const move_book& book = game.get_moves();
+        const auto fight = [&](const std::vector<int>& notes, const int cut, const std::set<int>& thresholds = {}, const int element = 0) {
+            return user_data::five_minutes(horn(notes, thresholds, element), {"", {{cut, cut, 0, 30, 0, 0, 0, 0}}, std::nullopt}, book);
+        };
+        const user_data::damage_result bare = fight({}, 60);
+        check(fight({1, 3, 4}, 60).get_total() == bare.get_total() && fight({1, 3, 4}, 60).get_damage().get(damage_source::songs) == 0, "without a song for the attack nothing changes on a soft part");
+        check(fight({1, 3, 4}, 60, {}, 30).get_damage().get(damage_source::songs) > 0, "the element song counts with an element");
+        const user_data::damage_result high = fight({2, 3, 5}, 60);
+        const user_data::damage_result low = fight({1, 3, 5}, 60);
+        check(high.get_total() > bare.get_total() && high.get_total() < bare.get_total() * 1.2, "Attack Up [Hi] adds less than its share");
+        check(low.get_total() > bare.get_total() && low.get_total() < bare.get_total() * 1.15, "so does Attack Up [Lo]");
+        check(high.get_recitals() > 0, "the song is worth playing again");
+        const user_data::damage_result hard = fight({2, 4, 7}, 15);
+        check(!hard.is_bouncing() && fight({}, 15).is_bouncing(), "Movement Speed Up goes on through a hard part");
+        // a bounce ends a swing early, so on a part this hard ESP is worth a little less
+        check(hard.get_total() <= fight({}, 15).get_total() && hard.get_total() >= fight({}, 15, {ids::esp}).get_total(), "between a horn without songs and ESP");
+        const std::vector<std::vector<int>> horns = every_horn(game);
+        check(horns.size() == 20, "every horn of the game");
+        for (const std::vector<int>& notes : horns) {
+            const std::string name = std::format("{}, {}, {}", notes.at(0), notes.at(1), notes.at(2));
+            const user_data::damage_result one = fight(notes, 60, {}, 30);
+            const user_data::damage_result expert = fight(notes, 60, {ids::flute_expert}, 30);
+            check(one.get_total() >= fight({}, 60, {}, 30).get_total(), "songs take nothing away: " + name);
+            check(expert.get_total() >= one.get_total() && expert.get_recitals() <= one.get_recitals(), "Flute Expert saves recitals: " + name);
+        }
+        // every frame is an attack, a song or a whetstone
+        const attacker weapon = horn({2, 3, 5});
+        const target_part part = flesh(60);
+        user_data::blade_plans plans(weapon, part, book);
+        user_data::blade_fight one(plans, user_data::song_plan(weapon, book, {0, 2}, 9, false));
+        one.run();
+        near(one.get_attacking() + one.get_songs().get_frames() + one.get_sharpenings() * plans.get_sharpening(), user_data::fight_frames, 1e-3, "the frames of a fight");
+        check(one.get_songs().get_replays() >= 3, "both songs are kept up");
+    }
+
     int finish() {
         std::cout << checks - failures << "/" << checks << " checks passed\n";
         return failures > 0 ? 1 : 0;
@@ -385,6 +495,10 @@ int main(const int argc, char** argv) {
             demon_mode(game.get_moves());
             sharpening(game);
             drawn_slashes(game);
+            effects_of_songs(game.get_moves());
+            recitals(game.get_moves());
+            lengths_of_songs(game.get_moves());
+            songs_in_a_fight(game);
             return finish();
         }
         one_hit();

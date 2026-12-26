@@ -179,12 +179,16 @@ namespace {
         check(rows(database, "select KIND, AT from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where m.CLASS = 9 and m.NAME in ('shot', 'reload', 'wyvern_fire') order by m.NAME, h.POSITION", 2)
                   == std::vector<std::string>{"reload 46", "shell 2", "wyvern 150"}, "shells, the reload and Wyvern's Fire");
         check(number(database, "select count(distinct CLASS) from MOVE") == 11, "every class has moves");
-        check(number(database, "select count(*) from MOVE m where CLASS not in (1, 5, 10) and NAME not in ('idle', 'bounce', 'demon_mode') and not exists (select 1 from MOVE_NEXT n where n.NEXT_ID = m.ID)") == 0, "every move can be reached");
+        check(number(database, "select count(*) from MOVE m where CLASS not in (1, 5, 10) and NAME not in ('idle', 'bounce', 'demon_mode', 'recital') and not exists (select 1 from MOVE_NEXT n where n.NEXT_ID = m.ID)") == 0, "every move can be reached");
         check(number(database, "select count(*) from MOVE m where not exists (select 1 from MOVE_NEXT n where n.MOVE_ID = m.ID)") == 0, "every move goes on");
         check(number(database, "select count(*) from MOVE_NEXT n join MOVE m on m.ID = n.MOVE_ID where n.AT < 0 or n.AT > m.LENGTH") == 0, "every window is inside its move");
         check(number(database, "select count(*) from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where h.AT < 0 or h.AT > m.LENGTH") == 0, "every hit is inside its move");
         check(rows(database, "select f.NAME, t.NAME, n.SPIRIT_FROM, n.SPIRIT_TO from MOVE_NEXT n join MOVE f on f.ID = n.MOVE_ID join MOVE t on t.ID = n.NEXT_ID where f.NAME = 'idle' and t.NAME like 'spirit%' order by t.NAME", 4)
                   == std::vector<std::string>{"idle spirit_slash 15 100", "idle spirit_slash_empty 0 14"}, "the gauge a spirit slash needs");
+        // a recital by hand from the table at 0x09C06DD8 and the lengths of the animations
+        check(rows(database, "select m.NAME, m.LENGTH, h.AT, h.POWER from MOVE m join MOVE_HIT h on h.MOVE_ID = m.ID where m.CLASS = 8 and (m.NAME = 'recital' or m.NAME like 'swing_%' or m.NAME like 'leave_%') order by m.NAME", 4)
+                  == std::vector<std::string>{"leave_1 88 34 26", "leave_2 90 36 26", "leave_3 86 32 26", "recital 120 44 26", "swing_1_to_2 168 42 43", "swing_1_to_3 136 30 41", "swing_2_to_1 130 34 38",
+                                              "swing_2_to_3 136 32 41", "swing_3_to_1 128 32 38", "swing_3_to_2 166 40 43"}, "the recital");
         check(rows(database, "select VALUE from CODE_VALUE where NAME in ('sharpen.effect', 'sharpen.skip_from', 'sharpen.skip_to') order by NAME", 1) == std::vector<std::string>{"260.0", "98.0", "238.0"}, "the sharpening");
     }
 
@@ -230,6 +234,9 @@ namespace {
             {"hit.bounce", 0.25}, {"hit.good", 0.45}, {"power_coating.power", 1.5}, {"shell.low_sharpness", 0.75}, {"artillery.shell", 1.1}, {"artillery_god.shell", 1.2}, {"artillery.crag", 1.5}, {"artillery_god.crag", 2.0},
             {"sharpness.hit", -1}, {"sharpness.bounce", -2}, {"shell.loaded.0", 5}, {"shell.loaded.1", 2}, {"shell.loaded.2", 3}, {"shell.sharpness.0", -3}, {"shell.sharpness.1", -7}, {"shell.sharpness.2", -4},
             {"wyvern_fire.sharpness", -20}, {"spirit.gain_weak", 0.75}, {"spirit.gain", 1.0}, {"spirit.gain_good", 1.1}, {"bow.poison.0", 0.5}, {"bow.poison.3", 1.5}, {"poison_coating.improved", 1.5},
+            {"song.first_note", 40}, {"song.next_note", 60}, {"song.length.0", 5400}, {"song.more.0", 2700}, {"song.length_expert.0", 7200}, {"song.more_expert.0", 3600}, {"song.length.1", 3600}, {"song.more.1", 2700},
+            {"song.length_expert.1", 4500}, {"song.more_expert.1", 3600}, {"song.length.2", 2700}, {"song.more.2", 1800}, {"song.length_expert.2", 3600}, {"song.more_expert.2", 2700}, {"song.length.30", 2700}, {"song.more.30", 1800},
+            {"song.length_expert.30", 3600}, {"song.more_expert.30", 2700}, {"song.power.1", 1.15}, {"song.power.2", 1.2}, {"song.power.30", 1.2},
             {"spirit.attack", 10}, {"stamina.full", 300}, {"stamina.back", 2}, {"stamina.dodge", -75}, {"stamina.demon_mode", -1}, {"stamina.constitution_1", 1.2}, {"stamina.constitution_2", 1.35},
             {"bowgun.weak_recoil", 9}, {"bowgun.medium_recoil", 11}, {"bowgun.recoil_silencer", -1}, {"bowgun.recoil_1", -2}, {"bowgun.recoil_2", -4}, {"bowgun.recoil_auto_reload", -1},
             {"bowgun.fast_reload", 5}, {"bowgun.medium_reload", 8}, {"bowgun.reload_skill.49", -3}, {"bowgun.reload_skill.52", 3}, {"bow.coat_speed.47", 1.17647}, {"bow.coat_speed.52", 0.76923},

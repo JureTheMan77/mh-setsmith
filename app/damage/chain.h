@@ -57,6 +57,10 @@ namespace user_data {
             return bounces;
         }
 
+        [[nodiscard]] chain with_damage(const damage_split& other) const {
+            return {moves, frames, other, wear, gauge, bounces};
+        }
+
         [[nodiscard]] chain repeated(const double times) const {
             damage_split sum;
             sum.add(damage, times);

@@ -30,14 +30,15 @@ namespace user_data {
         std::optional<bowgun_stats> bowgun;
         std::vector<bow_shot> shots; // by charge level, with the one of Capacity Up
         std::optional<weapon_shells> shells;
+        std::vector<int> notes;
         ////
 
     public:
         weapon_stats(const data_structures::weapon_class kind, const int attack, const int attack_factor, const int defence, const int affinity,
                      std::vector<attribute_value> attributes, std::optional<weapon_sharpness> sharpness, std::optional<bowgun_stats> bowgun, std::vector<bow_shot> shots,
-                     const std::optional<weapon_shells>& shells = std::nullopt)
+                     const std::optional<weapon_shells>& shells = std::nullopt, std::vector<int> notes = {})
             : kind(kind), attack(attack), attack_factor(attack_factor), defence(defence), affinity(affinity), attributes(std::move(attributes)),
-              sharpness(std::move(sharpness)), bowgun(std::move(bowgun)), shots(std::move(shots)), shells(shells) {
+              sharpness(std::move(sharpness)), bowgun(std::move(bowgun)), shots(std::move(shots)), shells(shells), notes(std::move(notes)) {
         }
 
         [[nodiscard]] data_structures::weapon_class get_class() const {
@@ -79,6 +80,11 @@ namespace user_data {
         // of a Gunlance
         [[nodiscard]] const std::optional<weapon_shells>& get_shells() const {
             return shells;
+        }
+
+        // of a Hunting Horn, ids of NOTE from the left
+        [[nodiscard]] const std::vector<int>& get_notes() const {
+            return notes;
         }
     };
 } // user_data

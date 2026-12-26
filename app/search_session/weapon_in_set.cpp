@@ -7,7 +7,9 @@
 #include <utility>
 #include <vector>
 
-#include "weapon_damage.h"
+#include "damage/hit.h"
+#include "damage/threshold_ids.h"
+#include "damage/weapon_damage.h"
 
 namespace user_data {
     namespace {
@@ -16,7 +18,6 @@ namespace user_data {
         // ids of SKILL_THRESHOLDS, the numbers the game itself asks for
         constexpr int sharpness_up = 29;
         constexpr int sharpness_down = 30;
-        constexpr int sharp_sword = 27;
         constexpr int stellar_hunter = 209; // attack and sharpness
         constexpr int status_up = 67;
         constexpr int element_up = 68;
@@ -32,7 +33,6 @@ namespace user_data {
         constexpr int highest_reload = 9;
         constexpr int highest_recoil = 6;
         constexpr int auto_reload_recoil = 1;
-        constexpr int blue = 4;
 
         using bonus = std::pair<int, int>; // threshold and what it adds
         // the game takes the first one reached, they never add up
@@ -63,11 +63,6 @@ namespace user_data {
         int colour_at(const weapon_sharpness& sharpness, const int level) {
             const auto found = std::ranges::find_if(sharpness.get_bounds(), [&](const int bound) { return bound >= weapon_sharpness::length_at(level); });
             return found != sharpness.get_bounds().end() ? static_cast<int>(found - sharpness.get_bounds().begin()) : static_cast<int>(sharpness.get_bounds().size()) - 1;
-        }
-
-        // the game adds this without any skill, but only to an affinity above 0
-        int affinity_of_colour(const int colour, const int affinity) {
-            return affinity <= 0 || colour < blue ? 0 : colour == blue ? 5 : 10;
         }
 
         int own_affinity_of(const weapon_stats& stats, const std::set<int>& thresholds) {
@@ -128,7 +123,7 @@ namespace user_data {
             if (stats.get_sharpness()) {
                 const int level = sharpness_level(*stats.get_sharpness(), thresholds);
                 sharpness = lengths_at(*stats.get_sharpness(), level);
-                affinity += affinity_of_colour(colour_at(*stats.get_sharpness(), level), own_affinity);
+                affinity += affinity_from_colour(colour_at(*stats.get_sharpness(), level), own_affinity);
             }
 
             std::vector<attribute_value> attributes;
@@ -155,7 +150,7 @@ namespace user_data {
             std::vector<damage_part> damage;
             if (stats.get_sharpness()) {
                 damage = blade_damage(stats.get_class(), raw, own_affinity, raw_elements(attributes), *stats.get_sharpness(), sharpness_level(*stats.get_sharpness(), thresholds),
-                                      thresholds.contains(sharp_sword));
+                                      thresholds.contains(threshold_ids::sharp_sword));
             }
             else if (stats.get_bowgun()) {
                 damage = bowgun_damage(raw, own_affinity, shot_bonus(0, thresholds));
@@ -178,7 +173,7 @@ namespace user_data {
             colour = colour_at(*sharpness, level);
             if (level > sharpness->get_level()) {
                 const int affinity = own_affinity_of(stats, thresholds);
-                more_affinity = affinity_of_colour(colour, affinity) - affinity_of_colour(colour_at(*sharpness, sharpness->get_level()), affinity);
+                more_affinity = affinity_from_colour(colour, affinity) - affinity_from_colour(colour_at(*sharpness, sharpness->get_level()), affinity);
             }
         }
         return {values_with(stats, {}, state), values_with(stats, thresholds, state), change, colour, more_affinity};
@@ -196,7 +191,7 @@ namespace user_data {
             return holds(reload_bonuses, threshold) || holds(recoil_bonuses, threshold) || threshold == auto_reload || threshold == rapid_up ||
                    threshold == every_shot_up;
         }
-        constexpr std::array blade_skills = {sharp_sword, sharpness_up, sharpness_down, status_up, element_up};
+        constexpr std::array blade_skills = {threshold_ids::sharp_sword, sharpness_up, sharpness_down, status_up, element_up};
         return std::ranges::contains(blade_skills, threshold);
     }
 } // user_data

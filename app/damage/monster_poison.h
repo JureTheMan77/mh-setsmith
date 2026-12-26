@@ -1,0 +1,58 @@
+//
+// How poison builds up in a monster and what it does. Times are frames, 30 in a second.
+//
+
+#ifndef MHFU_APP_MONSTER_POISON_H
+#define MHFU_APP_MONSTER_POISON_H
+
+namespace user_data {
+    class monster_poison {
+    private:
+        //// these fields cannot be changed
+        int threshold;
+        int drain_frames;
+        int drain;
+        int tick_damage;
+        int length;
+        int tick_frames;
+        int growth;
+        ////
+
+    public:
+        monster_poison(const int threshold, const int drain_frames, const int drain, const int tick_damage, const int length, const int tick_frames, const int growth)
+            : threshold(threshold), drain_frames(drain_frames), drain(drain), tick_damage(tick_damage), length(length), tick_frames(tick_frames), growth(growth) {
+        }
+
+        [[nodiscard]] int get_threshold() const {
+            return threshold;
+        }
+
+        // what built up falls by get_drain this often
+        [[nodiscard]] int get_drain_frames() const {
+            return drain_frames;
+        }
+
+        [[nodiscard]] int get_drain() const {
+            return drain;
+        }
+
+        [[nodiscard]] int get_tick_damage() const {
+            return tick_damage;
+        }
+
+        [[nodiscard]] int get_length() const {
+            return length;
+        }
+
+        [[nodiscard]] int get_tick_frames() const {
+            return tick_frames;
+        }
+
+        // of the threshold after each poisoning
+        [[nodiscard]] int get_growth() const {
+            return growth;
+        }
+    };
+} // user_data
+
+#endif //MHFU_APP_MONSTER_POISON_H

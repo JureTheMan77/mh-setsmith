@@ -1,5 +1,27 @@
 # what the window program needs and can be checked without a window
 add_library(mhfu_app STATIC
+        damage/attacker.h
+        damage/class_factor.h
+        damage/damage_part.h
+        damage/damage_source.h
+        damage/damage_split.h
+        damage/fight_rows.cpp
+        damage/fight_rows.h
+        damage/hit.cpp
+        damage/hit.h
+        damage/hit_kind.h
+        damage/monster_poison.h
+        damage/move_book.cpp
+        damage/move_book.h
+        damage/move_hit.h
+        damage/move_next.h
+        damage/swing.h
+        damage/target.h
+        damage/target_part.h
+        damage/threshold_ids.h
+        damage/weapon_damage.cpp
+        damage/weapon_damage.h
+        damage/weapon_move.h
         game_data_status/game_data_state.h
         game_data_status/game_data_summary.h
         game_data_status/inspect.cpp
@@ -41,9 +63,6 @@ add_library(mhfu_app STATIC
         search_session/bow_shot.h
         search_session/bowgun_stats.h
         search_session/weapon_attribute.h
-        search_session/damage_part.h
-        search_session/weapon_damage.cpp
-        search_session/weapon_damage.h
         search_session/weapon_in_set.cpp
         search_session/weapon_in_set.h
         search_session/weapon_sharpness.h
@@ -191,3 +210,11 @@ foreach (part RANGE 1 ${APP_GAME_TEST_PARTS})
     add_test(NAME mhfu_app_game_tests_${part} COMMAND mhfu_app_tests --game --part ${part}/${APP_GAME_TEST_PARTS})
     set_tests_properties(mhfu_app_game_tests_${part} PROPERTIES FIXTURES_REQUIRED game_data ENVIRONMENT SETSMITH_DB=${GAME_DATA_FOR_TESTS} SKIP_RETURN_CODE 77)
 endforeach ()
+
+# the damage against a monster
+add_executable(mhfu_damage_tests tests/damage_tests.cpp)
+target_compile_options(mhfu_damage_tests PRIVATE -Wall -Wextra)
+target_link_libraries(mhfu_damage_tests PRIVATE mhfu_app)
+add_test(NAME mhfu_damage_tests COMMAND mhfu_damage_tests)
+add_test(NAME mhfu_damage_game_tests COMMAND mhfu_damage_tests --game)
+set_tests_properties(mhfu_damage_game_tests PROPERTIES FIXTURES_REQUIRED game_data ENVIRONMENT SETSMITH_DB=${GAME_DATA_FOR_TESTS} SKIP_RETURN_CODE 77)

@@ -13,7 +13,7 @@
 #include "card_colours.h"
 #include "card_parts.h"
 #include "ratio_label.h"
-#include "search_session/weapon_damage.h"
+#include "damage/weapon_damage.h"
 #include "sharpness_drawing.h"
 #include "tinted_label.h"
 

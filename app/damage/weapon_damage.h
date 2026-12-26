@@ -7,10 +7,10 @@
 
 #include <vector>
 
-#include "bow_shot.h"
 #include "damage_part.h"
 #include "data_structures/weapon_class.h"
-#include "weapon_sharpness.h"
+#include "search_session/bow_shot.h"
+#include "search_session/weapon_sharpness.h"
 
 namespace user_data {
     // the parts add up to the damage, the ones that change nothing are left out

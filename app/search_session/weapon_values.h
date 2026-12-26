@@ -12,8 +12,8 @@
 
 #include "attribute_value.h"
 #include "bow_shot.h"
-#include "damage_part.h"
-#include "weapon_damage.h"
+#include "damage/damage_part.h"
+#include "damage/weapon_damage.h"
 
 namespace user_data {
     class weapon_values {

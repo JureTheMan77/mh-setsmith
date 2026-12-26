@@ -8,9 +8,9 @@
 #include <utility>
 #include <vector>
 
-namespace user_data {
-    enum class damage_source { attack, sharpness, critical_hits, element, arrows, critical_distance, normal_shot, bowgun };
+#include "damage_source.h"
 
+namespace user_data {
     class damage_part {
     private:
         //// these fields cannot be changed

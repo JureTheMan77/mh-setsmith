@@ -7,7 +7,7 @@
 
 #include <vector>
 
-#include "search_session/damage_part.h"
+#include "damage/damage_part.h"
 #include "tip_window.h"
 
 class damage_tip : public tip_window {

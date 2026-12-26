@@ -67,7 +67,7 @@
 #include "search_session/combination_book.h"
 #include "search_session/decoration_placement.h"
 #include "search_session/weapon_choice.h"
-#include "search_session/weapon_damage.h"
+#include "damage/weapon_damage.h"
 #include "search_session/weapon_ways.h"
 #include "search_session/weapon_in_set.h"
 #include "search_session/weapon_words.h"

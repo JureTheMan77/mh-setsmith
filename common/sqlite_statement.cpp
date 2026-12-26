@@ -54,6 +54,10 @@ namespace common {
         return sqlite3_column_int(statement.get(), column);
     }
 
+    double sqlite_statement::column_double(const int column) const {
+        return sqlite3_column_double(statement.get(), column);
+    }
+
     std::string sqlite_statement::column_text(const int column) const {
         const unsigned char* text = sqlite3_column_text(statement.get(), column);
         return text != nullptr ? std::string(reinterpret_cast<const char*>(text), static_cast<size_t>(sqlite3_column_bytes(statement.get(), column))) : std::string();

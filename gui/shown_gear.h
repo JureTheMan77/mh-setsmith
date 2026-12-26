@@ -14,7 +14,7 @@
 #include <QString>
 #include <QVariant>
 
-#include "search_session/damage_part.h"
+#include "damage/damage_part.h"
 #include "search_session/gear_ref.h"
 
 class QWidget;

@@ -16,6 +16,8 @@
 #include "data_structures/decoration_costs.h"
 #include "data_structures/game_data.h"
 #include "data_structures/recipe_book.h"
+#include "damage/move_book.h"
+#include "damage/target.h"
 #include "data_structures/weapon_tree.h"
 #include "icon_image.h"
 #include "material_entry.h"
@@ -52,6 +54,8 @@ namespace user_data {
         smithy_book smithy;
         std::map<std::pair<int, bool>, int> felyne_stages; // (piece id, female) -> lowest stage
         std::map<int, std::string> quest_names;
+        move_book moves;
+        std::vector<target> monsters;
         ////
 
         loaded_game(data_structures::game_data data, data_structures::recipe_book recipes, data_structures::weapon_tree weapons, data_structures::armor_costs male_armor_costs,
@@ -155,6 +159,16 @@ namespace user_data {
         [[nodiscard]] std::optional<int> felyne_stage_of(int piece_id, bool female) const;
 
         [[nodiscard]] std::optional<std::string> quest_name(int quest_id) const;
+
+        // what the damage is counted with
+        [[nodiscard]] const move_book& get_moves() const {
+            return moves;
+        }
+
+        // the large monsters by name
+        [[nodiscard]] const std::vector<target>& get_monsters() const {
+            return monsters;
+        }
     };
 } // user_data
 

@@ -35,6 +35,7 @@ namespace common {
         [[nodiscard]] bool step();
 
         [[nodiscard]] int column_int(int column) const;
+        [[nodiscard]] double column_double(int column) const;
         [[nodiscard]] std::string column_text(int column) const;
         // the bytes of a BLOB column
         [[nodiscard]] std::string column_blob(int column) const;

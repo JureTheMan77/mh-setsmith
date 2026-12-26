@@ -11,6 +11,7 @@
 
 #include "common/sqlite_database.h"
 #include "common/sqlite_statement.h"
+#include "damage/fight_rows.h"
 #include "db/controller.h"
 
 namespace user_data {
@@ -152,6 +153,8 @@ namespace user_data {
         while (quests.step()) {
             out.quest_names.emplace(quests.column_int(0), quests.column_text(1));
         }
+        out.moves = read_move_book(database);
+        out.monsters = read_monsters(database);
         return out;
     }
 

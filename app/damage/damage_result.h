@@ -25,11 +25,13 @@ namespace user_data {
         bool bounces;
         int recitals;
         std::vector<fired_shots> shots;
+        int reloads;
         ////
 
     public:
-        damage_result(const damage_split& damage, std::vector<std::string> moves, const std::size_t part, const int sharpenings, const bool bounces, const int recitals = 0, std::vector<fired_shots> shots = {})
-            : damage(damage), moves(std::move(moves)), part(part), sharpenings(sharpenings), bounces(bounces), recitals(recitals), shots(std::move(shots)) {
+        damage_result(const damage_split& damage, std::vector<std::string> moves, const std::size_t part, const int sharpenings, const bool bounces, const int recitals = 0, std::vector<fired_shots> shots = {},
+                      const int reloads = 0)
+            : damage(damage), moves(std::move(moves)), part(part), sharpenings(sharpenings), bounces(bounces), recitals(recitals), shots(std::move(shots)), reloads(reloads) {
         }
 
         [[nodiscard]] const damage_split& get_damage() const {
@@ -67,6 +69,11 @@ namespace user_data {
         // of a bow or a bowgun, in the order they are shot
         [[nodiscard]] const std::vector<fired_shots>& get_shots() const {
             return shots;
+        }
+
+        // how many times a bowgun is loaded
+        [[nodiscard]] int get_reloads() const {
+            return reloads;
         }
     };
 } // user_data

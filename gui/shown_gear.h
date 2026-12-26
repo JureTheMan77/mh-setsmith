@@ -12,6 +12,7 @@
 
 #include <QMetaType>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 
 #include "damage/damage_part.h"
@@ -40,11 +41,15 @@ class shown_damage {
 private:
     std::vector<user_data::damage_part> parts;
     QString about; // what the number counts
+    QString part;
+    QString chain;
+    QStringList notes;
 
 public:
     shown_damage() = default; // for QVariant
 
-    shown_damage(std::vector<user_data::damage_part> parts, QString about) : parts(std::move(parts)), about(std::move(about)) {
+    explicit shown_damage(std::vector<user_data::damage_part> parts, QString about, QString part = {}, QString chain = {}, QStringList notes = {})
+        : parts(std::move(parts)), about(std::move(about)), part(std::move(part)), chain(std::move(chain)), notes(std::move(notes)) {
     }
 
     [[nodiscard]] const std::vector<user_data::damage_part>& get_parts() const {
@@ -53,6 +58,21 @@ public:
 
     [[nodiscard]] const QString& get_about() const {
         return about;
+    }
+
+    // of the monster, empty when there is no choice
+    [[nodiscard]] const QString& get_part() const {
+        return part;
+    }
+
+    // the attacks one after another, empty for a bowgun
+    [[nodiscard]] const QString& get_chain() const {
+        return chain;
+    }
+
+    // what else the time goes to
+    [[nodiscard]] const QStringList& get_notes() const {
+        return notes;
     }
 
     [[nodiscard]] bool operator==(const shown_damage&) const = default;

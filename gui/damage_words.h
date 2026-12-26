@@ -5,6 +5,9 @@
 #ifndef SETSMITH_DAMAGE_WORDS_H
 #define SETSMITH_DAMAGE_WORDS_H
 
+#include <string>
+#include <vector>
+
 #include <QString>
 
 #include "damage/damage_result.h"
@@ -14,6 +17,9 @@
 
 // what the number counts
 [[nodiscard]] QString damage_about(const user_data::target& monster);
+
+// what is done one after another, with repeats told once
+[[nodiscard]] QString chain_text(const std::vector<std::string>& moves);
 
 // the damage for its tooltip
 [[nodiscard]] shown_damage damage_of(const user_data::damage_result& result, const user_data::target& monster);

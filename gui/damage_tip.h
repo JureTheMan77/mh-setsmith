@@ -5,17 +5,14 @@
 #ifndef SETSMITH_DAMAGE_TIP_H
 #define SETSMITH_DAMAGE_TIP_H
 
-#include <vector>
-
-#include "damage/damage_part.h"
+#include "shown_gear.h"
 #include "tip_window.h"
 
 class damage_tip : public tip_window {
     Q_OBJECT
 
 public:
-    // about says what the number counts
-    damage_tip(const std::vector<user_data::damage_part>& parts, const QString& about, QWidget* parent);
+    damage_tip(const shown_damage& damage, QWidget* parent);
 };
 
 #endif //SETSMITH_DAMAGE_TIP_H

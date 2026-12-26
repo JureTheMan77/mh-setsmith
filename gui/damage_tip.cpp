@@ -2,6 +2,7 @@
 
 #include <QGridLayout>
 #include <QLabel>
+#include <QStringList>
 #include <QVBoxLayout>
 
 #include "card_colours.h"
@@ -13,6 +14,8 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
     using user_data::damage_source;
+
+    constexpr int WIDEST = 380;
 
     QString name_of(const damage_source source) {
         switch (source) {
@@ -29,9 +32,14 @@ namespace {
         }
         return {};
     }
+
+    QString name_of(const user_data::damage_part& part) {
+        return part.get_name().empty() ? name_of(part.get_source()) : QString::fromStdString(part.get_name());
+    }
 }
 
-damage_tip::damage_tip(const std::vector<user_data::damage_part>& parts, const QString& about, QWidget* parent) : tip_window(true, parent) {
+damage_tip::damage_tip(const shown_damage& damage, QWidget* parent) : tip_window(true, parent) {
+    const std::vector<user_data::damage_part>& parts = damage.get_parts();
     setObjectName("damage_tip");
     const QString text = u"Damage %1"_s.arg(user_data::total_of(parts));
     QLabel* title = card_parts::text_label(text, this);
@@ -41,8 +49,21 @@ damage_tip::damage_tip(const std::vector<user_data::damage_part>& parts, const Q
     head_row()->addWidget(title);
     head_row()->addStretch(1);
     add_text_line(text);
-    rows()->addWidget(new tinted_label(about, muted_colour, this));
-    add_text_line(about);
+    rows()->addWidget(new tinted_label(damage.get_about(), muted_colour, this));
+    add_text_line(damage.get_about());
+    if (!damage.get_part().isEmpty()) {
+        rows()->addWidget(new tinted_label(damage.get_part(), muted_colour, this));
+        add_text_line(damage.get_part());
+    }
+    if (!damage.get_chain().isEmpty()) {
+        QLabel* chain = card_parts::text_label(damage.get_chain(), this);
+        if (chain->sizeHint().width() > WIDEST) {
+            chain->setWordWrap(true);
+            chain->setFixedWidth(WIDEST);
+        }
+        rows()->addWidget(chain);
+        add_text_line(damage.get_chain());
+    }
     add_rule();
     auto* grid = new QGridLayout();
     grid->setHorizontalSpacing(14);
@@ -50,13 +71,26 @@ damage_tip::damage_tip(const std::vector<user_data::damage_part>& parts, const Q
     grid->setColumnStretch(1, 1);
     for (const user_data::damage_part& part : parts) {
         const int row = grid->rowCount();
-        grid->addWidget(card_parts::text_label(name_of(part.get_source()), this), row, 0);
-        // the first one is the start, the others change it
-        const QString amount = &part == &parts.front() ? QString::number(part.get_amount()) : card_parts::signed_number(part.get_amount());
+        grid->addWidget(card_parts::text_label(name_of(part), this), row, 0);
+        QStringList line(name_of(part));
+        if (part.get_count() > 0) {
+            line << u"×%1"_s.arg(part.get_count());
+            grid->addWidget(new tinted_label(line.back(), muted_colour, this), row, 1, Qt::AlignRight | Qt::AlignVCenter);
+        }
+        // the first one and every ammo are the start, the others change it
+        const QString amount = &part == &parts.front() || part.get_source() == damage_source::ammo ? QString::number(part.get_amount()) : card_parts::signed_number(part.get_amount());
         QLabel* number = part.get_amount() < 0 ? new tinted_label(amount, bad_colour, this) : card_parts::text_label(amount, this);
         number->setObjectName("damage_amount");
-        grid->addWidget(number, row, 1, Qt::AlignRight | Qt::AlignVCenter);
-        add_text_line(u"%1 | %2"_s.arg(name_of(part.get_source()), amount));
+        grid->addWidget(number, row, 2, Qt::AlignRight | Qt::AlignVCenter);
+        line << amount;
+        add_text_line(line.join(u" | "_s));
     }
     rows()->addLayout(grid);
+    if (!damage.get_notes().isEmpty()) {
+        add_rule();
+    }
+    for (const QString& note : damage.get_notes()) {
+        rows()->addWidget(new tinted_label(note, muted_colour, this));
+        add_text_line(note);
+    }
 }

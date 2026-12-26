@@ -112,14 +112,62 @@ private Q_SLOTS:
     }
 
     void damage_tip_tells_every_part() {
-        const damage_tip tip(made_up_damage(), "About", nullptr);
-        QCOMPARE(tip.text_lines(), QStringList({"Damage 3690", "About", "Attack | 1400", "Sharpness | +340", "Critical hits | −175", "Element | +2125"}));
+        const damage_tip plain(shown_damage(made_up_damage(), "About"), nullptr);
+        QCOMPARE(plain.text_lines(), QStringList({"Damage 3690", "About", "Attack | 1400", "Sharpness | +340", "Critical hits | −175", "Element | +2125"}));
+        const damage_tip whole(shown_damage({{user_data::damage_source::ammo, 300, "Pierce S Lv1", 60}}, "About", "Part 5", "Shot → Shot", {"Reloaded ×10", "Bounces off"}), nullptr);
+        QCOMPARE(whole.text_lines(), QStringList({"Damage 300", "About", "Part 5", "Shot → Shot", "Pierce S Lv1 | ×60 | 300", "Reloaded ×10", "Bounces off"}));
+    }
+
+    static QString chain(const std::vector<std::string>& moves) {
+        return chain_text(moves).replace(QChar::Nbsp, ' ');
+    }
+
+    void chain_tells_repeats_once() {
+        QCOMPARE(chain({}), QString());
+        QCOMPARE(chain({"Charged Slash III", "Side Slash"}), QString("Charged Slash III → Side Slash"));
+        QCOMPARE(chain({"Thrust", "Thrust", "Last Thrust", "Hop"}), QString("Thrust ×2 → Last Thrust → Hop"));
+        QCOMPARE(chain({"Demon Mode", "First", "Spin", "Rush", "First", "Spin", "Rush", "First"}), QString("Demon Mode → (First → Spin → Rush) ×2 → First"));
+        QCOMPARE(chain({"Thrust", "Thrust", "Last Thrust", "Shell", "Thrust", "Thrust", "Last Thrust", "Shell", "Thrust", "Thrust", "Last Thrust", "Hop", "Reload"}),
+                 QString("(Thrust ×2 → Last Thrust → Shell) ×2 → Thrust ×2 → Last Thrust → Hop → Reload"));
+        QCOMPARE(chain({"Pound", "Pound", "Pound", "Pound"}), QString("Pound ×4"));
+        // only the arrows let the line wrap
+        QCOMPARE(chain_text({"Side Slash", "Upswing"}).count(' '), 2);
+    }
+
+    static shown_damage told(const user_data::damage_split& split, const std::vector<std::string>& moves, const int sharpenings, const bool bounces, const int recitals,
+                             const std::vector<user_data::fired_shots>& shots = {}, const int reloads = 0) {
+        const user_data::target two_parts("Rathian", {{100, 100, 100, 0, 0, 0, 0, 0}, {50, 50, 50, 0, 0, 0, 0, 0}}, std::nullopt);
+        return damage_of({split, moves, 1, sharpenings, bounces, recitals, shots, reloads}, two_parts);
+    }
+
+    void damage_tells_how_it_is_done() {
+        user_data::damage_split blade;
+        blade.add(user_data::damage_source::attack, 100);
+        const shown_damage plain = told(blade, {"Pound"}, 0, false, 0);
+        QCOMPARE(plain.get_about(), QString("5 minutes of attacks on Rathian"));
+        QCOMPARE(plain.get_part(), QString("Part 2"));
+        QCOMPARE(plain.get_chain(), QString("Pound"));
+        QVERIFY(plain.get_notes().isEmpty());
+        QCOMPARE(told(blade, {"Pound"}, 3, true, 0).get_notes(), QStringList({"Sharpened ×3", "Bounces off"}));
+        // one part, nothing to choose
+        QVERIFY(damage_of({blade, {}, 0, 0, false}, user_data::target::none()).get_part().isEmpty());
+        user_data::damage_split horn = blade;
+        horn.add(user_data::damage_source::songs, 20);
+        QCOMPARE(told(horn, {"Pound"}, 1, false, 2).get_notes(), QStringList({"Sharpened ×1", "Songs repeated ×2"}));
+        QCOMPARE(told(horn, {"Pound"}, 0, false, 0).get_notes(), QStringList({"Songs not repeated"}));
+
+        QCOMPARE(told(blade, {}, 0, false, 0, {{"Pierce S Lv1", 0, 60, blade}}, 12).get_notes(), QStringList({"Reloaded ×12"}));
+        QVERIFY(told(blade, {}, 0, false, 0, {{"Pierce S Lv1", 0, 60, blade}}, 12).get_chain().isEmpty());
+        user_data::damage_split bow;
+        bow.add(user_data::damage_source::arrows, 100);
+        const shown_damage arrows = told(bow, {}, 0, false, 0, {{"Poison Coating", 1, 14, bow}, {"Power Coating", 1, 50, bow}, {"", 2, 112.6, bow}, {"", 0, 0.2, bow}});
+        QCOMPARE(QString(arrows.get_chain()).replace(QChar::Nbsp, ' '), QString("Charge 2 with Poison Coating ×14 → Charge 2 with Power Coating ×50 → Charge 3 ×113"));
     }
 
     void pinned_tip_moves_and_closes() {
         QWidget window;
         window.show();
-        QPointer<damage_tip> tip = new damage_tip(made_up_damage(), "About", &window);
+        QPointer<damage_tip> tip = new damage_tip(shown_damage(made_up_damage(), "About"), &window);
         tip->move(200, 150);
         tip->show();
         auto* pin = tip->findChild<QAbstractButton*>("tip_pin");

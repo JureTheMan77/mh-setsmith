@@ -30,6 +30,7 @@
 #include "damage/blade_fight.h"
 #include "damage/blade_plans.h"
 #include "damage/class_plan.h"
+#include "damage/damage_parts.h"
 #include "damage/five_minutes.h"
 #include "damage/hit.h"
 #include "damage/move_book.h"
@@ -656,6 +657,38 @@ namespace {
         const user_data::loaded_ammo rapid(normal_1, 6, user_data::rapid_fire(3, 0.6, 0));
         // 7 * 1.5 is 10, 11 with the bowgun
         near(fight(gun_with(rapid, 200), 100).get_damage().get_total(), 9000 / ((26 + 20 + 44) / 2.0 + 77 / 6.0) * 3 * 11, 1e-6, "three weaker ones from one of the clip");
+
+        const auto reloads = [&](const user_data::loaded_ammo& one, std::set<int> thresholds = {}) { return fight(gun_with(one, 200, std::move(thresholds)), 100).get_reloads(); };
+        check(reloads(normal) == 17, "99 out of a clip of 6");
+        check(reloads(normal, {ids::capacity_up}) == 15, "99 out of a clip of 7");
+        check(reloads(normal, {ids::auto_reload}) == 1, "Auto-Reload loads once");
+        // 9000 / (25 + 77 / 6) are 237.9 shots
+        check(reloads(endless) == 40, "the last clip is not emptied");
+    }
+
+    user_data::damage_result result_of(const std::vector<std::pair<damage_source, double>>& amounts, std::vector<user_data::fired_shots> shots = {}) {
+        user_data::damage_split split;
+        for (const auto& [source, amount] : amounts) {
+            split.add(source, amount);
+        }
+        return {split, {}, 0, 0, false, 0, std::move(shots)};
+    }
+
+    void parts_are_whole() {
+        using user_data::damage_part;
+        check(user_data::parts_of(result_of({{damage_source::attack, 100.4}, {damage_source::sharpness, -20.4}, {damage_source::element, 0.4}, {damage_source::poison, 240}}))
+                  == std::vector<damage_part>{{damage_source::attack, 100}, {damage_source::sharpness, -20}, {damage_source::poison, 240}}, "what rounds to nothing is left out");
+        check(user_data::parts_of(result_of({{damage_source::attack, 0.4}, {damage_source::element, 0.4}})) == std::vector<damage_part>{{damage_source::element, 1}}, "the sums are rounded");
+        user_data::damage_split pierce;
+        pierce.add(damage_source::ammo, 300);
+        pierce.add(damage_source::critical_hits, 30);
+        user_data::damage_split poison;
+        poison.add(damage_source::ammo, 40);
+        poison.add(damage_source::poison, 240);
+        const user_data::damage_result shot = result_of({{damage_source::ammo, 340}, {damage_source::critical_hits, 30}, {damage_source::poison, 240}},
+                                                        {{"Poison S Lv1", 0, 8, poison}, {"Pierce S Lv1", 0, 59.6, pierce}});
+        check(user_data::parts_of(shot) == std::vector<damage_part>{{damage_source::ammo, 40, "Poison S Lv1", 8}, {damage_source::ammo, 300, "Pierce S Lv1", 60},
+                                                                    {damage_source::critical_hits, 30}, {damage_source::poison, 240}}, "every ammo on its own");
     }
 
     user_data::monster_poison poison_of(const int threshold, const int growth) {
@@ -812,6 +845,24 @@ namespace {
         check(poisons(180, true, {}) && !poisons(181, true, {}), "9 of each arrow");
     }
 
+    // what the tooltip adds up is what the window shows
+    void parts_of_every_weapon(const user_data::loaded_game& game) {
+        for (const std::optional<std::string>& name : {std::optional<std::string>("Rathian"), std::optional<std::string>("Diablos"), std::optional<std::string>()}) {
+            const user_data::target& monster = game.monster_named(name);
+            for (const data_structures::weapon& weapon : game.get_weapons().get_weapons()) {
+                const user_data::damage_result result = user_data::five_minutes(user_data::attacker_with(game.weapon_stats_of(weapon.get_id()), {}, {}), monster, game.get_moves());
+                const std::vector<user_data::damage_part> parts = user_data::parts_of(result);
+                const std::string where = weapon.get_name() + " on " + monster.get_name();
+                check(result.get_total() > 0 && user_data::total_of(parts) == result.get_total(), "the parts add up: " + where);
+                check(!std::ranges::contains(parts, 0, &user_data::damage_part::get_amount), "no empty part: " + where);
+                const bool gun = data_structures::is_bowgun(weapon.get_class());
+                check(std::ranges::all_of(parts, [&](const user_data::damage_part& one) { return (one.get_source() == damage_source::ammo) == !one.get_name().empty() && (one.get_count() > 0) == !one.get_name().empty(); })
+                          && std::ranges::contains(parts, damage_source::ammo, &user_data::damage_part::get_source) == gun, "only ammo has names: " + where);
+                check((result.get_reloads() > 0) == gun, "every bowgun reloads: " + where);
+            }
+        }
+    }
+
     // one from every fifth of the class, one with poison, one with fire and those a rare skill helps
     std::vector<user_data::weapon_stats> samples_of(const user_data::loaded_game& game, const weapon_class kind) {
         const std::set<std::string> rare = {"Worn Great Sword", "Tiger Agito", "Amezari Hammer+", "Rampart", "Odyssey", "Great Demon Halberd", "Handmade Frog", "Bone Shooter", "Shooter's Barrel", "Shotgun (Azure)", "Hunter's Bow I"};
@@ -936,6 +987,7 @@ int main(const int argc, char** argv) {
             bowguns_of_the_game(game);
             poison_of_the_game(game);
             damage_in_a_set(game);
+            parts_of_every_weapon(game);
             skills_change_their_weapons(game);
             return finish();
         }
@@ -950,6 +1002,7 @@ int main(const int argc, char** argv) {
         one_shot();
         poison_builds_up();
         poison_frame_by_frame();
+        parts_are_whole();
         return finish();
     }
     catch (const std::exception& error) {

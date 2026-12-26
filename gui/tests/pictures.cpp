@@ -500,11 +500,13 @@ private Q_SLOTS:
                 QVERIFY(picture.save(QDir(pictures).filePath(QString("tip-%1-%2.png").arg(name, tone))));
             };
             for (const auto& [name, file] : {std::pair("Teostra del Sol", "damage-blade"), {"Dragonhead Harp III", "damage-bow"}, {"Raven Heirloom", "damage-bowgun"},
-                                             {"Ukanlos Slicer", "damage-negative"}}) {
+                                             {"Ukanlos Slicer", "damage-negative"}, {"Dragonbreaker G", "damage-hammer"}, {"Shish Kabob Stick", "damage-lance"},
+                                             {"Princess Rapier", "damage-sword-and-shield"}, {"Shooter's Barrel", "damage-light-bowgun"}, {"Melting Wail+", "damage-dual-blades"},
+                                             {"Phantom Mirage", "damage-long-sword"}, {"Bone Horn", "damage-hunting-horn"}, {"Average Hitter", "damage-gunlance"}}) {
                 const user_data::target& monster = game.monster_named("Rathian");
                 const shown_damage damage =
                     damage_of(user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(name)->get_id()), {29}, {}, monster, game.get_moves()).get_with_skills(), monster);
-                damage_tip tip(damage.get_parts(), damage.get_about(), nullptr);
+                damage_tip tip(damage, nullptr);
                 save(tip, file);
             }
             key_tip pinned(reference()->game, reference()->icons, piece_ref("Chrome Metal Boots"), owned, QString(), QSize(1366, 768), nullptr);

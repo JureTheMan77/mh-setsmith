@@ -114,7 +114,7 @@ std::optional<window_tips::target> window_tips::target_at(QWidget* widget, const
 
 tip_window* window_tips::made_tip(const target& found, const QSize& room, QWidget* parent) const {
     if (const auto* damage = std::get_if<shown_damage>(&found.tells)) {
-        return new damage_tip(damage->get_parts(), damage->get_about(), parent);
+        return new damage_tip(*damage, parent);
     }
     if (const auto* thing = std::get_if<shown_thing>(&found.tells)) {
         static const user_data::owned_list nothing({}, {}, {}, {});

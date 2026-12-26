@@ -7251,11 +7251,22 @@ private Q_SLOTS:
         QVERIFY(!QRect(tip_window::place(screen.bottomRight(), small.sizeHint(), screen), small.sizeHint()).contains(screen.bottomRight()));
     }
 
+    // a chain of a real weapon wraps and the whole tip stays readable
+    void damage_tip_of_a_real_weapon() {
+        const user_data::target& rathian = reference()->game->monster_named("Rathian");
+        const damage_tip tip(damage_of(damage_in_set("Phantom Mirage", {}, "Rathian").get_with_skills(), rathian), nullptr);
+        QCOMPARE(tip.text_lines().at(1), QString("5 minutes of attacks on Rathian"));
+        QVERIFY(tip.text_lines().at(2).startsWith("Part "));
+        QVERIFY(tip.text_lines().at(3).startsWith(u"Vertical\u00A0Slash → Spirit\u00A0Slash\u00A0I"));
+        QVERIFY(tip.sizeHint().width() < 520);
+        QVERIFY(tip.text_lines().filter("Sharpened").size() == 1);
+    }
+
     // for every class of weapons and skills that change each part
     void damage_tip_adds_up() {
         for (const char* name : {"Teostra del Sol", "Fire and Ice", "Dragonhead Harp III", "Raven Heirloom", "Ukanlos Slicer"}) {
             const user_data::damage_result damage = damage_in_set(name, {29, 33}, "Rathian").get_with_skills();
-            const damage_tip tip(user_data::parts_of(damage), "About", nullptr);
+            const damage_tip tip(damage_of(damage, reference()->game->monster_named("Rathian")), nullptr);
             QCOMPARE(tip.text_lines().front(), QString("Damage %1").arg(damage.get_total()));
             int sum = 0;
             for (const QLabel* amount : tip.findChildren<QLabel*>("damage_amount")) {

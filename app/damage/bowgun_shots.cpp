@@ -34,11 +34,14 @@ namespace user_data {
             double count;
             double frames; // with the reloads
             damage_split damage;
+            int clip;
+            bool once;
         };
 
         // the poison ammo of the fight, spread so that the poison goes on
         struct poisoned_part {
             double frames = 0;
+            int reloads = 0;
             damage_split damage{};
             std::vector<fired_shots> fired{};
         };
@@ -163,7 +166,7 @@ namespace user_data {
             }
             damage_split damage;
             damage.add(one.damage, count);
-            return {one.kind->get_name(), count, frames, damage};
+            return {one.kind->get_name(), count, frames, damage, one.clip, one.once};
         }
 
         // Up to every shot that begins a new poison. When nothing more can build up the hunter shoots something else until the poison is over.
@@ -187,6 +190,7 @@ namespace user_data {
                     if (at + load + one.frames > fight_frames) {
                         return out;
                     }
+                    now.reloads += in_clip == 0 ? 1 : 0;
                     in_clip = (in_clip == 0 ? one.clip : in_clip) - (one.once ? 0 : 1);
                     const double before = state.get_damage();
                     for (const int value : one.doses) {
@@ -217,6 +221,7 @@ namespace user_data {
             constexpr double instant = 1e-6;
             damage_split whole = poisoned.damage;
             std::vector<fired_shots> fired = poisoned.fired;
+            int reloads = poisoned.reloads;
             double left = fight_frames - poisoned.frames;
             for (const ammo_supply& one : supplies) {
                 if (left < instant) {
@@ -230,9 +235,10 @@ namespace user_data {
                 sum.add(one.damage, share);
                 whole.add(sum);
                 fired.emplace_back(one.name, 0, one.count * share, sum);
+                reloads += one.once ? 1 : static_cast<int>(std::ceil(one.count * share / one.clip - instant));
                 left -= one.frames * share;
             }
-            return {whole, {}, part, 0, false, 0, std::move(fired)};
+            return {whole, {}, part, 0, false, 0, std::move(fired), reloads};
         }
     }
 

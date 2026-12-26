@@ -18,11 +18,12 @@ namespace user_data {
         double frames;
         damage_split damage;
         double wear;
+        double gauge;
         ////
 
     public:
-        move_edge(const std::size_t from, const std::size_t to, const double frames, const damage_split& damage, const double wear)
-            : from(from), to(to), frames(frames), damage(damage), wear(wear) {
+        move_edge(const std::size_t from, const std::size_t to, const double frames, const damage_split& damage, const double wear, const double gauge = 0)
+            : from(from), to(to), frames(frames), damage(damage), wear(wear), gauge(gauge) {
         }
 
         [[nodiscard]] std::size_t get_from() const {
@@ -45,6 +46,11 @@ namespace user_data {
         // of the sharpness
         [[nodiscard]] double get_wear() const {
             return wear;
+        }
+
+        // what it adds to the stamina or the spirit gauge, below 0 what it takes
+        [[nodiscard]] double get_gauge() const {
+            return gauge;
         }
     };
 } // user_data

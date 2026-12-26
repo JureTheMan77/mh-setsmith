@@ -3,6 +3,7 @@
 //
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <exception>
@@ -21,6 +22,7 @@
 #include "damage/attacker.h"
 #include "damage/best_cycle.h"
 #include "damage/blade_chain.h"
+#include "damage/class_plan.h"
 #include "damage/five_minutes.h"
 #include "damage/hit.h"
 #include "damage/move_book.h"
@@ -287,6 +289,80 @@ namespace {
         check(drawn.get_moves() == std::vector<std::string>{"Sheathe", "Charged Slash III", "Dodge"}, "every slash is drawn then");
     }
 
+    double rate_of(const user_data::fight_plan& plan) {
+        const double opening = plan.get_opening() ? plan.get_opening()->get_frames() : 0;
+        const double before = plan.get_opening() ? plan.get_opening()->get_damage().get_total() : 0;
+        const user_data::chain& cycle = plan.get_cycle();
+        return (before + (user_data::fight_frames - opening) * cycle.get_damage().get_total() / cycle.get_frames()) / user_data::fight_frames;
+    }
+
+    // against merilnik.py, which goes through every state of the gauge and plays five minutes by the best rule it finds
+    void gauges_of_the_game(const move_book& book) {
+        struct expected {
+            weapon_class kind;
+            int part;
+            int element;
+            std::set<int> thresholds;
+            double rate;
+        };
+        using enum weapon_class;
+        const std::vector<expected> all = {
+            {dual_blades, 30, 0, {}, 0.79157}, {dual_blades, 60, 0, {}, 1.40806}, {dual_blades, 120, 0, {}, 2.50283}, {dual_blades, 30, 40, {}, 1.32086}, {dual_blades, 60, 40, {}, 1.86807},
+            {dual_blades, 30, 0, {ids::runner}, 0.85338}, {dual_blades, 60, 0, {ids::runner}, 1.51623}, {dual_blades, 120, 0, {ids::runner}, 2.70284}, {dual_blades, 60, 40, {ids::runner}, 2.00231},
+            {dual_blades, 15, 40, {ids::esp}, 0.94505}, {dual_blades, 15, 40, {ids::esp, ids::runner}, 0.95745},
+            {long_sword, 30, 0, {}, 0.72269}, {long_sword, 60, 0, {}, 1.45351}, {long_sword, 120, 0, {}, 2.83069}, {long_sword, 60, 40, {}, 1.71761},
+            {long_sword, 30, 0, {ids::focus}, 0.72230}, {long_sword, 60, 0, {ids::focus}, 1.45733}, {long_sword, 120, 0, {ids::focus}, 2.82480}, {long_sword, 60, 40, {ids::focus}, 1.71457},
+        };
+        for (const expected& one : all) {
+            const attacker weapon(one.kind, 200, 0, {{weapon_attribute::fire, one.element}}, std::nullopt, one.thresholds);
+            near(rate_of(user_data::class_plan(weapon, {one.part, one.part, 0, 25, 0, 0, 0, 0}, yellow, book)), one.rate, one.rate * (one.kind == dual_blades ? 0.03 : 0.02),
+                 std::format("class {} on {} with element {}{}", static_cast<int>(one.kind), one.part, one.element, one.thresholds.empty() ? "" : " and a skill"));
+        }
+    }
+
+    bool has_move(const user_data::chain& found, const std::string& name) {
+        return std::ranges::contains(found.get_moves(), name);
+    }
+
+    void shells_of_the_game(const move_book& book) {
+        const std::vector<user_data::weapon_shells> shells = {{0, 15, 5, 36, 12}, {1, 32, 8, 36, 12}, {2, 22, 11, 36, 12}};
+        const std::vector<std::array<double, 3>> rates = {{0.42880, 1.35216, 2.14805}, {0.52122, 1.31232, 2.09832}, {0.47539, 1.33091, 2.09844}};
+        const auto gunlance = [](const user_data::weapon_shells& one, std::set<int> thresholds) { return attacker(weapon_class::gunlance, 200, 0, {}, std::nullopt, std::move(thresholds), one); };
+        const auto plan = [&](const attacker& weapon, const int cut, const int colour = yellow) { return user_data::class_plan(weapon, {cut, cut, 0, 25, 0, 0, 0, 0}, colour, book); };
+        const auto speed = [](const user_data::fight_plan& one) { return one.get_cycle().get_damage().get_total() / one.get_cycle().get_frames(); };
+        for (std::size_t kind = 0; kind < shells.size(); kind++) {
+            std::size_t part = 0;
+            for (const int cut : {25, 60, 100}) {
+                near(speed(plan(gunlance(shells.at(kind), {}), cut)), rates.at(kind).at(part), rates.at(kind).at(part) * 0.005, std::format("shells {} on {}", kind, cut));
+                part++;
+            }
+            for (const int cut : {25, 100}) {
+                const double bare = speed(plan(gunlance(shells.at(kind), {}), cut));
+                check(speed(plan(gunlance(shells.at(kind), {ids::gunnery_master}), cut)) >= bare && speed(plan(gunlance(shells.at(kind), {ids::capacity_up}), cut)) >= bare, "a skill for the shells takes nothing away");
+            }
+            const attacker without = gunlance({shells.at(kind).get_kind(), 0, 0, 0, 0}, {});
+            check(speed(plan(gunlance(shells.at(kind), {}), 100, white)) >= speed(plan(without, 100, white)), "shells take nothing away");
+        }
+        check(has_move(plan(gunlance(shells.at(2), {}), 25).get_cycle(), "Shell") && has_move(plan(gunlance(shells.at(2), {}), 25).get_cycle(), "Reload"), "a hard part is shelled");
+        // 100 percent with yellow: 4 hits of 36 and 12 at 25 percent, at 0:00, 2:00 and 4:00
+        const std::optional<user_data::chain> fire = plan(gunlance(shells.at(0), {}), 25).get_opening();
+        check(fire.has_value(), "Wyvern's Fire is worth its time on a hard part");
+        if (fire) {
+            near(fire->get_damage().get_total(), 3 * 4 * (36 + 3), 1e-9, "three of them");
+            near(fire->get_wear(), 3 * 20, 1e-9, "each wears the blade by 20");
+        }
+        const std::optional<user_data::chain> faster = plan(gunlance(shells.at(0), {ids::gunnery_king}), 25).get_opening();
+        check(faster && faster->get_damage().get_total() == 4 * 4 * (43 + 3), "four with Gunnery King, 36 * 1.2 is 43");
+    }
+
+    void demon_mode(const move_book& book) {
+        const attacker weapon(weapon_class::dual_blades, 200, 0, {}, std::nullopt, {});
+        const user_data::fight_plan plan = user_data::class_plan(weapon, {60, 60, 0, 0, 0, 0, 0, 0}, yellow, book);
+        check(has_move(plan.get_cycle(), "Demon Mode"), "the demon mode is used");
+        check(plan.get_opening() && plan.get_opening()->get_frames() <= 300, "one is over in ten seconds");
+        near(plan.get_cycle().get_gauge(), 0, 1e-6, "the stamina comes back before the next one");
+    }
+
     int finish() {
         std::cout << checks - failures << "/" << checks << " checks passed\n";
         return failures > 0 ? 1 : 0;
@@ -304,6 +380,9 @@ int main(const int argc, char** argv) {
             const user_data::loaded_game game = user_data::loaded_game::load(file);
             data_of_the_game(game);
             chains_of_the_game(game.get_moves());
+            gauges_of_the_game(game.get_moves());
+            shells_of_the_game(game.get_moves());
+            demon_mode(game.get_moves());
             sharpening(game);
             drawn_slashes(game);
             return finish();

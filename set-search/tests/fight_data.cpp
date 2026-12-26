@@ -230,6 +230,7 @@ namespace {
             {"hit.bounce", 0.25}, {"hit.good", 0.45}, {"power_coating.power", 1.5}, {"shell.low_sharpness", 0.75}, {"artillery.shell", 1.1}, {"artillery_god.shell", 1.2}, {"artillery.crag", 1.5}, {"artillery_god.crag", 2.0},
             {"sharpness.hit", -1}, {"sharpness.bounce", -2}, {"shell.loaded.0", 5}, {"shell.loaded.1", 2}, {"shell.loaded.2", 3}, {"shell.sharpness.0", -3}, {"shell.sharpness.1", -7}, {"shell.sharpness.2", -4},
             {"wyvern_fire.sharpness", -20}, {"spirit.gain_weak", 0.75}, {"spirit.gain", 1.0}, {"spirit.gain_good", 1.1}, {"bow.poison.0", 0.5}, {"bow.poison.3", 1.5}, {"poison_coating.improved", 1.5},
+            {"spirit.attack", 10}, {"stamina.full", 300}, {"stamina.back", 2}, {"stamina.dodge", -75}, {"stamina.demon_mode", -1}, {"stamina.constitution_1", 1.2}, {"stamina.constitution_2", 1.35},
             {"bowgun.weak_recoil", 9}, {"bowgun.medium_recoil", 11}, {"bowgun.recoil_silencer", -1}, {"bowgun.recoil_1", -2}, {"bowgun.recoil_2", -4}, {"bowgun.recoil_auto_reload", -1},
             {"bowgun.fast_reload", 5}, {"bowgun.medium_reload", 8}, {"bowgun.reload_skill.49", -3}, {"bowgun.reload_skill.52", 3}, {"bow.coat_speed.47", 1.17647}, {"bow.coat_speed.52", 0.76923},
             {"bowgun.reload_speed_fast", 1.25}, {"bowgun.reload_speed_slow", 0.75}};

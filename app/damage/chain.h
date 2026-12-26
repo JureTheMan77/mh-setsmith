@@ -19,12 +19,13 @@ namespace user_data {
         double frames;
         damage_split damage;
         double wear;
+        double gauge;
         bool bounces;
         ////
 
     public:
-        chain(std::vector<std::string> moves, const double frames, const damage_split& damage, const double wear, const bool bounces)
-            : moves(std::move(moves)), frames(frames), damage(damage), wear(wear), bounces(bounces) {
+        chain(std::vector<std::string> moves, const double frames, const damage_split& damage, const double wear, const double gauge, const bool bounces)
+            : moves(std::move(moves)), frames(frames), damage(damage), wear(wear), gauge(gauge), bounces(bounces) {
         }
 
         // the labels in the order they are made
@@ -46,9 +47,34 @@ namespace user_data {
             return wear;
         }
 
+        // what it adds to the stamina or the spirit gauge, below 0 what it takes
+        [[nodiscard]] double get_gauge() const {
+            return gauge;
+        }
+
         // whether a part too hard for the blade stops one of the moves
         [[nodiscard]] bool is_bouncing() const {
             return bounces;
+        }
+
+        [[nodiscard]] chain repeated(const double times) const {
+            damage_split sum;
+            sum.add(damage, times);
+            return {moves, frames * times, sum, wear * times, gauge * times, bounces};
+        }
+
+        // this one and then the other
+        [[nodiscard]] chain followed_by(const chain& other) const {
+            std::vector<std::string> all = moves;
+            all.append_range(other.moves);
+            damage_split sum = damage;
+            sum.add(other.damage);
+            return {std::move(all), frames + other.frames, sum, wear + other.wear, gauge + other.gauge, bounces || other.bounces};
+        }
+
+        // damage in a frame when every unit of wear costs so many frames more
+        [[nodiscard]] double get_rate(const double frames_of_wear = 0) const {
+            return damage.get_total() / (frames + wear * frames_of_wear);
         }
     };
 } // user_data

@@ -9,12 +9,11 @@
 #include <utility>
 #include <vector>
 
-#include "blade_chain.h"
+#include "class_plan.h"
 #include "threshold_ids.h"
 
 namespace user_data {
     namespace {
-        constexpr double fight_frames = 5 * 60 * 30;
         constexpr double units_in_frame = 2;
         constexpr int red = 0;
 
@@ -58,32 +57,31 @@ namespace user_data {
             int top;
             double sharpening;
             double restored; // of the best colour by a whetstone
-            std::map<int, chain> chains;
+            std::map<int, fight_plan> plans;
             damage_split damage;
             double left = fight_frames;
             int sharpenings = 0;
 
             // the best colour pays for its sharpening, red is never sharpened
-            const chain& chain_of(const int colour) {
-                const auto found = chains.find(colour);
-                if (found != chains.end()) {
+            const fight_plan& plan_of(const int colour) {
+                const auto found = plans.find(colour);
+                if (found != plans.end()) {
                     return found->second;
                 }
                 const double frames_of_wear = colour == top && top > red ? sharpening / restored : 0;
-                return chains.emplace(colour, blade_chain(weapon, part, colour, book, frames_of_wear)).first->second;
+                return plans.emplace(colour, class_plan(weapon, part, colour, book, frames_of_wear)).first->second;
             }
 
             // attacks until so much of the bar is gone or the time is up
             void attack(const int colour, const double wear) {
-                const chain& one = chain_of(colour);
+                const chain& one = plan_of(colour).get_cycle();
                 const double times = std::min(left / one.get_frames(), one.get_wear() > 0 && colour > red ? wear / one.get_wear() : left / one.get_frames());
                 damage.add(one.get_damage(), times);
                 left -= times * one.get_frames();
             }
 
             [[nodiscard]] double rate_of(const int colour) {
-                const chain& one = chain_of(colour);
-                return one.get_damage().get_total() / one.get_frames();
+                return plan_of(colour).get_cycle().get_rate();
             }
 
             // the last whetstone has to pay off before the time is up
@@ -107,7 +105,13 @@ namespace user_data {
             }
 
             [[nodiscard]] damage_split run() {
-                attack(top, bar.length_of(top));
+                double worn = 0;
+                if (const std::optional<chain>& opening = plan_of(top).get_opening()) {
+                    damage.add(opening->get_damage());
+                    left -= opening->get_frames();
+                    worn = opening->get_wear();
+                }
+                attack(top, std::max(0.0, bar.length_of(top) - worn));
                 while (left > 0 && worth_sharpening()) {
                     left -= sharpening;
                     sharpenings++;
@@ -125,7 +129,7 @@ namespace user_data {
             }
 
             [[nodiscard]] const chain& best_chain() {
-                return chain_of(top);
+                return plan_of(top).get_cycle();
             }
         };
     }

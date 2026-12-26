@@ -5,25 +5,39 @@ add_library(mhfu_app STATIC
         damage/best_cycle.h
         damage/blade_chain.cpp
         damage/blade_chain.h
+        damage/blade_steps.cpp
+        damage/blade_steps.h
         damage/chain.h
         damage/class_factor.h
+        damage/class_plan.cpp
+        damage/class_plan.h
         damage/damage_part.h
         damage/damage_result.h
         damage/damage_source.h
         damage/damage_split.h
+        damage/dual_blades_plan.cpp
+        damage/dual_blades_plan.h
+        damage/fight_plan.h
         damage/fight_rows.cpp
         damage/fight_rows.h
         damage/five_minutes.cpp
         damage/five_minutes.h
+        damage/gauge_mix.cpp
+        damage/gauge_mix.h
+        damage/gunlance_plan.cpp
+        damage/gunlance_plan.h
         damage/hit.cpp
         damage/hit.h
         damage/hit_kind.h
+        damage/long_sword_plan.cpp
+        damage/long_sword_plan.h
         damage/monster_poison.h
         damage/move_book.cpp
         damage/move_book.h
         damage/move_edge.h
         damage/move_hit.h
         damage/move_next.h
+        damage/stance.h
         damage/swing.h
         damage/target.h
         damage/target_part.h
@@ -75,6 +89,7 @@ add_library(mhfu_app STATIC
         search_session/weapon_in_set.cpp
         search_session/weapon_in_set.h
         search_session/weapon_sharpness.h
+        search_session/weapon_shells.h
         search_session/weapon_stats.h
         search_session/weapon_values.h
         search_session/weapon_way.h

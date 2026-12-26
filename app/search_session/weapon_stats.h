@@ -14,6 +14,7 @@
 #include "bowgun_stats.h"
 #include "data_structures/weapon_class.h"
 #include "weapon_sharpness.h"
+#include "weapon_shells.h"
 
 namespace user_data {
     class weapon_stats {
@@ -28,13 +29,15 @@ namespace user_data {
         std::optional<weapon_sharpness> sharpness;
         std::optional<bowgun_stats> bowgun;
         std::vector<bow_shot> shots; // by charge level, with the one of Capacity Up
+        std::optional<weapon_shells> shells;
         ////
 
     public:
         weapon_stats(const data_structures::weapon_class kind, const int attack, const int attack_factor, const int defence, const int affinity,
-                     std::vector<attribute_value> attributes, std::optional<weapon_sharpness> sharpness, std::optional<bowgun_stats> bowgun, std::vector<bow_shot> shots)
+                     std::vector<attribute_value> attributes, std::optional<weapon_sharpness> sharpness, std::optional<bowgun_stats> bowgun, std::vector<bow_shot> shots,
+                     const std::optional<weapon_shells>& shells = std::nullopt)
             : kind(kind), attack(attack), attack_factor(attack_factor), defence(defence), affinity(affinity), attributes(std::move(attributes)),
-              sharpness(std::move(sharpness)), bowgun(std::move(bowgun)), shots(std::move(shots)) {
+              sharpness(std::move(sharpness)), bowgun(std::move(bowgun)), shots(std::move(shots)), shells(shells) {
         }
 
         [[nodiscard]] data_structures::weapon_class get_class() const {
@@ -71,6 +74,11 @@ namespace user_data {
 
         [[nodiscard]] const std::vector<bow_shot>& get_shots() const {
             return shots;
+        }
+
+        // of a Gunlance
+        [[nodiscard]] const std::optional<weapon_shells>& get_shells() const {
+            return shells;
         }
     };
 } // user_data

@@ -57,6 +57,12 @@ namespace user_data {
             while (shot_rows.step()) {
                 shots[shot_rows.column_int(0)].emplace_back(shot_rows.column_int(1), shot_rows.column_int(2) != 0);
             }
+            std::map<int, weapon_shells> shells;
+            common::sqlite_statement shell_rows = database.prepare("SELECT w.WEAPON_ID, w.ROW_ID % 3, s.POWER, s.FIRE, f.POWER, f.FIRE FROM WEAPON_SHELLS w"
+                                                                   " JOIN SHELL s ON s.ROW_ID = w.ROW_ID JOIN WYVERN_FIRE f ON f.ROW_ID = w.ROW_ID / 3");
+            while (shell_rows.step()) {
+                shells.emplace(shell_rows.column_int(0), weapon_shells(shell_rows.column_int(1), shell_rows.column_int(2), shell_rows.column_int(3), shell_rows.column_int(4), shell_rows.column_int(5)));
+            }
 
             const auto optional_of = [](const auto& found, const int id) {
                 const auto one = found.find(id);
@@ -67,7 +73,7 @@ namespace user_data {
             while (rows.step()) {
                 const int id = rows.column_int(0);
                 out.emplace(id, weapon_stats(static_cast<data_structures::weapon_class>(rows.column_int(1)), rows.column_int(2), rows.column_int(3), rows.column_int(4),
-                                             rows.column_int(5), std::move(attributes[id]), optional_of(sharpness, id), optional_of(bowguns, id), std::move(shots[id])));
+                                             rows.column_int(5), std::move(attributes[id]), optional_of(sharpness, id), optional_of(bowguns, id), std::move(shots[id]), optional_of(shells, id)));
             }
             return out;
         }

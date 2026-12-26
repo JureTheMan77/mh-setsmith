@@ -13,6 +13,7 @@
 #include "data_structures/weapon_class.h"
 #include "search_session/attribute_value.h"
 #include "search_session/weapon_sharpness.h"
+#include "search_session/weapon_shells.h"
 
 namespace user_data {
     class attacker {
@@ -24,12 +25,13 @@ namespace user_data {
         std::vector<attribute_value> attributes;
         std::optional<weapon_sharpness> sharpness;
         std::set<int> thresholds;
+        std::optional<weapon_shells> shells;
         ////
 
     public:
         attacker(const data_structures::weapon_class kind, const int attack, const int affinity, std::vector<attribute_value> attributes, const std::optional<weapon_sharpness>& sharpness,
-                 std::set<int> thresholds)
-            : kind(kind), attack(attack), affinity(affinity), attributes(std::move(attributes)), sharpness(sharpness), thresholds(std::move(thresholds)) {
+                 std::set<int> thresholds, const std::optional<weapon_shells>& shells = std::nullopt)
+            : kind(kind), attack(attack), affinity(affinity), attributes(std::move(attributes)), sharpness(sharpness), thresholds(std::move(thresholds)), shells(shells) {
         }
 
         [[nodiscard]] data_structures::weapon_class get_class() const {
@@ -61,8 +63,13 @@ namespace user_data {
             return thresholds.contains(threshold);
         }
 
+        // of a Gunlance
+        [[nodiscard]] const std::optional<weapon_shells>& get_shells() const {
+            return shells;
+        }
+
         [[nodiscard]] attacker with_attack(const int other) const {
-            return {kind, other, affinity, attributes, sharpness, thresholds};
+            return {kind, other, affinity, attributes, sharpness, thresholds, shells};
         }
     };
 } // user_data

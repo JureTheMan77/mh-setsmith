@@ -39,13 +39,13 @@ namespace user_data {
 
     // The rate goes up from circle to circle: one that does more than the rate has a sum above 0 when every step pays the
     // rate for its time, and looking for the longest way (Bellman-Ford) then runs into it. No such circle, no better chain.
-    std::optional<std::vector<std::size_t>> best_cycle(const std::vector<move_edge>& steps, const double frames_of_wear) {
+    std::optional<std::vector<std::size_t>> best_cycle(const std::vector<move_edge>& steps, const double frames_of_wear, const double damage_of_gauge) {
         std::size_t places = 0;
         std::vector<double> damage;
         std::vector<double> frames;
         for (const move_edge& step : steps) {
             places = std::max({places, step.get_from() + 1, step.get_to() + 1});
-            damage.push_back(step.get_damage().get_total());
+            damage.push_back(step.get_damage().get_total() + step.get_gauge() * damage_of_gauge);
             frames.push_back(step.get_frames() + step.get_wear() * frames_of_wear);
         }
         const auto sum_of = [](const std::vector<std::size_t>& circle, const std::vector<double>& what) {
@@ -53,7 +53,11 @@ namespace user_data {
         };
 
         std::optional<std::vector<std::size_t>> best;
-        double rate = -1; // below every circle, so the first one counts even without damage
+        // below every circle, so the first one counts even when it only takes from the gauge
+        double rate = -1;
+        for (std::size_t index = 0; index < steps.size(); index++) {
+            rate = std::min(rate, damage.at(index) < 0 ? damage.at(index) / std::max(frames.at(index), 0.5) - 1 : rate);
+        }
         std::vector<double> longest(places, 0);
         ways into(places, nothing);
         bool longer = true;

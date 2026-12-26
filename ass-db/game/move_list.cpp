@@ -431,7 +431,14 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"spirit.drain_frames", 0x09A646E0}, // the gauge falls by one this often
         {"spirit.focus", 0x09BA94EC},
         {"spirit.distracted", 0x09BA952C},
+        {"spirit.attack", {0x088DB8F4, place_kind::step}}, // a full gauge adds it to the raw attack
         {"demon_mode.power", 0x09B63C38},
+        {"stamina.full", 0x09A60FA4}, // without food
+        {"stamina.back", 0x09A647F0}, // every frame
+        {"stamina.dodge", 0x09A98E50},
+        {"stamina.demon_mode", 0x09A64A28}, // every frame
+        {"stamina.constitution_1", 0x09A658C8}, // of a dodge with Constitution -1 and -2, +1 and +2 save a quarter and a half
+        {"stamina.constitution_2", 0x09A658F8},
         {"hit.bounce", 0x09C3E504}, // a hide this hard throws the weapon back
         {"hit.good", 0x09C3EC5C}, // from here the animation stands still for a moment
         {"sharpness.attack.0", {0x09CF46B8, place_kind::real}},

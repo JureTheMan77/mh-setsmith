@@ -90,6 +90,7 @@ tests=/dist/windows-tests
 rm -rf "$tests"
 mkdir -p "$tests"
 cp /build/set-search/mhfu_tests.exe /build/set-search/mhfu_known_sets.exe /build/app/mhfu_app_tests.exe \
+    /build/set-search/mhfu_fight_data.exe /build/app/mhfu_damage_tests.exe \
     /build/gui/setsmith_gui_tests.exe /build/gui/setsmith_gui_game_tests.exe $qt/bin/Qt6Test.dll "$tests/"
 cp /src/cmake/import_game_data.cmake /src/set-search/tests/both_signs.cmake "$tests/"
 cp -r /opt/cmake-windows "$tests/cmake"

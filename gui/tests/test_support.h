@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <map>
 #include <optional>
 #include <set>
@@ -181,6 +182,11 @@
 #include "support/made_up_save.h"
 
 namespace gui_test {
+    // of this program, other busy programs do not count; on Windows it is the time on the clock
+    inline double processor_ms() {
+        return 1000.0 * static_cast<double>(std::clock()) / CLOCKS_PER_SEC;
+    }
+
     inline QString label_text(const QWidget& window, const char* name) {
         const QLabel* label = window.findChild<QLabel*>(name);
         return label != nullptr ? label->text() : QString("<no label %1>").arg(name);

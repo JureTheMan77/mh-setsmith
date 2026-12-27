@@ -46,7 +46,7 @@ namespace user_data {
         // in tens, so that levels close to each other share their plans
         constexpr int about = 10;
         const int units = std::min(bar.get_length() - use.get_level(), restored);
-        return *lost / (about * ((units + about - 1) / about));
+        return use.get_thrift() * *lost / (about * ((units + about - 1) / about));
     }
 
     const whetstone_stop& blade_plans::stop_of(const int worn_colour, const int colour, const std::set<int>& songs) {

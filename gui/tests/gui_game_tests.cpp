@@ -984,7 +984,11 @@ private Q_SLOTS:
 
         // the next run and the next window have it
         monster_state later;
+        QSignalSpy told(&later, &monster_state::changed);
         later.set_file(file);
+        QCOMPARE(told.count(), 1);
+        later.set_file(file);
+        QCOMPARE(told.count(), 1);
         QCOMPARE(later.get_name(), std::optional<std::string>("Rathian"));
         const std::unique_ptr<weapon_dialog> next = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &later);
         QCOMPARE(child<QComboBox>(*next, "monster")->currentText(), QString("Rathian"));
@@ -2391,12 +2395,12 @@ private Q_SLOTS:
         // narrow enough that the three nodes do not fit
         card.resize(360, 600);
         card.show();
-        QElapsedTimer timer;
-        timer.start();
+        const double before = processor_ms();
         card.toggle();
         card.findChild<QToolButton*>("weapon_toggle")->click();
         settle();
-        QVERIFY2(timer.elapsed() <= 200, qPrintable(QString::number(timer.elapsed())));
+        const double took = processor_ms() - before;
+        QVERIFY2(took <= 200, qPrintable(QString::number(took)));
         auto* scroll = card.findChild<QScrollArea*>("weapon_tree_scroll");
         QVERIFY(scroll != nullptr);
         QCOMPARE(scroll->verticalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);

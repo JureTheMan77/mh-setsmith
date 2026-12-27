@@ -15,6 +15,8 @@ add_library(mhfu_app STATIC
         damage/blade_fight.h
         damage/blade_plans.cpp
         damage/blade_plans.h
+        damage/blade_search.cpp
+        damage/blade_search.h
         damage/blade_poison.cpp
         damage/blade_poison.h
         damage/blade_steps.cpp

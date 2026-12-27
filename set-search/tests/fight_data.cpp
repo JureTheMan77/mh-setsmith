@@ -230,6 +230,8 @@ namespace {
         check(number(database, "select count(distinct WEAPON_ID) from WEAPON_RAPID") == 80, "Light Bowguns with rapid fire, two more have it for Recov S only");
         check(number(database, "select count(*) from WEAPON_RAPID r join WEAPON w on w.ID = r.WEAPON_ID where w.CLASS != 5") == 0, "only Light Bowguns have it");
         check(number(database, "select count(*) from WEAPON_RAPID r join WEAPON w on w.ID = r.WEAPON_ID where w.NAME = 'Absolute Bow'") == 5, "the rapid fire of Absolute Bow");
+        check(rows(database, "select AMMO_ID, SHOTS, round(FACTOR, 2), PACE from WEAPON_RAPID r join WEAPON w on w.ID = r.WEAPON_ID where w.NAME = 'Absolute Bow' and AMMO_ID < 16 order by 1", 4) == std::vector<std::string>{"3 5 0.5 1", "15 3 0.6 0"}, "its Pierce S Lv1 and Flaming S");
+        check(rows(database, "select PACE, count(*) from WEAPON_RAPID group by PACE order by PACE", 2) == std::vector<std::string>{"0 73", "1 12", "2 9", "3 4"}, "how many rapid fires have which pace");
         check(number(database, "select count(*) from WEAPON_RAPID r where not exists (select 1 from WEAPON_AMMO a where a.WEAPON_ID = r.WEAPON_ID and a.AMMO_ID = r.AMMO_ID)") == 0, "rapid fire only with ammo the gun loads");
         check(rows(database, "select KIND, count(*), sum(IMPROVED) from WEAPON_COATING group by KIND order by KIND", 3)
                   == std::vector<std::string>{"close_range 60 0", "paint 117 0", "paralysis 72 5", "poison 78 7", "power 105 0", "sleep 72 4"}, "the coatings of the bows");

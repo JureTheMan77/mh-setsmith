@@ -204,6 +204,7 @@ try {
     $running = @(
         Start-Test 'mhfu_tests' (Join-Path $tests 'mhfu_tests.exe') @()
         Start-Test 'mhfu_app_tests' (Join-Path $tests 'mhfu_app_tests.exe') @()
+        Start-Test 'mhfu_damage_tests' (Join-Path $tests 'mhfu_damage_tests.exe') @()
         Start-Test 'game_data' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$database", '-P', "$tests\import_game_data.cmake")
     )
     # the command line programs with a path that the code page of Windows does not hold
@@ -220,7 +221,9 @@ try {
     $running += Start-Test 'mhfu_known_sets' (Join-Path $tests 'mhfu_known_sets.exe') @()
     $running += Start-Test 'setsmith_search_both_signs' $cmake @("-DPROGRAM=$release\setsmith-search.exe", '-P', "$tests\both_signs.cmake")
     $running += Start-Test 'mhfu_app_game_tests' (Join-Path $tests 'mhfu_app_tests.exe') @('--game')
+    $running += Start-Test 'mhfu_fight_data' (Join-Path $tests 'mhfu_fight_data.exe') @()
     Complete-Tests $running
+    Complete-Tests @(1..8 | ForEach-Object { Start-Test "mhfu_damage_game_tests_$_" (Join-Path $tests 'mhfu_damage_tests.exe') @('--game', '--part', "$_/8") })
     Complete-Tests @(Start-Test 'setsmith_gui_game_tests' (Join-Path $tests 'setsmith_gui_game_tests.exe') @())
 
     $env:PATH = $path

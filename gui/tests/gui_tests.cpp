@@ -2533,12 +2533,12 @@ private Q_SLOTS:
     // a role colour is cheap, a style draws one for every check box it paints (1000 took 1.7 s before)
     void role_colours_are_cheap() {
         const QPalette palette = picture_palette(false);
-        QElapsedTimer timer;
-        timer.start();
+        const double before = processor_ms();
         for (int index = 0; index < 1000; index++) {
             (void) line_colour(palette);
         }
-        QVERIFY2(timer.elapsed() < 500, qPrintable(QString::number(timer.elapsed()) + " ms"));
+        const double took = processor_ms() - before;
+        QVERIFY2(took < 500, qPrintable(QString::number(took) + " ms"));
     }
 
     // a colour keeps its hue, only the lightness moves

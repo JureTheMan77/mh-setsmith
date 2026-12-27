@@ -56,6 +56,8 @@ namespace {
     // 20 and 21 heal the monster, the ones from 28 on do not hurt it
     constexpr std::array hurting_ammo = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 27};
     // Flaming, Water, Thunder and Freeze S, their element grows with the attack (0x09B6B670)
+    // 0x088DA730 adds Normal, Pierce, Pellet, Crag and Clust S
+    constexpr int last_from_skill = 14;
     constexpr int first_by_attack = 15;
     constexpr int last_by_attack = 18;
 
@@ -221,8 +223,9 @@ std::vector<game::loaded_ammo> game::read_loaded_ammo(const loaded_module& eboot
     const std::uint32_t loads = eboot.u32(record + 24);
     std::vector<loaded_ammo> out;
     for (const int number : hurting_ammo) {
-        if ((loads >> number & 1) != 0) {
-            out.push_back({number, eboot.u8(row + static_cast<std::uint32_t>(number))});
+        const bool loadable = (loads >> number & 1) != 0;
+        if (loadable || number <= last_from_skill) {
+            out.push_back({number, eboot.u8(row + static_cast<std::uint32_t>(number)), !loadable});
         }
     }
     return out;

@@ -712,7 +712,7 @@ namespace {
             poison.rows.push_back({value::number(static_cast<long long>(kind)), value::number(state.game.arrow_poison.at(kind))});
         }
         model::table weapon_shells = new_table("WEAPON_SHELLS", {"WEAPON_ID", "ROW_ID"});
-        model::table weapon_ammo = new_table("WEAPON_AMMO", {"WEAPON_ID", "AMMO_ID", "CLIP"});
+        model::table weapon_ammo = new_table("WEAPON_AMMO", {"WEAPON_ID", "AMMO_ID", "CLIP", "FROM_SKILL"});
         model::table rapid = new_table("WEAPON_RAPID", {"WEAPON_ID", "AMMO_ID", "SHOTS", "FACTOR", "PACE"});
         model::table coatings = new_table("WEAPON_COATING", {"WEAPON_ID", "KIND", "IMPROVED"});
         for (const game::weapon& weapon : state.game.weapons) {
@@ -721,7 +721,7 @@ namespace {
                 weapon_shells.rows.push_back({id, value::number(*weapon.shell)});
             }
             for (const game::loaded_ammo& one : weapon.ammo) {
-                weapon_ammo.rows.push_back({id, value::number(one.ammo), value::number(one.clip)});
+                weapon_ammo.rows.push_back({id, value::number(one.ammo), value::number(one.clip), value::flag(one.from_skill)});
             }
             for (const game::rapid_fire& one : weapon.rapid) {
                 rapid.rows.push_back({id, value::number(one.ammo), value::number(one.shots), value::real(one.factor), value::number(one.pace)});

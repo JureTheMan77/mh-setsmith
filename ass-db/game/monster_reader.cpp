@@ -1,7 +1,5 @@
 #include "monster_reader.h"
 
-#include "icon_sheet.h"
-
 #include <algorithm>
 #include <array>
 #include <format>
@@ -9,6 +7,8 @@
 #include <set>
 #include <stdexcept>
 #include <utility>
+
+#include "icon_sheet.h"
 
 namespace {
     constexpr int kinds = 90;

@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "added_shots.h"
 #include "class_plan.h"
 #include "named_moves.h"
 #include "poison_state.h"
@@ -246,6 +247,9 @@ namespace user_data {
         std::vector<ready_ammo> ammo;
         std::vector<ammo_supply> supplies;
         for (const loaded_ammo& loaded : weapon.get_gun()->get_ammo()) {
+            if (loaded.is_from_skill() && !adds_ammo(weapon.get_thresholds(), loaded.get_ammo_id())) {
+                continue;
+            }
             // Sleep S does no damage at all
             if (book.get_shots().ammo_of(loaded.get_ammo_id()).get_power() > 0) {
                 ammo.push_back(ready(weapon, monster, part, loaded, book));

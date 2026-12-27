@@ -17,6 +17,14 @@
 
 namespace user_data {
     namespace {
+        bool takes_power(const attacker& weapon) {
+            return weapon.get_coatings().has_power() || weapon.has(threshold_ids::power_coating);
+        }
+
+        bool takes_poison(const attacker& weapon) {
+            return weapon.get_coatings().has_poison() || weapon.has(threshold_ids::poison_coating);
+        }
+
         constexpr int charge_frames = 30; // of one level, 0x09BB1DA8 divides by it
         constexpr int kinds_in_group = 5; // Rapid, Scatter and Pierce 1 to 5
 
@@ -110,8 +118,8 @@ namespace user_data {
                 const damage_split plain = damage_of(weapon, monster, part, level, 1, true, book);
                 out.push_back({level, draw + pause, draw * drawn - pause * book.get("stamina.back"), plain,
                                powered_damage(plain, damage_of(weapon, monster, part, level, book.get("power_coating.power"), true, book)),
-                               weapon.get_coatings().has_poison() ? damage_of(weapon, monster, part, level, 1, false, book) : damage_split(),
-                               weapon.get_coatings().has_poison() ? doses_of(weapon, level, book) : std::vector<int>()});
+                               takes_poison(weapon) ? damage_of(weapon, monster, part, level, 1, false, book) : damage_split(),
+                               takes_poison(weapon) ? doses_of(weapon, level, book) : std::vector<int>()});
             }
             return out;
         }
@@ -152,7 +160,7 @@ namespace user_data {
         // every start that is worth a try, the first one without poison: a shot that begins no new poison only takes the time
         std::vector<poisoned_start> starts_of(const attacker& weapon, const target& monster, const std::vector<charged_shot>& shots, const move_book& book) {
             std::vector<poisoned_start> out(1);
-            if (!monster.get_poison() || !weapon.get_coatings().has_poison()) {
+            if (!monster.get_poison() || !takes_poison(weapon)) {
                 return out;
             }
             for (const charged_shot& one : shots) {
@@ -214,7 +222,7 @@ namespace user_data {
         };
         for (const poisoned_start& start : starts_of(weapon, monster, shots, book)) {
             better(shot_out(shots, start, part, 0, 0, book));
-            if (weapon.get_coatings().has_power()) {
+            if (takes_power(weapon)) {
                 better(shot_out(shots, start, part, book.get("power_coating.carried"), coating_frames(weapon, book), book));
             }
         }

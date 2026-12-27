@@ -33,11 +33,12 @@ namespace user_data {
                 sharpness.emplace(sharpness_rows.column_int(0), weapon_sharpness(sharpness_rows.column_int(1), bounds));
             }
             std::map<int, std::vector<loaded_ammo>> ammo;
-            common::sqlite_statement ammo_rows = database.prepare("SELECT a.WEAPON_ID, a.AMMO_ID, a.CLIP, r.SHOTS, r.FACTOR, r.PACE FROM WEAPON_AMMO a"
+            common::sqlite_statement ammo_rows = database.prepare("SELECT a.WEAPON_ID, a.AMMO_ID, a.CLIP, r.SHOTS, r.FACTOR, r.PACE, a.FROM_SKILL FROM WEAPON_AMMO a"
                                                                   " LEFT JOIN WEAPON_RAPID r ON r.WEAPON_ID = a.WEAPON_ID AND r.AMMO_ID = a.AMMO_ID ORDER BY a.WEAPON_ID, a.AMMO_ID");
             while (ammo_rows.step()) {
                 ammo[ammo_rows.column_int(0)].emplace_back(ammo_rows.column_int(1), ammo_rows.column_int(2),
-                                                           ammo_rows.column_is_null(3) ? std::nullopt : std::optional(rapid_fire(ammo_rows.column_int(3), ammo_rows.column_double(4), ammo_rows.column_int(5))));
+                                                           ammo_rows.column_is_null(3) ? std::nullopt : std::optional(rapid_fire(ammo_rows.column_int(3), ammo_rows.column_double(4), ammo_rows.column_int(5))),
+                                                           ammo_rows.column_int(6) != 0);
             }
             std::map<int, bowgun_stats> bowguns;
             common::sqlite_statement bowgun_rows = database.prepare("SELECT WEAPON_ID, RELOAD, RECOIL, STAGE_1, STAGE_2, STAGE_3, STAGE_4, STAGE_5 FROM WEAPON_BOWGUNS");

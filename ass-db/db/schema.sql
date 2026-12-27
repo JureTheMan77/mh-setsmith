@@ -27,7 +27,8 @@
 -- ITEM.ICON, ITEM.COLOR, the item icons in ICONS, SAVE_KEYS and SAVE_CIPHER, version 6 DECORATIONS.PRICE,
 -- version 7 WEAPON.DEFENCE, AFFINITY and ATTACK_FACTOR, WEAPON_ATTRIBUTES, WEAPON_SHARPNESS, WEAPON_BOWGUNS and WEAPON_SHOTS,
 -- version 8 KEY_MATERIAL and RULE of the three tables of materials, version 11 what the damage against a monster needs,
--- version 12 the note and the monsters in ICONS, MONSTER.ICON and the names of the rare species.
+-- version 12 the note and the monsters in ICONS, MONSTER.ICON, WEAPON_AMMO.FROM_SKILL and
+-- the names of the rare species.
 PRAGMA user_version = 12;
 
 
@@ -594,9 +595,10 @@ CREATE TABLE IF NOT EXISTS AMMO
 
 CREATE TABLE IF NOT EXISTS WEAPON_AMMO
 (
-    WEAPON_ID INTEGER NOT NULL,
-    AMMO_ID   INTEGER NOT NULL,
-    CLIP      INTEGER NOT NULL,
+    WEAPON_ID  INTEGER NOT NULL,
+    AMMO_ID    INTEGER NOT NULL,
+    CLIP       INTEGER NOT NULL,
+    FROM_SKILL INTEGER NOT NULL CHECK (FROM_SKILL IN (0, 1)), -- 1 when the bowgun loads it only with a skill that adds it.
     PRIMARY KEY (WEAPON_ID, AMMO_ID),
     CONSTRAINT XFK_WEAPON_AMMO_WEAPON__WEAPON FOREIGN KEY (WEAPON_ID) REFERENCES WEAPON (ID),
     CONSTRAINT XFK_WEAPON_AMMO_AMMO__AMMO FOREIGN KEY (AMMO_ID) REFERENCES AMMO (ID)

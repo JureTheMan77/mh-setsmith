@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "damage/added_shots.h"
 #include "damage/attacker.h"
 #include "damage/best_cycle.h"
 #include "damage/best_shares.h"
@@ -830,6 +831,8 @@ namespace {
             const double coatings = bare.get_damage().get(damage_source::coatings);
             check(stats.get_coatings().has_power() ? coatings > 0 : coatings == 0, "Power Coating only for a bow that takes it: " + name);
             with_power += stats.get_coatings().has_power() ? 1 : 0;
+            const user_data::damage_result added = with({198});
+            check(stats.get_coatings().has_power() ? added.get_total() == bare.get_total() : shots_of(added, "Power Coating") > 0 && added.get_total() > bare.get_total(), "Power Coating Add: " + name);
         }
         check(with_power == 105, "the bows with Power Coating");
     }
@@ -839,6 +842,7 @@ namespace {
         const auto guns = weapons_of(game, {weapon_class::light_bowgun, weapon_class::heavy_bowgun});
         check(guns.size() == 236, "every bowgun of the game");
         int with_crag = 0;
+        std::set<int> raising;
         for (const auto& [name, stats] : guns) {
             const auto with = [&](std::set<int> thresholds, const bool silencer = false) { return user_data::five_minutes(shooter(stats, std::move(thresholds), silencer), two_parts(), book); };
             const user_data::damage_result bare = with({});
@@ -847,6 +851,21 @@ namespace {
             for (const user_data::loaded_ammo& loaded : stats.get_bowgun()->get_ammo()) {
                 const user_data::ammo& one = book.get_shots().ammo_of(loaded.get_ammo_id());
                 check(!one.get_carried() || shots_of(bare, one.get_name()) <= *one.get_carried() + 1e-9, std::format("{} of {}", one.get_name(), name));
+            }
+            // the skill that adds the first of them or all, by the numbers of the ammo
+            const std::vector<std::pair<int, std::vector<int>>> adding = {{58, {0, 1, 2}}, {59, {3}}, {60, {3, 4, 5}}, {61, {6}}, {62, {6, 7, 8}}, {63, {9}}, {64, {9, 10, 11}}, {65, {12}}, {66, {12, 13, 14}}};
+            for (const auto& [threshold, numbers] : adding) {
+                const user_data::damage_result more = with({threshold});
+                check(more.get_total() >= bare.get_total() - 1e-6, std::format("{} for {}", threshold, name));
+                if (more.get_total() > bare.get_total()) {
+                    raising.insert(threshold);
+                }
+                for (const user_data::loaded_ammo& loaded : stats.get_bowgun()->get_ammo()) {
+                    const std::string& ammo = book.get_shots().ammo_of(loaded.get_ammo_id()).get_name();
+                    const bool allowed = !loaded.is_from_skill() || std::ranges::contains(numbers, loaded.get_ammo_id());
+                    check(shots_of(more, ammo) == 0 || allowed, std::format("{} shoots no {} with {}", name, ammo, threshold));
+                    check(shots_of(bare, ammo) == 0 || !loaded.is_from_skill(), std::format("{} shoots no {} by itself", name, ammo));
+                }
             }
             const auto best_of = [&](const std::vector<int>& thresholds) {
                 double last = bare.get_damage().get_total();
@@ -864,6 +883,7 @@ namespace {
             check(with({52}).get_total() <= bare.get_total(), "Reload Speed -3: " + name);
             with_crag += with({ids::gunnery_king}).get_total() > bare.get_total() ? 1 : 0;
         }
+        check(raising == std::set<int>{58, 59, 60, 62, 64, 65, 66}, "the skills whose ammo raises the damage of some bowgun");
         check(with_crag > 0, "Artillery raises the damage of some of them");
     }
 
@@ -898,6 +918,11 @@ namespace {
         const user_data::loaded_ammo rapid(normal_1, 6, user_data::rapid_fire(3, 0.6, 0));
         // 7 * 1.5 is 10, 11 with the bowgun
         near(fight(gun_with(rapid, 200), 100).get_damage().get_total(), 9000 / ((26 + 20 + 44) / 2.0 + 77 / 6.0) * 3 * 11, 1e-6, "three weaker ones from one of the clip");
+
+        const user_data::loaded_ammo pierce(3, 6, std::nullopt, true);
+        check(fight(gun_with(pierce, 200), 100).get_total() == 0 && fight(gun_with(pierce, 200, {61, 58, 65}), 100).get_total() == 0, "ammo the gun does not load");
+        near(fight(gun_with(pierce, 200, {59}), 100).get_total(), fight(gun_with({3, 6, std::nullopt}, 200), 100).get_total(), 0, "Pierce S LV1 Add");
+        near(fight(gun_with(pierce, 200, {60}), 100).get_total(), fight(gun_with({3, 6, std::nullopt}, 200), 100).get_total(), 0, "Pierce S All LV Add");
 
         const auto reloads = [&](const user_data::loaded_ammo& one, std::set<int> thresholds = {}) { return fight(gun_with(one, 200, std::move(thresholds)), 100).get_reloads(); };
         check(reloads(normal) == 17, "99 out of a clip of 6");
@@ -1103,6 +1128,11 @@ namespace {
         };
         check(poisons(120, false, {}) && !poisons(121, false, {}), "6 of each arrow");
         check(poisons(140, false, {ids::status_up}) && !poisons(141, false, {ids::status_up}), "7 of each arrow with Status Attack Up");
+        const auto added = [&](std::set<int> thresholds) {
+            const attacker bow = attacker(weapon_class::bow, 200, 0, {}, std::nullopt, std::move(thresholds)).with_bow({user_data::bow_shot(0, false)}, user_data::bow_coatings());
+            return poison(bow, {"", {{0, 0, 50, 0, 0, 0, 0, 0}}, poison_of(120, 500)}) > 0;
+        };
+        check(!added({}) && !added({196, 197, 198, 199}) && added({195}), "Poison Coating Add");
         check(poisons(180, true, {}) && !poisons(181, true, {}), "9 of each arrow");
     }
 
@@ -1155,7 +1185,7 @@ namespace {
 
     // one from every fifth of the class, one with poison, one with fire and those a rare skill helps
     std::vector<user_data::weapon_stats> samples_of(const user_data::loaded_game& game, const weapon_class kind) {
-        const std::set<std::string> rare = {"Worn Great Sword", "Tiger Agito", "Amezari Hammer+", "Rampart", "Odyssey", "Great Demon Halberd", "Handmade Frog", "Bone Shooter", "Shooter's Barrel", "Shotgun (Azure)", "Hunter's Bow I"};
+        const std::set<std::string> rare = {"Worn Great Sword", "Tiger Agito", "Amezari Hammer+", "Rampart", "Odyssey", "Great Demon Halberd", "Handmade Frog", "Bone Shooter", "Shooter's Barrel", "Shotgun (Azure)", "Hunter's Bow I", "Wild Bow I", "Defect Swordfish Bow"};
         std::vector<user_data::weapon_stats> out;
         const auto all = weapons_of(game, {kind});
         std::set<weapon_attribute> seen;
@@ -1198,6 +1228,11 @@ namespace {
         };
         for (int threshold = quarter * thresholds; threshold < (quarter + 1) * thresholds; threshold++) {
             const bool said = user_data::changes_weapon(threshold, kind);
+            // some of it is never the best ammo, bowguns_of_the_game counts what it does
+            if (data_structures::is_bowgun(kind) && user_data::adds_ammo(threshold)) {
+                check(said, std::format("{} adds ammo", threshold));
+                continue;
+            }
             const bool changed = std::ranges::any_of(std::views::iota(std::size_t{0}, samples.size()), [&](const std::size_t sample) {
                 const user_data::weapon_in_set values = user_data::weapon_with_skills(samples.at(sample), {threshold}, {});
                 return values.get_plain() != values.get_with_skills() || std::ranges::any_of(std::views::iota(std::size_t{0}, said ? monsters.size() : 1), [&](const std::size_t monster) {

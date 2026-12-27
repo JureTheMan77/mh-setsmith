@@ -1,5 +1,7 @@
 # what the window program needs and can be checked without a window
 add_library(mhfu_app STATIC
+        damage/added_shots.cpp
+        damage/added_shots.h
         damage/ammo.h
         damage/arrow.h
         damage/attacker.h

@@ -53,6 +53,7 @@ namespace game {
     struct loaded_ammo {
         int ammo;
         int clip;
+        bool from_skill; // only with a skill that adds it
     };
 
     struct rapid_fire {

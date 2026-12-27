@@ -97,7 +97,7 @@ namespace user_data {
 
         std::vector<charged_shot> shots_by_charge(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book) {
             const std::vector<weapon_move>& moves = book.moves_of(weapon.get_class());
-            const double drawn = drained_stamina(weapon, -book.get("stamina.draw"));
+            const double drawn = drained_stamina(weapon, -book.get("stamina.draw"), book);
             std::vector<charged_shot> out;
             for (std::size_t charge = 0; charge < weapon.get_shots().size(); charge++) {
                 if (weapon.get_shots().at(charge).is_from_skill() && !weapon.has(threshold_ids::capacity_up)) {

@@ -13,7 +13,7 @@
 #include "move.h"
 
 namespace game {
-    enum class place_kind { instruction, step, byte, half, real }; // step is what an addiu adds to its own register
+    enum class place_kind { instruction, step, mask, byte, half, real }; // step is what an addiu adds to its own register, mask what an andi keeps
 
     // a number in the code or, with another kind, in a table of the game
     struct place {

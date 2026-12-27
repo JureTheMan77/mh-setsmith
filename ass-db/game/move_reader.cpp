@@ -87,6 +87,7 @@ namespace {
                     return static_cast<double>(module_of(at.address).f32(at.address));
                 case game::place_kind::instruction:
                 case game::place_kind::step:
+                case game::place_kind::mask:
                     break;
             }
             const std::uint32_t found = word(at.address);
@@ -95,6 +96,12 @@ namespace {
                     throw std::runtime_error(std::format("{:#x} holds {:#010x}, which adds no number", at.address, found));
                 }
                 return static_cast<std::int16_t>(found & 0xFFFF);
+            }
+            if (at.kind == game::place_kind::mask) {
+                if (found >> 26 != 12) {
+                    throw std::runtime_error(std::format("{:#x} holds {:#010x}, which masks nothing", at.address, found));
+                }
+                return found & 0xFFFF;
             }
             const std::optional<loaded_constant> constant = constant_of(found);
             if (!constant || !std::isfinite(constant->value)) {

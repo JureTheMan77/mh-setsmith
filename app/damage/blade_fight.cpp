@@ -32,7 +32,8 @@ namespace user_data {
             wear -= play_when_due(colour, 0);
             const double until = std::min({songs.next_end(now), fight_frames, next_recital(colour)});
             if (until - now <= nothing) {
-                break;
+                now = until; // the rounding left it just before the end of a song
+                continue;
             }
             const chain& one = plans->plan_of(colour, songs.active_at(now), price).get_cycle();
             double times = (until - now) / one.get_frames();

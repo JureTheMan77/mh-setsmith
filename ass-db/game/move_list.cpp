@@ -527,6 +527,8 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"stamina.dodge", 0x09A98E50},
         {"stamina.demon_mode", 0x09A64A28}, // every frame
         {"stamina.draw", 0x09BB1EDC}, // every frame a bow is drawn
+        {"stamina.runner_mask", {0x09A655DC, place_kind::mask}}, // of the frame number, Runner spares the frames it leaves something of
+        {"stamina.flat_footed_every", 0x09A65644}, // so many frames one is taken twice
         {"stamina.constitution_1", 0x09A658C8}, // of a dodge with Constitution -1 and -2, +1 and +2 save a quarter and a half
         {"stamina.constitution_2", 0x09A658F8},
         {"hit.bounce", 0x09C3E504}, // a hide this hard throws the weapon back

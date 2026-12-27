@@ -79,7 +79,7 @@ namespace user_data {
                 case stance::rested:
                     return dodge ? stamina_of_dodge(weapon, book) : frames * book.get("stamina.back");
                 case stance::demon:
-                    return frames * drained_stamina(weapon, book.get("stamina.demon_mode")) + (dodge ? stamina_of_dodge(weapon, book) : 0);
+                    return frames * drained_stamina(weapon, book.get("stamina.demon_mode"), book) + (dodge ? stamina_of_dodge(weapon, book) : 0);
                 case stance::spirited:
                     return done.spirit - scaled(one.get_spirit(), spirit_skill(weapon, book));
                 case stance::filling:

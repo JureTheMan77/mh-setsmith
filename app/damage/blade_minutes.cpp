@@ -205,6 +205,8 @@ namespace user_data {
         if (!best) {
             throw std::invalid_argument("a monster without parts");
         }
-        return fight_on(weapon, monster, parts.at(best->get_part()), book, true);
+        // it does not count the poison, which may lose more than the attacks win
+        damage_result exact = fight_on(weapon, monster, parts.at(best->get_part()), book, true);
+        return exact.get_damage().get_total() > best->get_damage().get_total() ? exact : *best;
     }
 } // user_data

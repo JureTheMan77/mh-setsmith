@@ -36,7 +36,7 @@ namespace user_data {
         }
     };
 
-    // takes up to a few milliseconds; for the arguments see weapon_with_skills
+    // takes some milliseconds, longest for a hunting horn; for the arguments see weapon_with_skills
     [[nodiscard]] weapon_damage damage_with_skills(const weapon_stats& stats, const std::set<int>& thresholds, const data_structures::bowgun_state& state, const target& monster,
                                                    const move_book& book);
 } // user_data

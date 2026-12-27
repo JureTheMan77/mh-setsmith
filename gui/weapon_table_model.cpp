@@ -69,6 +69,10 @@ weapon_table_model::weapon_table_model(std::shared_ptr<const user_data::loaded_g
         if (damage != nullptr) {
             counted.emplace(std::pair(shown_class, monster.value_or(std::string())), damage);
             take_damage(*damage);
+        } else {
+            for (entry& one : entries) {
+                one.set_damage(std::nullopt);
+            }
         }
         tell_damage_changed();
         Q_EMIT damage_shown();
@@ -108,6 +112,9 @@ void weapon_table_model::show_monster(const std::optional<std::string>& name) {
         count_damage();
         tell_damage_changed();
         Q_EMIT headerDataChanged(Qt::Horizontal, *section_of(column::damage), *section_of(column::damage));
+        if (!counting) {
+            Q_EMIT damage_shown();
+        }
     }
 }
 

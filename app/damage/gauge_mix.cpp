@@ -1,9 +1,12 @@
 #include "gauge_mix.h"
 
+#include <cmath>
+
 #include "best_cycle.h"
 
 namespace user_data {
     namespace {
+        constexpr double level = 1e-9; // of the gauge in a frame, only the rounding
         constexpr double above_everything = 1e4; // damage for a unit of the gauge, so that only the gauge counts
 
         struct sums {
@@ -33,12 +36,12 @@ namespace user_data {
             return std::nullopt;
         }
         sums spent = rates_of(*spending, steps, frames_of_wear);
-        if (spent.gauge >= 0) {
+        if (spent.gauge > -level) {
             return gauge_mix(std::move(*spending), std::nullopt, 0);
         }
         std::optional<std::vector<std::size_t>> filling = best_cycle(steps, frames_of_wear, above_everything);
         sums filled = rates_of(*filling, steps, frames_of_wear);
-        if (filled.gauge <= 0) {
+        if (filled.gauge < level) {
             return std::nullopt;
         }
         while (true) {
@@ -47,6 +50,10 @@ namespace user_data {
             const sums other = rates_of(*found, steps, frames_of_wear);
             if (other.damage + price * other.gauge <= spent.damage + price * spent.gauge + 1e-6) {
                 return gauge_mix(std::move(*spending), std::move(filling), price);
+            }
+            if (std::abs(other.gauge) < level) {
+                // the most at this price and nothing to pay for
+                return gauge_mix(std::move(*found), std::nullopt, price);
             }
             if (other.gauge < 0) {
                 spending = std::move(found);

@@ -110,8 +110,9 @@ public:
             return damage;
         }
 
-        void set_damage(const user_data::weapon_damage& counted) {
-            damage = counted;
+        // nothing when it could not be counted
+        void set_damage(std::optional<user_data::weapon_damage> counted) {
+            damage = std::move(counted);
         }
     };
 

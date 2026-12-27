@@ -7,6 +7,7 @@
 
 #include "test_support.h"
 
+#include "damage_worker.h"
 #include "elided_label.h"
 #include "extra_sets_panel.h"
 #include "extra_sets_queue.h"
@@ -992,6 +993,39 @@ private Q_SLOTS:
         child<QComboBox>(*next, "monster")->setCurrentIndex(0);
         later.set_file(file);
         QVERIFY(!later.get_name().has_value());
+    }
+
+    // back to a monster counted before, nothing has to be waited for then
+    void known_damage_keeps_the_weapon_in_sight() {
+        monster_state state;
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state);
+        auto* monsters = child<QComboBox>(*dialog, "monster");
+        auto* list = child<QTreeView>(*dialog, "weapon_list");
+        list->sortByColumn(section_of(*dialog, "Damage"), Qt::DescendingOrder);
+        const auto in_sight = [&] { return list->viewport()->rect().intersects(list->visualRect(list->currentIndex().siblingAtColumn(0))); };
+        for (const char* name : {"Khezu", "Rathian"}) {
+            monsters->setCurrentText(name);
+            wait_for_damage(*dialog);
+            QVERIFY(in_sight());
+        }
+        for (const char* name : {"Khezu", "Rathian"}) {
+            monsters->setCurrentText(name);
+            QVERIFY(in_sight());
+        }
+    }
+
+    void damage_that_failed_is_not_the_old_one() {
+        monster_state state;
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state);
+        auto* monsters = child<QComboBox>(*dialog, "monster");
+        monsters->setCurrentText("Rathian");
+        wait_for_damage(*dialog);
+        monsters->setCurrentText("Tigrex");
+        auto* worker = dialog->findChild<damage_worker*>();
+        QVERIFY(worker != nullptr);
+        worker->stop();
+        Q_EMIT worker->counted(nullptr);
+        QCOMPARE(cell(*dialog, "Teostra del Sol", "Damage"), QString(u"−"));
     }
 
     void monster_changed_twice_shows_the_last() {

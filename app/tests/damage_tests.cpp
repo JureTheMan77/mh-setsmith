@@ -34,6 +34,7 @@
 #include "damage/class_plan.h"
 #include "damage/damage_parts.h"
 #include "damage/five_minutes.h"
+#include "damage/gauge_mix.h"
 #include "damage/hit.h"
 #include "damage/move_book.h"
 #include "damage/poison.h"
@@ -260,6 +261,19 @@ namespace {
         }
     }
 
+    // 0 spends the gauge for 100, 1 fills it for nothing, 2 leaves it as it is: 50 on average against its 60
+    void a_chain_that_keeps_the_gauge() {
+        const auto circle = [](const std::size_t place, const double damage, const double gauge) {
+            user_data::damage_split split;
+            split.add(damage_source::attack, damage);
+            return user_data::move_edge(place, place, 1, split, 0, gauge);
+        };
+        const std::optional<user_data::gauge_mix> level = user_data::best_mix({circle(0, 100, -10), circle(1, 0, 10), circle(2, 60, 0)});
+        check(level && level->get_spending() == std::vector<std::size_t>{2} && !level->get_filling(), "a chain that keeps the gauge level needs no other");
+        const std::optional<user_data::gauge_mix> both = user_data::best_mix({circle(0, 100, -10), circle(1, 0, 10), circle(2, 40, 0)});
+        check(both && both->get_spending() == std::vector<std::size_t>{0} && both->get_filling() == std::vector<std::size_t>{1}, "not one that does less than the two");
+    }
+
     // every way of at most so many steps, one after another
     void walk(const std::vector<user_data::move_edge>& steps, const std::size_t place, const std::size_t end, const double done, const int left, const std::function<double(const user_data::move_edge&)>& worth, double& best) {
         if (place == end) {
@@ -426,6 +440,22 @@ namespace {
         }
     }
 
+    // The part is chosen before the finest search for the time to sharpen, so another one may do a little more.
+    void best_part_of_the_monster(const user_data::loaded_game& game, const weapon_class kind) {
+        const auto all = weapons_of(game, {kind});
+        for (const std::string_view name : {"Rathian", "Black Gravios", "Velocidrome", "Basarios"}) {
+            const user_data::target& monster = game.monster_named(std::string(name));
+            for (std::size_t place = 0; place < all.size(); place += 4) {
+                const attacker weapon = user_data::attacker_with(all.at(place).second, {}, {});
+                const double found = user_data::five_minutes(weapon, monster, game.get_moves()).get_damage().get_total();
+                for (const target_part& part : monster.get_parts()) {
+                    const double alone = user_data::five_minutes(weapon, {"", {part}, monster.get_poison()}, game.get_moves()).get_damage().get_total();
+                    check(found >= alone * 0.997, std::format("{} on {}: {:.1f}, one part alone {:.1f}", all.at(place).first, name, found, alone));
+                }
+            }
+        }
+    }
+
     // more of the bar is never worse, but for what the search for the best time leaves out
     void longer_bars(const user_data::loaded_game& game, const weapon_class kind) {
         constexpr int sharpness_1 = 29;
@@ -476,6 +506,16 @@ namespace {
             const attacker weapon(one.kind, 200, 0, {{weapon_attribute::fire, one.element}}, std::nullopt, one.thresholds);
             near(rate_of(user_data::class_plan(weapon, {one.part, one.part, 0, 25, 0, 0, 0, 0}, yellow, book)), one.rate, one.rate * (one.kind == dual_blades ? 0.03 : 0.02),
                  std::format("class {} on {} with element {}{}", static_cast<int>(one.kind), one.part, one.element, one.thresholds.empty() ? "" : " and a skill"));
+        }
+    }
+
+    // Distracted takes a fifth of what fills the gauge, on hard parts a chain then keeps it level by itself
+    void gauge_kept_level(const user_data::loaded_game& game) {
+        const user_data::weapon_stats& katana = game.weapon_stats_of(game.get_weapons().find("Iron Katana")->get_id());
+        for (const std::string_view name : {"Gravios", "Shogun Ceanataur"}) {
+            const auto damage = [&](std::set<int> thresholds) { return user_data::five_minutes(user_data::attacker_with(katana, std::move(thresholds), {}), game.monster_named(std::string(name)), game.get_moves()).get_damage().get_total(); };
+            const double slower = damage({ids::distracted});
+            check(slower > 0.8 * damage({}) && slower <= damage({}), std::format("Iron Katana with Distracted on {}: {}", name, slower));
         }
     }
 
@@ -566,6 +606,23 @@ namespace {
         const user_data::recital hard = user_data::play_songs(horn({2, 3, 5}), flesh(10), yellow, book, {2});
         near(hard.get_chain().get_frames(), attack.get_chain().get_frames(), 1e-9, "a swing that would bounce does not stop the recital");
         check(hard.get_chain().get_damage().get_total() < attack.get_chain().get_damage().get_total(), "but does nothing");
+    }
+
+    // the rounding must not end a fight where a song ends
+    void fights_take_five_minutes(const user_data::loaded_game& game) {
+        for (const auto& [name, stats] : weapons_of(game, {weapon_class::hunting_horn})) {
+            for (const std::set<int>& thresholds : {std::set<int>{}, {ids::flute_expert}, {ids::flute_expert, 29}}) {
+                const attacker weapon = user_data::attacker_with(stats, thresholds, {});
+                for (const std::string_view monster : {"Rathian", "Velocidrome"}) {
+                    user_data::blade_plans plans(weapon, game.monster_named(std::string(monster)).get_parts().front(), game.get_moves());
+                    for (const int most : {0, 20}) {
+                        user_data::blade_fight one(plans, user_data::song_plan(weapon, game.get_moves(), {}, 0, false), {0, most});
+                        one.run();
+                        near(one.get_attacking() + one.get_stopped(), user_data::fight_frames, 0.01, std::format("{} on {}, at most {} whetstones", name, monster, most));
+                    }
+                }
+            }
+        }
     }
 
     void lengths_of_songs(const move_book& book) {
@@ -939,7 +996,10 @@ namespace {
                 const double done = poison(weapon, rathian);
                 // 12 of its poison come every 195 frames and 10 of them drain
                 check((done >= 240) == (name != "Shell Hammer") && std::fmod(done, 20) == 0, std::format("{} poisons, {}", name, done));
-                near(user_data::five_minutes(weapon, rathian, book).get_damage().get_total() - user_data::five_minutes(weapon, healthy, book).get_damage().get_total(), done, 1e-6, "the poison is all that changes: " + name);
+                // a little of the attacks is given up when the poison makes up for it
+                const double attacks = user_data::five_minutes(weapon, rathian, book).get_damage().get_total() - done;
+                const double most = user_data::five_minutes(weapon, healthy, book).get_damage().get_total();
+                check(attacks <= most + 1e-6 && attacks >= most * 0.98, std::format("the attacks hardly change with poison: {}, {:.1f} instead of {:.1f}", name, attacks, most));
                 near(poison(weapon, monster_of(game, "Yian Garuga")), 0, 0, "Yian Garuga does not mind " + name);
                 near(poison(weapon, user_data::target::none()), 0, 0, "no monster, no poison: " + name);
             }
@@ -1070,7 +1130,11 @@ namespace {
         const std::vector<user_data::weapon_stats> samples = samples_of(game, kind);
         // not damage_with_skills, which asks changes_weapon itself
         const auto done = [&](const std::size_t sample, const std::size_t monster, const std::set<int>& reached) {
-            return user_data::five_minutes(user_data::attacker_with(samples.at(sample), reached, {}), monsters.at(monster), game.get_moves()).get_damage().get_total();
+            const double out = user_data::five_minutes(user_data::attacker_with(samples.at(sample), reached, {}), monsters.at(monster), game.get_moves()).get_damage().get_total();
+            if (!std::isfinite(out) || out <= 0) {
+                wrong += std::format(" {} on {}", out, monsters.at(monster).get_name());
+            }
+            return out;
         };
         std::map<std::pair<std::size_t, std::size_t>, double> without; // skills, by the weapon and the monster
         const auto plain = [&](const std::size_t sample, const std::size_t monster) {
@@ -1147,13 +1211,14 @@ namespace {
             tests.emplace_back("parts of " + name, [&, kind] { parts_of_every_weapon(game, kind); });
             if (!is_shooter(kind)) {
                 tests.emplace_back("time to sharpen " + name, [&, kind] { best_time_to_sharpen(game, kind); });
+                tests.emplace_back("best part for " + name, [&, kind] { best_part_of_the_monster(game, kind); });
                 tests.emplace_back("longer bars of " + name, [&, kind] { longer_bars(game, kind); });
             }
             tests.emplace_back("poison of " + name, [&, kind] { is_shooter(kind) ? poison_of_shots(game, kind) : poison_on_blades(game, kind); });
         }
         tests.append_range(std::vector<std::pair<std::string, std::function<void()>>>{
             {"data", [&] { data_of_the_game(game); }}, {"chains", [&] { chains_of_the_game(book); }}, {"whetstone stops", [&] { whetstone_stops(book); }}, {"gauges", [&] { gauges_of_the_game(book); }}, {"shells", [&] { shells_of_the_game(book); }},
-            {"demon mode", [&] { demon_mode(book); }}, {"sharpening", [&] { sharpening(game); }}, {"drawn slashes", [&] { drawn_slashes(game); }}, {"effects of songs", [&] { effects_of_songs(book); }},
+            {"gauge kept level", [&] { gauge_kept_level(game); }}, {"whole fights", [&] { fights_take_five_minutes(game); }}, {"demon mode", [&] { demon_mode(book); }}, {"sharpening", [&] { sharpening(game); }}, {"drawn slashes", [&] { drawn_slashes(game); }}, {"effects of songs", [&] { effects_of_songs(book); }},
             {"recitals", [&] { recitals(book); }}, {"lengths of songs", [&] { lengths_of_songs(book); }}, {"songs in a fight", [&] { songs_in_a_fight(game); }}, {"bows", [&] { bows_of_the_game(game); }},
             {"ammo", [&] { ammo_of_the_game(book); }}, {"bowguns", [&] { bowguns_of_the_game(game); }}, {"amounts of poison", [&] { amounts_of_poison(game); }}, {"damage in a set", [&] { damage_in_a_set(game); }},
             {"songs of every horn", [&] { songs_of_every_horn(game); }}, {"blunt blades", [&] { blunt_blades_are_sharpened(game); }}});
@@ -1194,6 +1259,7 @@ int main(const int argc, char** argv) {
         unknown_names();
         best_of_two_circles();
         large_sums_end();
+        a_chain_that_keeps_the_gauge();
         shares_within_limits();
         one_shot();
         poison_builds_up();

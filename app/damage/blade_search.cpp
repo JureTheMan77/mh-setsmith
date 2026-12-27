@@ -16,6 +16,11 @@ namespace user_data {
         // spare the blade as if every unit of the bar had to be brought back, or not at all
         constexpr std::array thrifts = {1.0, 0.0};
 
+        target_part part_for(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book) {
+            const target_part& own = monster.get_parts().at(part);
+            return weapon.get_shells() ? own.with_shells(monster.get_aims().shell_fire_at(part, weapon.get_shells()->get_kind(), book), monster.get_aims().wyvern_fire_at(part, book)) : own;
+        }
+
         // all but the empty one
         std::vector<std::set<int>> subsets_of(const std::set<int>& all) {
             std::vector<std::set<int>> out;
@@ -35,7 +40,7 @@ namespace user_data {
     blade_search::blade_search(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book)
         : weapon(weapon), monster(monster), book(book), part(part), carried(static_cast<int>(book.get("whetstone.carried"))),
           poisons(monster.get_poison() && std::ranges::contains(weapon.get_attributes(), weapon_attribute::poison, &attribute_value::get_kind)),
-          plans(weapon, monster.get_parts().at(part), book) {
+          plans(weapon, part_for(weapon, monster, part, book), book) {
     }
 
     blade_search::outcome blade_search::fought(const song_plan& songs, const whetstone_use& use) {

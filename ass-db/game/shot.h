@@ -7,6 +7,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "attribute_kind.h"
 
@@ -24,6 +25,23 @@ namespace game {
         int fire;
     };
 
+    // what happens to a shot when it hits
+    enum class flight_kind {
+        ends,
+        goes_through, // slower than before
+        bounces, // off the sphere it hit
+        bursts // it never touches the monster, balls that grow with the distance do
+    };
+
+    // how a shot flies, times in frames, distances in the units of the game
+    struct flight {
+        flight_kind kind;
+        int most_hits;
+        double speed;
+        double slowed; // the speed after a hit times this
+        std::vector<int> ranges; // the last frame of each range, with one range the power never changes
+    };
+
     struct ammo {
         int id;
         std::string name;
@@ -31,15 +49,14 @@ namespace game {
         std::optional<attribute_kind> kind;
         int value;
         bool by_attack; // value is percent of the attack
-        int most_hits;
-        bool ricochets; // thrown back by the part it hits, so the other hits can miss
+        flight way;
         std::optional<int> carried; // none for as many as you like
         int recoil;
         int reload;
-        bool critical_distance; // hits harder from the right distance
         int blast_power; // of one explosion, the hide of the monster does not matter
         int blast_fire;
         int blasts;
+        double blast_radius;
     };
 
     // one of the arrows a shot is made of
@@ -47,7 +64,8 @@ namespace game {
         int shot_kind;
         int position;
         int power; // percent of the attack for each hit
-        int most_hits;
+        double angle; // in degrees to the side
+        flight way;
     };
 
     struct loaded_ammo {

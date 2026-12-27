@@ -15,15 +15,15 @@ namespace user_data {
         //// these fields cannot be changed
         int power;
         double factor;
-        bool critical_distance;
+        double distance;
         double weapon_factor;
         std::optional<weapon_attribute> kind;
         int element;
         ////
 
     public:
-        shot_hit(const int power, const double factor, const bool critical_distance, const double weapon_factor, const std::optional<weapon_attribute> kind, const int element)
-            : power(power), factor(factor), critical_distance(critical_distance), weapon_factor(weapon_factor), kind(kind), element(element) {
+        shot_hit(const int power, const double factor, const double distance, const double weapon_factor, const std::optional<weapon_attribute> kind, const int element)
+            : power(power), factor(factor), distance(distance), weapon_factor(weapon_factor), kind(kind), element(element) {
         }
 
         // percent of the attack
@@ -36,9 +36,9 @@ namespace user_data {
             return factor;
         }
 
-        // whether it is shot from there
-        [[nodiscard]] bool is_from_critical_distance() const {
-            return critical_distance;
+        // what the distance does to it, 1.5 from the critical one
+        [[nodiscard]] double get_distance() const {
+            return distance;
         }
 
         // of the whole hit but the element

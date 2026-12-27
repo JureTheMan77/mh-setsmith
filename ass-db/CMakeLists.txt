@@ -15,6 +15,7 @@ add_library(mhfu_ass_db_model STATIC
         iso/data_bin.cpp
         iso/text_archive.cpp
         game/armor_upgrade.cpp
+        game/body_reader.cpp
         game/combination_reader.cpp
         game/description_reader.cpp
         game/felyne_shop.cpp
@@ -22,6 +23,7 @@ add_library(mhfu_ass_db_model STATIC
         game/monster_reader.cpp
         game/quest_file.cpp
         game/shot_reader.cpp
+        game/skeleton_reader.cpp
         game/song_reader.cpp
         game/animation_reader.cpp
         game/move_list.cpp

@@ -597,6 +597,31 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"shell.sharpness.1", 0x09BB007C},
         {"shell.sharpness.2", 0x09BB0070},
         {"wyvern_fire.sharpness", 0x09BAEE8C},
+        {"gunlance.thrust.radius", {0x09BF6F44, place_kind::real}}, // one of the lance itself, all of them lie before the hand that holds it
+        {"gunlance.thrust.from", {0x09BF6F50, place_kind::real}},
+        {"gunlance.thrust.to", {0x09BF6F5C, place_kind::real}},
+        {"shell.near.0.radius", {0x09C062CC, place_kind::real}}, // Normal, Wide, Long for four frames
+        {"shell.near.0.from", {0x09C062D8, place_kind::real}},
+        {"shell.near.0.to", {0x09C062E4, place_kind::real}},
+        {"shell.near.1.radius", {0x09C0631C, place_kind::real}},
+        {"shell.near.1.from", {0x09C06328, place_kind::real}},
+        {"shell.near.1.to", {0x09C06334, place_kind::real}},
+        {"shell.near.2.radius", {0x09C0636C, place_kind::real}},
+        {"shell.near.2.from", {0x09C06378, place_kind::real}},
+        {"shell.near.2.to", {0x09C06384, place_kind::real}},
+        {"shell.far.0.radius", {0x09C0640C, place_kind::real}}, // and what follows when they hit nothing
+        {"shell.far.0.from", {0x09C06418, place_kind::real}},
+        {"shell.far.0.to", {0x09C06424, place_kind::real}},
+        {"shell.far.1.radius", {0x09C0645C, place_kind::real}},
+        {"shell.far.1.from", {0x09C06468, place_kind::real}},
+        {"shell.far.1.to", {0x09C06474, place_kind::real}},
+        {"shell.far.2.radius", {0x09C064AC, place_kind::real}},
+        {"shell.far.2.from", {0x09C064B8, place_kind::real}},
+        {"shell.far.2.to", {0x09C064C4, place_kind::real}},
+        {"wyvern_fire.radius", {0x09C063BC, place_kind::real}},
+        {"wyvern_fire.from", {0x09C063C8, place_kind::real}},
+        {"wyvern_fire.to", {0x09C063D4, place_kind::real}},
+        {"wyvern_fire.again", {0x09C06582, place_kind::byte}}, // the low four bits, how often it hits after the first time
         {"shell.low_sharpness", 0x09B97718},
         {"artillery.shell", 0x09B977D8},
         {"artillery_god.shell", 0x09B97868},
@@ -610,6 +635,10 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"bow.element.1", {0x09C01274, place_kind::real}},
         {"bow.element.2", {0x09C01278, place_kind::real}},
         {"bow.element.3", {0x09C0127C, place_kind::real}},
+        {"bow.arrow_speed.0", {0x09C012B0, place_kind::real}}, // added to the speed of the arrow
+        {"bow.arrow_speed.1", {0x09C012C8, place_kind::real}},
+        {"bow.arrow_speed.2", {0x09C012E0, place_kind::real}},
+        {"bow.arrow_speed.3", {0x09C012F8, place_kind::real}},
         {"bow.poison.0", {0x09C012A0, place_kind::real}},
         {"bow.poison.1", {0x09C012A4, place_kind::real}},
         {"bow.poison.2", {0x09C012A8, place_kind::real}},
@@ -619,7 +648,17 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"whetstone.carried", {0x0899B093, place_kind::byte}},
         {"power_coating.carried", {0x0899AE6B, place_kind::byte}}, // the most a hunter takes along
         {"poison_coating.carried", {0x0899AE83, place_kind::byte}},
-        {"shot.critical_distance", {0x09C01334, place_kind::real}},
+        {"shot.distance.0", {0x09C01330, place_kind::real}}, // the power by the range a shot is in
+        {"shot.distance.1", {0x09C01334, place_kind::real}},
+        {"shot.distance.2", {0x09C01338, place_kind::real}},
+        {"shot.distance.3", {0x09C0133C, place_kind::real}},
+        {"shot.distance.4", {0x09C01340, place_kind::real}},
+        {"shot.radius", {0x09BF93BC, place_kind::real}},
+        {"pellet.radius.0", {0x09BF940C, place_kind::real}}, // Pellet S swells every four frames
+        {"pellet.radius.1", {0x09BF945C, place_kind::real}},
+        {"pellet.radius.2", {0x09BF94AC, place_kind::real}},
+        {"pellet.radius.3", {0x09BF94FC, place_kind::real}},
+        {"pellet.radius.4", {0x09BF954C, place_kind::real}},
         {"shot.skill.0", 0x09B6B7A0}, // Rapid and Normal, Scatter and Pellet, Pierce, as the kinds of a bow's shot by five
         {"shot.skill.1", 0x09B6B804},
         {"shot.skill.2", 0x09B6B7E0},

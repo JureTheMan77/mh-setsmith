@@ -23,8 +23,8 @@ namespace user_data {
     class blade_plans {
     private:
         //// these fields cannot be changed
-        const attacker& weapon; // all three outlive this
-        const target_part& part;
+        const attacker& weapon; // outlives this, as the book does
+        const target_part part;
         const move_book& book;
         blade_bar bar;
         int top;

@@ -374,7 +374,7 @@ namespace {
         model::table weapons = new_table("WEAPON", {"ID", "GAME_INDEX", "RANGED", "NAME", "RARITY", "PRICE", "ATTACK", "DECORATION_SLOTS", "CLASS", "DEFENCE", "AFFINITY", "ATTACK_FACTOR", "DESCRIPTION"});
         model::table attributes = new_table("WEAPON_ATTRIBUTES", {"WEAPON_ID", "POSITION", "KIND", "VALUE"});
         model::table sharpness = new_table("WEAPON_SHARPNESS", {"WEAPON_ID", "LEVEL", "RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "WHITE", "PURPLE"});
-        model::table bowgun_rows = new_table("WEAPON_BOWGUNS", {"WEAPON_ID", "RELOAD", "RECOIL", "STAGE_1", "STAGE_2", "STAGE_3", "STAGE_4", "STAGE_5"});
+        model::table bowgun_rows = new_table("WEAPON_BOWGUNS", {"WEAPON_ID", "RELOAD", "RECOIL", "STAGE_1", "STAGE_2", "STAGE_3", "STAGE_4", "STAGE_5", "SHOT_SPEED", "SHOT_REACH"});
         model::table shots = new_table("WEAPON_SHOTS", {"WEAPON_ID", "LEVEL", "KIND", "EXTRA"});
         int next_id = 0;
         std::set<std::pair<bool, int>> bowguns;
@@ -404,6 +404,8 @@ namespace {
             if (weapon.bowgun) {
                 std::vector<value> row = {value::number(id), value::number(weapon.bowgun->reload), value::number(weapon.bowgun->recoil)};
                 std::ranges::transform(weapon.bowgun->stage_attack, std::back_inserter(row), [](const int attack) { return value::number(attack); });
+                row.push_back(value::real(weapon.bowgun->shot_speed));
+                row.push_back(value::real(weapon.bowgun->shot_reach));
                 bowgun_rows.rows.push_back(std::move(row));
             }
             for (size_t level = 0; level < weapon.shots.size(); level++) {
@@ -594,6 +596,7 @@ namespace {
     void build_monsters(context& state) {
         model::table monsters = new_table("MONSTER", {"ID", "NAME", "ICON"});
         model::table parts = new_table("MONSTER_PART", {"MONSTER_ID", "POSITION", "CUT", "IMPACT", "SHOT", "FIRE", "WATER", "ICE", "THUNDER", "DRAGON"});
+        model::table body = new_table("MONSTER_BODY", {"MONSTER_ID", "POSITION", "PART", "RADIUS", "FROM_X", "FROM_Y", "FROM_Z", "TO_X", "TO_Y", "TO_Z"});
         model::table poison = new_table("MONSTER_POISON", {"MONSTER_ID", "THRESHOLD", "DRAIN_FRAMES", "DRAIN", "TICK_DAMAGE", "LENGTH", "TICK_FRAMES", "GROWTH"});
         for (const game::monster& monster : state.game.monsters) {
             const value id = value::number(monster.kind);
@@ -603,6 +606,14 @@ namespace {
                 parts.rows.push_back({id, value::number(static_cast<long long>(position)), value::number(part.cut), value::number(part.impact), value::number(part.shot),
                                       value::number(part.fire), value::number(part.water), value::number(part.ice), value::number(part.thunder), value::number(part.dragon)});
             }
+            for (size_t position = 0; position < monster.body.size(); position++) {
+                const game::body_sphere& sphere = monster.body.at(position);
+                std::vector<value> row = {id, value::number(static_cast<long long>(position)), value::number(sphere.part), value::real(sphere.radius)};
+                for (const game::point& end : {sphere.from, sphere.to}) {
+                    std::ranges::transform(end, std::back_inserter(row), value::real);
+                }
+                body.rows.push_back(std::move(row));
+            }
             const game::monster_poison& one = monster.poison;
             poison.rows.push_back({id, value::number(one.threshold), value::number(one.drain_frames), value::number(one.drain), value::number(one.tick_damage),
                                    value::number(one.length), value::number(one.tick_frames), value::number(one.growth)});
@@ -610,6 +621,7 @@ namespace {
         note(state, std::format("monsters {}", monsters.rows.size()));
         keep(state, std::move(monsters));
         keep(state, std::move(parts));
+        keep(state, std::move(body));
         keep(state, std::move(poison));
     }
 
@@ -699,6 +711,25 @@ namespace {
         }
     }
 
+    std::string flight_name(const game::flight_kind kind) {
+        switch (kind) {
+            case game::flight_kind::ends: return "ends";
+            case game::flight_kind::goes_through: return "goes_through";
+            case game::flight_kind::bounces: return "bounces";
+            case game::flight_kind::bursts: return "bursts";
+        }
+        throw std::runtime_error("A shot flies in no way of the game");
+    }
+
+    // MOST_HITS to RANGE_5
+    void add_flight(std::vector<value>& row, const game::flight& way) {
+        constexpr size_t most_ranges = 5;
+        row.insert(row.end(), {value::number(way.most_hits), value::text(flight_name(way.kind)), value::real(way.speed), value::real(way.slowed)});
+        for (size_t range = 0; range < most_ranges; range++) {
+            row.push_back(range < way.ranges.size() ? value::number(way.ranges.at(range)) : value::null());
+        }
+    }
+
     void build_shots(context& state) {
         model::table factors = new_table("CLASS_FACTOR", {"CLASS", "CUT", "IMPACT"});
         for (const game::class_factor& one : state.game.class_factors) {
@@ -711,15 +742,20 @@ namespace {
             }
             return out;
         };
-        model::table ammo = new_table("AMMO", {"ID", "NAME", "POWER", "KIND", "VALUE", "BY_ATTACK", "MOST_HITS", "RICOCHETS", "CARRIED", "RECOIL", "RELOAD", "CRITICAL_DISTANCE", "BLAST_POWER", "BLAST_FIRE", "BLASTS"});
+        model::table ammo = new_table("AMMO", {"ID", "NAME", "POWER", "KIND", "VALUE", "BY_ATTACK", "CARRIED", "RECOIL", "RELOAD", "BLAST_POWER", "BLAST_FIRE", "BLASTS", "BLAST_RADIUS",
+                                                "MOST_HITS", "FLIGHT", "SPEED", "SLOWED", "RANGE_1", "RANGE_2", "RANGE_3", "RANGE_4", "RANGE_5"});
         for (const game::ammo& one : state.game.ammo_kinds) {
-            ammo.rows.push_back({value::number(one.id), value::text(trimmed(one.name)), value::number(one.power), one.kind ? value::text(attribute_text(*one.kind)) : value::null(), value::number(one.value),
-                                 value::flag(one.by_attack), value::number(one.most_hits), value::flag(one.ricochets), one.carried ? value::number(*one.carried) : value::null(), value::number(one.recoil), value::number(one.reload), value::flag(one.critical_distance),
-                                 value::number(one.blast_power), value::number(one.blast_fire), value::number(one.blasts)});
+            std::vector<value> row = {value::number(one.id), value::text(trimmed(one.name)), value::number(one.power), one.kind ? value::text(attribute_text(*one.kind)) : value::null(), value::number(one.value),
+                                      value::flag(one.by_attack), one.carried ? value::number(*one.carried) : value::null(), value::number(one.recoil), value::number(one.reload),
+                                      value::number(one.blast_power), value::number(one.blast_fire), value::number(one.blasts), value::real(one.blast_radius)};
+            add_flight(row, one.way);
+            ammo.rows.push_back(std::move(row));
         }
-        model::table arrows = new_table("ARROW", {"SHOT_KIND", "POSITION", "POWER", "MOST_HITS"});
+        model::table arrows = new_table("ARROW", {"SHOT_KIND", "POSITION", "POWER", "ANGLE", "MOST_HITS", "FLIGHT", "SPEED", "SLOWED", "RANGE_1", "RANGE_2", "RANGE_3", "RANGE_4", "RANGE_5"});
         for (const game::arrow& one : state.game.arrows) {
-            arrows.rows.push_back({value::number(one.shot_kind), value::number(one.position), value::number(one.power), value::number(one.most_hits)});
+            std::vector<value> row = {value::number(one.shot_kind), value::number(one.position), value::number(one.power), value::real(one.angle)};
+            add_flight(row, one.way);
+            arrows.rows.push_back(std::move(row));
         }
         model::table poison = new_table("ARROW_POISON", {"SHOT_KIND", "VALUE"});
         for (size_t kind = 0; kind < state.game.arrow_poison.size(); kind++) {
@@ -856,7 +892,7 @@ const model::table& model::database::find(const std::string& name) const {
 const std::vector<std::string>& model::table_names() {
     static const std::vector<std::string> names = {
         "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "ITEM", "COMBINATION", "DECORATIONS", "DECORATION_SKILLS",
-        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_POISON", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
+        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_BODY", "MONSTER_POISON", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
         "SAVE_KEYS", "SAVE_CIPHER",
     };
     return names;

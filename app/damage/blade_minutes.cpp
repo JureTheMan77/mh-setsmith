@@ -21,12 +21,15 @@ namespace user_data {
         };
 
         // the finest search adds at most so much, parts closer than this are all searched to the end
-        constexpr double close = 0.01;
+        constexpr double close = 0.06;
     }
 
     damage_result blade_minutes(const attacker& weapon, const target& monster, const move_book& book) {
         std::vector<open_part> parts;
         for (std::size_t place = 0; place < monster.get_parts().size(); place++) {
+            if (!monster.get_aims().can_hit(place)) {
+                continue;
+            }
             auto search = std::make_unique<blade_search>(weapon, monster, place, book);
             const double most = search->most();
             parts.push_back({std::move(search), most});

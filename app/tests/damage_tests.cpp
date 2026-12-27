@@ -24,6 +24,9 @@
 #include <vector>
 
 #include "damage/added_shots.h"
+#include "damage/aim_search.h"
+#include "damage/blade_search.h"
+#include "damage/shell_search.h"
 #include "damage/attacker.h"
 #include "damage/best_cycle.h"
 #include "damage/best_shares.h"
@@ -631,6 +634,10 @@ namespace {
             near(fire->get_damage().get_total(), 3 * 4 * (36 + 3), 1e-9, "three of them");
             near(fire->get_wear(), 3 * 20, 1e-9, "each wears the blade by 20");
         }
+        // Long goes on to the soft part behind the hard one
+        const user_data::target two("", {{25, 25, 0, 50, 0, 0, 0, 0}, {100, 100, 0, 10, 0, 0, 0, 0}}, std::nullopt, 0, {{0, 60, {0, 0, 200}, {0, 0, 200}}, {1, 60, {0, 0, 0}, {0, 0, 0}}});
+        check(two.get_aims().shell_fire_at(1, 2, book) == 50 && two.get_aims().shell_fire_at(0, 2, book) == 50, "the most fire a shell finds");
+        check(user_data::target("", two.get_parts(), std::nullopt).get_aims().shell_fire_at(1, 2, book) == 10, "without a body it stays on the part");
         const std::optional<user_data::chain> faster = plan(gunlance(shells.at(0), {ids::gunnery_king}), 25).get_opening();
         check(faster && faster->get_damage().get_total() == 4 * 4 * (43 + 3), "four with Gunnery King, 36 * 1.2 is 43");
     }
@@ -786,7 +793,7 @@ namespace {
     }
 
     move_book book_of_shots() {
-        return {{{"critical.better", 1.25}, {"critical.worse", 0.75}, {"shot.critical_distance", 1.5}, {"shot.skill.0", 1.1F}, {"shot.skill.1", 1.3F}, {"shot.skill.2", 1.1F}}, {}, {}};
+        return {{{"critical.better", 1.25}, {"critical.worse", 0.75}, {"shot.skill.0", 1.1F}, {"shot.skill.1", 1.3F}, {"shot.skill.2", 1.1F}}, {}, {}};
     }
 
     void one_shot() {
@@ -796,25 +803,199 @@ namespace {
             return user_data::shot_damage(weapon, part, one, damage_source::arrows, book).get_total();
         };
         const target_part part(0, 0, 45, 30, 0, 0, 0, 0);
-        const user_data::shot_hit arrow(12, 1, true, 1, std::nullopt, 0);
+        const user_data::shot_hit arrow(12, 1, 1.5, 1, std::nullopt, 0);
         near(damage(of_bow(0), part, arrow), 16, 0, "24, from the critical distance 36, 45 percent of it 16.2");
         near(damage(of_bow(100), part, arrow), 20, 0, "30, 45 and 20.25");
         near(damage(of_bow(-50), part, arrow), 0.5 * 16 + 0.5 * 12, 1e-9, "18, 27 and 12.15 every other time");
-        near(damage(of_bow(0), part, {12, 1, false, 1, std::nullopt, 0}), 10, 0, "10.8 from elsewhere");
-        near(damage(of_bow(0), part, {12, 1, true, 1.15F, std::nullopt, 0}), 18, 0, "a bowgun hits harder, 18.63");
-        near(damage(of_bow(0), part, {12, 1, true, 1, weapon_attribute::fire, 15}), 16 + 4, 0, "4.5 of the fire");
-        near(damage(of_bow(0), part, {12, 1, true, 1, weapon_attribute::poison, 15}), 16, 0, "a status does no damage");
+        near(damage(of_bow(0), part, {12, 1, 1, 1, std::nullopt, 0}), 10, 0, "10.8 from elsewhere");
+        near(damage(of_bow(0), part, {12, 1, 1.5, 1.15F, std::nullopt, 0}), 18, 0, "a bowgun hits harder, 18.63");
+        near(damage(of_bow(0), part, {12, 1, 1.5, 1, weapon_attribute::fire, 15}), 16 + 4, 0, "4.5 of the fire");
+        near(damage(of_bow(0), part, {12, 1, 1.5, 1, weapon_attribute::poison, 15}), 16, 0, "a status does no damage");
         near(damage(of_bow(0), flesh(100), arrow), 1, 0, "a part that lets no shots through still takes 1");
-        near(damage(of_bow(0), target_part(0, 0, 100, 0, 0, 0, 0, 0), {100, 1.7, true, 1, std::nullopt, 0}), 255, 0, "a shot is never stronger than 255");
-        // the first hit where it hurts, two more on 45 and 5 percent
-        const user_data::target monster("", {part, {0, 0, 5, 0, 0, 0, 0, 0}}, std::nullopt);
-        near(user_data::shot_damage(of_bow(0), monster, 0, arrow, 3, damage_source::arrows, book).get_total(), 16 + 2 * (16 + 1) / 2.0, 1e-9, "through the monster");
+        near(damage(of_bow(0), target_part(0, 0, 100, 0, 0, 0, 0, 0), {100, 1.7, 1.5, 1, std::nullopt, 0}), 255, 0, "a shot is never stronger than 255");
+        near(damage(of_bow(0), part, {12, 1, 0.8F, 1, std::nullopt, 0}), 8, 0, "24 from far away are 19, 8.55");
         near(user_data::shot_skill(of_bow(0), 0, book), 1, 0, "no skill");
         near(user_data::shot_skill(of_bow(0, {ids::normal_up}), 0, book), 1.1F, 0, "Rapid and Normal");
         near(user_data::shot_skill(of_bow(0, {ids::normal_up}), 1, book), 1, 0, "Scatter has its own");
         near(user_data::shot_skill(of_bow(0, {ids::pellet_up}), 1, book), 1.3F, 0, "Scatter and Pellet");
         near(user_data::shot_skill(of_bow(0, {ids::pierce_up}), 2, book), 1.1F, 0, "Pierce");
         near(user_data::shot_skill(of_bow(0, {ids::every_shot_up}), 2, book), 1.1F, 0, "a skill for all of them");
+    }
+
+    using user_data::flight;
+    using user_data::flight_kind;
+
+    // 1.5 between the frames 7 and 15, gone after 32
+    flight way_of(const flight_kind kind, const int hits, const double speed, const double angle = 0) {
+        std::vector<double> radii = {30};
+        if (kind == flight_kind::bursts) {
+            radii = {300, 400, 500};
+        }
+        return {kind, hits, speed, 0.7, angle, {{7, 1}, {15, 1.5}, {32, 1}}, radii};
+    }
+
+    // how often it hits with the best aim at the part, 0 when it cannot be aimed there
+    double most_hits(const std::vector<user_data::shot_aim>& aims) {
+        double most = 0;
+        for (const user_data::shot_aim& aim : aims) {
+            double hits = 0;
+            for (const user_data::aimed_hits& one : aim.get_hits()) {
+                hits += one.get_count();
+            }
+            most = std::max(most, hits);
+        }
+        return most;
+    }
+
+    void shots_through_a_body() {
+        using enum flight_kind;
+        using user_data::aims_at;
+        const target_part soft(0, 0, 100, 0, 0, 0, 0, 0);
+        const target_part hard(0, 0, 10, 50, 0, 0, 0, 0);
+        const user_data::body_sphere ball(0, 90, {0, 0, 0}, {0, 0, 0});
+        const auto on_ball = [&](const flight& one) { return aims_at({ball}, {soft}, {{one, 10}}, 0).at(0); };
+        check(most_hits(on_ball(way_of(ends, 1, 190))) == 1, "one hit of a shot that ends");
+        // 240 through the middle of the ball: 130 of the first frame, 130 without a hit and then 91, seven of eight times the ball is still there
+        near(most_hits(on_ball(way_of(goes_through, 5, 130))), 1 + 7 / 8.0, 1e-9, "a small monster does not take a whole Pierce");
+        check(on_ball(way_of(goes_through, 5, 130)).front().get_hits().front().get_power() == 1.5, "from the critical distance");
+        const double thrown = most_hits(on_ball(way_of(bounces, 4, 190)));
+        check(thrown >= 1 && thrown <= 2, "a shot that ends deep in a ball hits it once more on its slow way out");
+        near(most_hits(on_ball(way_of(bursts, 3, 80))), 3, 1e-9, "pellets spread around a small monster");
+
+        const user_data::body_sphere tail(1, 90, {0, 0, 200}, {0, 0, 1400});
+        const auto along = aims_at({ball, tail}, {soft, hard}, {{way_of(goes_through, 5, 130), 10}}, 0);
+        near(most_hits(along.at(0)), 5, 1e-9, "all of it along a long one");
+        check(!along.at(1).empty(), "from the other side the tail is first");
+        double soft_hits = 0;
+        for (const user_data::aimed_hits& one : along.at(0).front().get_hits()) {
+            soft_hits += one.get_part() == 0 ? one.get_count() : 0;
+        }
+        check(soft_hits < 3, "the rest of it lands on the tail");
+
+        // the game takes the first in its list, not the nearest
+        const user_data::body_sphere inside(1, 60, {0, 0, 0}, {0, 0, 0});
+        check(aims_at({ball, inside}, {soft, hard}, {{way_of(ends, 1, 190), 10}}, 0).at(1).empty(), "the part below another one is out of reach");
+        check(!aims_at({inside, ball}, {hard, soft}, {{way_of(ends, 1, 190), 10}}, 0).at(1).empty(), "before it in the list it is not");
+
+        const std::vector<user_data::flying_piece> fan = {{way_of(ends, 1, 100, -16), 5}, {way_of(ends, 1, 100, 16), 5}, {way_of(ends, 1, 100), 6}};
+        double critical = 0;
+        for (const user_data::shot_aim& aim : aims_at({ball}, {soft}, fan, 0).at(0)) {
+            for (const user_data::aimed_hits& one : aim.get_hits()) {
+                critical += one.get_arrow() < 2 && one.get_power() > 1 ? one.get_count() : 0;
+            }
+        }
+        check(critical == 0, "at the critical distance the arrows of Scatter pass by a small one");
+        const user_data::body_sphere wall(0, 90, {0, 0, -900}, {0, 0, 900});
+        near(most_hits(aims_at({wall}, {soft}, fan, 0).at(0)), 3, 1e-9, "a long one takes them all");
+        bool all_critical = false;
+        for (const user_data::shot_aim& aim : aims_at({wall}, {soft}, fan, 0).at(0)) {
+            double from_there = 0;
+            for (const user_data::aimed_hits& one : aim.get_hits()) {
+                from_there += one.get_power() > 1 ? one.get_count() : 0;
+            }
+            all_critical |= std::abs(from_there - 3) < 1e-9;
+        }
+        check(all_critical, "also from the critical distance");
+        // 930 along it: from hit to hit it flies 130 + 91, as fast as before it would be 260
+        const user_data::body_sphere trunk(0, 90, {0, 0, -345}, {0, 0, 345});
+        const flight slowed = way_of(goes_through, 5, 130);
+        const flight steady(goes_through, 5, 130, 1, 0, slowed.get_ranges(), slowed.get_radii());
+        near(most_hits(aims_at({trunk}, {soft}, {{slowed, 10}}, 0).at(0)), 5, 1e-9, "slower after a hit it stays in longer");
+        check(most_hits(aims_at({trunk}, {soft}, {{steady, 10}}, 0).at(0)) < 5, "as fast as before it is through sooner");
+
+        const std::vector<user_data::shot_aim> blasts = aims_at({ball, tail}, {soft, hard}, {{way_of(ends, 1, 150), 3}}, 100).at(1);
+        check(!blasts.empty() && blasts.front().get_blast().size() == 1, "an explosion lands on one part");
+        check(on_ball(way_of(ends, 1, 150)).front().get_blast().empty(), "no explosion without a radius");
+    }
+
+    void shells_beside_the_lance() {
+        const user_data::shell_shape thrust(40, 40, 220);
+        const user_data::body_sphere ball(1, 60, {0, 0, 0}, {0, 0, 0});
+        const user_data::body_sphere behind(0, 60, {0, 0, 200}, {0, 0, 200});
+        using reached = std::vector<std::set<std::size_t>>;
+        check(user_data::parts_of_shells({ball}, 2, thrust, {{120, 150, 150}}) == reached{{}, {1}}, "one ball takes the lance and the shell");
+        check(user_data::parts_of_shells({behind, ball}, 2, thrust, {{45, 150, 400}}).at(1) == std::set<std::size_t>{0, 1}, "a long shell goes on to the part behind, but not from the side");
+        check(user_data::parts_of_shells({behind, ball}, 2, thrust, {{200, 180, 180}}).at(1).contains(0), "a wide shell reaches both, the game takes the first in its list");
+        check(user_data::parts_of_shells({ball, behind}, 2, thrust, {{200, 180, 180}}).at(1) == std::set<std::size_t>{1}, "the other way round it stays on the part");
+        check(user_data::parts_of_shells({ball}, 2, thrust, {{1, -500, -500}, {45, 150, 400}}).at(1) == std::set<std::size_t>{1}, "the second shape hits when the first one has not");
+        check(user_data::parts_of_shells({ball}, 2, thrust, {{1, -500, -500}}).at(1).empty(), "a shell behind the hunter hits nothing");
+        check(user_data::parts_of_shells({behind, ball}, 2, thrust, {thrust, {45, 150, 400}}).at(1) == std::set<std::size_t>{1}, "one hit is all of a shell");
+    }
+
+    // the coarse search puts part 0 ahead of the better ones by a few percent
+    void close_parts_are_searched(const user_data::loaded_game& game) {
+        const attacker weapon = user_data::attacker_with(game.weapon_stats_of(170), {}, {});
+        const user_data::target& monster = game.monster_named("Lunastra");
+        double most = 0;
+        for (std::size_t part = 0; part < monster.get_parts().size(); part++) {
+            if (monster.get_aims().can_hit(part)) {
+                most = std::max(most, user_data::blade_search(weapon, monster, part, game.get_moves()).found_exactly().get_damage().get_total());
+            }
+        }
+        near(user_data::five_minutes(weapon, monster, game.get_moves()).get_damage().get_total(), most, 1e-6, "Hydra Bite finds the best part of Lunastra");
+    }
+
+    // the monsters as the game builds them
+    void shots_at_monsters(const user_data::loaded_game& game) {
+        const move_book& book = game.get_moves();
+        const auto arrows = [&](const std::string& monster, const int kind, const int charge) {
+            const user_data::target& one = game.monster_named(monster);
+            double most = 0;
+            for (std::size_t part = 0; part < one.get_parts().size(); part++) {
+                most = std::max(most, most_hits(one.get_aims().arrows_at(part, kind, charge, book)));
+            }
+            return most;
+        };
+        const auto bullets = [&](const std::string& monster, const std::string& name) {
+            const user_data::target& one = game.monster_named(monster);
+            const std::vector<user_data::ammo>& kinds = book.get_shots().get_kinds();
+            const auto kind = std::ranges::find(kinds, name, &user_data::ammo::get_name);
+            double most = 0;
+            for (std::size_t part = 0; part < one.get_parts().size(); part++) {
+                most = std::max(most, most_hits(one.get_aims().ammo_at(part, *kind, 0.85, 1.18)));
+            }
+            return most;
+        };
+        constexpr int rapid_4 = 3;
+        constexpr int scatter_5 = 9;
+        constexpr int pierce_3 = 12;
+        near(arrows("Giadrome", rapid_4, 2), 4, 1e-9, "Giadrome takes the whole Rapid");
+        check(arrows("Giadrome", pierce_3, 2) <= 2.25, "but not Pierce");
+        near(arrows("Lao-Shan Lung", pierce_3, 2), 5, 1e-9, "Lao-Shan Lung takes all of Pierce");
+        near(arrows("Lao-Shan Lung", scatter_5, 2), 5, 1e-9, "and of Scatter");
+        const std::map<std::string, std::pair<double, double>> small = {
+            {"Normal S Lv2", {1, 1}}, {"Normal S Lv3", {1, 2}}, {"Pierce S Lv1", {1.5, 2.25}}, {"Pierce S Lv3", {1.5, 2.25}}, {"Pellet S Lv1", {3, 3}}, {"Pellet S Lv3", {4, 4}}, {"Crag S Lv1", {1, 1}}, {"Clust S Lv3", {1, 1}},
+            {"Flaming S", {1, 1}}, {"Water S", {1.5, 2.25}}, {"Dragon S", {2, 4}}, {"Poison S Lv1", {1, 1}}};
+        for (const auto& [name, between] : small) {
+            const double found = bullets("Giadrome", name);
+            check(found >= between.first - 1e-9 && found <= between.second + 1e-9, std::format("{} hits Giadrome {} times", name, found));
+        }
+        near(bullets("Lao-Shan Lung", "Pierce S Lv3"), 5, 1e-9, "Lao-Shan Lung takes all of Pierce S");
+        near(bullets("Rathian", "Dragon S"), 5, 1e-9, "Rathian takes all of Dragon S");
+        // Gypceros lets the most through in a part that is not there
+        const user_data::target& gypceros = game.monster_named("Gypceros");
+        check(!gypceros.get_aims().can_hit(3), "a part without a body");
+        for (const auto& [name, stats] : weapons_of(game, {weapon_class::great_sword})) {
+            check(user_data::five_minutes(user_data::attacker_with(stats, {}, {}), gypceros, book).get_part() != 3, "no blade hits a part that is not there: " + name);
+        }
+    }
+
+    constexpr std::size_t monster_groups = 8;
+
+    void ammo_at_every_monster(const user_data::loaded_game& game, const std::size_t group) {
+        for (std::size_t place = group; place < game.get_monsters().size(); place += monster_groups) {
+            const user_data::target& monster = game.get_monsters().at(place);
+            for (const user_data::ammo& one : game.get_moves().get_shots().get_kinds()) {
+                std::size_t reached = 0;
+                for (std::size_t part = 0; part < monster.get_parts().size(); part++) {
+                    const std::vector<user_data::shot_aim>& aims = monster.get_aims().ammo_at(part, one, 0.85, 1.18);
+                    reached += aims.empty() ? 0 : 1;
+                    check(most_hits(aims) <= one.get_flight().get_most_hits() + 1e-9, std::format("{} hits {} too often", one.get_name(), monster.get_name()));
+                    check(aims.empty() || monster.get_aims().can_hit(part), "nothing hits a part without a body");
+                }
+                check(reached > 0, std::format("{} hits {}", one.get_name(), monster.get_name()));
+            }
+        }
     }
 
     // with the raw numbers of the game, the skills change nothing but the shots
@@ -853,8 +1034,11 @@ namespace {
             const user_data::damage_result bare = with({});
             near(damage_of_shots(bare), bare.get_damage().get_total(), 1e-6, "the shots add up: " + name);
             check(bare.get_total() > 0 && bare.get_part() == 0, "the soft part: " + name);
-            check(with({ids::focus}).get_total() > bare.get_total(), "Focus: " + name);
-            check(with({ids::distracted}).get_total() < bare.get_total(), "Distracted: " + name);
+            // Scatter 5 without any charge does the most for one of them
+            const bool charges = std::ranges::any_of(bare.get_shots(), [](const user_data::fired_shots& one) { return one.get_charge() > 0; });
+            check(charges || name == "Dragonhead Harp III", "it is charged: " + name);
+            check(charges ? with({ids::focus}).get_total() > bare.get_total() : with({ids::focus}).get_total() >= bare.get_total(), "Focus: " + name);
+            check(charges ? with({ids::distracted}).get_total() < bare.get_total() : with({ids::distracted}).get_total() <= bare.get_total(), "Distracted: " + name);
             check(with({ids::runner}).get_total() >= bare.get_total(), "Runner: " + name);
             check(with({ids::flat_footed}).get_total() <= bare.get_total(), "Flat Footed: " + name);
             check(with({ids::capacity_up}).get_total() >= bare.get_total(), "Capacity Up: " + name);
@@ -920,7 +1104,7 @@ namespace {
         for (const int threshold : raising) {
             raised += std::format(" {}", threshold);
         }
-        check(raising == std::set<int>{58, 59, 60, 64, 65, 66}, "the skills whose ammo raises the damage of some bowgun, found" + raised);
+        check(raising == std::set<int>{58, 59, 60, 62, 64, 65, 66}, "the skills whose ammo raises the damage of some bowgun, found" + raised);
         check(with_crag > 0, "Artillery raises the damage of some of them");
     }
 
@@ -941,6 +1125,7 @@ namespace {
         near(blasts(100, 1), 9 * (1 + 20), 1e-9, "nine shells of 1 and 20");
         near(blasts(101, 1), blasts(100, 1), 1e-9, "the explosion does not know the attack");
         near(blasts(100, 60), 9 * (2 + 20), 1e-9, "nor the part");
+        near(user_data::five_minutes(gun_with(crag, 100), {"", {{0, 0, 1, 50, 0, 0, 0, 0}}, std::nullopt}, book).get_damage().get_total(), 9 * (1 + 20 + 15), 1e-9, "half of its fire of 30");
         near(blasts(100, 1, {ids::gunnery_master}), 9 * (1 + 30), 1e-9, "Artillery Expert");
         near(blasts(100, 1, {ids::gunnery_king}), 9 * (1 + 40), 1e-9, "Artillery God");
 
@@ -1132,7 +1317,7 @@ namespace {
     void poison_of_shots(const user_data::loaded_game& game, const weapon_class kind) {
         const move_book& book = game.get_moves();
         const user_data::target& rathian = monster_of(game, "Rathian");
-        const user_data::target healthy("", rathian.get_parts(), std::nullopt);
+        const user_data::target healthy("", rathian.get_parts(), std::nullopt, 0, rathian.get_aims().get_body());
         int coated = 0;
         for (const auto& [name, stats] : weapons_of(game, {kind})) {
             const attacker weapon = shooter(stats, {});
@@ -1378,8 +1563,11 @@ namespace {
             {"data", [&] { data_of_the_game(game); }}, {"chains", [&] { chains_of_the_game(book); }}, {"whetstone stops", [&] { whetstone_stops(book); }}, {"price of the bar", [&] { price_of_the_bar(book); }}, {"wear between whetstones", [&] { wear_between_whetstones(book); }}, {"gauges", [&] { gauges_of_the_game(book); }}, {"shells", [&] { shells_of_the_game(book); }},
             {"gauge kept level", [&] { gauge_kept_level(game); }}, {"whole fights", [&] { fights_take_five_minutes(game); }}, {"demon mode", [&] { demon_mode(book); }}, {"sharpening", [&] { sharpening(game); }}, {"drawn slashes", [&] { drawn_slashes(game); }}, {"drawn attacks", [&] { drawn_attacks(game); }}, {"effects of songs", [&] { effects_of_songs(book); }},
             {"recitals", [&] { recitals(book); }}, {"lengths of songs", [&] { lengths_of_songs(book); }}, {"songs in a fight", [&] { songs_in_a_fight(game); }}, {"bows", [&] { bows_of_the_game(game); }},
-            {"ammo", [&] { ammo_of_the_game(book); }}, {"bowguns", [&] { bowguns_of_the_game(game); }}, {"amounts of poison", [&] { amounts_of_poison(game); }}, {"damage in a set", [&] { damage_in_a_set(game); }},
+            {"shots at monsters", [&] { shots_at_monsters(game); }}, {"close parts", [&] { close_parts_are_searched(game); }}, {"ammo", [&] { ammo_of_the_game(book); }}, {"bowguns", [&] { bowguns_of_the_game(game); }}, {"amounts of poison", [&] { amounts_of_poison(game); }}, {"damage in a set", [&] { damage_in_a_set(game); }},
             {"songs of every horn", [&] { songs_of_every_horn(game); }}, {"blunt blades", [&] { blunt_blades_are_sharpened(game); }}});
+        for (std::size_t group = 0; group < monster_groups; group++) {
+            tests.emplace_back(std::format("ammo at every monster {}/{}", group + 1, monster_groups), [&, group] { ammo_at_every_monster(game, group); });
+        }
         for (const auto& [name, test] : tests) {
             if (choice.takes(name)) {
                 const auto start = std::chrono::steady_clock::now();
@@ -1420,6 +1608,8 @@ int main(const int argc, char** argv) {
         a_chain_that_keeps_the_gauge();
         shares_within_limits();
         one_shot();
+        shots_through_a_body();
+        shells_beside_the_lance();
         poison_builds_up();
         poison_frame_by_frame();
         parts_are_whole();

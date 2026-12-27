@@ -28,7 +28,8 @@
 -- version 7 WEAPON.DEFENCE, AFFINITY and ATTACK_FACTOR, WEAPON_ATTRIBUTES, WEAPON_SHARPNESS, WEAPON_BOWGUNS and WEAPON_SHOTS,
 -- version 8 KEY_MATERIAL and RULE of the three tables of materials, version 11 what the damage against a monster needs,
 -- version 12 the note and the monsters in ICONS, MONSTER.ICON, WEAPON_AMMO.FROM_SKILL and
--- the names of the rare species, the descriptions, COMBINATION and DECORATIONS.ITEM_ID.
+-- the names of the rare species, the descriptions, COMBINATION and DECORATIONS.ITEM_ID, version 13 MONSTER_BODY and
+-- how arrows and ammo fly.
 PRAGMA user_version = 13;
 
 
@@ -287,6 +288,8 @@ CREATE TABLE IF NOT EXISTS WEAPON_BOWGUNS
     STAGE_3   INTEGER NOT NULL,
     STAGE_4   INTEGER NOT NULL,
     STAGE_5   INTEGER NOT NULL,
+    SHOT_SPEED REAL   NOT NULL,                                -- AMMO.SPEED times this, at the last stage.
+    SHOT_REACH REAL   NOT NULL,                                -- AMMO.RANGE_1 to 5 times this.
     PRIMARY KEY (WEAPON_ID),
     CONSTRAINT XFK_WEAPON_BOWGUNS_WEAPON__WEAPON FOREIGN KEY (WEAPON_ID) REFERENCES WEAPON (ID)
 );
@@ -435,6 +438,25 @@ CREATE TABLE IF NOT EXISTS MONSTER_PART
     DRAGON     INTEGER NOT NULL,
     PRIMARY KEY (MONSTER_ID, POSITION),
     CONSTRAINT XFK_MONSTER_PART_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
+);
+
+
+-- What a shot can hit of a monster as it stands before any animation, in the order the game tries it: a sphere from one point to another.
+-- A part of MONSTER_PART without one is never hit.
+CREATE TABLE IF NOT EXISTS MONSTER_BODY
+(
+    MONSTER_ID INTEGER NOT NULL,
+    POSITION   INTEGER NOT NULL,
+    PART       INTEGER NOT NULL, -- MONSTER_PART.POSITION.
+    RADIUS     REAL    NOT NULL,
+    FROM_X     REAL    NOT NULL, -- Y goes up.
+    FROM_Y     REAL    NOT NULL,
+    FROM_Z     REAL    NOT NULL,
+    TO_X       REAL    NOT NULL,
+    TO_Y       REAL    NOT NULL,
+    TO_Z       REAL    NOT NULL,
+    PRIMARY KEY (MONSTER_ID, POSITION),
+    CONSTRAINT XFK_MONSTER_BODY_PART__MONSTER_PART FOREIGN KEY (MONSTER_ID, PART) REFERENCES MONSTER_PART (MONSTER_ID, POSITION)
 );
 
 
@@ -605,14 +627,21 @@ CREATE TABLE IF NOT EXISTS AMMO
     VALUE       INTEGER NOT NULL,
     BY_ATTACK   INTEGER NOT NULL CHECK (BY_ATTACK IN (0, 1)), -- VALUE is percent of the attack.
     MOST_HITS   INTEGER NOT NULL,
-    RICOCHETS   INTEGER NOT NULL CHECK (RICOCHETS IN (0, 1)), -- thrown back by the part it hits, so the other hits can miss.
+    FLIGHT      TEXT    NOT NULL CHECK (FLIGHT IN ('ends', 'goes_through', 'bounces', 'bursts')), -- what happens to it when it hits, one that bursts swells every four frames instead.
+    SPEED       REAL    NOT NULL, -- units in a frame, a monster is some hundred units long.
+    SLOWED      REAL    NOT NULL, -- the speed after a hit times this.
+    RANGE_1     INTEGER NOT NULL, -- the last frame of each range, CODE_VALUE shot.distance.0 to 4 are the powers. It is gone after the last one.
+    RANGE_2     INTEGER, -- NULL when the power never changes.
+    RANGE_3     INTEGER,
+    RANGE_4     INTEGER,
+    RANGE_5     INTEGER,
     CARRIED     INTEGER, -- NULL for as many as you like.
     RECOIL      INTEGER NOT NULL,
     RELOAD      INTEGER NOT NULL,
-    CRITICAL_DISTANCE INTEGER NOT NULL CHECK (CRITICAL_DISTANCE IN (0, 1)),
     BLAST_POWER INTEGER NOT NULL, -- of one explosion.
     BLAST_FIRE  INTEGER NOT NULL,
     BLASTS      INTEGER NOT NULL,
+    BLAST_RADIUS REAL   NOT NULL,
     PRIMARY KEY (ID)
 );
 
@@ -648,7 +677,16 @@ CREATE TABLE IF NOT EXISTS ARROW
     SHOT_KIND INTEGER NOT NULL,
     POSITION  INTEGER NOT NULL,
     POWER     INTEGER NOT NULL, -- percent of the attack for each hit.
+    ANGLE     REAL    NOT NULL, -- degrees to the side.
     MOST_HITS INTEGER NOT NULL,
+    FLIGHT    TEXT    NOT NULL CHECK (FLIGHT IN ('ends', 'goes_through')), -- as in AMMO, and so for the others.
+    SPEED     REAL    NOT NULL, -- at full charge, CODE_VALUE bow.arrow_speed.0 to 3 are added.
+    SLOWED    REAL    NOT NULL,
+    RANGE_1   INTEGER NOT NULL,
+    RANGE_2   INTEGER NOT NULL,
+    RANGE_3   INTEGER NOT NULL,
+    RANGE_4   INTEGER NOT NULL,
+    RANGE_5   INTEGER NOT NULL,
     PRIMARY KEY (SHOT_KIND, POSITION)
 );
 

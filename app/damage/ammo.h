@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "blast.h"
+#include "flight.h"
 #include "search_session/weapon_attribute.h"
 
 namespace user_data {
@@ -22,20 +23,18 @@ namespace user_data {
         std::optional<weapon_attribute> kind;
         int value;
         bool by_attack;
-        int most_hits;
-        bool ricochet;
+        flight way;
         std::optional<int> carried;
         int recoil;
         int reload;
-        bool critical_distance;
         blast explosion;
         ////
 
     public:
-        ammo(const int id, std::string name, const int power, const std::optional<weapon_attribute> kind, const int value, const bool by_attack, const int most_hits, const bool ricochet,
-             const std::optional<int> carried, const int recoil, const int reload, const bool critical_distance, const blast& explosion)
-            : id(id), name(std::move(name)), power(power), kind(kind), value(value), by_attack(by_attack), most_hits(most_hits), ricochet(ricochet), carried(carried), recoil(recoil), reload(reload),
-              critical_distance(critical_distance), explosion(explosion) {
+        ammo(const int id, std::string name, const int power, const std::optional<weapon_attribute> kind, const int value, const bool by_attack, flight way, const std::optional<int> carried,
+             const int recoil, const int reload, const blast& explosion)
+            : id(id), name(std::move(name)), power(power), kind(kind), value(value), by_attack(by_attack), way(std::move(way)), carried(carried), recoil(recoil), reload(reload),
+              explosion(explosion) {
         }
 
         [[nodiscard]] int get_id() const {
@@ -65,14 +64,9 @@ namespace user_data {
             return by_attack;
         }
 
-        // more than one when it goes through or spreads
-        [[nodiscard]] int get_most_hits() const {
-            return most_hits;
-        }
-
-        // whether the monster throws it back, so all the hits but the first can miss
-        [[nodiscard]] bool is_ricochet() const {
-            return ricochet;
+        // before the bowgun changes it
+        [[nodiscard]] const flight& get_flight() const {
+            return way;
         }
 
         // nothing when the hunter never runs out of it
@@ -86,11 +80,6 @@ namespace user_data {
 
         [[nodiscard]] int get_reload() const {
             return reload;
-        }
-
-        // whether it hits harder from the right distance
-        [[nodiscard]] bool has_critical_distance() const {
-            return critical_distance;
         }
 
         [[nodiscard]] const blast& get_blast() const {

@@ -19,7 +19,6 @@
 namespace user_data {
     namespace {
         constexpr int yellow = 2;
-        constexpr int wyvern_hits = 4; // http://www.mhp2g.com/bbs_weapon/index.cgi?mode=view&no=2011&p=14
 
         int scaled(const int amount, const double times) {
             return static_cast<int>(static_cast<float>(amount) * static_cast<float>(times));
@@ -29,13 +28,14 @@ namespace user_data {
             return weapon.has(threshold_ids::gunnery_king) ? book.get("artillery_god.shell") : weapon.has(threshold_ids::gunnery_master) ? book.get("artillery.shell") : 1;
         }
 
-        int fire_of(const int fire, const target_part& part) {
-            return scaled(fire, part.get_element(weapon_attribute::fire) / 100.0);
+        // 0x09C3FE60 counts the low half of the byte down, a new hit each time
+        int wyvern_hits(const move_book& book) {
+            return 1 + static_cast<int>(book.get("wyvern_fire.again")) % 16;
         }
 
         int shell_damage(const attacker& weapon, const target_part& part, const int colour, const move_book& book) {
             const double blade = colour < yellow ? book.get("shell.low_sharpness") : 1;
-            return scaled(scaled(weapon.get_shells()->get_power(), skill_of(weapon, book)), blade) + fire_of(scaled(weapon.get_shells()->get_fire(), blade), part);
+            return scaled(scaled(weapon.get_shells()->get_power(), skill_of(weapon, book)), blade) + scaled(scaled(weapon.get_shells()->get_fire(), blade), part.get_shell_fire() / 100.0);
         }
 
         bool has_hit(const weapon_move& one, const hit_kind kind) {
@@ -78,7 +78,7 @@ namespace user_data {
             const double frames = (start->get_at() + fire.get_next().front().get_at()) / units_in_frame;
             const double cooldown = book.get(weapon.has(threshold_ids::gunnery_king) ? "wyvern_fire.cooldown_short" : "wyvern_fire.cooldown");
             damage_split damage;
-            damage.add(damage_source::shells, wyvern_hits * (scaled(weapon.get_shells()->get_wyvern_power(), skill_of(weapon, book)) + fire_of(weapon.get_shells()->get_wyvern_fire(), part)));
+            damage.add(damage_source::shells, wyvern_hits(book) * (scaled(weapon.get_shells()->get_wyvern_power(), skill_of(weapon, book)) + scaled(weapon.get_shells()->get_wyvern_fire(), part.get_wyvern_fire() / 100.0)));
             const chain once({fire.get_label()}, frames, damage, worn(weapon, static_cast<int>(std::abs(book.get("wyvern_fire.sharpness")))), 0, false);
             return once.repeated(std::floor((fight_frames - frames) / cooldown) + 1);
         }

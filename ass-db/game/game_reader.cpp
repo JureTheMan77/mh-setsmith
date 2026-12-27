@@ -1,4 +1,5 @@
 #include "game_data.h"
+#include "body_reader.h"
 #include "combination_reader.h"
 #include "description_reader.h"
 #include "loaded_module.h"
@@ -646,6 +647,9 @@ game::data game::read(const iso::iso_image& image) {
     read_quests(image, out);
     const loaded_module task = loaded_module::overlay(iso::data_bin::subfile(image, task_subfile), task_name, task_load_address);
     out.monsters = read_monsters(eboot, task, monster_names(archive.strings(monster_name_section)));
+    for (monster& one : out.monsters) {
+        one.body = read_body(task, [&image](const size_t number) { return iso::data_bin::subfile(image, number); }, one.kind);
+    }
     out.note_colours = read_note_colours(eboot);
     out.songs = read_songs(eboot, task, iso::text_archive::from_iso(image, quest_text_subfile).strings(quest_text_section));
     out.animations.emplace(shared_animations, read_animation_lengths(iso::data_bin::subfile(image, shared_animation_subfile), 0));

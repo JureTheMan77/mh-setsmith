@@ -112,6 +112,8 @@ namespace game {
         int reload; // 0 slowest to 9 fastest
         int recoil; // 0 strongest to 6 weakest
         std::array<int, 5> stage_attack; // raw attack each stage adds
+        double shot_speed; // at the last stage, of every ammo times this
+        double shot_reach; // the ranges times this
     };
 
     struct weapon {

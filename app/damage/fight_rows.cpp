@@ -82,19 +82,54 @@ namespace user_data {
     }
 
     namespace {
-        shot_book read_shots(const common::sqlite_database& database) {
+        using code_values = std::map<std::string, double, std::less<>>;
+
+        // AMMO.FLIGHT
+        flight_kind flight_named(const std::string& text) {
+            using enum flight_kind;
+            static const std::map<std::string, flight_kind> kinds = {{"ends", ends}, {"goes_through", goes_through}, {"bounces", bounces}, {"bursts", bursts}};
+            const auto found = kinds.find(text);
+            if (found == kinds.end()) {
+                throw std::runtime_error("The game data holds the unknown flight " + text);
+            }
+            return found->second;
+        }
+
+        // FLIGHT, MOST_HITS, SPEED, SLOWED, the angle and RANGE_1 to 5 from this column on
+        flight flight_from(const common::sqlite_statement& row, const int column, const code_values& values) {
+            constexpr int first_range = 5;
+            constexpr int most_ranges = 5;
+            const flight_kind kind = flight_named(row.column_text(column));
+            std::vector<shot_range> ranges;
+            for (int range = 0; range < most_ranges && !row.column_is_null(column + first_range + range); range++) {
+                ranges.emplace_back(row.column_int(column + first_range + range), values.at("shot.distance." + std::to_string(range)));
+            }
+            std::vector<double> radii;
+            if (kind == flight_kind::bursts) {
+                for (int swell = 0; swell < row.column_int(column + 1); swell++) {
+                    radii.push_back(values.at("pellet.radius." + std::to_string(swell)));
+                }
+            }
+            else {
+                radii.push_back(values.at("shot.radius"));
+            }
+            return {kind, row.column_int(column + 1), row.column_double(column + 2), row.column_double(column + 3), row.column_double(column + 4), std::move(ranges), std::move(radii)};
+        }
+
+        shot_book read_shots(const common::sqlite_database& database, const code_values& values) {
             std::vector<ammo> kinds;
-            common::sqlite_statement rows = database.prepare("SELECT ID, NAME, POWER, KIND, VALUE, BY_ATTACK, MOST_HITS, RICOCHETS, CARRIED, RECOIL, RELOAD, CRITICAL_DISTANCE, BLAST_POWER, BLAST_FIRE, BLASTS"
-                                                             " FROM AMMO ORDER BY ID");
+            common::sqlite_statement rows = database.prepare("SELECT ID, NAME, POWER, KIND, VALUE, BY_ATTACK, CARRIED, RECOIL, RELOAD, BLAST_POWER, BLAST_FIRE, BLASTS, BLAST_RADIUS,"
+                                                             " FLIGHT, MOST_HITS, SPEED, SLOWED, 0, RANGE_1, RANGE_2, RANGE_3, RANGE_4, RANGE_5 FROM AMMO ORDER BY ID");
             while (rows.step()) {
                 kinds.emplace_back(rows.column_int(0), rows.column_text(1), rows.column_int(2), rows.column_is_null(3) ? std::nullopt : std::optional(attribute_named(rows.column_text(3))),
-                                   rows.column_int(4), rows.column_int(5) != 0, rows.column_int(6), rows.column_int(7) != 0, rows.column_is_null(8) ? std::nullopt : std::optional(rows.column_int(8)),
-                                   rows.column_int(9), rows.column_int(10), rows.column_int(11) != 0, blast(rows.column_int(12), rows.column_int(13), rows.column_int(14)));
+                                   rows.column_int(4), rows.column_int(5) != 0, flight_from(rows, 13, values), rows.column_is_null(6) ? std::nullopt : std::optional(rows.column_int(6)),
+                                   rows.column_int(7), rows.column_int(8), blast(rows.column_int(9), rows.column_int(10), rows.column_int(11), rows.column_double(12)));
             }
             std::map<int, std::vector<arrow>> arrows;
-            common::sqlite_statement arrow_rows = database.prepare("SELECT SHOT_KIND, POWER, MOST_HITS FROM ARROW ORDER BY SHOT_KIND, POSITION");
+            common::sqlite_statement arrow_rows =
+                database.prepare("SELECT SHOT_KIND, POWER, FLIGHT, MOST_HITS, SPEED, SLOWED, ANGLE, RANGE_1, RANGE_2, RANGE_3, RANGE_4, RANGE_5 FROM ARROW ORDER BY SHOT_KIND, POSITION");
             while (arrow_rows.step()) {
-                arrows[arrow_rows.column_int(0)].emplace_back(arrow_rows.column_int(1), arrow_rows.column_int(2));
+                arrows[arrow_rows.column_int(0)].emplace_back(arrow_rows.column_int(1), flight_from(arrow_rows, 2, values));
             }
             std::map<int, int> poison;
             common::sqlite_statement poison_rows = database.prepare("SELECT SHOT_KIND, VALUE FROM ARROW_POISON");
@@ -111,7 +146,9 @@ namespace user_data {
         while (rows.step()) {
             factors.emplace(static_cast<weapon_class>(rows.column_int(0)), class_factor(rows.column_int(1), rows.column_int(2)));
         }
-        return {read_values(database), std::move(factors), read_moves(database), read_songs(database), read_shots(database)};
+        std::map<std::string, double, std::less<>> values = read_values(database);
+        shot_book shots = read_shots(database, values);
+        return {std::move(values), std::move(factors), read_moves(database), read_songs(database), std::move(shots)};
     }
 
     std::vector<target> read_monsters(const common::sqlite_database& database) {
@@ -128,12 +165,18 @@ namespace user_data {
             poisons.emplace(poison_rows.column_int(0), monster_poison(poison_rows.column_int(1), poison_rows.column_int(2), poison_rows.column_int(3), poison_rows.column_int(4),
                                                                       poison_rows.column_int(5), poison_rows.column_int(6), poison_rows.column_int(7)));
         }
+        std::map<int, std::vector<body_sphere>> bodies;
+        common::sqlite_statement body_rows = database.prepare("SELECT MONSTER_ID, PART, RADIUS, FROM_X, FROM_Y, FROM_Z, TO_X, TO_Y, TO_Z FROM MONSTER_BODY ORDER BY MONSTER_ID, POSITION");
+        while (body_rows.step()) {
+            const auto point_from = [&](const int column) { return point{body_rows.column_double(column), body_rows.column_double(column + 1), body_rows.column_double(column + 2)}; };
+            bodies[body_rows.column_int(0)].emplace_back(body_rows.column_int(1), body_rows.column_double(2), point_from(3), point_from(6));
+        }
         std::vector<target> out;
         common::sqlite_statement rows = database.prepare("SELECT ID, NAME, ICON FROM MONSTER ORDER BY NAME");
         while (rows.step()) {
             const auto poison = poisons.find(rows.column_int(0));
             out.emplace_back(rows.column_text(1), std::move(parts[rows.column_int(0)]), poison != poisons.end() ? std::optional(poison->second) : std::nullopt,
-                             rows.column_int(2));
+                             rows.column_int(2), std::move(bodies[rows.column_int(0)]));
         }
         return out;
     }

@@ -19,11 +19,21 @@ namespace user_data {
         int ice;
         int thunder;
         int dragon;
+        int shell_fire;
+        int wyvern_fire;
         ////
 
     public:
         target_part(const int cut, const int impact, const int shot, const int fire, const int water, const int ice, const int thunder, const int dragon)
-            : cut(cut), impact(impact), shot(shot), fire(fire), water(water), ice(ice), thunder(thunder), dragon(dragon) {
+            : cut(cut), impact(impact), shot(shot), fire(fire), water(water), ice(ice), thunder(thunder), dragon(dragon), shell_fire(fire), wyvern_fire(fire) {
+        }
+
+        // of a gunlance, whose shells can hit another part than the lance
+        [[nodiscard]] target_part with_shells(const int fire_of_shells, const int fire_of_wyvern) const {
+            target_part out = *this;
+            out.shell_fire = fire_of_shells;
+            out.wyvern_fire = fire_of_wyvern;
+            return out;
         }
 
         [[nodiscard]] int get_cut() const {
@@ -51,6 +61,14 @@ namespace user_data {
                 case weapon_attribute::sleep: break;
             }
             return 0;
+        }
+
+        [[nodiscard]] int get_shell_fire() const {
+            return shell_fire;
+        }
+
+        [[nodiscard]] int get_wyvern_fire() const {
+            return wyvern_fire;
         }
 
         [[nodiscard]] bool operator==(const target_part&) const = default;

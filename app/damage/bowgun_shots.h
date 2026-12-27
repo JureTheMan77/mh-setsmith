@@ -6,6 +6,7 @@
 #define MHFU_APP_BOWGUN_SHOTS_H
 
 #include <cstddef>
+#include <optional>
 
 #include "attacker.h"
 #include "damage_result.h"
@@ -13,7 +14,8 @@
 #include "target.h"
 
 namespace user_data {
-    [[nodiscard]] damage_result bowgun_shots(const attacker& weapon, const target& monster, std::size_t part, const move_book& book);
+    // nothing when no shot can hit the part first
+    [[nodiscard]] std::optional<damage_result> bowgun_shots(const attacker& weapon, const target& monster, std::size_t part, const move_book& book);
 } // user_data
 
 #endif //MHFU_APP_BOWGUN_SHOTS_H

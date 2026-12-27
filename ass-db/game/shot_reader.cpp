@@ -2,9 +2,9 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -30,10 +30,15 @@ namespace {
     constexpr std::uint32_t arrow_table = 0x09C00F90;
     constexpr std::uint32_t arrow_behaviour_table = 0x09C06FB0;
     constexpr std::uint32_t arrow_behaviour_record = 32;
+    constexpr std::uint32_t arrow_range_pointers = 0x09C01238; // to five u8
+    constexpr std::uint32_t arrow_angle_table = 0x09C011E8; // s16, 65536 is a full turn
+    constexpr std::uint32_t arrow_side_table = 0x09C011FC; // s8, backwards by the place of the arrow
+    constexpr std::uint32_t blast_shape_pointers = 0x09BFD8A8;
     constexpr std::uint32_t arrow_poison_table = 0x09C01310; // u8 by shot kind
     constexpr int shot_kinds = 15;
     constexpr int arrows_in_shot = 5;
     constexpr int no_arrow = 0x10;
+    constexpr std::uint32_t range_count = 5;
 
     // EBOOT
     constexpr std::uint32_t item_table = 0x0899A238;
@@ -74,27 +79,54 @@ namespace {
         return found->second;
     }
 
-    // a shot that goes through or spreads hits more than once
-    int ammo_hits(const game::loaded_module& task, const int number) {
-        constexpr std::array repeating = {6, 8, 9};
+    void check_flight(const game::flight& one, const std::string& name) {
+        const bool rising = std::ranges::adjacent_find(one.ranges, std::greater_equal{}) == one.ranges.end();
+        if (one.most_hits < 1 || one.most_hits > 5 || !(one.speed >= 50 && one.speed <= 300) || one.ranges.empty() || one.ranges.back() < 1 || !rising) {
+            throw std::runtime_error(std::format("{} does not fly as a shot of the game", name));
+        }
+    }
+
+    // 0x09B6BF50 moves it, 0x09B699D8 counts the hits
+    game::flight ammo_flight(const game::loaded_module& task, const int number) {
+        using enum game::flight_kind;
+        static const std::map<int, game::flight_kind> kinds = {{6, bounces}, {8, goes_through}, {9, bursts}};
+        constexpr int dragon = 19;
         const std::uint32_t record = behaviour_table + behaviour_record * static_cast<std::uint32_t>(number);
-        return std::ranges::contains(repeating, task.u8(record + 0x22)) ? task.u8(record + 0x23) : 1;
+        const auto kind = kinds.find(task.u8(record + 0x22));
+        game::flight out{kind == kinds.end() ? ends : kind->second, kind == kinds.end() ? 1 : task.u8(record + 0x23), task.f32(record + 8), number == dragon ? 0.4 : 0.7, {}};
+        // 0x09B6D610 counts how far it is, a list that ends early keeps the power the same
+        const std::uint32_t ranges = task.u32(distance_pointers + 4 * static_cast<std::uint32_t>(task.u16(record + 4)));
+        for (std::uint32_t range = 0; range < range_count && task.s16(ranges + 2 * range) >= 0; range++) {
+            out.ranges.push_back(task.s16(ranges + 2 * range));
+        }
+        check_flight(out, std::format("Ammo {}", number));
+        return out;
     }
 
-    // 0x09B6BF50 mirrors the way it flies on the part of the monster and turns it a little at random
-    bool ricochets(const game::loaded_module& task, const int number) {
-        constexpr int ricochet = 6;
-        return task.u8(behaviour_table + behaviour_record * static_cast<std::uint32_t>(number) + 0x22) == ricochet;
+    game::flight arrow_flight(const game::loaded_module& task, const int number) {
+        constexpr int goes_through = 2;
+        const std::uint32_t record = arrow_behaviour_table + arrow_behaviour_record * static_cast<std::uint32_t>(number);
+        const bool through = task.u8(record + 30) == goes_through;
+        game::flight out{through ? game::flight_kind::goes_through : game::flight_kind::ends, through ? task.u8(record + 31) : 1, task.f32(record + 4), 0.7, {}};
+        const std::uint32_t ranges = task.u32(arrow_range_pointers + 4 * static_cast<std::uint32_t>(task.u16(record + 2)));
+        for (std::uint32_t range = 0; range < range_count; range++) {
+            out.ranges.push_back(task.u8(ranges + range));
+        }
+        check_flight(out, std::format("Arrow {}", number));
+        return out;
     }
 
-    // 0x09B6BDA0 changes the power of these hits only, 0x09B6D610 counts how far they are
-    bool has_critical_distance(const game::loaded_module& task, const int number) {
-        constexpr int first_hit = 9;
-        constexpr int last_hit = 16;
-        const int hit = task.u8(shot_table + shot_record * static_cast<std::uint32_t>(number + 1) + 15);
-        const std::uint32_t distances = task.u32(distance_pointers + 4 * static_cast<std::uint32_t>(task.u16(behaviour_table + behaviour_record * static_cast<std::uint32_t>(number) + 4)));
-        const bool changes = task.u16(distances + 2) != 0xFFFF;
-        return hit >= first_hit && hit <= last_hit && changes;
+    // 0x09B87710, only the arrows of Scatter have one
+    double arrow_angle(const game::loaded_module& task, const int kind, const std::uint32_t place) {
+        constexpr int first_scatter = 5;
+        constexpr int last_scatter = 9;
+        constexpr double turn = 65536;
+        if (kind < first_scatter || kind > last_scatter) {
+            return 0;
+        }
+        const int row = std::min(kind - first_scatter + 1, 4);
+        const int side = static_cast<std::int8_t>(task.u8(arrow_side_table - place));
+        return task.s16(arrow_angle_table + 2 * static_cast<std::uint32_t>(row)) * side * 360 / turn;
     }
 
     // the explosion of Crag S and the bombs of Clust S, 0x09B7C968 and 0x09B6D278
@@ -111,8 +143,9 @@ namespace {
         const std::uint32_t blast = blast_table + blast_record * static_cast<std::uint32_t>(behaviour == bombs ? bomb_blast : crag->second);
         ammo.blast_power = task.u8(blast + 2);
         ammo.blast_fire = task.u16(blast + 12) == 0x10 ? task.u16(blast + 14) & 0xFF : 0;
+        ammo.blast_radius = task.f32(task.u32(blast_shape_pointers + 4 * static_cast<std::uint32_t>(task.u8(blast + 10))) + 12);
         ammo.blasts = behaviour == bombs ? task.u16(bomb_table + 4 * static_cast<std::uint32_t>(task.u8(record + 0x23)) + 2) : 1;
-        if (ammo.blast_power == 0 || ammo.blasts < 1 || ammo.blasts > 10) {
+        if (ammo.blast_power == 0 || ammo.blasts < 1 || ammo.blasts > 10 || !(ammo.blast_radius >= 50 && ammo.blast_radius <= 1000)) {
             throw std::runtime_error(std::format("Ammo {} has an explosion the game does not have", ammo.id));
         }
     }
@@ -176,9 +209,9 @@ std::vector<game::ammo> game::read_ammo(const loaded_module& eboot, const loaded
         const int carried = eboot.u8(of_item + 3);
         const std::optional<attribute_kind> kind = kind_of(task.u16(shot + 12), number);
         ammo one{number, item_names.at(static_cast<std::size_t>(item)), task.u8(shot + 2), kind, kind ? task.u16(shot + 14) & 0xFF : 0, number >= first_by_attack && number <= last_by_attack,
-                 ammo_hits(task, number), ricochets(task, number), carried == carry_any ? std::nullopt : std::optional(carried), eboot.u8(recoil), eboot.u8(recoil + 1), has_critical_distance(task, number), 0, 0, 0};
+                 ammo_flight(task, number), carried == carry_any ? std::nullopt : std::optional(carried), eboot.u8(recoil), eboot.u8(recoil + 1), 0, 0, 0, 0};
         add_blast(task, one);
-        if (one.power > 100 || one.most_hits < 1 || one.most_hits > 5 || one.recoil < 1 || one.recoil > 20 || one.reload < 1 || one.reload > 20 || carried < 1) {
+        if (one.power > 100 || one.recoil < 1 || one.recoil > 20 || one.reload < 1 || one.reload > 20 || carried < 1) {
             throw std::runtime_error(std::format("The ammo {} is none of the game", one.name));
         }
         out.push_back(std::move(one));
@@ -187,7 +220,6 @@ std::vector<game::ammo> game::read_ammo(const loaded_module& eboot, const loaded
 }
 
 std::vector<game::arrow> game::read_arrows(const loaded_module& task) {
-    constexpr int goes_through = 2;
     std::vector<arrow> out;
     for (int kind = 0; kind < shot_kinds; kind++) {
         const std::uint32_t list = task.u32(arrow_pointers + 4 * static_cast<std::uint32_t>(kind));
@@ -197,13 +229,11 @@ std::vector<game::arrow> game::read_arrows(const loaded_module& task) {
             if (number == no_arrow) {
                 continue;
             }
-            const std::uint32_t behaviour = arrow_behaviour_table + arrow_behaviour_record * static_cast<std::uint32_t>(number);
             const int power = task.u8(arrow_table + shot_record * static_cast<std::uint32_t>(number + 1) + 2);
-            const int hits = task.u8(behaviour + 30) == goes_through ? task.u8(behaviour + 31) : 1;
-            if (number > no_arrow || power < 1 || power > 50 || hits < 1 || hits > 5) {
+            if (number > no_arrow || power < 1 || power > 50) {
                 throw std::runtime_error(std::format("The shot {} has the arrow {}, which the game does not have", kind, number));
             }
-            out.push_back({kind, position++, power, hits});
+            out.push_back({kind, position++, power, arrow_angle(task, kind, slot), arrow_flight(task, number)});
         }
     }
     return out;

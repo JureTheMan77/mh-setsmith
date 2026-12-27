@@ -2,6 +2,13 @@
 add_library(mhfu_app STATIC
         damage/added_shots.cpp
         damage/added_shots.h
+        damage/aim_book.cpp
+        damage/aim_book.h
+        damage/aim_search.cpp
+        damage/aim_search.h
+        damage/aim_ways.cpp
+        damage/aim_ways.h
+        damage/aimed_hits.h
         damage/ammo.h
         damage/arrow.h
         damage/attacker.h
@@ -26,6 +33,7 @@ add_library(mhfu_app STATIC
         damage/blade_wear.cpp
         damage/blade_wear.h
         damage/blast.h
+        damage/body_sphere.h
         damage/bow_shots.cpp
         damage/bow_shots.h
         damage/bowgun_shots.cpp
@@ -46,6 +54,8 @@ add_library(mhfu_app STATIC
         damage/fight_rows.cpp
         damage/fight_rows.h
         damage/fired_shots.h
+        damage/flight.h
+        damage/flight_kind.h
         damage/five_minutes.cpp
         damage/five_minutes.h
         damage/gauge_mix.cpp
@@ -67,6 +77,7 @@ add_library(mhfu_app STATIC
         damage/move_next.h
         damage/named_moves.cpp
         damage/named_moves.h
+        damage/point.h
         damage/poison.cpp
         damage/poison.h
         damage/poison_dose.h
@@ -74,10 +85,15 @@ add_library(mhfu_app STATIC
         damage/poison_state.h
         damage/recital.cpp
         damage/recital.h
+        damage/shell_search.cpp
+        damage/shell_search.h
+        damage/shell_shape.h
+        damage/shot_aim.h
         damage/shot_book.h
         damage/shot_damage.cpp
         damage/shot_damage.h
         damage/shot_hit.h
+        damage/shot_range.h
         damage/song.h
         damage/song_effects.cpp
         damage/song_effects.h

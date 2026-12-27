@@ -17,13 +17,13 @@ namespace user_data {
         }
         std::optional<damage_result> best;
         for (std::size_t part = 0; part < monster.get_parts().size(); part++) {
-            damage_result one = bow ? bow_shots(weapon, monster, part, book) : bowgun_shots(weapon, monster, part, book);
-            if (!best || one.get_damage().get_total() > best->get_damage().get_total()) {
+            std::optional<damage_result> one = bow ? bow_shots(weapon, monster, part, book) : bowgun_shots(weapon, monster, part, book);
+            if (one && (!best || one->get_damage().get_total() > best->get_damage().get_total())) {
                 best = std::move(one);
             }
         }
         if (!best) {
-            throw std::invalid_argument("a monster without parts");
+            throw std::invalid_argument("a monster no shot hits");
         }
         return *best;
     }

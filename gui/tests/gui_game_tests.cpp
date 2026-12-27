@@ -437,7 +437,7 @@ private Q_SLOTS:
 
     void card_shows_the_damage() {
         const std::vector<std::tuple<const char*, std::set<int>, QString>> cases = {{"Teostra del Sol", {29}, "good"}, {"Knockout Dragonsword", {30, 80}, "bad"},
-                                                                                    {"Dragonhead Harp III", {215}, "good"}, {"Raven Heirloom", {170}, "good"},
+                                                                                    {"Akantor Bow", {215}, "good"}, {"Raven Heirloom", {170}, "good"},
                                                                                     {"Rajang Barrage", {47}, "good"}, {"Rajang Barrage", {186}, ""}};
         for (const auto& [name, thresholds, colour] : cases) {
             QWidget holder;

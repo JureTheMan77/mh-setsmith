@@ -19,11 +19,14 @@ namespace user_data {
         int recoil; // 0 strongest to 6 weakest
         std::array<int, 5> stage_attack; // raw attack by stage, Mod Level 1 first
         std::vector<loaded_ammo> ammo;
+        double shot_speed;
+        double shot_reach;
         ////
 
     public:
-        bowgun_stats(const int reload, const int recoil, const std::array<int, 5>& stage_attack, std::vector<loaded_ammo> ammo = {})
-            : reload(reload), recoil(recoil), stage_attack(stage_attack), ammo(std::move(ammo)) {
+        bowgun_stats(const int reload, const int recoil, const std::array<int, 5>& stage_attack, std::vector<loaded_ammo> ammo = {}, const double shot_speed = 1,
+                     const double shot_reach = 1)
+            : reload(reload), recoil(recoil), stage_attack(stage_attack), ammo(std::move(ammo)), shot_speed(shot_speed), shot_reach(shot_reach) {
         }
 
         [[nodiscard]] int get_reload() const {
@@ -41,6 +44,16 @@ namespace user_data {
         // that hurts a monster
         [[nodiscard]] const std::vector<loaded_ammo>& get_ammo() const {
             return ammo;
+        }
+
+        // the speed of the ammo times this, at the last stage
+        [[nodiscard]] double get_shot_speed() const {
+            return shot_speed;
+        }
+
+        // its ranges times this
+        [[nodiscard]] double get_shot_reach() const {
+            return shot_reach;
         }
     };
 } // user_data

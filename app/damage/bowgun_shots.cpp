@@ -80,15 +80,34 @@ namespace user_data {
             return std::max(1, cut(cut(one.get_value() * raised) * rapid));
         }
 
-        damage_split damage_of(const attacker& weapon, const target& monster, const std::size_t part, const ammo& one, const double rapid, const move_book& book) {
-            const shot_hit hit(one.get_power(), rapid * skill_of(weapon, one, book), one.has_critical_distance(), book.get("bowgun.damage"), one.get_kind(), element_of(weapon, one, rapid, book));
-            damage_split out = shot_damage(weapon, monster, part, hit, one.is_ricochet() ? 1 : one.get_most_hits(), damage_source::ammo, book);
+        damage_split damage_of(const attacker& weapon, const target& monster, const shot_aim& aim, const ammo& one, const double rapid, const move_book& book) {
+            const double factor = rapid * skill_of(weapon, one, book);
+            const int element = element_of(weapon, one, rapid, book);
+            damage_split out;
+            for (const aimed_hits& hits : aim.get_hits()) {
+                const shot_hit hit(one.get_power(), factor, hits.get_power(), book.get("bowgun.damage"), one.get_kind(), element);
+                out.add(shot_damage(weapon, monster.get_parts().at(hits.get_part()), hit, damage_source::ammo, book), hits.get_count());
+            }
             const blast& explosion = one.get_blast();
             if (explosion.get_count() > 0) {
                 // Artillery raises only an explosion with fire, the bombs of Clust S have none
                 const double artillery = explosion.get_fire() > 0 ? artillery_of(weapon, book) : 1;
-                const int fire = cut(cut(explosion.get_fire() * artillery) * (monster.get_parts().at(part).get_element(weapon_attribute::fire) / 100.0));
+                double fire = 0;
+                for (const auto& [part, share] : aim.get_blast()) {
+                    fire += share * cut(cut(explosion.get_fire() * artillery) * (monster.get_parts().at(part).get_element(weapon_attribute::fire) / 100.0));
+                }
                 out.add(damage_source::ammo, explosion.get_count() * (cut(explosion.get_power() * artillery) + fire));
+            }
+            return out;
+        }
+
+        // of the best aim at the part, nothing when this ammo cannot hit it
+        std::optional<damage_split> best_damage(const attacker& weapon, const target& monster, const std::size_t part, const ammo& one, const double rapid, const move_book& book) {
+            std::optional<damage_split> out;
+            for (const shot_aim& aim : monster.get_aims().ammo_at(part, one, weapon.get_gun()->get_shot_speed(), weapon.get_gun()->get_shot_reach())) {
+                if (damage_split damage = damage_of(weapon, monster, aim, one, rapid, book); !out || damage.get_total() > out->get_total()) {
+                    out = std::move(damage);
+                }
             }
             return out;
         }
@@ -144,19 +163,23 @@ namespace user_data {
             return std::vector<int>(static_cast<std::size_t>(loaded.get_rapid()->get_shots()), cut(raised * loaded.get_rapid()->get_factor()));
         }
 
-        ready_ammo ready(const attacker& weapon, const target& monster, const std::size_t part, const loaded_ammo& loaded, const move_book& book) {
+        std::optional<ready_ammo> ready(const attacker& weapon, const target& monster, const std::size_t part, const loaded_ammo& loaded, const move_book& book) {
             const ammo& one = book.get_shots().ammo_of(loaded.get_ammo_id());
             const std::optional<rapid_fire>& rapid = loaded.get_rapid();
+            const std::optional<damage_split> of_one = best_damage(weapon, monster, part, one, rapid ? rapid->get_factor() : 1, book);
+            if (!of_one) {
+                return std::nullopt;
+            }
             damage_split damage;
-            damage.add(damage_of(weapon, monster, part, one, rapid ? rapid->get_factor() : 1, book), rapid ? rapid->get_shots() : 1);
+            damage.add(*of_one, rapid ? rapid->get_shots() : 1);
             // Auto-Reload keeps the clip full, but rapid fire empties it all the same
-            return {&one,
-                    rapid ? rapid_frames(weapon, *rapid, book) : recoil_frames(weapon, one, book),
-                    reload_frames(weapon, one, book),
-                    loaded.get_clip() + (weapon.has(threshold_ids::capacity_up) ? 1 : 0),
-                    weapon.has(threshold_ids::auto_reload) && !rapid,
-                    damage,
-                    doses_of(weapon, loaded, one, book)};
+            return ready_ammo{&one,
+                              rapid ? rapid_frames(weapon, *rapid, book) : recoil_frames(weapon, one, book),
+                              reload_frames(weapon, one, book),
+                              loaded.get_clip() + (weapon.has(threshold_ids::capacity_up) ? 1 : 0),
+                              weapon.has(threshold_ids::auto_reload) && !rapid,
+                              damage,
+                              doses_of(weapon, loaded, one, book)};
         }
 
         ammo_supply supply_of(const ready_ammo& one) {
@@ -247,7 +270,10 @@ namespace user_data {
         }
     }
 
-    damage_result bowgun_shots(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book) {
+    std::optional<damage_result> bowgun_shots(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book) {
+        if (!monster.get_aims().can_hit(part)) {
+            return std::nullopt;
+        }
         std::vector<ready_ammo> ammo;
         std::vector<ammo_supply> supplies;
         for (const loaded_ammo& loaded : weapon.get_gun()->get_ammo()) {
@@ -256,8 +282,10 @@ namespace user_data {
             }
             // Sleep S does no damage at all
             if (book.get_shots().ammo_of(loaded.get_ammo_id()).get_power() > 0) {
-                ammo.push_back(ready(weapon, monster, part, loaded, book));
-                supplies.push_back(supply_of(ammo.back()));
+                if (std::optional<ready_ammo> one = ready(weapon, monster, part, loaded, book)) {
+                    supplies.push_back(supply_of(*one));
+                    ammo.push_back(std::move(*one));
+                }
             }
         }
         std::ranges::stable_sort(supplies, std::greater{}, rate_of);

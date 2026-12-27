@@ -5,16 +5,20 @@
 #ifndef MHFU_APP_ARROW_H
 #define MHFU_APP_ARROW_H
 
+#include <utility>
+
+#include "flight.h"
+
 namespace user_data {
     class arrow {
     private:
         //// these fields cannot be changed
         int power;
-        int most_hits;
+        flight way;
         ////
 
     public:
-        arrow(const int power, const int most_hits) : power(power), most_hits(most_hits) {
+        arrow(const int power, flight way) : power(power), way(std::move(way)) {
         }
 
         // percent of the attack for each hit
@@ -22,9 +26,9 @@ namespace user_data {
             return power;
         }
 
-        // more than one when it goes through
-        [[nodiscard]] int get_most_hits() const {
-            return most_hits;
+        // at full charge
+        [[nodiscard]] const flight& get_flight() const {
+            return way;
         }
     };
 } // user_data

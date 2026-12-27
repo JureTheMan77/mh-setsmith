@@ -2939,17 +2939,16 @@ private Q_SLOTS:
         QVERIFY(QTest::qWaitForWindowExposed(&page));
         page.show_running("Guts");
         std::vector<user_data::extra_combination> found;
-        QElapsedTimer longest;
-        qint64 worst = 0;
+        double worst = 0;
         for (int part = 0; part < 20; part++) {
             for (int row = 0; row < 250; row++) {
                 const int number = part * 250 + row;
                 found.push_back({{"Skill " + std::to_string(number % 143), "Other " + std::to_string(number)}, 400 + number % 100, {}});
             }
-            longest.start();
+            const double before = thread_ms();
             page.show_found(found);
             QCoreApplication::processEvents();
-            worst = std::max(worst, longest.elapsed());
+            worst = std::max(worst, thread_ms() - before);
         }
         auto* list = child<QTreeWidget>(page, "extra_list");
         QCOMPARE(list->topLevelItemCount(), 5000);

@@ -190,18 +190,34 @@
 #endif
 
 namespace gui_test {
+#ifdef _WIN32
+    // these times count in 100 ns
+    inline double ms_of(const FILETIME& kernel, const FILETIME& user) {
+        const auto ms = [](const FILETIME& time) { return static_cast<double>((static_cast<unsigned long long>(time.dwHighDateTime) << 32) | time.dwLowDateTime) / 1e4; };
+        return ms(kernel) + ms(user);
+    }
+#endif
+
     // of this program, other busy programs do not count
     inline double processor_ms() {
 #ifdef _WIN32
-        // clock() of Windows is the time on the clock; these count in 100 ns
+        // clock() of Windows is the time on the clock
         FILETIME started, ended, kernel, user;
-        if (GetProcessTimes(GetCurrentProcess(), &started, &ended, &kernel, &user) == 0) {
-            return 0;
-        }
-        const auto ms = [](const FILETIME& time) { return static_cast<double>((static_cast<unsigned long long>(time.dwHighDateTime) << 32) | time.dwLowDateTime) / 1e4; };
-        return ms(kernel) + ms(user);
+        return GetProcessTimes(GetCurrentProcess(), &started, &ended, &kernel, &user) != 0 ? ms_of(kernel, user) : 0;
 #else
         return 1000.0 * static_cast<double>(std::clock()) / CLOCKS_PER_SEC;
+#endif
+    }
+
+    // of this thread alone, what the window does while other threads count
+    inline double thread_ms() {
+#ifdef _WIN32
+        FILETIME started, ended, kernel, user;
+        return GetThreadTimes(GetCurrentThread(), &started, &ended, &kernel, &user) != 0 ? ms_of(kernel, user) : 0;
+#else
+        timespec time{};
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time);
+        return 1000.0 * static_cast<double>(time.tv_sec) + static_cast<double>(time.tv_nsec) / 1e6;
 #endif
     }
 

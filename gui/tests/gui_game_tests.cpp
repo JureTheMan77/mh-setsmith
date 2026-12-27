@@ -830,12 +830,12 @@ private Q_SLOTS:
 
     // with every weapon of a kind to choose from; the limit is wide, the time is printed
     void weapon_dialog_opens_quickly() {
-        QElapsedTimer timer;
-        timer.start();
+        const double before = thread_ms();
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {"Sharpness +1"}, "Knockout Dragonsword");
         QCoreApplication::processEvents();
-        qInfo("Choose Weapon opened in %lld ms", timer.elapsed());
-        QVERIFY(timer.elapsed() < 2000);
+        const double took = thread_ms() - before;
+        qInfo("Choose Weapon opened in %.0f ms", took);
+        QVERIFY2(took > 0 && took < 2000, qPrintable(QString::number(took)));
     }
 
     void weapon_dialog_sorts() {

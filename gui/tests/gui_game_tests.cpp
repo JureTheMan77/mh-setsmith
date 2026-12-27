@@ -2181,9 +2181,14 @@ private Q_SLOTS:
             cards.front()->toggle();
             QTest::mouseClick(diagram_node(window, ""), Qt::LeftButton);
             // the open card settles its layout later, under load only after the first picture; at the end the list scrolls
-            const QScrollBar* bar = child<results_view>(window, "results")->findChild<QScrollArea*>()->verticalScrollBar();
-            QTRY_VERIFY_WITH_TIMEOUT(bar->isVisible(), 10000);
-            QCoreApplication::processEvents();
+            // and the cards leave room for the bar, no event may come between this look and the picture
+            const QScrollArea* area = child<results_view>(window, "results")->findChild<QScrollArea*>();
+            const auto settled = [area] {
+                QCoreApplication::processEvents();
+                const QScrollBar* bar = area->verticalScrollBar();
+                return bar->isVisible() && area->viewport()->width() <= area->contentsRect().width() - bar->width() && area->widget()->width() == area->viewport()->width();
+            };
+            QTRY_VERIFY_WITH_TIMEOUT(settled(), 10000);
         };
         QApplication::setPalette(picture_palette(true));
         // in Windows the theme icons keep the colour an earlier test drew them in

@@ -942,6 +942,14 @@ private Q_SLOTS:
         QCOMPARE(cell(*gunner, "Dragonhead Harp III", "Damage"), damage_text("Dragonhead Harp III", {}));
     }
 
+    // the last one is not a scroll away
+    void every_class_is_in_view() {
+        const std::unique_ptr<weapon_dialog> dialog = search_dialog(hunter_kind::blademaster);
+        const auto* classes = child<QComboBox>(*dialog, "weapon_class");
+        QVERIFY(classes->count() >= 11);
+        QVERIFY(classes->maxVisibleItems() >= classes->count());
+    }
+
     void monster_is_chosen_in_the_dialog() {
         QTemporaryDir directory;
         const std::filesystem::path file = std::filesystem::path(directory.path().toStdString()) / "user.sqlite3";
@@ -7216,8 +7224,7 @@ private Q_SLOTS:
         const auto tip_of_weapon = [](const char* name) { return tip_of(user_data::gear_ref(user_data::gear_kind::weapon, reference()->game->get_weapons().find(name)->get_id())); };
         QCOMPARE(tip_of_weapon("Buster Blade G"),
                  QStringList({"Buster Blade G", "Crafted through the newest techniques, its shape is the same, but now it's G-Level.", "Attack | 1344", "Affinity | 0%",
-                              tip_of_weapon("Buster Blade G").at(4), "Slots | –", "Rarity | 9", "Forge", "After Absolute Zero", "Commendation G ×1", "Iron Ore ×40", "Dragonite Ore ×20", "Eltalite Ore ×10"}));
-        QVERIFY(tip_of_weapon("Buster Blade G").at(4).startsWith("Sharpness | "));
+                              "Sharpness | 90 40 110 70 60 30 0", "Slots | –", "Rarity | 9", "Forge", "After Absolute Zero", "Commendation G ×1", "Iron Ore ×40", "Dragonite Ore ×20", "Eltalite Ore ×10"}));
         const QStringList hitter = tip_of_weapon("Average Hitter");
         QCOMPARE(hitter.sliced(2, 3), QStringList({"Attack | 299", "Poison | 180", "Affinity | 0%"}));
         QVERIFY(hitter.contains("Shelling | Normal Lv2"));

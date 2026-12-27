@@ -117,6 +117,7 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
             classes->setCurrentIndex(classes->count() - 1);
         }
     }
+    classes->setMaxVisibleItems(classes->count());
     filters->addWidget(classes);
     attributes = new QComboBox(this);
     attributes->setObjectName("weapon_attributes");

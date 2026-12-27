@@ -154,6 +154,9 @@ namespace user_data {
 
         [[nodiscard]] std::optional<std::string> item_name(int item_id) const;
 
+        // by its whole name
+        [[nodiscard]] std::optional<int> find_item(const std::string& name) const;
+
         // icon number and colour 0xRRGGBB
         [[nodiscard]] std::optional<std::pair<int, int>> item_look(int item_id) const;
 

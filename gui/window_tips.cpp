@@ -118,7 +118,7 @@ std::optional<window_tips::target> window_tips::target_at(QWidget* widget, const
 
 tip_window* window_tips::made_tip(const target& found, const QSize& room, QWidget* parent) const {
     if (const auto* damage = std::get_if<shown_damage>(&found.tells)) {
-        return new damage_tip(*damage, parent);
+        return new damage_tip(*damage, game.get(), icons, parent);
     }
     if (const auto* songs = std::get_if<shown_songs>(&found.tells)) {
         return new song_tip(*songs, icons, parent);

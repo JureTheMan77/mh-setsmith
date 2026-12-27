@@ -245,6 +245,11 @@ namespace user_data {
         return found != item_names.end() ? std::optional<std::string>(found->second) : std::nullopt;
     }
 
+    std::optional<int> loaded_game::find_item(const std::string& name) const {
+        const auto found = std::ranges::find(item_names, name, &std::pair<const int, std::string>::second);
+        return found != item_names.end() ? std::optional(found->first) : std::nullopt;
+    }
+
     std::optional<std::pair<int, int>> loaded_game::item_look(const int item_id) const {
         const auto found = item_looks.find(item_id);
         return found != item_looks.end() ? std::optional<std::pair<int, int>>(found->second) : std::nullopt;

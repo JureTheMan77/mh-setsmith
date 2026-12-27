@@ -50,6 +50,11 @@ namespace user_data {
         return name_at(names, std::to_underlying(kind));
     }
 
+    std::string coating_item(const coating_kind kind) {
+        constexpr std::array names = {"Power Coating", "Poison Coating", "ParalysisCoating", "Sleep Coating", "CloseRngCoating", "Paint Coating"};
+        return name_at(names, std::to_underlying(kind));
+    }
+
     std::string class_name(const data_structures::weapon_class kind) {
         constexpr std::array names = {"Great Sword", "Heavy Bowgun", "Hammer", "Lance", "Sword & Shield", "Light Bowgun", "Dual Blades", "Long Sword", "Hunting Horn", "Gunlance", "Bow"};
         return name_at(names, std::to_underlying(kind));

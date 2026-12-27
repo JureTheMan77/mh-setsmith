@@ -153,6 +153,7 @@ add_library(setsmith_window STATIC
         floating_ground.h
         hunter_kind.h
         damage_tip.cpp
+        named_item.cpp
         song_tip.cpp
         damage_words.cpp
         damage_words.h

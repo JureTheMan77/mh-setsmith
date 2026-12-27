@@ -28,6 +28,9 @@ namespace user_data {
 
     [[nodiscard]] std::string coating_name(coating_kind kind);
 
+    // the item, as the game names it
+    [[nodiscard]] std::string coating_item(coating_kind kind);
+
     [[nodiscard]] std::string class_name(data_structures::weapon_class kind);
 } // user_data
 

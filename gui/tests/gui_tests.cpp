@@ -112,9 +112,9 @@ private Q_SLOTS:
     }
 
     void damage_tip_tells_every_part() {
-        const damage_tip plain(shown_damage(made_up_damage(), "About"), nullptr);
+        const damage_tip plain(shown_damage(made_up_damage(), "About"), nullptr, game_icons::none(), nullptr);
         QCOMPARE(plain.text_lines(), QStringList({"Damage 3690", "About", "Attack | 1400", "Sharpness | +340", "Critical hits | −175", "Element | +2125"}));
-        const damage_tip whole(shown_damage({{user_data::damage_source::ammo, 300, "Pierce S Lv1", 60}}, "About", "Part 5", "Shot → Shot", {"Reloaded ×10", "Bounces off"}), nullptr);
+        const damage_tip whole(shown_damage({{user_data::damage_source::ammo, 300, "Pierce S Lv1", 60}}, "About", "Part 5", "Shot → Shot", {"Reloaded ×10", "Bounces off"}), nullptr, game_icons::none(), nullptr);
         QCOMPARE(whole.text_lines(), QStringList({"Damage 300", "About", "Part 5", "Shot → Shot", "Pierce S Lv1 | ×60 | 300", "Reloaded ×10", "Bounces off"}));
     }
 
@@ -203,7 +203,7 @@ private Q_SLOTS:
     void pinned_tip_moves_and_closes() {
         QWidget window;
         window.show();
-        QPointer<damage_tip> tip = new damage_tip(shown_damage(made_up_damage(), "About"), &window);
+        QPointer<damage_tip> tip = new damage_tip(shown_damage(made_up_damage(), "About"), nullptr, game_icons::none(), &window);
         tip->move(200, 150);
         tip->show();
         auto* pin = tip->findChild<QAbstractButton*>("tip_pin");

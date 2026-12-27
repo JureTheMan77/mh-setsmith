@@ -7,7 +7,11 @@
 
 #include "test_support.h"
 
+#include "damage_tip.h"
+#include "damage_words.h"
 #include "damage_worker.h"
+#include "gear_stats.h"
+#include "search_session/weapon_words.h"
 #include "elided_label.h"
 #include "extra_sets_panel.h"
 #include "extra_sets_queue.h"
@@ -7249,6 +7253,70 @@ private Q_SLOTS:
         QVERIFY(bowgun.contains("Normal S | 9 / 9 / 12") && bowgun.contains("Clust S | 1 / – / –") && bowgun.contains("Flaming S | 3"));
     }
 
+    // ammo and coatings have the icon of their item before the name
+    void tip_draws_ammo_and_coatings() {
+        const auto icons_of = [](const char* name) {
+            const user_data::gear_ref gear(user_data::gear_kind::weapon, reference()->game->get_weapons().find(name)->get_id());
+            const gear_stats stats(*reference()->game, reference()->icons, gear, nullptr);
+            QStringList out;
+            for (const QLabel* icon : stats.findChildren<QLabel*>("named_item_icon")) {
+                out << (icon->pixmap().isNull() ? u"nothing"_s : icon->property("item").toString());
+            }
+            return out;
+        };
+        QCOMPARE(icons_of("Dragonhead Harp III"), QStringList({"Power Coating", "Poison Coating", "ParalysisCoating", "Sleep Coating", "CloseRngCoating", "Paint Coating"}));
+        const QStringList bowgun = icons_of("Rajang Barrage");
+        QCOMPARE(bowgun.first(2), QStringList({"Crag S Lv1", "Normal S Lv1"}));
+        QVERIFY(bowgun.contains("Flaming S") && bowgun.contains("Clust S Lv1") && !bowgun.contains("nothing"));
+        QVERIFY(icons_of("Buster Blade G").isEmpty());
+    }
+
+    // every ammo and coating of the game is an item
+    void every_shot_has_an_item() {
+        for (const data_structures::weapon& weapon : reference()->game->get_weapons().get_weapons()) {
+            const std::string& name = weapon.get_name();
+            const user_data::weapon_stats& stats = reference()->game->weapon_stats_of(weapon.get_id());
+            for (const user_data::coating_kind kind : stats.get_coatings().get_kinds()) {
+                QVERIFY2(reference()->game->find_item(user_data::coating_item(kind)), name.c_str());
+            }
+            if (stats.get_bowgun()) {
+                for (const user_data::loaded_ammo& ammo : stats.get_bowgun()->get_ammo()) {
+                    QVERIFY2(reference()->game->find_item(reference()->game->get_moves().get_shots().ammo_of(ammo.get_ammo_id()).get_name()), name.c_str());
+                }
+            }
+        }
+    }
+
+    void tip_tells_the_songs_of_a_horn() {
+        const int id = reference()->game->get_weapons().find("Bone Horn")->get_id();
+        const gear_stats stats(*reference()->game, reference()->icons, user_data::gear_ref(user_data::gear_kind::weapon, id), nullptr);
+        const std::vector<shown_song> songs = songs_of(*reference()->game, id)->get_songs();
+        const qsizetype first = stats.text_lines().indexOf("Notes | 3") + 1;
+        QVERIFY(first > 0 && songs.size() > 1);
+        for (std::size_t place = 0; place < songs.size(); place++) {
+            QVERIFY2(stats.text_lines().at(first + static_cast<qsizetype>(place)).startsWith(songs.at(place).get_name() + " | #"), qPrintable(stats.text_lines().join('\n')));
+        }
+        QCOMPARE(stats.findChildren<notes_label*>().size(), static_cast<qsizetype>(songs.size()) + 1);
+    }
+
+    void damage_tip_draws_ammo_and_coatings() {
+        const auto icons_of = [](const char* name) {
+            const int id = reference()->game->get_weapons().find(name)->get_id();
+            const user_data::weapon_stats& stats = reference()->game->weapon_stats_of(id);
+            const user_data::target none = user_data::target::none();
+            const damage_tip tip(damage_of(user_data::damage_with_skills(stats, {}, {}, none, reference()->game->get_moves()).get_plain(), none), reference()->game.get(), reference()->icons, nullptr);
+            QStringList out;
+            for (const QLabel* icon : tip.findChildren<QLabel*>("named_item_icon")) {
+                out << icon->property("item").toString();
+            }
+            return out;
+        };
+        QCOMPARE(icons_of("Dragonhead Harp III"), QStringList({"Power Coating"}));
+        const QStringList bowgun = icons_of("Rajang Barrage");
+        QVERIFY2(!bowgun.isEmpty() && std::ranges::all_of(bowgun, [](const QString& item) { return item.contains(" S"); }), qPrintable(bowgun.join(", ")));
+        QVERIFY(icons_of("Buster Blade G").isEmpty());
+    }
+
     void tip_tells_the_combinations_of_an_item() {
         QCOMPARE(tip_of(7), QStringList({"Potion", "Restores a small amount of Health.", "Combined from", "Herb + Blue Mushroom, 95%", "Combines with", "Huskberry → Recov S Lv2, 90%",
                                          "Honey → Mega Potion, 90%"}));
@@ -7448,7 +7516,7 @@ private Q_SLOTS:
     // a chain of a real weapon wraps and the whole tip stays readable
     void damage_tip_of_a_real_weapon() {
         const user_data::target& rathian = reference()->game->monster_named("Rathian");
-        const damage_tip tip(damage_of(damage_in_set("Phantom Mirage", {}, "Rathian").get_with_skills(), rathian), nullptr);
+        const damage_tip tip(damage_of(damage_in_set("Phantom Mirage", {}, "Rathian").get_with_skills(), rathian), nullptr, game_icons::none(), nullptr);
         QCOMPARE(tip.text_lines().at(1), QString("5 minutes of attacks on Rathian"));
         QVERIFY(tip.text_lines().at(2).startsWith("Part "));
         QVERIFY2(tip.text_lines().at(3).startsWith(u"Vertical\u00A0Slash → Spirit\u00A0Slash\u00A0I → Rising\u00A0Slash"), qPrintable(tip.text_lines().join('\n')));
@@ -7460,7 +7528,7 @@ private Q_SLOTS:
     void damage_tip_adds_up() {
         for (const char* name : {"Teostra del Sol", "Fire and Ice", "Dragonhead Harp III", "Raven Heirloom", "Ukanlos Slicer"}) {
             const user_data::damage_result damage = damage_in_set(name, {29, 33}, "Rathian").get_with_skills();
-            const damage_tip tip(damage_of(damage, reference()->game->monster_named("Rathian")), nullptr);
+            const damage_tip tip(damage_of(damage, reference()->game->monster_named("Rathian")), nullptr, game_icons::none(), nullptr);
             QCOMPARE(tip.text_lines().front(), QString("Damage %1").arg(damage.get_total()));
             int sum = 0;
             for (const QLabel* amount : tip.findChildren<QLabel*>("damage_amount")) {

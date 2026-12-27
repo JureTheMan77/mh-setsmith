@@ -6,12 +6,14 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QVBoxLayout>
 
 #include "card_colours.h"
 #include "card_parts.h"
 #include "common/felyne_quests.h"
 #include "game_icons.h"
 #include "icons.h"
+#include "named_item.h"
 #include "notes_label.h"
 #include "search_session/ammo_clips.h"
 #include "search_session/weapon_in_set.h"
@@ -83,8 +85,12 @@ void gear_stats::add(const QString& name, const QString& value) {
 }
 
 void gear_stats::add(const QString& name, QWidget* value, const QString& text) {
+    add(new tinted_label(name, muted_colour, this), name, value, text);
+}
+
+void gear_stats::add(QWidget* drawn_name, const QString& name, QWidget* value, const QString& text) {
     const int row = grid->rowCount();
-    grid->addWidget(new tinted_label(name, muted_colour, this), row, 0, Qt::AlignLeft | (text.contains('\n') ? Qt::AlignTop : Qt::AlignVCenter));
+    grid->addWidget(drawn_name, row, 0, Qt::AlignLeft | (text.contains('\n') ? Qt::AlignTop : Qt::AlignVCenter));
     grid->addWidget(value, row, 1, Qt::AlignRight | Qt::AlignVCenter);
     lines << u"%1 | %2"_s.arg(name, text);
 }
@@ -121,6 +127,72 @@ void gear_stats::add_skills(const user_data::loaded_game& game, const std::map<i
     }
 }
 
+void gear_stats::add_songs(const user_data::loaded_game& game, const int id) {
+    const std::optional<shown_songs> songs = songs_of(game, id);
+    if (!songs) {
+        return;
+    }
+    add(u"Notes"_s, new notes_label(songs->get_notes(), icons, this), QString::number(songs->get_notes().size()));
+    for (const shown_song& song : songs->get_songs()) {
+        QStringList notes;
+        std::ranges::transform(song.get_notes(), std::back_inserter(notes), [](const QColor& note) { return note.name(); });
+        add(song.get_name(), new notes_label(song.get_notes(), icons, this), notes.join(' '));
+    }
+}
+
+void gear_stats::add_coatings(const user_data::loaded_game& game, const user_data::bow_coatings& coatings) {
+    auto* all = new QWidget(this);
+    auto* places = new QGridLayout(all);
+    places->setContentsMargins(0, 0, 0, 0);
+    places->setHorizontalSpacing(10);
+    places->setVerticalSpacing(3);
+    QString text;
+    int told = 0;
+    for (const user_data::coating_kind kind : coatings.get_kinds()) {
+        const QString name = QString::fromStdString(user_data::coating_name(kind));
+        places->addWidget(new named_item(game, icons, user_data::coating_item(kind), card_parts::text_label(name, all), all), told / COATINGS_IN_LINE, told % COATINGS_IN_LINE, Qt::AlignLeft);
+        text += told == 0 ? QString() : told % COATINGS_IN_LINE == 0 ? u",\n"_s : u", "_s;
+        text += name;
+        told++;
+    }
+    if (told > 0) {
+        add(u"Coatings"_s, all, text);
+    }
+    else {
+        delete all;
+    }
+}
+
+void gear_stats::add_ammo(const user_data::loaded_game& game, const user_data::bowgun_stats& bowgun) {
+    auto* all = new QWidget(this);
+    auto* column = new QVBoxLayout(all);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(3);
+    QStringList rapid;
+    for (const user_data::loaded_ammo& ammo : bowgun.get_ammo()) {
+        if (ammo.get_rapid()) {
+            const std::string& name = game.get_moves().get_shots().ammo_of(ammo.get_ammo_id()).get_name();
+            rapid << QString::fromStdString(name);
+            column->addWidget(new named_item(game, icons, name, card_parts::text_label(rapid.back(), all), all), 0, Qt::AlignLeft);
+        }
+    }
+    if (!rapid.isEmpty()) {
+        add(u"Rapid Fire"_s, all, rapid.join('\n'));
+    }
+    else {
+        delete all;
+    }
+    for (const user_data::ammo_clips& ammo : user_data::ammo_clips_of(bowgun, game.get_moves().get_shots())) {
+        QStringList clips;
+        std::ranges::transform(ammo.get_clips(), std::back_inserter(clips), [](const int clip) { return clip > 0 ? QString::number(clip) : u"–"_s; });
+        const QString name = QString::fromStdString(ammo.get_name());
+        const QString text = clips.join(u" / "_s);
+        // the levels of an ammo look the same
+        const std::string item = game.find_item(ammo.get_name()) ? ammo.get_name() : ammo.get_name() + " Lv1";
+        add(new named_item(game, icons, item, new tinted_label(name, muted_colour, this), this), name, card_parts::text_label(text, this), text);
+    }
+}
+
 void gear_stats::add_weapon(const user_data::loaded_game& game, const int id) {
     const user_data::weapon_stats& stats = game.weapon_stats_of(id);
     const user_data::weapon_in_set worn = user_data::weapon_with_skills(stats, {}, {});
@@ -142,9 +214,7 @@ void gear_stats::add_weapon(const user_data::loaded_game& game, const int id) {
         std::ranges::transform(*values.get_sharpness(), std::back_inserter(lengths), [](const int length) { return QString::number(length); });
         add(u"Sharpness"_s, bar, lengths.join(' '));
     }
-    if (const std::optional<shown_songs> songs = songs_of(game, id)) {
-        add(u"Notes"_s, new notes_label(songs->get_notes(), icons, this), QString::number(songs->get_notes().size()));
-    }
+    add_songs(game, id);
     if (const std::optional<user_data::weapon_shells>& shells = stats.get_shells()) {
         add(u"Shelling"_s, QString::fromStdString(user_data::shelling_name(shells->get_kind(), shells->get_level())));
     }
@@ -155,33 +225,11 @@ void gear_stats::add_weapon(const user_data::loaded_game& game, const int id) {
             add(u"Charge %1"_s.arg(charge), QString::fromStdString(user_data::shot_name(shot.get_kind())));
         }
     }
-    QString coatings;
-    int told = 0;
-    for (const user_data::coating_kind kind : stats.get_coatings().get_kinds()) {
-        coatings += told == 0 ? QString() : told % COATINGS_IN_LINE == 0 ? u",\n"_s : u", "_s;
-        coatings += QString::fromStdString(user_data::coating_name(kind));
-        told++;
-    }
-    if (told > 0) {
-        add(u"Coatings"_s, coatings);
-    }
+    add_coatings(game, stats.get_coatings());
     if (const std::optional<user_data::bowgun_stats>& bowgun = stats.get_bowgun()) {
         add(u"Reload"_s, QString::fromStdString(user_data::reload_name(*values.get_reload())));
         add(u"Recoil"_s, QString::fromStdString(user_data::recoil_name(*values.get_recoil())));
-        QStringList rapid;
-        for (const user_data::loaded_ammo& ammo : bowgun->get_ammo()) {
-            if (ammo.get_rapid()) {
-                rapid << QString::fromStdString(game.get_moves().get_shots().ammo_of(ammo.get_ammo_id()).get_name());
-            }
-        }
-        if (!rapid.isEmpty()) {
-            add(u"Rapid Fire"_s, rapid.join('\n'));
-        }
-        for (const user_data::ammo_clips& ammo : user_data::ammo_clips_of(*bowgun, game.get_moves().get_shots())) {
-            QStringList clips;
-            std::ranges::transform(ammo.get_clips(), std::back_inserter(clips), [](const int clip) { return clip > 0 ? QString::number(clip) : u"–"_s; });
-            add(QString::fromStdString(ammo.get_name()), clips.join(u" / "_s));
-        }
+        add_ammo(game, *bowgun);
     }
     add_slots(user_data::weapon_by_id(game.get_weapons(), id).get_decoration_slots());
     add(u"Rarity"_s, QString::number(game.weapon_rarity_of(id)));

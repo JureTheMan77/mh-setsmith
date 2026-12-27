@@ -523,7 +523,7 @@ private Q_SLOTS:
                 const user_data::target& monster = game.monster_named("Rathian");
                 const shown_damage damage =
                     damage_of(user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(name)->get_id()), {29}, {}, monster, game.get_moves()).get_with_skills(), monster);
-                damage_tip tip(damage, nullptr);
+                damage_tip tip(damage, reference()->game.get(), reference()->icons, nullptr);
                 save(tip, file);
             }
             song_tip songs(*songs_of(game, game.get_weapons().find("Bone Horn")->get_id()), reference()->icons, nullptr);

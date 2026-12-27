@@ -8,6 +8,8 @@
 #include "card_colours.h"
 #include "card_parts.h"
 #include "damage/damage_parts.h"
+#include "named_item.h"
+#include "search_session/weapon_words.h"
 #include "tinted_label.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -36,9 +38,18 @@ namespace {
     QString name_of(const user_data::damage_part& part) {
         return part.get_name().empty() ? name_of(part.get_source()) : QString::fromStdString(part.get_name());
     }
+
+    // what is shot, empty for the rest; only Power Coating adds to the damage by itself
+    std::string item_of(const user_data::damage_part& part) {
+        switch (part.get_source()) {
+            case damage_source::ammo: return part.get_name();
+            case damage_source::coatings: return user_data::coating_item(user_data::coating_kind::power);
+            default: return {};
+        }
+    }
 }
 
-damage_tip::damage_tip(const shown_damage& damage, QWidget* parent) : tip_window(true, parent) {
+damage_tip::damage_tip(const shown_damage& damage, const user_data::loaded_game* game, const std::shared_ptr<const game_icons>& icons, QWidget* parent) : tip_window(true, parent) {
     const std::vector<user_data::damage_part>& parts = damage.get_parts();
     setObjectName("damage_tip");
     const QString text = u"Damage %1"_s.arg(user_data::total_of(parts));
@@ -71,7 +82,9 @@ damage_tip::damage_tip(const shown_damage& damage, QWidget* parent) : tip_window
     grid->setColumnStretch(1, 1);
     for (const user_data::damage_part& part : parts) {
         const int row = grid->rowCount();
-        grid->addWidget(card_parts::text_label(name_of(part), this), row, 0);
+        QLabel* name = card_parts::text_label(name_of(part), this);
+        const std::string item = item_of(part);
+        grid->addWidget(game != nullptr && !item.empty() ? static_cast<QWidget*>(new named_item(*game, icons, item, name, this)) : name, row, 0);
         QStringList line(name_of(part));
         if (part.get_count() > 0) {
             line << u"×%1"_s.arg(part.get_count());

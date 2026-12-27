@@ -67,6 +67,7 @@
 #include "common/sqlite_statement.h"
 #include "common/schema_version.h"
 #include "db/controller.h"
+#include "game/description_reader.h"
 #include "game/game_data.h"
 #include "game/icon_sheet.h"
 #include "game/save_keys.h"
@@ -3125,6 +3126,7 @@ namespace {
         game.weapon_recipes.push_back({false, 1, {{1, 3, true}}});
         game.quests = {{10104, "First Quest"}, {10302, "Second Quest"}, {10501, "Third Quest"}};
         game.item_looks = {{0, 0}, {13, 0xFFFFFF}, {13, 0x73CB8D}, {27, 0x5A8CFF}};
+        game.item_descriptions = {"", "Common ore.", "", "Bright stone."};
         game.save.decode_table = std::string(256, 't');
         game.save.japan = {std::string(16, 'j'), std::string(20, 's')};
         game.save.western = {std::string(16, 'w'), std::string(20, 'z')};
@@ -3202,6 +3204,38 @@ namespace {
         game.decorations.push_back({3, "Earth Crystal", 2, 0x73CB8D, {{1, 1}}, 750});
         const model::database database = model::build(game);
         CHECK(column_of(database, "DECORATIONS", "PRICE") == std::vector<std::string>{"750"});
+    }
+
+    void descriptions_lose_the_lines_and_colours_of_the_game() {
+        CHECK(game::plain_description("Beautiful Light Bowgun. \nStopping power due to ~C03Pellet\nS Lv1~C00 with ~C03Rapid Fire~C00.") ==
+              "Beautiful Light Bowgun. Stopping power due to Pellet S Lv1 with Rapid Fire.");
+        CHECK(game::plain_description("Admirable all-\npurpose weapon. ") == "Admirable all-purpose weapon.");
+        CHECK(game::plain_description("Dummy").empty());
+        CHECK(game::plain_description("none").empty());
+        CHECK(throws([] { (void) game::plain_description("Press ~B01."); }));
+    }
+
+    void model_writes_descriptions_and_combinations() {
+        game::data game = small_game();
+        game.pieces.at(0).description = "Made of leather.";
+        game.weapons.at(0).description = "For beginners.";
+        game.decorations.push_back({3, "Earth Crystal", 2, 0x73CB8D, {{1, 1}}, 750});
+        game.combinations = {{1, 2, 3, 85, 2, 4, false}, {2, 3, 1, 100, 1, 1, true}};
+        const model::database database = model::build(game);
+        CHECK(column_of(database, "ITEM", "DESCRIPTION") == (std::vector<std::string>{"'Common ore.'", "''", "'Bright stone.'"}));
+        CHECK(column_of(database, "ARMOR_PIECES", "DESCRIPTION") == std::vector<std::string>{"'Made of leather.'"});
+        CHECK(column_of(database, "WEAPON", "DESCRIPTION") == std::vector<std::string>{"'For beginners.'"});
+        CHECK(column_of(database, "DECORATIONS", "ITEM_ID") == std::vector<std::string>{"3"});
+        CHECK(column_of(database, "COMBINATION", "FIRST_ID") == (std::vector<std::string>{"1", "2"}));
+        CHECK(column_of(database, "COMBINATION", "SECOND_ID") == (std::vector<std::string>{"2", "3"}));
+        CHECK(column_of(database, "COMBINATION", "RESULT_ID") == (std::vector<std::string>{"3", "1"}));
+        CHECK(column_of(database, "COMBINATION", "CHANCE") == (std::vector<std::string>{"85", "100"}));
+        CHECK(column_of(database, "COMBINATION", "LEAST") == (std::vector<std::string>{"2", "1"}));
+        CHECK(column_of(database, "COMBINATION", "MOST") == (std::vector<std::string>{"4", "1"}));
+        CHECK(column_of(database, "COMBINATION", "ALCHEMY") == (std::vector<std::string>{"false", "true"}));
+        game::data untold = small_game();
+        untold.item_descriptions.pop_back();
+        CHECK(!model_error(untold).empty());
     }
 
     void test_model_rejects_upgrade_with_unknown_item() {
@@ -4912,6 +4946,8 @@ int main() {
     RUN(model_has_game_indexes);
     RUN(test_model_rejects_upgrade_with_unknown_item);
     RUN(model_writes_decoration_prices);
+    RUN(descriptions_lose_the_lines_and_colours_of_the_game);
+    RUN(model_writes_descriptions_and_combinations);
     RUN(test_felyne_lists_read_until_the_end_mark);
     RUN(test_felyne_lists_reject_pointer_outside_module);
     RUN(test_weapon_draws_read_until_the_zero_item);

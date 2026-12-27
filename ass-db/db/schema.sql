@@ -28,7 +28,7 @@
 -- version 7 WEAPON.DEFENCE, AFFINITY and ATTACK_FACTOR, WEAPON_ATTRIBUTES, WEAPON_SHARPNESS, WEAPON_BOWGUNS and WEAPON_SHOTS,
 -- version 8 KEY_MATERIAL and RULE of the three tables of materials, version 11 what the damage against a monster needs,
 -- version 12 the note and the monsters in ICONS, MONSTER.ICON, WEAPON_AMMO.FROM_SKILL and
--- the names of the rare species.
+-- the names of the rare species, the descriptions, COMBINATION and DECORATIONS.ITEM_ID.
 PRAGMA user_version = 12;
 
 
@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS ARMOR_PIECES
     RARITY             INTEGER NOT NULL,                -- Rarity value.
     DECORATION_SLOTS   INTEGER NOT NULL,                -- Number of decoration slots.
     PRICE              INTEGER NOT NULL,                -- Price in zenny as stored, the smithy charges half of it.
+    DESCRIPTION        TEXT    NOT NULL,                -- What the game says of it.
     PRIMARY KEY (ID),
     CONSTRAINT XAK_ARMOR_PIECES_TYPE_NAME UNIQUE (TYPE, NAME),
     CONSTRAINT XFK_ARMOR_PIECES_TYPE__ARMOR_PIECE_TYPES FOREIGN KEY (TYPE) REFERENCES ARMOR_PIECE_TYPES (ID)
@@ -118,16 +119,50 @@ CREATE TABLE IF NOT EXISTS ARMOR_GAME_INDEXES
 );
 
 
+-- Every item in the game, materials included.
+CREATE TABLE IF NOT EXISTS ITEM
+(
+    ID    INTEGER NOT NULL,                -- Item id, which is the position in the item list of the game.
+    NAME  TEXT    NOT NULL COLLATE NOCASE,
+    ICON  INTEGER NOT NULL,                -- Icon number of the game, drawn from ICONS row item_<ICON>.
+    COLOR INTEGER NOT NULL,                -- Icon colour 0xRRGGBB.
+    DESCRIPTION TEXT NOT NULL,             -- What the game says of it, empty for a filler.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_ITEM_NAME UNIQUE (NAME)
+);
+
+
+-- Two items the hunter combines into a third.
+CREATE TABLE IF NOT EXISTS COMBINATION
+(
+    ID        INTEGER NOT NULL, -- Position in the list of the game.
+    FIRST_ID  INTEGER NOT NULL,
+    SECOND_ID INTEGER NOT NULL,
+    RESULT_ID INTEGER NOT NULL,
+    CHANCE    INTEGER NOT NULL CHECK (CHANCE BETWEEN 1 AND 100), -- Percent, without books and skills.
+    LEAST     INTEGER NOT NULL CHECK (LEAST > 0),                -- How many of the result.
+    MOST      INTEGER NOT NULL CHECK (MOST >= LEAST),
+    ALCHEMY   BOOLEAN NOT NULL,                                  -- Needs the skill Alchemy or its book.
+    PRIMARY KEY (ID),
+    CONSTRAINT XAK_COMBINATION_PAIR UNIQUE (FIRST_ID, SECOND_ID),
+    CONSTRAINT XFK_COMBINATION_FIRST__ITEM FOREIGN KEY (FIRST_ID) REFERENCES ITEM (ID),
+    CONSTRAINT XFK_COMBINATION_SECOND__ITEM FOREIGN KEY (SECOND_ID) REFERENCES ITEM (ID),
+    CONSTRAINT XFK_COMBINATION_RESULT__ITEM FOREIGN KEY (RESULT_ID) REFERENCES ITEM (ID)
+);
+
+
 -- All decorations.
 CREATE TABLE IF NOT EXISTS DECORATIONS
 (
     ID          INTEGER NOT NULL,                -- Decoration id.
+    ITEM_ID     INTEGER NOT NULL,                -- The decoration as an item.
     NAME        TEXT    NOT NULL COLLATE NOCASE, -- Decoration name, as the game prints it.
     SLOT_SIZE   INTEGER NOT NULL,                -- Number of decoration slots it takes.
     COLOR       INTEGER NOT NULL,                -- Colour of its icon in the game, 0xRRGGBB.
     PRICE       INTEGER NOT NULL,                -- Price of its item, the smithy charges half of it to make one.
     PRIMARY KEY (ID),
-    CONSTRAINT XAK_DECORATIONS_NAME UNIQUE (NAME)
+    CONSTRAINT XAK_DECORATIONS_NAME UNIQUE (NAME),
+    CONSTRAINT XFK_DECORATIONS_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID)
 );
 
 
@@ -146,18 +181,6 @@ CREATE TABLE IF NOT EXISTS DECORATION_SKILLS
 );
 
 CREATE INDEX IF NOT EXISTS XIE_DECORATION_SKILLS_SKILL ON DECORATION_SKILLS (SKILL_ID);
-
-
--- Every item in the game, materials included.
-CREATE TABLE IF NOT EXISTS ITEM
-(
-    ID    INTEGER NOT NULL,                -- Item id, which is the position in the item list of the game.
-    NAME  TEXT    NOT NULL COLLATE NOCASE,
-    ICON  INTEGER NOT NULL,                -- Icon number of the game, drawn from ICONS row item_<ICON>.
-    COLOR INTEGER NOT NULL,                -- Icon colour 0xRRGGBB.
-    PRIMARY KEY (ID),
-    CONSTRAINT XAK_ITEM_NAME UNIQUE (NAME)
-);
 
 
 -- Materials of one armor piece.
@@ -216,6 +239,7 @@ CREATE TABLE IF NOT EXISTS WEAPON
     DEFENCE          INTEGER NOT NULL,                -- Defence the weapon adds.
     AFFINITY         INTEGER NOT NULL,                -- Percent, can be negative.
     ATTACK_FACTOR    INTEGER NOT NULL,                -- The game shows ATTACK * ATTACK_FACTOR / 100.
+    DESCRIPTION      TEXT    NOT NULL,                -- What the game says of it.
     PRIMARY KEY (ID),
     CONSTRAINT XAK_WEAPON_RANGED_GAME_INDEX UNIQUE (RANGED, GAME_INDEX)
 );

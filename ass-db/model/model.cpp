@@ -146,7 +146,7 @@ namespace {
     void build_pieces(context& state) {
         model::table pieces = new_table("ARMOR_PIECES",
                                          {"ID", "TYPE", "NAME", "DEFENCE", "FIRE_RESISTANCE", "THUNDER_RESISTANCE", "DRAGON_RESISTANCE", "WATER_RESISTANCE", "ICE_RESISTANCE", "MALE_EQUIP",
-                                          "FEMALE_EQUIP", "BLADEMASTER", "GUNNER", "RARITY", "DECORATION_SLOTS", "PRICE"});
+                                          "FEMALE_EQUIP", "BLADEMASTER", "GUNNER", "RARITY", "DECORATION_SLOTS", "PRICE", "DESCRIPTION"});
         model::table skills = new_table("ARMOR_PIECE_SKILLS", {"ID", "ARMOR_PIECE_ID", "SKILL_ID", "SKILL_POINTS"});
 
         // The game holds one record per gender for the Guild Guard pieces, under the same name. The
@@ -197,7 +197,7 @@ namespace {
             pieces.rows.push_back({
                 value::number(id), value::number(std::to_underlying(piece.type)), value::text(name), value::number(piece.defence), value::number(piece.fire), value::number(piece.thunder), value::number(piece.dragon),
                 value::number(piece.water), value::number(piece.ice), value::flag(piece.male), value::flag(piece.female), value::flag(piece.blademaster), value::flag(piece.gunner),
-                value::number(piece.rarity), value::number(piece.slots), value::number(piece.price)
+                value::number(piece.rarity), value::number(piece.slots), value::number(piece.price), value::text(piece.description)
             });
             state.piece_upgrades.emplace(id, std::make_pair(name, piece.upgrades));
 
@@ -225,8 +225,19 @@ namespace {
         keep(state, std::move(indexes));
     }
 
+    void build_combinations(context& state) {
+        model::table table = new_table("COMBINATION", {"ID", "FIRST_ID", "SECOND_ID", "RESULT_ID", "CHANCE", "LEAST", "MOST", "ALCHEMY"});
+        for (std::size_t index = 0; index < state.game.combinations.size(); index++) {
+            const game::combination& one = state.game.combinations.at(index);
+            table.rows.push_back({value::number(static_cast<long long>(index)), value::number(one.first), value::number(one.second), value::number(one.result), value::number(one.chance),
+                                  value::number(one.least), value::number(one.most), value::flag(one.alchemy)});
+        }
+        note(state, std::format("combinations {}", table.rows.size()));
+        keep(state, std::move(table));
+    }
+
     void build_decorations(context& state) {
-        model::table decorations = new_table("DECORATIONS", {"ID", "NAME", "SLOT_SIZE", "COLOR", "PRICE"});
+        model::table decorations = new_table("DECORATIONS", {"ID", "ITEM_ID", "NAME", "SLOT_SIZE", "COLOR", "PRICE"});
         model::table skills = new_table("DECORATION_SKILLS", {"ID", "DECORATION_ID", "SKILL_ID", "SKILL_POINTS"});
         int next_id = 0;
         int next_skill_id = 0;
@@ -236,7 +247,7 @@ namespace {
             if (!state.decoration_ids.emplace(name, id).second) {
                 throw std::runtime_error("The game holds two decorations called " + name);
             }
-            decorations.rows.push_back({value::number(id), value::text(name), value::number(decoration.slot_size), value::number(decoration.colour),
+            decorations.rows.push_back({value::number(id), value::number(decoration.item_index), value::text(name), value::number(decoration.slot_size), value::number(decoration.colour),
                                        value::number(decoration.price)});
             std::set<int> seen;
             for (const game::skill_points& skill : decoration.skills) {
@@ -256,15 +267,18 @@ namespace {
     ////
 
     void build_items(context& state) {
-        model::table table = new_table("ITEM", {"ID", "NAME", "ICON", "COLOR"});
+        model::table table = new_table("ITEM", {"ID", "NAME", "ICON", "COLOR", "DESCRIPTION"});
         if (state.game.item_looks.size() != state.game.item_names.size()) {
             throw std::runtime_error(std::format("The game has {} item names but {} item icons", state.game.item_names.size(), state.game.item_looks.size()));
+        }
+        if (state.game.item_descriptions.size() != state.game.item_names.size()) {
+            throw std::runtime_error(std::format("The game has {} item names but {} item descriptions", state.game.item_names.size(), state.game.item_descriptions.size()));
         }
         // item 0 is the empty slot of a recipe, not an item, and the item index is the id
         for (size_t index = 1; index < state.game.item_names.size(); index++) {
             const game::item_look& look = state.game.item_looks.at(index);
             table.rows.push_back({value::number(static_cast<long long>(index)), value::text(trimmed(state.game.item(static_cast<int>(index)))), value::number(look.icon),
-                                  value::number(look.colour)});
+                                  value::number(look.colour), value::text(state.game.item_descriptions.at(index))});
         }
         note(state, std::format("items {}", table.rows.size()));
         keep(state, std::move(table));
@@ -357,7 +371,7 @@ namespace {
     }
 
     void build_weapons(context& state) {
-        model::table weapons = new_table("WEAPON", {"ID", "GAME_INDEX", "RANGED", "NAME", "RARITY", "PRICE", "ATTACK", "DECORATION_SLOTS", "CLASS", "DEFENCE", "AFFINITY", "ATTACK_FACTOR"});
+        model::table weapons = new_table("WEAPON", {"ID", "GAME_INDEX", "RANGED", "NAME", "RARITY", "PRICE", "ATTACK", "DECORATION_SLOTS", "CLASS", "DEFENCE", "AFFINITY", "ATTACK_FACTOR", "DESCRIPTION"});
         model::table attributes = new_table("WEAPON_ATTRIBUTES", {"WEAPON_ID", "POSITION", "KIND", "VALUE"});
         model::table sharpness = new_table("WEAPON_SHARPNESS", {"WEAPON_ID", "LEVEL", "RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "WHITE", "PURPLE"});
         model::table bowgun_rows = new_table("WEAPON_BOWGUNS", {"WEAPON_ID", "RELOAD", "RECOIL", "STAGE_1", "STAGE_2", "STAGE_3", "STAGE_4", "STAGE_5"});
@@ -376,7 +390,7 @@ namespace {
             weapons.rows.push_back({
                 value::number(id), value::number(weapon.index), value::flag(weapon.ranged), value::text(trimmed(weapon.name)), value::number(weapon.rarity), value::number(weapon.price),
                 value::number(weapon.attack), value::number(weapon.slots), value::number(weapon.weapon_class), value::number(weapon.defence), value::number(weapon.affinity),
-                value::number(weapon.attack_factor)
+                value::number(weapon.attack_factor), value::text(weapon.description)
             });
             for (size_t position = 0; position < weapon.attributes.size(); position++) {
                 const game::weapon_attribute& one = weapon.attributes.at(position);
@@ -841,7 +855,7 @@ const model::table& model::database::find(const std::string& name) const {
 
 const std::vector<std::string>& model::table_names() {
     static const std::vector<std::string> names = {
-        "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "DECORATIONS", "DECORATION_SKILLS", "ITEM",
+        "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "ITEM", "COMBINATION", "DECORATIONS", "DECORATION_SKILLS",
         "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_POISON", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
         "SAVE_KEYS", "SAVE_CIPHER",
     };
@@ -855,8 +869,9 @@ model::database model::build(const game::data& from_game) {
     build_skills(state);
     build_thresholds(state);
     build_pieces(state);
-    build_decorations(state);
     build_items(state);
+    build_combinations(state);
+    build_decorations(state);
     build_piece_materials(state);
     build_decoration_materials(state);
     build_weapons(state);

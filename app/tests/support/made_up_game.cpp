@@ -24,6 +24,7 @@ namespace {
         game.item_names = {"", "Test Ore", "Attack Jewel", "Guts Jewel"};
         // looks the game has: Iron Ore, Attack Jewel, Guts Jewel
         game.item_looks = {{0, 0}, {27, 0xA0A0A0}, {43, 0xFF5D5D}, {43, 0xED93A4}};
+        game.item_descriptions = {"", "Made up ore.", "Attack.", "Guts."};
         // the first eight are the skills the model and the searcher look up by name
         game.skill_names = {"", "Torso Inc", "Defense", "All Resist", "Fire Res", "Water Res", "ThunderRes", "Ice Res", "Dragon Res", "Attack", "Guts", "MixSucRate"};
         game.threshold_names = {"No Skill", "Attack Up (Small)", "Attack Up (Medium)", "Guts"};

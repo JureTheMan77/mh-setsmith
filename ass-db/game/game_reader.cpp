@@ -1,4 +1,6 @@
 #include "game_data.h"
+#include "combination_reader.h"
+#include "description_reader.h"
 #include "loaded_module.h"
 #include "monster_reader.h"
 #include "move_list.h"
@@ -29,15 +31,16 @@ namespace {
     struct armor_table {
         game::piece_type type;
         size_t base; // offset of the record of the first piece, the empty record sits before it
-        size_t section; // field of the text archive that holds the names
+        size_t section; // field of the text archive that holds the names, the descriptions follow it
+        std::uint32_t descriptions; // address of the numbers of the descriptions
     };
 
     const std::vector<armor_table> armor_tables = {
-        {game::piece_type::helmet, 1436984, 8},
-        {game::piece_type::plate, 1454424, 10},
-        {game::piece_type::gauntlets, 1471224, 12},
-        {game::piece_type::waist, 1487664, 14},
-        {game::piece_type::leggings, 1504024, 16},
+        {game::piece_type::helmet, 1436984, 8, 0x08997E6C},
+        {game::piece_type::plate, 1454424, 10, 0x089981D4},
+        {game::piece_type::gauntlets, 1471224, 12, 0x0899851C},
+        {game::piece_type::waist, 1487664, 14, 0x08998854},
+        {game::piece_type::leggings, 1504024, 16, 0x08998B88},
     };
     constexpr size_t armor_record = 40;
 
@@ -51,10 +54,13 @@ namespace {
     constexpr int skill_count = 99;
     constexpr int threshold_name_count = 217; // name index 0 is "No Skill" and belongs to no threshold
     constexpr size_t item_section = 2;
+    constexpr size_t item_description_section = 3;
 
     // false is blade weapons and bows, true is bowguns
     constexpr size_t melee_section = 4;
     constexpr size_t ranged_section = 6;
+    constexpr std::uint32_t melee_descriptions = 0x089972AC;
+    constexpr std::uint32_t ranged_descriptions = 0x08997BA8;
     constexpr size_t melee_stats = 1399420;
     constexpr size_t melee_record = 24;
     constexpr size_t ranged_stats = 1427032;
@@ -224,13 +230,14 @@ namespace {
         return classes;
     }
 
-    void read_pieces(const std::string& binary, const iso::text_archive& archive, game::data& out) {
+    void read_pieces(const std::string& binary, const game::loaded_module& eboot, const iso::text_archive& archive, game::data& out) {
         const std::array<game::upgrade_class, 7> classes = read_upgrade_classes(binary, out);
         for (const armor_table& table : armor_tables) {
             std::vector<std::string> names = archive.strings(table.section);
             if (names.empty()) {
                 throw std::runtime_error("The text archive section of an armor piece type is empty");
             }
+            const std::vector<std::string> descriptions = game::gear_descriptions(eboot, table.descriptions, archive.strings(table.section + 1), names.size());
             // the first name is the empty item, which the empty record before the table belongs to
             names.erase(names.begin());
             for (size_t index = 0; index < names.size(); index++) {
@@ -239,6 +246,7 @@ namespace {
                 piece.type = table.type;
                 piece.index = static_cast<int>(index);
                 piece.name = names.at(index);
+                piece.description = descriptions.at(index + 1);
                 piece.defence = bytes::s8(binary, offset + 0);
                 piece.fire = bytes::s8(binary, offset + 1);
                 piece.water = bytes::s8(binary, offset + 2);
@@ -358,6 +366,8 @@ namespace {
         const game::two_attributes pairs = game::read_two_attributes(binary);
         for (const bool ranged : {false, true}) {
             const std::vector<std::string> names = archive.strings(ranged ? ranged_section : melee_section);
+            const std::vector<std::string> descriptions =
+                game::gear_descriptions(eboot, ranged ? ranged_descriptions : melee_descriptions, archive.strings((ranged ? ranged_section : melee_section) + 1), names.size());
             // index 0 is the empty weapon, in the game "Nothing equipped"
             for (size_t index = 1; index < names.size(); index++) {
                 if (index >= first_index_of_other_class_table) {
@@ -368,6 +378,7 @@ namespace {
                 weapon.ranged = ranged;
                 weapon.index = static_cast<int>(index);
                 weapon.name = names.at(index);
+                weapon.description = descriptions.at(index);
                 weapon.rarity = bytes::u8(binary, offset + (ranged ? 18 : 2)) + 1;
                 weapon.price = bytes::u32(binary, offset + (ranged ? 20 : 4));
                 weapon.attack = bytes::u16(binary, offset + (ranged ? 24 : 10));
@@ -618,11 +629,13 @@ game::data game::read(const iso::iso_image& image) {
     const iso::text_archive archive = iso::text_archive::from_iso(image);
 
     data out;
-    out.item_names = archive.strings(item_section);
-    read_skills_and_thresholds(binary, archive, out);
-    read_pieces(binary, archive, out);
-    read_decorations(binary, out);
     const loaded_module eboot = loaded_module::eboot(binary);
+    out.item_names = archive.strings(item_section);
+    std::ranges::transform(archive.strings(item_description_section), std::back_inserter(out.item_descriptions), plain_description);
+    out.combinations = read_combinations(eboot, static_cast<int>(out.item_names.size()));
+    read_skills_and_thresholds(binary, archive, out);
+    read_pieces(binary, eboot, archive, out);
+    read_decorations(binary, out);
     read_weapons(binary, eboot, archive, out);
     read_piece_recipes(binary, out);
     read_weapon_recipes(binary, out);

@@ -293,6 +293,32 @@ namespace {
         check(throws([&] { (void) game::monster_names(texts); }), "names that do not line up are refused");
     }
 
+    void words_and_combinations_of_the_game(const common::sqlite_database& database) {
+        const auto text = [&database](const std::string& table, const std::string& name) {
+            const std::vector<std::string> found = rows(database, "select DESCRIPTION from " + table + " where NAME = '" + name + "'", 1);
+            return found.size() == 1 ? found.front() : std::string();
+        };
+        check(text("WEAPON", "Carbalite Sword+") == "Made with an abundance of Carbalite steel in a classic shape. Very powerful.", "a weapon shares the words of its line");
+        check(text("WEAPON", "Chain Blitz") == "Experimental technology for rapid fire functions. Rapid Fire of Normal S Lv1.", "the words of a bowgun");
+        for (const std::string name : {"Leather Helm", "Leather Armor", "Leather Vambraces", "Leather Belt", "Green Pants"}) {
+            check(!text("ARMOR_PIECES", name).empty(), "the words of " + name);
+        }
+        check(text("ARMOR_PIECES", "Leather Belt") == "Made from light materials on a base of leather. A basic belt aimed at the masses.", "the words of a belt");
+        check(number(database, "select count(*) from WEAPON where DESCRIPTION = '' or DESCRIPTION like '%~%'") == 0, "every weapon has its words");
+        check(number(database, "select count(*) from ARMOR_PIECES where DESCRIPTION = '' or DESCRIPTION like '%~%'") == 0, "every piece has its words");
+        check(number(database, "select count(*) from DECORATIONS d join ITEM i on i.ID = d.ITEM_ID where i.NAME = d.NAME") == number(database, "select count(*) from DECORATIONS"), "a decoration is an item");
+
+        const auto combined = [&database](const std::string& first, const std::string& second) {
+            return rows(database, "select r.NAME, c.CHANCE, c.LEAST, c.MOST, c.ALCHEMY from COMBINATION c join ITEM a on a.ID = c.FIRST_ID join ITEM b on b.ID = c.SECOND_ID join ITEM r on r.ID = c.RESULT_ID"
+                                  " where a.NAME = '" + first + "' and b.NAME = '" + second + "'", 5);
+        };
+        check(number(database, "select count(*) from COMBINATION") == 172, "the combinations of the game");
+        check(combined("Herb", "Blue Mushroom") == std::vector<std::string>{"Potion 95 1 1 0"}, "a potion");
+        check(combined("Huskberry", "Needleberry") == std::vector<std::string>{"Normal S Lv2 95 2 4 0"}, "ammo comes in more");
+        check(combined("Frog", "Flute") == std::vector<std::string>{"Screamer 75 1 1 1"}, "alchemy");
+        check(number(database, "select count(*) from COMBINATION where ALCHEMY") == 18, "the combinations of alchemy");
+    }
+
     void monsters_of_the_game(const common::sqlite_database& database) {
         const std::string parts = "select CUT, IMPACT, SHOT, FIRE, WATER, ICE, THUNDER, DRAGON from MONSTER_PART p join MONSTER m on m.ID = p.MONSTER_ID where m.NAME = '";
         const std::vector<std::string> rathian = rows(database, parts + "Rathian' order by POSITION", 8);
@@ -370,6 +396,7 @@ int main() {
         try {
             const common::sqlite_database database = common::sqlite_database::open_read_only(file);
             monsters_of_the_game(database);
+            words_and_combinations_of_the_game(database);
             songs_of_the_game(database);
             moves_of_the_game(database);
             shots_of_the_game(database);

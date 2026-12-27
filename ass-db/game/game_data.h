@@ -28,6 +28,7 @@
 #include "animation_reader.h"
 #include "attribute_kind.h"
 #include "code_value.h"
+#include "combination.h"
 #include "monster.h"
 #include "move.h"
 #include "shot.h"
@@ -77,6 +78,7 @@ namespace game {
         std::vector<skill_points> skills;
         std::uint32_t price = 0; // as stored, the smithy charges half of it
         std::vector<upgrade_step> upgrades{};
+        std::string description{};
     };
 
     struct threshold {
@@ -134,6 +136,7 @@ namespace game {
         std::vector<loaded_ammo> ammo{}; // of a bowgun
         std::vector<rapid_fire> rapid{};
         std::vector<coating> coatings{}; // of a bow
+        std::string description{};
     };
 
     // when the smithy shows a recipe
@@ -235,6 +238,8 @@ namespace game {
 
     struct data {
         std::vector<std::string> item_names; // index 0 is the empty slot of a recipe, not an item
+        std::vector<std::string> item_descriptions; // index as item_names
+        std::vector<combination> combinations;
         std::vector<std::string> skill_names; // index 0 unused, 1 to 99 by skill number
         std::vector<std::string> threshold_names; // index 0 is "No Skill"
         std::vector<piece> pieces;

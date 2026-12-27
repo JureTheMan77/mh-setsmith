@@ -1243,7 +1243,7 @@ namespace {
 
         const user_data::weapon_stats& bow = stats_of("Dragonhead Harp III");
         near(with(bow, {ids::capacity_up}).get_with_skills().get_damage().get_total(), by_hand(shooter(bow, {ids::capacity_up})), 0, "a bow with Capacity Up");
-        const user_data::weapon_stats& horn = weapons_of(game, {weapon_class::hunting_horn}).back().second;
+        const user_data::weapon_stats horn = weapons_of(game, {weapon_class::hunting_horn}).back().second;
         near(with(horn, {}).get_plain().get_damage().get_total(),
              by_hand({horn.get_class(), horn.get_attack(), horn.get_affinity(), horn.get_attributes(), horn.get_sharpness(), {}, std::nullopt, horn.get_notes()}), 0, "a horn plays its songs");
     }

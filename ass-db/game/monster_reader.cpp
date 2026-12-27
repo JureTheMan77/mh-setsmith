@@ -19,8 +19,8 @@ namespace {
     constexpr std::array large = {1, 2, 6, 7, 8, 11, 14, 15, 17, 20, 21, 22, 26, 27, 28, 31, 33, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52,
                                   53, 54, 55, 58, 59, 60, 64, 65, 67, 68, 71, 72, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89};
 
-    // the game calls them the same as the first of their kind, the quests tell them apart: the red dragon, the ancestral one, the brown one
-    const std::map<int, std::string> variants = {{36, "Crimson "}, {60, "Rusted "}, {71, "White "}, {78, "One-Eared "}};
+    // the game calls them the same as the first of their kind, the quests tell them apart: the red dragon, the ancestral one, the brown one, the one with a torn ear is seen
+    const std::map<int, std::string> variants = {{36, "Crimson "}, {40, "One-Eared "}, {60, "Rusted "}, {71, "White "}};
 
     constexpr std::uint32_t parts_table = 0x09BB3D2C;
     constexpr std::uint32_t poison_table = 0x09BB3D58;

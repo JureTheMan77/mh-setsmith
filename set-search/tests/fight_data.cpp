@@ -303,6 +303,11 @@ namespace {
                                        "Rusted Kushala Daora", "Yian Garuga", "One-Eared Yian Garuga", "Rajang"}) {
             check(number(database, "select count(*) from MONSTER where NAME = '" + name + "'") == 1, name + " is there");
         }
+        // which kind is which, from the quests and what is seen in them
+        const std::vector<std::pair<std::string, int>> kinds = {{"Fatalis", 2}, {"Crimson Fatalis", 36}, {"White Fatalis", 71}, {"Kushala Daora", 54}, {"Rusted Kushala Daora", 60}, {"One-Eared Yian Garuga", 40}, {"Yian Garuga", 78}};
+        for (const auto& [name, kind] : kinds) {
+            check(number(database, "select ID from MONSTER where NAME = '" + name + "'") == kind, "the kind of " + name);
+        }
         check(number(database, "select count(*) from MONSTER where NAME in ('Velociprey', 'Felyne', 'NO DATA', 'Rock', 'Cat Cart')") == 0, "no small monsters");
         check(number(database, "select count(*) from MONSTER where NAME = 'Treshi'") == 0, "the man of the treasure quests is no monster");
         check(number(database, "select count(*) from MONSTER where NAME like '%(%'") == 0, "no monster is numbered");

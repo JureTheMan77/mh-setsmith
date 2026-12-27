@@ -508,6 +508,7 @@ CREATE TABLE IF NOT EXISTS MOVE_HIT
     FREEZE   INTEGER NOT NULL, -- frames a good hit holds the animation.
     SPIRIT   INTEGER NOT NULL, -- what it adds to the gauge.
     FACTOR   INTEGER NOT NULL, -- of the sharpness, in percent, above 100 for a charged slash.
+    WELL_TIMED INTEGER NOT NULL CHECK (WELL_TIMED IN (0, 1)), -- 0 when the swing has no good part, a blunt blade does less then.
     PRIMARY KEY (MOVE_ID, POSITION),
     CONSTRAINT XFK_MOVE_HIT_MOVE__MOVE FOREIGN KEY (MOVE_ID) REFERENCES MOVE (ID)
 );

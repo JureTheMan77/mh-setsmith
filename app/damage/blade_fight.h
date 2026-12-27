@@ -17,21 +17,25 @@ namespace user_data {
     private:
         blade_plans* plans; // outlives the fight
         song_plan songs;
+        whetstone_use use;
         damage_split damage;
         double now = 0;
+        double left; // of the bar
         double attacking = 0;
         int sharpenings = 0;
+        double stopped = 0;
         std::vector<hit_run> hits;
 
         void strike(const chain& one, double times);
-        void attack(int colour, double wear);
+        [[nodiscard]] double attack(int colour, double wear, bool to_the_end);
+        void use_up(int level);
+        void blunt();
+        [[nodiscard]] bool sharpen();
         [[nodiscard]] double play_when_due(int colour, double reserve);
         [[nodiscard]] double next_recital(int colour);
-        [[nodiscard]] double rate_of(int colour);
-        [[nodiscard]] bool worth_sharpening();
 
     public:
-        blade_fight(blade_plans& plans, song_plan songs);
+        blade_fight(blade_plans& plans, song_plan songs, const whetstone_use& use);
 
         // once
         void run();
@@ -49,9 +53,18 @@ namespace user_data {
             return hits;
         }
 
+        [[nodiscard]] const whetstone_use& get_use() const {
+            return use;
+        }
+
         // the frames spent on attacks
         [[nodiscard]] double get_attacking() const {
             return attacking;
+        }
+
+        // the frames spent on whetstones, with the draw attacks
+        [[nodiscard]] double get_stopped() const {
+            return stopped;
         }
 
         [[nodiscard]] const song_plan& get_songs() const {

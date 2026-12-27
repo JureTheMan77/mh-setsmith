@@ -179,7 +179,7 @@ namespace user_data {
             }
             return kind == weapon_class::bow ? one_of({focus, distracted, runner, flat_footed}) : holds(recoil_bonuses, threshold) || one_of({gunnery_master, gunnery_king});
         }
-        if (one_of({sharp_sword, sharpness_up, sharpness_down, esp, fast_sharpening, status_up, element_up})) {
+        if (one_of({sharp_sword, blunt, sharpness_up, sharpness_down, esp, fast_sharpening, weak_sharpening, status_up, element_up})) {
             return true;
         }
         switch (kind) {

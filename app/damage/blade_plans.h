@@ -6,9 +6,9 @@
 #define MHFU_APP_BLADE_PLANS_H
 
 #include <map>
+#include <optional>
 #include <set>
 #include <tuple>
-#include <utility>
 
 #include "attacker.h"
 #include "blade_bar.h"
@@ -16,6 +16,8 @@
 #include "move_book.h"
 #include "recital.h"
 #include "target_part.h"
+#include "whetstone_stop.h"
+#include "whetstone_use.h"
 
 namespace user_data {
     class blade_plans {
@@ -26,18 +28,25 @@ namespace user_data {
         const move_book& book;
         blade_bar bar;
         int top;
-        double sharpening;
-        double restored;
+        int restored;
         ////
-        std::map<std::pair<int, std::set<int>>, fight_plan> plans;
+        std::map<std::tuple<int, std::set<int>, double>, fight_plan> plans;
         std::map<std::tuple<int, std::set<int>, std::set<int>>, recital> recitals;
+        std::map<std::tuple<int, int, std::set<int>>, whetstone_stop> stops;
+        std::optional<double> lost; // frames by a stop
 
     public:
         // invalid_argument without a blade
         blade_plans(const attacker& weapon, const target_part& part, const move_book& book);
 
-        // the colour is 0 red to 6 purple, songs are the effects that last
-        [[nodiscard]] const fight_plan& plan_of(int colour, const std::set<int>& songs);
+        // the colour is 0 red to 6 purple, songs are the effects that last, every unit of wear costs so many frames
+        [[nodiscard]] const fight_plan& plan_of(int colour, const std::set<int>& songs, double frames_of_wear);
+
+        // what a unit of the bar costs when the blade is sharpened so, nothing for a colour that is not brought back
+        [[nodiscard]] double frames_of_wear(int colour, const whetstone_use& use);
+
+        // with a blade that had the first colour and has the other one after the whetstone
+        [[nodiscard]] const whetstone_stop& stop_of(int worn_colour, int colour, const std::set<int>& songs);
 
         [[nodiscard]] const recital& recital_of(int colour, const std::set<int>& songs, const std::set<int>& played);
 
@@ -50,13 +59,8 @@ namespace user_data {
             return top;
         }
 
-        // the frames a whetstone takes
-        [[nodiscard]] double get_sharpening() const {
-            return sharpening;
-        }
-
-        // of the best colour by a whetstone
-        [[nodiscard]] double get_restored() const {
+        // of the bar by a whetstone
+        [[nodiscard]] int get_restored() const {
             return restored;
         }
     };

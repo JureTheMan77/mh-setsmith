@@ -1,12 +1,13 @@
 #include "best_cycle.h"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <numeric>
 
 namespace user_data {
     namespace {
-        constexpr double noise = 1e-9;
+        constexpr double noise = 1e-12; // of the largest sum
         constexpr std::size_t nothing = static_cast<std::size_t>(-1);
 
         // the step taken into every place, a circle among them does more than the rate it was looked for with
@@ -58,6 +59,11 @@ namespace user_data {
         for (std::size_t index = 0; index < steps.size(); index++) {
             rate = std::min(rate, damage.at(index) < 0 ? damage.at(index) / std::max(frames.at(index), 0.5) - 1 : rate);
         }
+        double largest = 1;
+        for (std::size_t index = 0; index < steps.size(); index++) {
+            largest = std::max(largest, std::abs(damage.at(index)) + frames.at(index));
+        }
+        const double least = std::max(1e-9, noise * largest * static_cast<double>(places));
         std::vector<double> longest(places, 0);
         ways into(places, nothing);
         bool longer = true;
@@ -65,7 +71,7 @@ namespace user_data {
             longer = false;
             for (std::size_t index = 0; index < steps.size(); index++) {
                 const double now = longest.at(steps.at(index).get_from()) + damage.at(index) - rate * frames.at(index);
-                if (now > longest.at(steps.at(index).get_to()) + noise) {
+                if (now > longest.at(steps.at(index).get_to()) + least) {
                     longest.at(steps.at(index).get_to()) = now;
                     into.at(steps.at(index).get_to()) = index;
                     longer = true;
@@ -73,9 +79,12 @@ namespace user_data {
             }
             if (const std::optional<std::vector<std::size_t>> circle = circle_in(into, steps)) {
                 const double time = sum_of(*circle, frames);
-                if (const double found = time > 0 ? sum_of(*circle, damage) / time : rate; found > rate + noise) {
+                if (const double found = time > 0 ? sum_of(*circle, damage) / time : rate; found > rate) {
                     rate = found;
                     best = circle;
+                }
+                else {
+                    return best; // no better than by the rounding
                 }
                 std::ranges::fill(longest, 0);
                 std::ranges::fill(into, nothing);

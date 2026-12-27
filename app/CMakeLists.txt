@@ -11,6 +11,7 @@ add_library(mhfu_app STATIC
         damage/blade_chain.cpp
         damage/blade_chain.h
         damage/blade_fight.cpp
+        damage/blade_minutes.cpp
         damage/blade_fight.h
         damage/blade_plans.cpp
         damage/blade_plans.h
@@ -18,6 +19,8 @@ add_library(mhfu_app STATIC
         damage/blade_poison.h
         damage/blade_steps.cpp
         damage/blade_steps.h
+        damage/blade_wear.cpp
+        damage/blade_wear.h
         damage/blast.h
         damage/bow_shots.cpp
         damage/bow_shots.h
@@ -83,6 +86,9 @@ add_library(mhfu_app STATIC
         damage/target_part.h
         damage/threshold_ids.h
         damage/weapon_move.h
+        damage/whetstone_stop.cpp
+        damage/whetstone_stop.h
+        damage/whetstone_use.h
         game_data_status/game_data_state.h
         game_data_status/game_data_summary.h
         game_data_status/inspect.cpp
@@ -260,7 +266,8 @@ add_library(mhfu_test_support STATIC
         tests/support/made_up_iso.cpp
         tests/support/made_up_iso.h
         tests/support/made_up_save.cpp
-        tests/support/made_up_save.h)
+        tests/support/made_up_save.h
+        tests/support/test_choice.h)
 target_include_directories(mhfu_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 target_compile_options(mhfu_test_support PRIVATE -Wall -Wextra)
 target_link_libraries(mhfu_test_support PUBLIC mhfu_app PRIVATE mhfu_import)
@@ -286,7 +293,10 @@ endforeach ()
 # the damage against a monster
 add_executable(mhfu_damage_tests tests/damage_tests.cpp)
 target_compile_options(mhfu_damage_tests PRIVATE -Wall -Wextra)
-target_link_libraries(mhfu_damage_tests PRIVATE mhfu_app)
+target_link_libraries(mhfu_damage_tests PRIVATE mhfu_app mhfu_test_support)
 add_test(NAME mhfu_damage_tests COMMAND mhfu_damage_tests)
-add_test(NAME mhfu_damage_game_tests COMMAND mhfu_damage_tests --game)
-set_tests_properties(mhfu_damage_game_tests PROPERTIES FIXTURES_REQUIRED game_data ENVIRONMENT SETSMITH_DB=${GAME_DATA_FOR_TESTS} SKIP_RETURN_CODE 77)
+set(DAMAGE_GAME_TEST_PARTS 32)
+foreach (part RANGE 1 ${DAMAGE_GAME_TEST_PARTS})
+    add_test(NAME mhfu_damage_game_tests_${part} COMMAND mhfu_damage_tests --game --part ${part}/${DAMAGE_GAME_TEST_PARTS})
+    set_tests_properties(mhfu_damage_game_tests_${part} PROPERTIES FIXTURES_REQUIRED game_data ENVIRONMENT SETSMITH_DB=${GAME_DATA_FOR_TESTS} SKIP_RETURN_CODE 77)
+endforeach ()

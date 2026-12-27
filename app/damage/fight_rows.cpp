@@ -15,9 +15,6 @@ namespace user_data {
     namespace {
         using data_structures::weapon_class;
 
-        constexpr int every_class = -1; // ANIMATION.CLASS
-        constexpr int sharpening = 413; // ANIMATION.NUMBER
-
         // MOVE_HIT.KIND
         hit_kind kind_of(const std::string& text) {
             using enum hit_kind;
@@ -35,21 +32,15 @@ namespace user_data {
             while (values.step()) {
                 out.emplace(values.column_text(0), values.column_double(1));
             }
-            common::sqlite_statement lengths = database.prepare("SELECT LENGTH FROM ANIMATION WHERE CLASS = ? AND NUMBER = ?");
-            lengths.bind(1, every_class);
-            lengths.bind(2, sharpening);
-            if (lengths.step()) {
-                out.emplace("sharpen.length", lengths.column_int(0));
-            }
             return out;
         }
 
         std::map<weapon_class, std::vector<weapon_move>> read_moves(const common::sqlite_database& database) {
             std::map<int, std::vector<move_hit>> hits;
-            common::sqlite_statement hit_rows = database.prepare("SELECT MOVE_ID, KIND, AT, POWER, FREEZE, SPIRIT, FACTOR FROM MOVE_HIT ORDER BY MOVE_ID, POSITION");
+            common::sqlite_statement hit_rows = database.prepare("SELECT MOVE_ID, KIND, AT, POWER, FREEZE, SPIRIT, FACTOR, WELL_TIMED FROM MOVE_HIT ORDER BY MOVE_ID, POSITION");
             while (hit_rows.step()) {
                 hits[hit_rows.column_int(0)].emplace_back(kind_of(hit_rows.column_text(1)), hit_rows.column_int(2), hit_rows.column_int(3), hit_rows.column_int(4), hit_rows.column_int(5),
-                                                          hit_rows.column_int(6));
+                                                          hit_rows.column_int(6), hit_rows.column_int(7) != 0);
             }
             // a move is found by its place among those of the class
             std::map<int, std::size_t> places;

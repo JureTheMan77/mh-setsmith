@@ -28,6 +28,19 @@ namespace user_data {
             return found != bounds.end() ? static_cast<int>(found - bounds.begin()) : static_cast<int>(bounds.size()) - 1;
         }
 
+        [[nodiscard]] int get_length() const {
+            return length;
+        }
+
+        // the colour of the blade when so much of the bar is left
+        [[nodiscard]] int colour_at(const double left) const {
+            int out = top_colour();
+            while (out > red && left <= end_of(out)) {
+                out = next_below(out);
+            }
+            return out;
+        }
+
         // how much of the bar is left when the colour is used up
         [[nodiscard]] int end_of(const int colour) const {
             return colour > red ? std::min(bounds.at(static_cast<std::size_t>(colour) - 1), length) : 0;

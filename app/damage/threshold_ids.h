@@ -7,8 +7,10 @@
 
 namespace user_data::threshold_ids {
     inline constexpr int sharp_sword = 27;
+    inline constexpr int blunt = 28;
     inline constexpr int esp = 31;
     inline constexpr int fast_sharpening = 38;
+    inline constexpr int weak_sharpening = 39;
     inline constexpr int recoil_1 = 53;
     inline constexpr int recoil_2 = 54;
     inline constexpr int normal_up = 55; // Rapid of a bow too

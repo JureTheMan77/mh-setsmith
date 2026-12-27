@@ -7316,7 +7316,7 @@ private Q_SLOTS:
         const damage_tip tip(damage_of(damage_in_set("Phantom Mirage", {}, "Rathian").get_with_skills(), rathian), nullptr);
         QCOMPARE(tip.text_lines().at(1), QString("5 minutes of attacks on Rathian"));
         QVERIFY(tip.text_lines().at(2).startsWith("Part "));
-        QVERIFY(tip.text_lines().at(3).startsWith(u"Vertical\u00A0Slash → Spirit\u00A0Slash\u00A0I"));
+        QVERIFY2(tip.text_lines().at(3).startsWith(u"Vertical\u00A0Slash → (Spirit\u00A0Slash\u00A0I → Rising\u00A0Slash"), qPrintable(tip.text_lines().join('\n')));
         QVERIFY(tip.sizeHint().width() < 520);
         QVERIFY(tip.text_lines().filter("Sharpened").size() == 1);
     }

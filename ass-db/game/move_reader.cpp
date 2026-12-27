@@ -199,7 +199,7 @@ namespace {
         const piece& one = pieces.at(source.piece);
         const int trigger = source.at.given() ? code.whole(source.at) : one.start;
         if (source.kind != game::hit_kind::blade) {
-            return {source.kind, time_in(one, trigger, source.at.address), 0, 0, 0, 100};
+            return {source.kind, time_in(one, trigger, source.at.address), 0, 0, 0, 100, true};
         }
         int number = 0;
         if (source.record.kind == game::place_kind::instruction) {
@@ -212,13 +212,15 @@ namespace {
         if (number < 0 || number >= hit_count) {
             throw std::runtime_error(std::format("{:#x} gives the hit {}, which the game does not have", source.record.address, number));
         }
+        // the byte 21 is how long the swing is early, the byte 22 how long it is good after that
+        constexpr int never = 255;
         const std::uint32_t record = hit_table + hit_record * static_cast<std::uint32_t>(number);
         const int power = modules.task.u8(record + 2);
         if (power == 0) {
             throw std::runtime_error(std::format("The hit {} at {:#x} has no power", number, source.record.address));
         }
         return {game::hit_kind::blade, time_in(one, std::max(trigger, modules.task.u8(record)), source.record.address), power, modules.task.u8(record + 16), modules.task.u8(record + 17),
-                source.factor.given() ? code.whole(source.factor) : 100};
+                source.factor.given() ? code.whole(source.factor) : 100, modules.task.u8(record + 21) != never && modules.task.u8(record + 22) > 0};
     }
 
     game::move_next read_next(const code_reader& code, const std::vector<piece>& pieces, const game::next_source& source) {

@@ -111,6 +111,7 @@
 #include "save_game/owned_from_save.h"
 #include "user_data/owned_list.h"
 #include "support/made_up_save.h"
+#include "support/test_choice.h"
 #include "user_data/save_source.h"
 #include "game/save_keys.h"
 #include "iso/iso_image.h"
@@ -144,44 +145,9 @@ namespace {
         return false;
     }
 
+    using test_support::test_choice;
+
     // the tests this process runs: one of several parts, or the named ones
-    class test_choice {
-    private:
-        int part = 1;
-        int parts = 1;
-        std::set<std::string> names;
-        int seen = 0;
-        int taken = 0;
-
-    public:
-        test_choice() = default;
-
-        // --part 2/4 takes every fourth test from the second on, other arguments are names of tests, nullopt for a part that is none
-        [[nodiscard]] static std::optional<test_choice> from(const std::vector<std::string>& arguments) {
-            test_choice out;
-            if (arguments.empty() || arguments.front() != "--part") {
-                out.names = {arguments.begin(), arguments.end()};
-                return out;
-            }
-            char rest = 0;
-            if (arguments.size() != 2 || std::sscanf(arguments.at(1).c_str(), "%2d/%2d%c", &out.part, &out.parts, &rest) != 2 || out.part < 1 || out.part > out.parts) {
-                return std::nullopt;
-            }
-            return out;
-        }
-
-        [[nodiscard]] bool takes(const std::string& name) {
-            const bool out = names.empty() ? seen++ % parts == part - 1 : names.contains(name);
-            taken += out;
-            return out;
-        }
-
-        // false when a name is no test or the part has none
-        [[nodiscard]] bool is_complete() const {
-            return names.empty() ? taken > 0 : taken == static_cast<int>(names.size());
-        }
-    };
-
     test_choice chosen;
 
     // a test that throws counts as one failed check, the next test still runs

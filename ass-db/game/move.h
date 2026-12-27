@@ -18,6 +18,7 @@ namespace game {
         int freeze; // how many frames a good hit holds the animation, half of it
         int spirit; // what it adds to the gauge of a long sword
         int factor; // of the sharpness, in percent, above 100 for a charged slash
+        bool well_timed; // whether the swing has a good part, 0x09C3E970 picks the row of 0x09CF4638 by it
     };
 
     struct move_next {

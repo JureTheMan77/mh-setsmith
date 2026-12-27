@@ -156,7 +156,12 @@ namespace {
             {7, "bounce", "slash_after_bounce", "22 0"}, {8, "bounce", "right_after_bounce", "32 0"}, {9, "thrust", "shot", "40 0"}, {9, "hop", "quick_reload", "32 0"}, {9, "guard", "wyvern_fire", "19 0"},
             {0, "side", "idle", "196 0"}, {0, "idle", "side", "0 0"}, {5, "shot_weak", "idle", "50 0"}, {5, "shot_medium", "idle", "110 0"}, {1, "shot_strong", "idle", "142 0"},
             {5, "rapid_next", "idle", "20 0"}, {5, "rapid_next_slow", "idle", "34 0"}, {1, "reload", "idle", "154 0"}, {10, "draw", "shot", "30 0"}, {10, "shot", "draw", "40 0"},
-            {10, "shot_uncharged", "draw", "22 0"}, {10, "coat", "idle", "174 0"}};
+            {10, "shot_uncharged", "draw", "22 0"}, {10, "coat", "idle", "174 0"},
+            // a whetstone: the weapon is put away first, only Sword and Shield keeps it drawn
+            {0, "sheathe", "sharpen", "60 0"}, {2, "sheathe", "sharpen", "74 0"}, {3, "sheathe", "sharpen", "92 0"}, {6, "sheathe", "sharpen", "52 0"}, {7, "sheathe", "sharpen", "66 0"},
+            {8, "sheathe", "sharpen", "78 0"}, {9, "sheathe", "sharpen", "92 0"}, {4, "idle", "sharpen", "0 0"}, {0, "sharpen", "draw", "366 0"}, {4, "sharpen", "draw", "366 0"},
+            {2, "draw", "charge_after_release", "54 0"}, {2, "draw", "dodge", "62 0"}, {3, "draw", "second_thrust", "54 0"}, {4, "draw", "rising", "36 0"}, {6, "draw", "reverse", "46 0"},
+            {7, "draw", "second_slash", "66 0"}, {8, "draw", "leave_1", "130 0"}, {8, "draw", "dodge", "118 0"}, {9, "draw", "second_thrust", "76 0"}, {9, "draw", "shot", "76 0"}};
         for (const edge& one : edges) {
             const std::vector<std::string> found = rows(database, std::format("select n.AT, n.CHARGE from MOVE_NEXT n join MOVE f on f.ID = n.MOVE_ID join MOVE t on t.ID = n.NEXT_ID where f.CLASS = {} and f.NAME = '{}' and t.NAME = '{}'",
                                                                        one.weapon_class, one.from, one.to), 2);
@@ -170,11 +175,16 @@ namespace {
         };
         const std::vector<hits> all = {
             {0, "side_after_charge", {"64 36 5 0 100"}}, {0, "slash_3", {"38 110 5 0 130"}}, {0, "slash_3_drawn", {"38 110 5 0 130"}}, {2, "release_2", {"22 20 3 0 100", "76 76 3 0 100"}}, {6, "spin", {"20 15 2 0 100", "28 10 2 0 100", "38 6 2 0 100", "68 15 2 0 100", "72 10 1 0 100", "82 6 1 0 100"}},
-            {7, "slash", {"50 33 1 28 100"}}, {8, "pound", {"26 15 3 0 100", "86 48 3 0 100"}}};
+            {7, "slash", {"50 33 1 28 100"}}, {8, "pound", {"26 15 3 0 100", "86 48 3 0 100"}},
+            {2, "draw", {"30 20 3 0 100"}}, {3, "draw", {"38 28 2 0 100"}}, {4, "draw", {"30 16 2 0 100"}}, {6, "draw", {"32 7 1 0 100", "32 7 1 0 100", "40 7 1 0 100", "40 7 1 0 100"}},
+            {7, "draw", {"42 33 1 28 100"}}, {8, "draw", {"34 38 3 0 100"}}, {9, "draw", {"40 34 2 0 100"}}};
         for (const hits& one : all) {
             check(rows(database, std::format("select h.AT, h.POWER, h.FREEZE, h.SPIRIT, h.FACTOR from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where m.CLASS = {} and m.NAME = '{}' order by h.POSITION", one.weapon_class, one.name), 5) == one.expected,
                   std::format("class {}: the hits of {}", one.weapon_class, one.name));
         }
+        // the records 41 and 42 have no good moment
+        check(rows(database, "select m.CLASS, m.NAME, h.POSITION from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where h.WELL_TIMED = 0 and h.KIND = 'blade' order by h.MOVE_ID, h.POSITION", 3)
+                  == std::vector<std::string>{"6 third 1", "6 third 2"}, "the hits that are never well timed");
         check(number(database, "select count(*) from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where m.CLASS = 6 and m.NAME = 'demon_dance'") == 11, "the demon dance hits eleven times");
         check(rows(database, "select KIND, AT from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where m.CLASS = 9 and m.NAME in ('shot', 'reload', 'wyvern_fire') order by m.NAME, h.POSITION", 2)
                   == std::vector<std::string>{"reload 46", "shell 2", "wyvern 150"}, "shells, the reload and Wyvern's Fire");
@@ -235,12 +245,13 @@ namespace {
             {"bow.attack.0", 0.4}, {"bow.attack.1", 1.0}, {"bow.attack.2", 1.5}, {"bow.attack.3", 1.7}, {"bow.element.0", 0.7}, {"bow.element.1", 0.85}, {"bow.element.2", 1.0}, {"bow.element.3", 1.125},
             {"bowgun.damage", 1.15}, {"shot.critical_distance", 1.5}, {"critical.better", 1.25}, {"critical.worse", 0.75}, {"dual_blades.element", 0.7}, {"dual_blades.dance_element", 0.7},
             {"hit.bounce", 0.25}, {"hit.good", 0.45}, {"power_coating.power", 1.5}, {"shot.skill.0", 1.1}, {"shot.skill.1", 1.3}, {"shot.skill.2", 1.1}, {"shot.element_up", 1.2}, {"shot.status_up", 1.125}, {"shell.low_sharpness", 0.75}, {"artillery.shell", 1.1}, {"artillery_god.shell", 1.2}, {"artillery.crag", 1.5}, {"artillery_god.crag", 2.0},
+            {"sharpness.badly_timed.0", 0.5}, {"sharpness.badly_timed.1", 0.5}, {"sharpness.badly_timed.2", 0.5}, {"sharpness.badly_timed.3", 1}, {"sharpness.badly_timed.4", 1}, {"sharpness.badly_timed.5", 1}, {"sharpness.badly_timed.6", 1},
             {"sharpness.hit", -1}, {"sharpness.bounce", -2}, {"shell.loaded.0", 5}, {"shell.loaded.1", 2}, {"shell.loaded.2", 3}, {"shell.sharpness.0", -3}, {"shell.sharpness.1", -7}, {"shell.sharpness.2", -4},
             {"wyvern_fire.sharpness", -20}, {"spirit.gain_weak", 0.75}, {"spirit.gain", 1.0}, {"spirit.gain_good", 1.1}, {"bow.poison.0", 0.5}, {"bow.poison.3", 1.5}, {"poison_coating.improved", 1.5},
             {"song.first_note", 40}, {"song.next_note", 60}, {"song.length.0", 5400}, {"song.more.0", 2700}, {"song.length_expert.0", 7200}, {"song.more_expert.0", 3600}, {"song.length.1", 3600}, {"song.more.1", 2700},
             {"song.length_expert.1", 4500}, {"song.more_expert.1", 3600}, {"song.length.2", 2700}, {"song.more.2", 1800}, {"song.length_expert.2", 3600}, {"song.more_expert.2", 2700}, {"song.length.30", 2700}, {"song.more.30", 1800},
             {"song.length_expert.30", 3600}, {"song.more_expert.30", 2700}, {"song.power.1", 1.15}, {"song.power.2", 1.2}, {"song.power.30", 1.2},
-            {"spirit.attack", 10}, {"stamina.full", 300}, {"stamina.back", 2}, {"stamina.dodge", -75}, {"stamina.demon_mode", -1}, {"stamina.draw", -1}, {"power_coating.carried", 50}, {"poison_coating.carried", 20}, {"stamina.constitution_1", 1.2}, {"stamina.constitution_2", 1.35},
+            {"spirit.attack", 10}, {"stamina.full", 300}, {"stamina.back", 2}, {"stamina.dodge", -75}, {"stamina.demon_mode", -1}, {"stamina.draw", -1}, {"whetstone.carried", 20}, {"power_coating.carried", 50}, {"poison_coating.carried", 20}, {"stamina.constitution_1", 1.2}, {"stamina.constitution_2", 1.35},
             {"bowgun.weak_recoil", 9}, {"bowgun.medium_recoil", 11}, {"bowgun.recoil_silencer", -1}, {"bowgun.recoil_1", -2}, {"bowgun.recoil_2", -4}, {"bowgun.recoil_auto_reload", -1},
             {"bowgun.fast_reload", 5}, {"bowgun.medium_reload", 8}, {"bowgun.reload_skill.49", -3}, {"bowgun.reload_skill.52", 3}, {"bow.coat_speed.47", 1.17647}, {"bow.coat_speed.52", 0.76923},
             {"bowgun.reload_speed_fast", 1.25}, {"bowgun.reload_speed_slow", 0.75}};

@@ -52,7 +52,8 @@ namespace user_data {
     }
 
     double effect_of(const attacker& weapon, const target_part& part, const swing& one, const int colour, const move_book& book) {
-        return static_cast<float>(book.get("sharpness.attack", colour)) * share_of(weapon, part, one, book);
+        const float timing = one.is_well_timed() ? 1.0F : static_cast<float>(book.get("sharpness.badly_timed", colour));
+        return timing * static_cast<float>(book.get("sharpness.attack", colour)) * share_of(weapon, part, one, book);
     }
 
     bool bounces(const attacker& weapon, const double effect, const move_book& book) {

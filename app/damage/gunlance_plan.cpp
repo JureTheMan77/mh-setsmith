@@ -11,6 +11,7 @@
 
 #include "best_cycle.h"
 #include "blade_steps.h"
+#include "blade_wear.h"
 #include "class_plan.h"
 #include "named_moves.h"
 #include "threshold_ids.h"
@@ -26,10 +27,6 @@ namespace user_data {
 
         double skill_of(const attacker& weapon, const move_book& book) {
             return weapon.has(threshold_ids::gunnery_king) ? book.get("artillery_god.shell") : weapon.has(threshold_ids::gunnery_master) ? book.get("artillery.shell") : 1;
-        }
-
-        double wear_of(const attacker& weapon, const double full) {
-            return std::abs(full) * (weapon.has(threshold_ids::sharp_sword) ? 0.5 : 1);
         }
 
         int fire_of(const int fire, const target_part& part) {
@@ -50,7 +47,7 @@ namespace user_data {
             const std::vector<weapon_move>& moves = book.moves_of(weapon.get_class());
             const int kind = weapon.get_shells()->get_kind();
             const std::size_t most = static_cast<std::size_t>(book.get("shell.loaded", kind)) + (weapon.has(threshold_ids::capacity_up) ? 1 : 0);
-            const double wear = wear_of(weapon, book.get("shell.sharpness", kind));
+            const double wear = worn(weapon, static_cast<int>(std::abs(book.get("shell.sharpness", kind))));
             const int damage = shell_damage(weapon, part, colour, book);
             std::vector<move_edge> out;
             for (const move_edge& step : blade_steps(weapon, part, colour, book)) {
@@ -82,7 +79,7 @@ namespace user_data {
             const double cooldown = book.get(weapon.has(threshold_ids::gunnery_king) ? "wyvern_fire.cooldown_short" : "wyvern_fire.cooldown");
             damage_split damage;
             damage.add(damage_source::shells, wyvern_hits * (scaled(weapon.get_shells()->get_wyvern_power(), skill_of(weapon, book)) + fire_of(weapon.get_shells()->get_wyvern_fire(), part)));
-            const chain once({fire.get_label()}, frames, damage, wear_of(weapon, book.get("wyvern_fire.sharpness")), 0, false);
+            const chain once({fire.get_label()}, frames, damage, worn(weapon, static_cast<int>(std::abs(book.get("wyvern_fire.sharpness")))), 0, false);
             return once.repeated(std::floor((fight_frames - frames) / cooldown) + 1);
         }
     }

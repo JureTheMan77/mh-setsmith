@@ -11,8 +11,7 @@
 #include "target.h"
 
 namespace user_data {
-    // The best colour is used up, then the blade is sharpened. A blade with nothing but red is not.
-    // Bows and bowguns shoot as bow_shots.h and bowgun_shots.h say.
+    // blade_minutes.h, bow_shots.h and bowgun_shots.h say how each kind of weapon fights
     [[nodiscard]] damage_result five_minutes(const attacker& weapon, const target& monster, const move_book& book);
 } // user_data
 

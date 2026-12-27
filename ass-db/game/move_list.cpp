@@ -57,6 +57,21 @@ namespace {
         return {.weapon_class = weapon_class, .name = "bounce", .label = "Bounce", .pieces = {{.call = call}}, .next = from(window, {move}), .bounces = false};
     }
 
+    move_source sheathe(const int weapon_class, const names& next) {
+        const place blend = {0x09BB2998 + 2 * static_cast<std::uint32_t>(weapon_class), place_kind::byte};
+        return {.weapon_class = weapon_class, .name = "sheathe", .label = "Sheathe", .pieces = {{.call = 0x09A97460, .blend = blend}}, .next = from({}, next), .bounces = false, .held = true};
+    }
+
+    // the weapon is on the back after it
+    move_source sharpen(const int weapon_class) {
+        return {.weapon_class = weapon_class, .name = "sharpen", .label = "Whetstone", .pieces = {{.call = 0x09A9ECE0}}, .next = from({}, {"draw"}), .bounces = false, .held = true};
+    }
+
+    // the attack of a hunter who runs with the weapon on the back
+    move_source draw(const int weapon_class, const std::vector<game::piece_source>& pieces, const std::vector<game::hit_source>& hits, const follow_ups& next) {
+        return {.weapon_class = weapon_class, .name = "draw", .label = "Draw Attack", .pieces = pieces, .hits = hits, .next = next};
+    }
+
     std::vector<move_source> great_sword() {
         constexpr int own = 0;
         const follow_ups after_side = from(0x09B9C118, {"up_after_side", "charge_after_side", "dodge"});
@@ -71,7 +86,8 @@ namespace {
         std::vector<move_source> out = {
             idle(own, {"side", "up", "charge", "sheathe"}),
             // Art of Unsheathing works on the slash after a draw
-            {.weapon_class = own, .name = "sheathe", .label = "Sheathe", .pieces = {{.call = 0x09A97460, .blend = {0x09BB2998, place_kind::byte}}}, .next = from({}, {"draw"}), .bounces = false, .held = true},
+            sheathe(own, {"draw", "sharpen"}),
+            sharpen(own),
             {.weapon_class = own, .name = "side", .label = "Side Slash", .pieces = {{.call = 0x09B9BF20}}, .hits = {{.record = 0x09B9BF44}}, .next = after_side},
             {.weapon_class = own, .name = "side_after_charge", .label = "Side Slash", .pieces = {{.call = 0x09B9BFD4, .blend = 0x09B9BF98}, {.call = 0x09B9C0BC, .blend = 0x09B9C074}},
              .hits = {{.record = 0x09B9C0E0, .piece = 1}}, .next = after_side},
@@ -118,7 +134,10 @@ namespace {
                                .bounces = false, .held = true};
         };
         return {
-            idle(own, {"first_swing", "second_swing", "charge"}),
+            idle(own, {"first_swing", "second_swing", "charge", "sheathe"}),
+            sheathe(own, {"sharpen"}),
+            sharpen(own),
+            draw(own, {{.call = 0x09BA0E94}, {.call = 0x09BA0EDC, .blend = 0x09BA0E44}}, {{.record = 0x09BA0F34, .at = 0x09BA0E4C, .piece = 1}}, from(0x09BA0FA4, {"charge_after_release"}) + from(0x09BA0FBC, {"dodge"})),
             {.weapon_class = own, .name = "first_swing", .label = "Side Swing", .pieces = {{.call = 0x09B9F904}}, .hits = {{.record = 0x09B9F91C}},
              .next = from(0x09B9F9A8, {"second_swing_after_first", "dodge"}) + from(0x09B9F9FC, {"charge_after_swing"})},
             {.weapon_class = own, .name = "second_swing", .label = "Pound", .pieces = {{.call = 0x09B9FAF4}}, .hits = {{.record = 0x09B9FB2C}}, .next = after_second},
@@ -148,7 +167,10 @@ namespace {
         const names second = {"second_thrust", "second_up", "hop"};
         const names third = {"third_thrust", "third_up", "hop"};
         return {
-            idle(own, {"thrust", "up"}),
+            idle(own, {"thrust", "up", "sheathe"}),
+            sheathe(own, {"sharpen"}),
+            sharpen(own),
+            draw(own, {{.call = 0x09BA1E54, .blend = 0x09BA1DF0}, {.call = 0x09BA1F50}}, {{.record = 0x09BA1E78}}, from(thrust, second)),
             {.weapon_class = own, .name = "thrust", .label = "Thrust", .pieces = {{.call = 0x09BA1E1C}}, .hits = {{.record = 0x09BA1E34}}, .next = from(thrust, second)},
             {.weapon_class = own, .name = "second_thrust", .label = "Thrust", .pieces = {{.call = 0x09BA1EA8}}, .hits = {{.record = 0x09BA1EE8}}, .next = from(thrust, third)},
             {.weapon_class = own, .name = "third_thrust", .label = "Last Thrust", .pieces = {{.call = 0x09BA1EA8}}, .hits = {{.record = 0x09BA1ECC}}, .next = from(thrust, {"hop"})},
@@ -166,7 +188,9 @@ namespace {
         const follow_ups after_first = from(0x09BA33F4, {"side", "round", "dodge"});
         const follow_ups after_rising = from(0x09BA3CC4, {"first_after_rising", "round", "dodge"});
         return {
-            idle(own, {"first", "lunge", "round"}),
+            idle(own, {"first", "lunge", "round", "sharpen"}), // items are used from behind the shield
+            sharpen(own),
+            draw(own, {{.call = 0x09BA36BC, .blend = 0x09BA364C}, {.call = 0x09BA372C}}, {{.record = 0x09BA3744, .piece = 1}}, from(0x09BA3820, {"rising", "dodge"})),
             {.weapon_class = own, .name = "first", .label = "Vertical Slash", .pieces = {{.call = 0x09BA3224}}, .hits = {{.record = 0x09BA323C}}, .next = after_first},
             {.weapon_class = own, .name = "first_after_rising", .label = "Vertical Slash", .pieces = {{.call = 0x09BA32AC}}, .hits = {{.record = 0x09BA32C4}}, .next = after_first},
             {.weapon_class = own, .name = "side", .label = "Side Slash", .pieces = {{.call = 0x09BA3250, .blend = 0x09BA3200}}, .hits = {{.record = 0x09BA3268}}, .next = from(0x09BA33E8, {"return", "round", "dodge"})},
@@ -202,7 +226,11 @@ namespace {
         dance.push_back({.record = 0x09BA5A1C, .at = {dance_times + 32, place_kind::real}});
         dance.push_back({.record = 0x09BA5A34, .at = {dance_times + 32, place_kind::real}});
         return {
-            idle(own, {"first", "spin", "demon_dance"}),
+            idle(own, {"first", "spin", "demon_dance", "sheathe"}),
+            sheathe(own, {"sharpen"}),
+            sharpen(own),
+            draw(own, {{.call = 0x09BA4B7C}, {.call = 0x09BA4C04, .blend = 0x09BA4AB8}},
+                 {{.record = 0x09BA4C1C, .piece = 1}, {.record = 0x09BA4C34, .piece = 1}, {.record = 0x09BA4D58, .at = 0x09BA4D00, .piece = 1}, {.record = 0x09BA4D70, .at = 0x09BA4D00, .piece = 1}}, after_rush),
             {.weapon_class = own, .name = "first", .label = "First Slash", .pieces = {{.call = 0x09BA43D4}}, .hits = {{.record = 0x09BA43EC}}, .next = after_first},
             {.weapon_class = own, .name = "first_after_reverse", .label = "First Slash", .pieces = {{.call = 0x09BA445C}}, .hits = {{.record = 0x09BA4474}}, .next = after_first},
             {.weapon_class = own, .name = "second", .label = "Second Slash", .pieces = {{.call = 0x09BA4400, .blend = 0x09BA43B0}}, .hits = {{.record = 0x09BA4418}, {.record = 0x09BA47C4, .at = 0x09BA46D8}},
@@ -255,7 +283,10 @@ namespace {
             return std::vector<game::hit_source>{{.record = first, .piece = piece}, {.record = 0x09BA87EC, .at = 0x09BA8790, .piece = piece}, {.record = 0x09BA8838, .at = 0x09BA87C4, .piece = piece}};
         };
         return {
-            {.weapon_class = own, .name = "idle", .next = from({}, {"slash", "stab", "fade"}) + spirit({}, 0x09BA8A5C, "spirit_slash", "spirit_slash_empty"), .bounces = false, .held = true},
+            {.weapon_class = own, .name = "idle", .next = from({}, {"slash", "stab", "fade", "sheathe"}) + spirit({}, 0x09BA8A5C, "spirit_slash", "spirit_slash_empty"), .bounces = false, .held = true},
+            sheathe(own, {"sharpen"}),
+            sharpen(own),
+            draw(own, {{.call = 0x09BA6594}, {.call = 0x09BA65CC}}, {{.record = 0x09BA65F0, .piece = 1}}, after_slash),
             {.weapon_class = own, .name = "slash", .label = "Vertical Slash", .pieces = {{.call = 0x09BA6498}}, .hits = {{.record = 0x09BA64B0}}, .next = after_slash},
             {.weapon_class = own, .name = "slash_after_bounce", .label = "Vertical Slash", .pieces = {{.call = 0x09BA64E8, .blend = 0x09BA6468}, {.call = 0x09BA6520}}, .hits = {{.record = 0x09BA6544, .piece = 1}}, .next = after_slash},
             {.weapon_class = own, .name = "second_slash", .label = "Second Vertical Slash", .pieces = {{.call = 0x09BA6914}}, .hits = {{.record = 0x09BA6938}}, .next = after_second},
@@ -309,8 +340,15 @@ namespace {
             return move_source{.weapon_class = own, .name = name, .label = "End Recital", .pieces = pieces, .hits = {{.record = record, .piece = pieces.size() - 1}}, .next = from(0x09BAB0BC, {"right", "left", "pound"}), .bounces = false};
         };
         constexpr place leave_blend = 0x09BAAF74;
+        // the swing to the first note, a recital goes on from it
+        move_source drawn = swing("draw", 6, {"leave_1"});
+        drawn.label = "Draw Attack";
+        drawn.next.append_range(from(0x09BAAD4C, {"dodge"}));
         return {
-            idle(own, {"right", "left", "poke", "pound"}),
+            idle(own, {"right", "left", "poke", "pound", "sheathe"}),
+            sheathe(own, {"sharpen"}),
+            sharpen(own),
+            drawn,
             {.weapon_class = own, .name = "right", .label = "Right Swing", .pieces = {{.call = 0x09BA9E5C}}, .hits = {{.record = 0x09BA9E74}}, .next = after_right},
             {.weapon_class = own, .name = "right_after_bounce", .label = "Right Swing", .pieces = {{.call = 0x09BA9EBC, .blend = 0x09BA9E30}, {.call = 0x09BA9F44, .animation = 0x09BA9EF4}}, .hits = {{.record = 0x09BA9F68, .piece = 1}},
              .next = after_right},
@@ -358,7 +396,10 @@ namespace {
             return move_source{.weapon_class = own, .name = name, .label = "Guard Thrust", .pieces = pieces, .hits = {{.record = record, .piece = pieces.size() - 1}}, .next = from(swing_window, next) + swing_hop};
         };
         return {
-            idle(own, {"thrust", "slam", "drawn_shot", "guard"}),
+            idle(own, {"thrust", "slam", "drawn_shot", "guard", "sheathe"}),
+            sheathe(own, {"sharpen"}),
+            sharpen(own),
+            draw(own, {{.call = 0x09BAF414}, {.call = 0x09BAF47C}}, {{.record = 0x09BAF494, .piece = 1}}, from(0x09BAF5B4, {"second_thrust", "shot"}) + from(0x09BAF638, {"hop"})),
             {.weapon_class = own, .name = "guard", .label = "Guard", .next = from(0x09A89148, {"reload", "swing", "wyvern_fire"}), .bounces = false, .held = true},
             {.weapon_class = own, .name = "thrust", .label = "Thrust", .pieces = {{.call = 0x09BAE050}}, .hits = {{.record = 0x09BAE068}}, .next = after_thrust},
             {.weapon_class = own, .name = "thrust_after_shot", .label = "Thrust", .pieces = {{.call = 0x09BAE180}}, .hits = {{.record = 0x09BAE198}}, .next = after_thrust},
@@ -490,6 +531,13 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"stamina.constitution_2", 0x09A658F8},
         {"hit.bounce", 0x09C3E504}, // a hide this hard throws the weapon back
         {"hit.good", 0x09C3EC5C}, // from here the animation stands still for a moment
+        {"sharpness.badly_timed.0", {0x09CF4638, place_kind::real}},
+        {"sharpness.badly_timed.1", {0x09CF4648, place_kind::real}},
+        {"sharpness.badly_timed.2", {0x09CF4658, place_kind::real}},
+        {"sharpness.badly_timed.3", {0x09CF4668, place_kind::real}},
+        {"sharpness.badly_timed.4", {0x09CF4678, place_kind::real}},
+        {"sharpness.badly_timed.5", {0x09CF4688, place_kind::real}},
+        {"sharpness.badly_timed.6", {0x09CF4698, place_kind::real}},
         {"sharpness.attack.0", {0x09CF46B8, place_kind::real}},
         {"sharpness.attack.1", {0x09CF46BC, place_kind::real}},
         {"sharpness.attack.2", {0x09CF46C0, place_kind::real}},
@@ -539,6 +587,7 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"bow.poison.3", {0x09C012AC, place_kind::real}},
         {"power_coating.power", 0x09B89730},
         {"poison_coating.improved", 0x09B89624},
+        {"whetstone.carried", {0x0899B093, place_kind::byte}},
         {"power_coating.carried", {0x0899AE6B, place_kind::byte}}, // the most a hunter takes along
         {"poison_coating.carried", {0x0899AE83, place_kind::byte}},
         {"shot.critical_distance", {0x09C01334, place_kind::real}},

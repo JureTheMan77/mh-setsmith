@@ -648,7 +648,7 @@ namespace {
             ids.emplace(std::pair(move.weapon_class, move.name), static_cast<long long>(ids.size()) + 1);
         }
         model::table moves = new_table("MOVE", {"ID", "CLASS", "NAME", "LABEL", "LENGTH", "SPIRIT", "BOUNCES"});
-        model::table hits = new_table("MOVE_HIT", {"MOVE_ID", "POSITION", "KIND", "AT", "POWER", "FREEZE", "SPIRIT", "FACTOR"});
+        model::table hits = new_table("MOVE_HIT", {"MOVE_ID", "POSITION", "KIND", "AT", "POWER", "FREEZE", "SPIRIT", "FACTOR", "WELL_TIMED"});
         model::table next = new_table("MOVE_NEXT", {"MOVE_ID", "NEXT_ID", "AT", "CHARGE", "SPIRIT_FROM", "SPIRIT_TO"});
         for (const game::move& move : state.game.moves) {
             const value id = value::number(ids.at({move.weapon_class, move.name}));
@@ -656,7 +656,7 @@ namespace {
             for (size_t position = 0; position < move.hits.size(); position++) {
                 const game::move_hit& hit = move.hits.at(position);
                 hits.rows.push_back({id, value::number(static_cast<long long>(position)), value::text(std::string(kind_name(hit.kind))), value::number(hit.at), value::number(hit.power), value::number(hit.freeze),
-                                     value::number(hit.spirit), value::number(hit.factor)});
+                                     value::number(hit.spirit), value::number(hit.factor), value::flag(hit.well_timed)});
             }
             for (const game::move_next& one : move.next) {
                 next.rows.push_back({id, value::number(ids.at({move.weapon_class, one.name})), value::number(one.at), value::number(one.charge), value::number(one.spirit_from), value::number(one.spirit_to)});

@@ -3,46 +3,61 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "blade_wear.h"
 #include "class_plan.h"
 #include "song_effects.h"
 #include "threshold_ids.h"
 
 namespace user_data {
     namespace {
-        constexpr double units_in_frame = 2;
-
         const weapon_sharpness& blade_of(const attacker& weapon) {
             if (!weapon.get_sharpness()) {
                 throw std::invalid_argument("not a blade");
             }
             return *weapon.get_sharpness();
         }
-
-        double frames_of_sharpening(const attacker& weapon, const move_book& book) {
-            const double skipped = weapon.has(threshold_ids::fast_sharpening) ? book.get("sharpen.skip_to") - book.get("sharpen.skip_from") : 0;
-            return (book.get("sharpen.length") - skipped) / units_in_frame;
-        }
     }
 
     blade_plans::blade_plans(const attacker& weapon, const target_part& part, const move_book& book)
-        : weapon(weapon), part(part), book(book), bar(blade_of(weapon)), top(bar.top_colour()), sharpening(frames_of_sharpening(weapon, book)),
-          restored(std::min<double>(bar.length_of(top), book.get("sharpen.restored"))) {
+        : weapon(weapon), part(part), book(book), bar(blade_of(weapon)), top(bar.top_colour()), restored(restored_by_whetstone(weapon, book)) {
     }
 
-    const fight_plan& blade_plans::plan_of(const int colour, const std::set<int>& songs) {
-        const auto found = plans.find({colour, songs});
+    const fight_plan& blade_plans::plan_of(const int colour, const std::set<int>& songs, const double frames_of_wear) {
+        const auto found = plans.find({colour, songs, frames_of_wear});
         if (found != plans.end()) {
             return found->second;
         }
-        // the best colour pays for its sharpening, red is never sharpened
-        const double frames_of_wear = colour == top && top > blade_bar::red ? sharpening / restored : 0;
         const attacker boosted = with_songs(weapon, songs, book);
         fight_plan plan = class_plan(boosted, part, colour, book, frames_of_wear);
         if (!songs.empty()) {
             const auto split = [&](const chain& one) { return one.with_damage(split_songs(one.get_damage(), weapon, boosted)); };
             plan = fight_plan(split(plan.get_cycle()), plan.get_opening().transform(split));
         }
-        return plans.emplace(std::pair(colour, songs), std::move(plan)).first->second;
+        return plans.emplace(std::tuple(colour, songs, frames_of_wear), std::move(plan)).first->second;
+    }
+
+    double blade_plans::frames_of_wear(const int colour, const whetstone_use& use) {
+        if (use.get_most() == 0 || top == blade_bar::red || bar.end_of(colour) + bar.length_of(colour) <= use.get_level()) {
+            return 0;
+        }
+        if (!lost) {
+            lost = std::max(stop_of(top, top, {}).lost_frames(plan_of(top, {}, 0).get_cycle().get_rate()), 0.0);
+        }
+        // in tens, so that levels close to each other share their plans
+        constexpr int about = 10;
+        const int units = std::min(bar.get_length() - use.get_level(), restored);
+        return *lost / (about * ((units + about - 1) / about));
+    }
+
+    const whetstone_stop& blade_plans::stop_of(const int worn_colour, const int colour, const std::set<int>& songs) {
+        const auto found = stops.find({worn_colour, colour, songs});
+        if (found != stops.end()) {
+            return found->second;
+        }
+        const attacker boosted = with_songs(weapon, songs, book);
+        const whetstone_stop one = stop_for_whetstone(boosted, part, worn_colour, colour, book, plan_of(colour, songs, 0).get_cycle().get_rate());
+        const auto split = [&](const chain& half) { return half.with_damage(split_songs(half.get_damage(), weapon, boosted)); };
+        return stops.emplace(std::tuple(worn_colour, colour, songs), whetstone_stop(split(one.get_before()), one.get_frames(), split(one.get_after()))).first->second;
     }
 
     const recital& blade_plans::recital_of(const int colour, const std::set<int>& songs, const std::set<int>& played) {

@@ -14,11 +14,12 @@ namespace user_data {
         double boost;
         int element_cuts;
         bool critical;
+        bool well_timed;
         ////
 
     public:
-        explicit swing(const int power, const int factor = 100, const double boost = 1, const int element_cuts = 0, const bool critical = false)
-            : power(power), factor(factor), boost(boost), element_cuts(element_cuts), critical(critical) {
+        explicit swing(const int power, const int factor = 100, const double boost = 1, const int element_cuts = 0, const bool critical = false, const bool well_timed = true)
+            : power(power), factor(factor), boost(boost), element_cuts(element_cuts), critical(critical), well_timed(well_timed) {
         }
 
         // in percent of the attack
@@ -43,6 +44,11 @@ namespace user_data {
 
         [[nodiscard]] bool is_always_critical() const {
             return critical;
+        }
+
+        // lands in the good part of the swing
+        [[nodiscard]] bool is_well_timed() const {
+            return well_timed;
         }
     };
 } // user_data

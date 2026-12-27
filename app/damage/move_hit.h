@@ -17,11 +17,12 @@ namespace user_data {
         int freeze;
         int spirit;
         int factor;
+        bool well_timed;
         ////
 
     public:
-        move_hit(const hit_kind kind, const int at, const int power, const int freeze, const int spirit, const int factor)
-            : kind(kind), at(at), power(power), freeze(freeze), spirit(spirit), factor(factor) {
+        move_hit(const hit_kind kind, const int at, const int power, const int freeze, const int spirit, const int factor, const bool well_timed)
+            : kind(kind), at(at), power(power), freeze(freeze), spirit(spirit), factor(factor), well_timed(well_timed) {
         }
 
         [[nodiscard]] hit_kind get_kind() const {
@@ -51,6 +52,11 @@ namespace user_data {
         // of the sharpness in percent, above 100 for a charged slash
         [[nodiscard]] int get_factor() const {
             return factor;
+        }
+
+        // whether the swing has a good part to hit with
+        [[nodiscard]] bool is_well_timed() const {
+            return well_timed;
         }
     };
 } // user_data

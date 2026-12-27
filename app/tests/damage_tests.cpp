@@ -4,13 +4,13 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <format>
 #include <functional>
-#include <future>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -29,6 +29,8 @@
 #include "damage/blade_chain.h"
 #include "damage/blade_fight.h"
 #include "damage/blade_plans.h"
+#include "damage/blade_steps.h"
+#include "damage/blade_wear.h"
 #include "damage/class_plan.h"
 #include "damage/damage_parts.h"
 #include "damage/five_minutes.h"
@@ -42,11 +44,13 @@
 #include "damage/swing.h"
 #include "damage/target.h"
 #include "damage/threshold_ids.h"
+#include "damage/whetstone_stop.h"
 #include "search_session/loaded_game.h"
 #include "search_session/playable_songs.h"
 #include "search_session/weapon_damage.h"
 #include "search_session/weapon_in_set.h"
 #include "search_session/weapon_words.h"
+#include "support/test_choice.h"
 
 namespace {
     using data_structures::weapon_class;
@@ -99,6 +103,7 @@ namespace {
         for (std::size_t colour = 0; colour < attack.size(); colour++) {
             values.emplace(std::format("sharpness.attack.{}", colour), attack.at(colour));
             values.emplace(std::format("sharpness.element.{}", colour), element.at(colour));
+            values.emplace(std::format("sharpness.badly_timed.{}", colour), colour < green ? 0.5 : 1);
         }
         return {std::move(values),
                 {{weapon_class::great_sword, {100, 0}}, {weapon_class::hammer, {0, 100}}, {weapon_class::lance, {100, 72}}, {weapon_class::dual_blades, {100, 0}}},
@@ -124,6 +129,9 @@ namespace {
         near(damage_of(great_sword(), flesh(0), swing(36), yellow), 1, 0, "a part that lets nothing through still takes 1");
         near(damage_of(great_sword(0, {{weapon_attribute::poison, 30}}), flesh(45), swing(36), yellow), 32, 0, "a status does no damage");
         near(damage_of(great_sword(), flesh(45), swing(110, 130), yellow), 128, 0, "the third charge counts 130 percent of the cut, 128.7");
+        const swing badly_timed(36, 100, 1, 0, false, false);
+        near(damage_of(great_sword(0, {{weapon_attribute::fire, 30}}), flesh(45, 0, 20), badly_timed, yellow), 16 + 4, 0, "a badly timed hit does half with yellow, the fire stays");
+        near(damage_of(great_sword(), flesh(45), badly_timed, green), 36, 0, "and all of it from green on");
         const attacker lance(weapon_class::lance, 200, 0, {}, std::nullopt, {});
         near(damage_of(lance, flesh(20, 50), swing(20), yellow), 14, 0, "a lance uses 72 percent of the impact when that is more, 14.4");
     }
@@ -158,6 +166,21 @@ namespace {
         check(user_data::bounces(great_sword(), effect(25), book), "0.25 bounces");
         check(!user_data::bounces(great_sword(), effect(26), book), "0.26 does not");
         check(!user_data::bounces(great_sword(0, {}, {ids::esp}), effect(5), book), "nothing bounces with ESP");
+    }
+
+    // by hand from 0x09A63168 and 0x09C3E448
+    void wear_of_a_blade() {
+        const auto sword = [](std::set<int> thresholds) { return great_sword(0, {}, std::move(thresholds)); };
+        const std::vector<std::array<int, 4>> amounts = {{1, 1, 1, 2}, {2, 2, 1, 4}, {3, 3, 1, 6}, {4, 4, 2, 8}, {7, 7, 3, 14}, {20, 20, 10, 40}};
+        for (const auto& [amount, plain, sharp, blunt] : amounts) {
+            check(user_data::worn(sword({}), amount) == plain && user_data::worn(sword({ids::sharp_sword}), amount) == sharp && user_data::worn(sword({ids::blunt}), amount) == blunt, std::format("a wear of {}", amount));
+        }
+        const move_book book({{"hit.bounce", 0.25}, {"sharpness.hit", -1}, {"sharpness.bounce", -2}, {"sharpen.restored", 150}}, {}, {});
+        const auto wear = [&](std::set<int> thresholds, const double effect) { return user_data::wear_of_hit(sword(std::move(thresholds)), effect, book); };
+        check(wear({}, 0.6) == 1 && wear({}, 0.25) == 2, "a hit and one that bounces");
+        check(wear({ids::sharp_sword}, 0.6) == 0.5 && wear({ids::sharp_sword}, 0.25) == 1, "Sharp Sword spares every other hit and halves the bounce");
+        check(wear({ids::blunt}, 0.6) == 2 && wear({ids::blunt}, 0.25) == 4, "Blunt doubles both");
+        check(user_data::restored_by_whetstone(sword({}), book) == 150 && user_data::restored_by_whetstone(sword({ids::weak_sharpening}), book) == 75, "Sharpening Skl Half brings back half");
     }
 
     void parts_add_up() {
@@ -196,7 +219,6 @@ namespace {
         check(back != slashes.end(), "what follows it");
         check(slashes.at(slash->get_next().back().get_to()).get_name() == "idle", "the next move by its place");
         check(book.factor_of(weapon_class::lance).get_impact() == 72, "the factors of a class");
-        near(book.get("sharpen.length"), 362, 0, "the length of the sharpening");
     }
 
     user_data::move_edge step(const std::size_t from, const std::size_t to, const double frames, const double damage, const double wear = 0) {
@@ -217,6 +239,76 @@ namespace {
     }
 
     // against the calculation in krog.py, which finds the circle in another way from the same rows
+    bool has_move(const user_data::chain& found, const std::string& name) {
+        return std::ranges::contains(found.get_moves(), name);
+    }
+
+    // the sums of dual blades and their stamina are so large that the rounding makes the best circle look better than itself
+    void large_sums_end() {
+        std::mt19937 random(20261227);
+        constexpr std::size_t places = 12;
+        for (int round = 0; round < 300; round++) {
+            std::vector<user_data::move_edge> ring;
+            for (std::size_t from = 0; from < places; from++) {
+                const double frames = 0.9 * static_cast<double>(random() % 400 + 1);
+                user_data::damage_split split;
+                split.add(damage_source::attack, static_cast<double>(random() % 100) / 3);
+                ring.emplace_back(from, (from + 1) % places, frames, split, 0, 2 * frames);
+            }
+            const std::optional<std::vector<std::size_t>> found = user_data::best_cycle(ring, 0, 1e4);
+            check(found && found->size() == places, "the only circle");
+        }
+    }
+
+    // every way of at most so many steps, one after another
+    void walk(const std::vector<user_data::move_edge>& steps, const std::size_t place, const std::size_t end, const double done, const int left, const std::function<double(const user_data::move_edge&)>& worth, double& best) {
+        if (place == end) {
+            best = std::max(best, done);
+        }
+        for (const user_data::move_edge& one : steps) {
+            if (left > 0 && one.get_from() == place) {
+                walk(steps, one.get_to(), end, done + worth(one), left - 1, worth, best);
+            }
+        }
+    }
+
+    void whetstone_stops(const move_book& book) {
+        using enum weapon_class;
+        const target_part part(60, 60, 0, 0, 0, 0, 0, 0);
+        const std::map<weapon_class, double> put_away = {{great_sword, 30}, {hammer, 37}, {lance, 46}, {sword_and_shield, 0}, {dual_blades, 26}, {long_sword, 33}, {hunting_horn, 39}, {gunlance, 46}};
+        for (const auto& [kind, frames] : put_away) {
+            const std::string name = user_data::class_name(kind);
+            const auto with = [kind](std::set<int> thresholds) { return attacker(kind, 200, 0, {}, std::nullopt, std::move(thresholds), user_data::weapon_shells(0, 15, 5, 36, 12)); };
+            const attacker weapon = with({});
+            const user_data::stance how = kind == long_sword ? user_data::stance::filling : user_data::stance::plain;
+            const std::vector<user_data::weapon_move>& moves = book.moves_of(kind);
+            const std::vector<user_data::move_edge> steps = user_data::blade_steps(weapon, part, white, book, how);
+            const std::vector<std::size_t> circle = user_data::best_cycle(steps).value();
+            const double rate = user_data::chain_of(circle, steps, moves).get_rate();
+            const user_data::whetstone_stop stop = user_data::stop_for_whetstone(weapon, part, white, white, book, rate);
+            near(stop.get_frames(), 183, 0, "366 units: " + name);
+            check(stop.get_before().get_frames() >= frames && (frames == 0 || has_move(stop.get_before(), "Sheathe")), "the weapon is put away: " + name);
+            check(stop.get_after().get_hits() > 0 && (kind == great_sword || stop.get_after().get_moves().front() == "Draw Attack"), "a draw attack follows: " + name);
+            near(user_data::stop_for_whetstone(with({ids::fast_sharpening}), part, white, white, book, rate).get_frames(), 113, 0, "Sharpening Skl Inc skips 140 units: " + name);
+
+            const auto place_of = [&](const std::string_view move) { return static_cast<std::size_t>(std::ranges::find(moves, move, &user_data::weapon_move::get_name) - moves.begin()); };
+            const auto worth = [&](const user_data::move_edge& one) { return one.get_damage().get_total() - rate * one.get_frames(); };
+            const std::size_t gate = place_of(frames > 0 ? "sheathe" : "idle");
+            double best = -1e9;
+            for (const std::size_t step : circle) {
+                const std::size_t place = steps.at(step).get_from();
+                double out = -1e9;
+                double in = -1e9;
+                walk(steps, place, gate, 0, 5, worth, out);
+                walk(steps, place_of("draw"), place, 0, 6, worth, in);
+                best = std::max(best, out + in);
+            }
+            // a longer way may be better still
+            const double found = -rate * (stop.lost_frames(rate) - 183 - frames);
+            check(found >= best - 1e-6 && found <= best + rate * 3, std::format("the best way out and back: {}, {} instead of {}", name, found, best));
+        }
+    }
+
     void chains_of_the_game(const move_book& book) {
         using enum weapon_class;
         struct expected {
@@ -268,6 +360,16 @@ namespace {
         }
     }
 
+    std::vector<std::pair<std::string, user_data::weapon_stats>> weapons_of(const user_data::loaded_game& game, const std::set<weapon_class>& kinds) {
+        std::vector<std::pair<std::string, user_data::weapon_stats>> out;
+        for (const data_structures::weapon& one : game.get_weapons().get_weapons()) {
+            if (const user_data::weapon_stats& stats = game.weapon_stats_of(one.get_id()); kinds.contains(stats.get_class())) {
+                out.emplace_back(one.get_name(), stats);
+            }
+        }
+        return out;
+    }
+
     user_data::damage_result fight(const user_data::loaded_game& game, const std::string& weapon, const int cut, const std::set<int>& thresholds = {}) {
         const user_data::weapon_stats& stats = game.weapon_stats_of(game.get_weapons().find(weapon)->get_id());
         return user_data::five_minutes({stats.get_class(), stats.get_attack(), stats.get_affinity(), stats.get_attributes(), stats.get_sharpness(), thresholds},
@@ -284,8 +386,10 @@ namespace {
         };
         const user_data::damage_result little = blade(10);
         const user_data::damage_result much = blade(200);
-        check(little.get_sharpenings() > much.get_sharpenings() && much.get_sharpenings() > 0, "less of the best colour needs more sharpening");
-        check(little.get_total() < much.get_total(), "and does less");
+        check(little.get_sharpenings() > 0 && much.get_sharpenings() > 0, "a good blade is sharpened");
+        check(little.get_total() < much.get_total(), "less of the best colour does less");
+        check(blade(200, {ids::blunt}).get_total() < much.get_total(), "Blunt wears the blade more");
+        check(blade(200, {ids::weak_sharpening}).get_total() < much.get_total(), "Sharpening Skl Half brings back less");
         check(blade(10, {ids::fast_sharpening}).get_total() > little.get_total(), "Sharpening Skl Inc saves time");
         check(blade(200, {ids::sharp_sword}).get_total() > much.get_total(), "Sharp Sword wears the blade less");
         check(blade(200, {}, 15).is_bouncing() && !blade(200, {ids::esp}, 15).is_bouncing() && !much.is_bouncing(), "a hard part stops the blade");
@@ -293,6 +397,44 @@ namespace {
         check(much.get_part() == 0, "the part that takes the most");
         // a hundredth of a colour more never does less
         check(blade(450).get_sharpenings() < much.get_sharpenings(), "a long bar needs the fewest");
+    }
+
+    // no other level of the bar and no other number of whetstones does more
+    void best_time_to_sharpen(const user_data::loaded_game& game, const weapon_class kind) {
+        const auto all = weapons_of(game, {kind});
+        for (const std::string_view name : {"Rathian", "Basarios"}) {
+            const user_data::target& monster = game.monster_named(std::string(name));
+            for (std::size_t place = 0; place < all.size(); place += 9) {
+                const attacker weapon = user_data::attacker_with(all.at(place).second, {}, {});
+                const user_data::target one_part("", {monster.get_parts().front()}, std::nullopt);
+                const double found = user_data::five_minutes(weapon, one_part, game.get_moves()).get_total();
+                user_data::blade_plans plans(weapon, one_part.get_parts().front(), game.get_moves());
+                double best = 0;
+                std::string how;
+                for (int level = 0; level < plans.get_bar().get_length(); level += 3) {
+                    for (int most = 0; most <= 20; most++) {
+                        user_data::blade_fight other(plans, user_data::song_plan(weapon, game.get_moves(), {}, 0, false), {level, most});
+                        other.run();
+                        if (other.get_damage().get_total() > best) {
+                            best = other.get_damage().get_total();
+                            how = std::format("{} times at {}", most, level);
+                        }
+                    }
+                }
+                check(found >= best * 0.997, std::format("{} on {}: {} does {:.0f}, found {:.0f}", all.at(place).first, name, how, best, found));
+            }
+        }
+    }
+
+    // more of the bar is never worse, but for what the search for the best time leaves out
+    void longer_bars(const user_data::loaded_game& game, const weapon_class kind) {
+        constexpr int sharpness_1 = 29;
+        const user_data::target& rathian = game.monster_named("Rathian");
+        for (const auto& [name, stats] : weapons_of(game, {kind})) {
+            const int plain = user_data::five_minutes(user_data::attacker_with(stats, {}, {}), rathian, game.get_moves()).get_total();
+            const int longer = user_data::five_minutes(user_data::attacker_with(stats, {sharpness_1}, {}), rathian, game.get_moves()).get_total();
+            check(longer >= plain * 0.995, std::format("{} with Sharpness +1: {} after {}", name, longer, plain));
+        }
     }
 
     void drawn_slashes(const user_data::loaded_game& game) {
@@ -335,10 +477,6 @@ namespace {
             near(rate_of(user_data::class_plan(weapon, {one.part, one.part, 0, 25, 0, 0, 0, 0}, yellow, book)), one.rate, one.rate * (one.kind == dual_blades ? 0.03 : 0.02),
                  std::format("class {} on {} with element {}{}", static_cast<int>(one.kind), one.part, one.element, one.thresholds.empty() ? "" : " and a skill"));
         }
-    }
-
-    bool has_move(const user_data::chain& found, const std::string& name) {
-        return std::ranges::contains(found.get_moves(), name);
     }
 
     void shells_of_the_game(const move_book& book) {
@@ -479,9 +617,9 @@ namespace {
         const attacker weapon = horn({2, 3, 5});
         const target_part part = flesh(60);
         user_data::blade_plans plans(weapon, part, book);
-        user_data::blade_fight one(plans, user_data::song_plan(weapon, book, {0, 2}, 9, false));
+        user_data::blade_fight one(plans, user_data::song_plan(weapon, book, {0, 2}, 9, false), user_data::whetstone_use(plans.get_bar().end_of(plans.get_top()), 100));
         one.run();
-        near(one.get_attacking() + one.get_songs().get_frames() + one.get_sharpenings() * plans.get_sharpening(), user_data::fight_frames, 1e-3, "the frames of a fight");
+        near(one.get_attacking() + one.get_songs().get_frames() + one.get_stopped(), user_data::fight_frames, 1e-3, "the frames of a fight");
         check(one.get_songs().get_replays() >= 3, "both songs are kept up");
     }
 
@@ -537,16 +675,6 @@ namespace {
     attacker shooter(const user_data::weapon_stats& stats, std::set<int> thresholds, const bool silencer = false, const int more_attack = 0) {
         const attacker out(stats.get_class(), stats.get_attack() + more_attack, stats.get_affinity(), stats.get_attributes(), std::nullopt, std::move(thresholds));
         return stats.get_bowgun() ? out.with_gun(*stats.get_bowgun(), silencer) : out.with_bow(stats.get_shots(), stats.get_coatings());
-    }
-
-    std::vector<std::pair<std::string, user_data::weapon_stats>> weapons_of(const user_data::loaded_game& game, const std::set<weapon_class>& kinds) {
-        std::vector<std::pair<std::string, user_data::weapon_stats>> out;
-        for (const data_structures::weapon& one : game.get_weapons().get_weapons()) {
-            if (const user_data::weapon_stats& stats = game.weapon_stats_of(one.get_id()); kinds.contains(stats.get_class())) {
-                out.emplace_back(one.get_name(), stats);
-            }
-        }
-        return out;
     }
 
     double shots_of(const user_data::damage_result& result, const std::string_view name) {
@@ -788,47 +916,64 @@ namespace {
         check(poisoned > 1500, "most of them poison");
     }
 
-    void poison_of_the_game(const user_data::loaded_game& game) {
+    const user_data::target& monster_of(const user_data::loaded_game& game, const std::string_view name) {
+        return *std::ranges::find(game.get_monsters(), name, &user_data::target::get_name);
+    }
+
+    bool is_shooter(const weapon_class kind) {
+        return kind == weapon_class::bow || data_structures::is_bowgun(kind);
+    }
+
+    void poison_on_blades(const user_data::loaded_game& game, const weapon_class kind) {
         const move_book& book = game.get_moves();
-        const auto monster = [&](const std::string_view name) -> const user_data::target& { return *std::ranges::find(game.get_monsters(), name, &user_data::target::get_name); };
-        const user_data::target& rathian = monster("Rathian");
+        const user_data::target& rathian = monster_of(game, "Rathian");
         const user_data::target healthy("", rathian.get_parts(), std::nullopt);
         const auto poison = [&](const attacker& weapon, const user_data::target& against) { return user_data::five_minutes(weapon, against, book).get_damage().get(damage_source::poison); };
         const auto blade = [](const user_data::weapon_stats& stats, std::vector<user_data::attribute_value> attributes) {
             return attacker(stats.get_class(), stats.get_attack(), stats.get_affinity(), std::move(attributes), stats.get_sharpness(), {}, stats.get_shells(), stats.get_notes());
         };
-        int with_poison = 0;
-        for (const auto& [name, stats] : weapons_of(game, {weapon_class::great_sword, weapon_class::hammer, weapon_class::sword_and_shield, weapon_class::lance, weapon_class::dual_blades, weapon_class::long_sword, weapon_class::gunlance,
-                                                           weapon_class::hunting_horn})) {
+        for (const auto& [name, stats] : weapons_of(game, {kind})) {
             const std::vector<user_data::attribute_value>& attributes = stats.get_attributes();
             if (std::ranges::contains(attributes, weapon_attribute::poison, &user_data::attribute_value::get_kind)) {
-                with_poison++;
                 const attacker weapon = blade(stats, attributes);
                 const double done = poison(weapon, rathian);
                 // 12 of its poison come every 195 frames and 10 of them drain
                 check((done >= 240) == (name != "Shell Hammer") && std::fmod(done, 20) == 0, std::format("{} poisons, {}", name, done));
                 near(user_data::five_minutes(weapon, rathian, book).get_damage().get_total() - user_data::five_minutes(weapon, healthy, book).get_damage().get_total(), done, 1e-6, "the poison is all that changes: " + name);
-                near(poison(weapon, monster("Yian Garuga")), 0, 0, "Yian Garuga does not mind " + name);
+                near(poison(weapon, monster_of(game, "Yian Garuga")), 0, 0, "Yian Garuga does not mind " + name);
                 near(poison(weapon, user_data::target::none()), 0, 0, "no monster, no poison: " + name);
             }
             else if (stats.get_class() == weapon_class::hammer) {
                 near(poison(blade(stats, attributes), rathian), 0, 0, "no poison on " + name);
             }
         }
-        check(with_poison == 93, std::format("the blades with poison, {}", with_poison));
+    }
 
+    void poison_of_shots(const user_data::loaded_game& game, const weapon_class kind) {
+        const move_book& book = game.get_moves();
+        const user_data::target& rathian = monster_of(game, "Rathian");
+        const user_data::target healthy("", rathian.get_parts(), std::nullopt);
         int coated = 0;
-        for (const auto& [name, stats] : weapons_of(game, {weapon_class::bow, weapon_class::light_bowgun, weapon_class::heavy_bowgun})) {
+        for (const auto& [name, stats] : weapons_of(game, {kind})) {
             const attacker weapon = shooter(stats, {});
             const user_data::damage_result sick = user_data::five_minutes(weapon, rathian, book);
             check(sick.get_total() >= user_data::five_minutes(weapon, healthy, book).get_total(), "poison only when it pays: " + name);
-            near(poison(weapon, monster("Yian Garuga")), 0, 0, "Yian Garuga does not mind " + name);
+            near(user_data::five_minutes(weapon, monster_of(game, "Yian Garuga"), book).get_damage().get(damage_source::poison), 0, 0, "Yian Garuga does not mind " + name);
             const double shot = shots_of(sick, "Poison Coating");
             check(shot == 0 || (stats.get_coatings().has_poison() && shot <= 20 + 1e-9), "Poison Coatings: " + name);
             check(shots_of(sick, "Poison S Lv1") <= 12 && shots_of(sick, "Poison S Lv2") <= 8, "Poison S: " + name);
             coated += shot > 0 ? 1 : 0;
         }
-        check(coated > 0, "some bows poison Rathian");
+        check((coated > 0) == (kind == weapon_class::bow), "some bows poison Rathian");
+    }
+
+    void amounts_of_poison(const user_data::loaded_game& game) {
+        const auto poison = [&](const attacker& weapon, const user_data::target& against) { return user_data::five_minutes(weapon, against, game.get_moves()).get_damage().get(damage_source::poison); };
+        const auto blades = std::ranges::count_if(game.get_weapons().get_weapons(), [&](const data_structures::weapon& weapon) {
+            return !is_shooter(weapon.get_class())
+                && std::ranges::contains(game.weapon_stats_of(weapon.get_id()).get_attributes(), weapon_attribute::poison, &user_data::attribute_value::get_kind);
+        });
+        check(blades == 93, std::format("the blades with poison, {}", blades));
 
         // four shots poison, four more are kept for the end, three of the new threshold of 150 are missing then
         const user_data::target weak("", {{0, 0, 50, 0, 0, 0, 0, 0}}, poison_of(100, 50));
@@ -844,6 +989,14 @@ namespace {
         check(poisons(120, false, {}) && !poisons(121, false, {}), "6 of each arrow");
         check(poisons(140, false, {ids::status_up}) && !poisons(141, false, {ids::status_up}), "7 of each arrow with Status Attack Up");
         check(poisons(180, true, {}) && !poisons(181, true, {}), "9 of each arrow");
+    }
+
+    // white is hardly better than blue on this part, but blue is much better than yellow
+    void blunt_blades_are_sharpened(const user_data::loaded_game& game) {
+        for (const char* name : {"World's End", "Great Kris"}) {
+            const user_data::attacker weapon = user_data::attacker_with(game.weapon_stats_of(game.get_weapons().find(name).value().get_id()), {}, {});
+            check(user_data::five_minutes(weapon, game.monster_named("Rathian"), game.get_moves()).get_sharpenings() > 0, "a blade that gets blunt is sharpened: " + std::string(name));
+        }
     }
 
     void songs_of_every_horn(const user_data::loaded_game& game) {
@@ -867,10 +1020,10 @@ namespace {
     }
 
     // what the tooltip adds up is what the window shows
-    void parts_of_every_weapon(const user_data::loaded_game& game) {
+    void parts_of_every_weapon(const user_data::loaded_game& game, const weapon_class kind) {
         for (const std::optional<std::string>& name : {std::optional<std::string>("Rathian"), std::optional<std::string>("Diablos"), std::optional<std::string>()}) {
             const user_data::target& monster = game.monster_named(name);
-            for (const data_structures::weapon& weapon : game.get_weapons().get_weapons()) {
+            for (const data_structures::weapon& weapon : game.get_weapons().get_weapons() | std::views::filter([&](const data_structures::weapon& one) { return one.get_class() == kind; })) {
                 const user_data::damage_result result = user_data::five_minutes(user_data::attacker_with(game.weapon_stats_of(weapon.get_id()), {}, {}), monster, game.get_moves());
                 const std::vector<user_data::damage_part> parts = user_data::parts_of(result);
                 const std::string where = weapon.get_name() + " on " + monster.get_name();
@@ -880,6 +1033,7 @@ namespace {
                 check(std::ranges::all_of(parts, [&](const user_data::damage_part& one) { return (one.get_source() == damage_source::ammo) == !one.get_name().empty() && (one.get_count() > 0) == !one.get_name().empty(); })
                           && std::ranges::contains(parts, damage_source::ammo, &user_data::damage_part::get_source) == gun, "only ammo has names: " + where);
                 check((result.get_reloads() > 0) == gun, "every bowgun reloads: " + where);
+                check(result.get_sharpenings() <= 20, "a hunter carries 20 whetstones: " + where);
             }
         }
     }
@@ -904,40 +1058,38 @@ namespace {
     }
 
     // every threshold said to change a class changes some value or the damage of it against one of these monsters, every other one nothing against the first
-    void skills_change_their_weapons(const user_data::loaded_game& game) {
-        constexpr int thresholds = 256;
+    constexpr int skill_quarters = 4;
+
+    void skills_change_their_weapons(const user_data::loaded_game& game, const weapon_class kind, const int quarter) {
+        constexpr int thresholds = 256 / skill_quarters;
         std::vector<user_data::target> monsters;
-        for (const std::string_view name : {"Rathian", "Akantor", "Lunastra", "Yian Garuga (2)", "Azure Rathalos", "Gold Rathian", "Blangonga"}) {
+        for (const std::string_view name : {"Rathian", "Akantor", "Lunastra", "Yian Garuga (2)", "Azure Rathalos", "Gold Rathian", "Blangonga", "Basarios", "Khezu"}) {
             monsters.push_back(*std::ranges::find(game.get_monsters(), name, &user_data::target::get_name));
         }
-        std::vector<std::future<std::string>> classes;
-        for (int number = 0; number <= std::to_underlying(weapon_class::bow); number++) {
-            classes.push_back(std::async(std::launch::async, [&, kind = static_cast<weapon_class>(number)] {
-                std::string wrong;
-                const std::vector<user_data::weapon_stats> samples = samples_of(game, kind);
-                for (int threshold = 0; threshold < thresholds; threshold++) {
-                    const bool said = user_data::changes_weapon(threshold, kind);
-                    const bool changed = std::ranges::any_of(samples, [&](const user_data::weapon_stats& stats) {
-                        const user_data::weapon_in_set values = user_data::weapon_with_skills(stats, {threshold}, {});
-                        return values.get_plain() != values.get_with_skills() || std::ranges::any_of(monsters | std::views::take(said ? monsters.size() : 1), [&](const user_data::target& monster) {
-                            // not damage_with_skills, which asks changes_weapon itself
-                            const auto done = [&](const std::set<int>& reached) {
-                                return user_data::five_minutes(user_data::attacker_with(stats, reached, {}), monster, game.get_moves()).get_damage().get_total();
-                            };
-                            return done({threshold}) != done({});
-                        });
-                    });
-                    if (changed != said) {
-                        wrong += std::format(" {}{}", changed ? "+" : "-", threshold);
-                    }
-                }
-                return wrong;
-            }));
+        std::string wrong;
+        const std::vector<user_data::weapon_stats> samples = samples_of(game, kind);
+        // not damage_with_skills, which asks changes_weapon itself
+        const auto done = [&](const std::size_t sample, const std::size_t monster, const std::set<int>& reached) {
+            return user_data::five_minutes(user_data::attacker_with(samples.at(sample), reached, {}), monsters.at(monster), game.get_moves()).get_damage().get_total();
+        };
+        std::map<std::pair<std::size_t, std::size_t>, double> without; // skills, by the weapon and the monster
+        const auto plain = [&](const std::size_t sample, const std::size_t monster) {
+            const auto found = without.find({sample, monster});
+            return found != without.end() ? found->second : without.emplace(std::pair(sample, monster), done(sample, monster, {})).first->second;
+        };
+        for (int threshold = quarter * thresholds; threshold < (quarter + 1) * thresholds; threshold++) {
+            const bool said = user_data::changes_weapon(threshold, kind);
+            const bool changed = std::ranges::any_of(std::views::iota(std::size_t{0}, samples.size()), [&](const std::size_t sample) {
+                const user_data::weapon_in_set values = user_data::weapon_with_skills(samples.at(sample), {threshold}, {});
+                return values.get_plain() != values.get_with_skills() || std::ranges::any_of(std::views::iota(std::size_t{0}, said ? monsters.size() : 1), [&](const std::size_t monster) {
+                    return done(sample, monster, {threshold}) != plain(sample, monster);
+                });
+            });
+            if (changed != said) {
+                wrong += std::format(" {}{}", changed ? "+" : "-", threshold);
+            }
         }
-        for (std::size_t kind = 0; kind < classes.size(); kind++) {
-            const std::string wrong = classes.at(kind).get();
-            check(wrong.empty(), std::format("the skills of {}:{}", user_data::class_name(static_cast<weapon_class>(kind)), wrong));
-        }
+        check(wrong.empty(), std::format("the skills of {}:{}", user_data::class_name(kind), wrong));
     }
 
     // the same as an attacker made by hand, with the stage, the barrel and the skills of the attack
@@ -981,45 +1133,67 @@ namespace {
         std::cout << checks - failures << "/" << checks << " checks passed\n";
         return failures > 0 ? 1 : 0;
     }
+
+    // what takes long goes by class, so that no part takes much longer than the others
+    int game_part(const user_data::loaded_game& game, test_support::test_choice choice) {
+        const move_book& book = game.get_moves();
+        std::vector<std::pair<std::string, std::function<void()>>> tests;
+        for (int number = std::to_underlying(weapon_class::bow); number >= 0; number--) {
+            const auto kind = static_cast<weapon_class>(number);
+            const std::string name = user_data::class_name(kind);
+            for (int quarter = 0; quarter < skill_quarters; quarter++) {
+                tests.emplace_back(std::format("skills of {} {}/{}", name, quarter + 1, skill_quarters), [&, kind, quarter] { skills_change_their_weapons(game, kind, quarter); });
+            }
+            tests.emplace_back("parts of " + name, [&, kind] { parts_of_every_weapon(game, kind); });
+            if (!is_shooter(kind)) {
+                tests.emplace_back("time to sharpen " + name, [&, kind] { best_time_to_sharpen(game, kind); });
+                tests.emplace_back("longer bars of " + name, [&, kind] { longer_bars(game, kind); });
+            }
+            tests.emplace_back("poison of " + name, [&, kind] { is_shooter(kind) ? poison_of_shots(game, kind) : poison_on_blades(game, kind); });
+        }
+        tests.append_range(std::vector<std::pair<std::string, std::function<void()>>>{
+            {"data", [&] { data_of_the_game(game); }}, {"chains", [&] { chains_of_the_game(book); }}, {"whetstone stops", [&] { whetstone_stops(book); }}, {"gauges", [&] { gauges_of_the_game(book); }}, {"shells", [&] { shells_of_the_game(book); }},
+            {"demon mode", [&] { demon_mode(book); }}, {"sharpening", [&] { sharpening(game); }}, {"drawn slashes", [&] { drawn_slashes(game); }}, {"effects of songs", [&] { effects_of_songs(book); }},
+            {"recitals", [&] { recitals(book); }}, {"lengths of songs", [&] { lengths_of_songs(book); }}, {"songs in a fight", [&] { songs_in_a_fight(game); }}, {"bows", [&] { bows_of_the_game(game); }},
+            {"ammo", [&] { ammo_of_the_game(book); }}, {"bowguns", [&] { bowguns_of_the_game(game); }}, {"amounts of poison", [&] { amounts_of_poison(game); }}, {"damage in a set", [&] { damage_in_a_set(game); }},
+            {"songs of every horn", [&] { songs_of_every_horn(game); }}, {"blunt blades", [&] { blunt_blades_are_sharpened(game); }}});
+        for (const auto& [name, test] : tests) {
+            if (choice.takes(name)) {
+                const auto start = std::chrono::steady_clock::now();
+                test();
+                std::cout << std::format("{}: {:.1f} s\n", name, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+            }
+        }
+        check(choice.is_complete(), "every name is a test and every part has one");
+        return finish();
+    }
 }
 
 int main(const int argc, char** argv) {
     try {
         if (argc > 1 && std::string_view(argv[1]) == "--game") {
+            std::optional<test_support::test_choice> choice = test_support::test_choice::from({argv + 2, argv + argc});
+            if (!choice) {
+                std::cout << "--part is a number of all, as 2/32\n";
+                return 1;
+            }
             const char* file = std::getenv("SETSMITH_DB");
             if (file == nullptr || !std::filesystem::exists(file)) {
                 std::cout << "SETSMITH_DB names no game data\n";
                 return skipped;
             }
             const user_data::loaded_game game = user_data::loaded_game::load(file);
-            data_of_the_game(game);
-            chains_of_the_game(game.get_moves());
-            gauges_of_the_game(game.get_moves());
-            shells_of_the_game(game.get_moves());
-            demon_mode(game.get_moves());
-            sharpening(game);
-            drawn_slashes(game);
-            effects_of_songs(game.get_moves());
-            recitals(game.get_moves());
-            lengths_of_songs(game.get_moves());
-            songs_in_a_fight(game);
-            bows_of_the_game(game);
-            ammo_of_the_game(game.get_moves());
-            bowguns_of_the_game(game);
-            poison_of_the_game(game);
-            damage_in_a_set(game);
-            parts_of_every_weapon(game);
-            songs_of_every_horn(game);
-            skills_change_their_weapons(game);
-            return finish();
+            return game_part(game, std::move(*choice));
         }
         one_hit();
         critical_hits();
         two_swords();
         hard_parts();
+        wear_of_a_blade();
         parts_add_up();
         unknown_names();
         best_of_two_circles();
+        large_sums_end();
         shares_within_limits();
         one_shot();
         poison_builds_up();

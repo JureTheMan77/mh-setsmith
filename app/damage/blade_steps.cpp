@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "blade_wear.h"
 #include "hit.h"
 #include "move_edge.h"
 #include "swing.h"
@@ -35,14 +36,6 @@ namespace user_data {
                 return units_in_frame * freeze;
             }
             return effect >= book.get("hit.good") ? slowed * freeze : 0;
-        }
-
-        // Sharp Sword spares every other hit, but not on a part too hard for the blade
-        double wear_of(const attacker& weapon, const double effect, const move_book& book) {
-            if (effect <= book.get("hit.bounce")) {
-                return std::abs(book.get("sharpness.bounce"));
-            }
-            return std::abs(book.get("sharpness.hit")) * (weapon.has(threshold_ids::sharp_sword) ? 0.5 : 1);
         }
 
         // charging counts faster with Focus
@@ -100,6 +93,9 @@ namespace user_data {
         // whether the move can follow, one of the spirit moves without a gauge never pays off once the gauge is full
         bool follows(const move_next& next, const weapon_move& to, const stance how) {
             constexpr int full_gauge = 100;
+            if (to.get_name() == "sharpen") {
+                return false; // no attack, whetstone_stop.h counts it
+            }
             if (to.get_name() == "demon_dance") {
                 return how == stance::demon;
             }
@@ -115,7 +111,7 @@ namespace user_data {
             const int factor = how == stance::spirited ? hit.get_factor() * static_cast<int>(book.get("spirit.boost")) / 100 : hit.get_factor();
             // the element of dual blades is cut, in the demon dance all but the first hit twice
             const int cuts = weapon.get_class() != data_structures::weapon_class::dual_blades ? 0 : one.get_name() == "demon_dance" && index > 0 ? 2 : 1;
-            return swing(hit.get_power(), factor, how == stance::demon ? book.get("demon_mode.power") : 1, cuts, drawn);
+            return swing(hit.get_power(), factor, how == stance::demon ? book.get("demon_mode.power") : 1, cuts, drawn, hit.is_well_timed());
         }
 
         std::size_t place_of(const std::vector<weapon_move>& moves, const std::string& name) {
@@ -140,7 +136,7 @@ namespace user_data {
                 const swing blow = swing_of(weapon, one, index, book, how);
                 const double effect = effect_of(weapon, part, blow, colour, book);
                 sum.damage.add(hit_damage(weapon, part, blow, colour, book));
-                sum.wear += wear_of(weapon, effect, book);
+                sum.wear += wear_of_hit(weapon, effect, book);
                 sum.hits++;
                 sum.spirit += spirit_of(weapon, hit.get_spirit(), effect, book);
                 if (one.can_bounce() && bounces(weapon, effect, book)) {

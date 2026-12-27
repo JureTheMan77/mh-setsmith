@@ -282,9 +282,9 @@ target_link_libraries(mhfu_save_check PRIVATE mhfu_app)
 
 add_executable(mhfu_app_tests tests/app_tests.cpp)
 target_compile_options(mhfu_app_tests PRIVATE -Wall -Wextra ${TEST_OPTIMIZATION})
-# with LTO and without optimization, MinGW's GCC stops at two sections of the same name
+# split into parts for LTO, the program has two sections of the same name with MinGW's GCC
 if (MINGW)
-    set_target_properties(mhfu_app_tests PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+    target_link_options(mhfu_app_tests PRIVATE -flto-partition=none)
 endif ()
 target_link_libraries(mhfu_app_tests PRIVATE mhfu_app mhfu_test_support mhfu_import SQLite3::SQLite3)
 add_test(NAME mhfu_app_tests COMMAND mhfu_app_tests)

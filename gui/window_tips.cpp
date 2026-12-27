@@ -15,7 +15,7 @@
 
 #include "damage_tip.h"
 #include "game_icons.h"
-#include "key_tip.h"
+#include "thing_tip.h"
 #include "owned_state.h"
 #include "plain_tip.h"
 #include "song_tip.h"
@@ -75,7 +75,7 @@ bool window_tips::is_tip(const QObject* watched) {
 
 std::optional<window_tips::target> window_tips::target_of(const std::optional<shown_thing>& thing, const std::optional<shown_damage>& damage, const std::optional<shown_songs>& songs,
                                                           const QString& text, const QRect& place) const {
-    if (thing && game != nullptr && key_tip::tells_of(*game, *thing)) {
+    if (thing && game != nullptr && thing_tip::tells_of(*game, *thing)) {
         return target{*thing, text, place};
     }
     if (damage) {
@@ -125,7 +125,7 @@ tip_window* window_tips::made_tip(const target& found, const QSize& room, QWidge
     }
     if (const auto* thing = std::get_if<shown_thing>(&found.tells)) {
         static const user_data::owned_list nothing({}, {}, {}, {});
-        return new key_tip(game, icons, *thing, owned != nullptr ? owned->get() : nothing, found.note, room, parent);
+        return new thing_tip(game, icons, *thing, owned != nullptr ? owned->get() : nothing, found.note, room, parent);
     }
     return new plain_tip(std::get<QString>(found.tells), parent);
 }

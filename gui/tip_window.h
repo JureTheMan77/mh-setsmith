@@ -55,6 +55,9 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
 
 public:
+    // a line between the parts of a tip
+    [[nodiscard]] static QWidget* rule(QWidget* parent);
+
     // right of the cursor, left of it without the room, moved so that the whole tip is on the screen
     [[nodiscard]] static QPoint place(const QPoint& cursor, const QSize& size, const QRect& screen);
 

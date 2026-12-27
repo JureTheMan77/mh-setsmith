@@ -485,12 +485,20 @@ private Q_SLOTS:
             {"drawn", weapon("Buster Sword"), ""},
             {"material", item_id_of("Dragonite Ore"), ""},
             {"long-list", 911, "Click to put back"},
+            {"combinations", 93, ""},
+            {"potion", 7, ""},
+            {"armor", piece_ref("Fatalis Hide Z"), ""},
+            {"blade", weapon("Agito"), ""},
+            {"gunlance", weapon("Average Hitter"), ""},
+            {"horn", weapon("Bone Horn"), ""},
+            {"bow", weapon("Dragonhead Harp III"), ""},
+            {"bowgun", weapon("Rajang Barrage"), ""},
         };
         for (const bool dark : {false, true}) {
             const auto palette = picture_palette_scope(dark);
             const QString tone = dark ? "dark" : "light";
             for (const auto& [name, thing, note] : tips) {
-                key_tip tip(reference()->game, reference()->icons, thing, owned, note, QSize(1366, 768), nullptr);
+                thing_tip tip(reference()->game, reference()->icons, thing, owned, note, QSize(1366, 768), nullptr);
                 tip.show();
                 QCoreApplication::processEvents();
                 // on a ground of the same tone, the corners are see-through
@@ -520,7 +528,7 @@ private Q_SLOTS:
             }
             song_tip songs(*songs_of(game, game.get_weapons().find("Bone Horn")->get_id()), reference()->icons, nullptr);
             save(songs, "songs");
-            key_tip pinned(reference()->game, reference()->icons, piece_ref("Chrome Metal Boots"), owned, QString(), QSize(1366, 768), nullptr);
+            thing_tip pinned(reference()->game, reference()->icons, piece_ref("Chrome Metal Boots"), owned, QString(), QSize(1366, 768), nullptr);
             pinned.pin();
             save(pinned, "pinned");
             plain_tip plain("After the search", nullptr);

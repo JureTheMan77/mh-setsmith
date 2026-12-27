@@ -166,8 +166,12 @@ add_library(setsmith_window STATIC
         tip_button.h
         tip_window.cpp
         tip_window.h
-        key_tip.cpp
-        key_tip.h
+        gear_stats.cpp
+        gear_stats.h
+        thing_look.cpp
+        thing_look.h
+        thing_tip.cpp
+        thing_tip.h
         window_tips.cpp
         window_tips.h
         shown_gear.cpp

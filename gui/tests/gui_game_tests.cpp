@@ -2104,13 +2104,13 @@ private Q_SLOTS:
     }
 
     void tip_tells_what_a_stone_draws() {
-        QCOMPARE(tip_of(item_id_of("Flat Ruststone")), QStringList({"Flat Ruststone", "??????", "Rusted Great Sword, 5%", "Defender, 25%", "Buster Sword, 70%"}));
+        const QStringList stone = tip_of(item_id_of("Flat Ruststone"));
+        QCOMPARE(stone.sliced(stone.indexOf("??????")), QStringList({"??????", "Rusted Great Sword 5%", "Defender 25%", "Buster Sword 70%"}));
         const auto weapon = [](const std::string& name) { return user_data::gear_ref(user_data::gear_kind::weapon, reference()->game->get_weapons().find(name)->get_id()); };
-        QCOMPARE(tip_of(weapon("Rusted Great Sword")), QStringList({"Rusted Great Sword", "??????", "Flat Ruststone, 5%"}));
+        QCOMPARE(tip_of(weapon("Rusted Great Sword")).last(2), QStringList({"??????", "Flat Ruststone 5%"}));
         // the recipe of its own stays first
         const QStringList buster = tip_of(weapon("Buster Sword"));
-        QCOMPARE(buster.first(2), QStringList({"Buster Sword", "Always in the smithy"}));
-        QCOMPARE(buster.last(2), QStringList({"??????", "Flat Ruststone, 70%"}));
+        QCOMPARE(buster.last(5), QStringList({"Forge", "Always in the smithy", "Iron Ore ×3", "??????", "Flat Ruststone 70%"}));
         QTemporaryDir directory;
         const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
         user_data::owned_records::open(file).replace_owned(
@@ -2118,7 +2118,7 @@ private Q_SLOTS:
             user_data::owned_list({}, {}, {}, {}, 1000, search_logic::hunter_sex::male, user_data::hunter_progress({"Flat Ruststone"}, 0)));
         owned_state owned;
         owned.set_file(file);
-        QCOMPARE(tip_of(weapon("Rusted Great Sword"), &owned), QStringList({"Rusted Great Sword", "??????", "✓ Flat Ruststone, 5%"}));
+        QCOMPARE(tip_of(weapon("Rusted Great Sword"), &owned).last(2), QStringList({"??????", "✓ Flat Ruststone 5%"}));
     }
 
     // having Rusted Great Sword gives Ancient Blade a way without the draw
@@ -7184,9 +7184,11 @@ private Q_SLOTS:
         return tip_over(*child<QLabel>(*window, "here"));
     }
 
-    void tip_names_the_key_materials() {
+    void tip_tells_the_values_and_recipes_of_armor() {
         const shown_thing boots = piece_ref("Chrome Metal Boots");
-        QCOMPARE(tip_of(boots), QStringList({"Chrome Metal Boots", "Key materials", "Hard Ticket", "Dragonite Ore"}));
+        const QStringList values = {"Chrome Metal Boots", "A smooth and brilliantly polished alloy. Shines like a star in a dark sky.", "Defence | 24", "Fully upgraded | 48", "After Absolute Zero | 58",
+                                    "Fire | 2", "Water | −2", "Thunder | 0", "Ice | 0", "Dragon | 0", "Slots | –", "Rarity | 3", "Torso Inc | ", "Forge with a ticket"};
+        QCOMPARE(tip_of(boots), values + QStringList({"key Hard Ticket ×1", "key Dragonite Ore ×1"}));
         QTemporaryDir directory;
         const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
         user_data::owned_records::open(file).replace_owned(
@@ -7194,23 +7196,85 @@ private Q_SLOTS:
             user_data::owned_list({}, {}, {}, {}, 1000, search_logic::hunter_sex::male, user_data::hunter_progress({"Dragonite Ore"}, 6)));
         owned_state owned;
         owned.set_file(file);
-        QCOMPARE(tip_of(boots, &owned), QStringList({"Chrome Metal Boots", "Key materials", "Hard Ticket", "✓ Dragonite Ore"}));
+        QCOMPARE(tip_of(boots, &owned), values + QStringList({"key Hard Ticket ×1", "✓ key Dragonite Ore ×1"}));
         // a count the player typed is had too
         QVERIFY(owned.set_material("Hard Ticket", 1));
-        QCOMPARE(tip_of(boots, &owned), QStringList({"Chrome Metal Boots", "Key materials", "✓ Hard Ticket", "✓ Dragonite Ore"}));
+        QCOMPARE(tip_of(boots, &owned), values + QStringList({"✓ key Hard Ticket ×1", "✓ key Dragonite Ore ×1"}));
         // two recipes, each opens on its own
-        QCOMPARE(tip_of(piece_ref("Comrade Piercing")), QStringList({"Comrade Piercing", "Key materials", "Commendation G", "Comrade Ticket"}));
-        QCOMPARE(tip_of(piece_ref("Mafumofu Hood")), QStringList({"Mafumofu Hood", "Always in the smithy"}));
-        const user_data::gear_ref blade(user_data::gear_kind::weapon, reference()->game->get_weapons().find("Buster Blade G")->get_id());
-        QCOMPARE(tip_of(blade, &owned), QStringList({"Buster Blade G", "After Absolute Zero"}));
+        const QStringList piercing = tip_of(piece_ref("Comrade Piercing"));
+        QCOMPARE(piercing.sliced(piercing.indexOf("Forge")), QStringList({"Forge", "key Commendation G ×8", "Felyne Fur Ruby ×2", "Emperor Cricket ×10", "FlynMealPassPlus ×10",
+                                                                         "Forge with a ticket", "key Comrade Ticket ×8"}));
+        QVERIFY(piercing.contains("ComrdGuide | +15"));
+        const QStringList hood = tip_of(piece_ref("Mafumofu Hood"));
+        QCOMPARE(hood.sliced(hood.indexOf("Forge")), QStringList({"Forge", "Always in the smithy", "Anteka Pelt ×1"}));
+        QVERIFY(hood.contains("Heat Res | −2"));
+        const QStringList hide = tip_of(piece_ref("Fatalis Hide Z"));
+        QVERIFY2(hide.contains("Only | Blademaster") && hide.contains("Slots | 2"), qPrintable(hide.join('\n')));
+    }
+
+    void tip_tells_the_values_and_recipes_of_a_weapon() {
+        const auto tip_of_weapon = [](const char* name) { return tip_of(user_data::gear_ref(user_data::gear_kind::weapon, reference()->game->get_weapons().find(name)->get_id())); };
+        QCOMPARE(tip_of_weapon("Buster Blade G"),
+                 QStringList({"Buster Blade G", "Crafted through the newest techniques, its shape is the same, but now it's G-Level.", "Attack | 1344", "Affinity | 0%",
+                              tip_of_weapon("Buster Blade G").at(4), "Slots | –", "Rarity | 9", "Forge", "After Absolute Zero", "Commendation G ×1", "Iron Ore ×40", "Dragonite Ore ×20", "Eltalite Ore ×10"}));
+        QVERIFY(tip_of_weapon("Buster Blade G").at(4).startsWith("Sharpness | "));
+        const QStringList hitter = tip_of_weapon("Average Hitter");
+        QCOMPARE(hitter.sliced(2, 3), QStringList({"Attack | 299", "Poison | 180", "Affinity | 0%"}));
+        QVERIFY(hitter.contains("Shelling | Normal Lv2"));
+        QCOMPARE(hitter.sliced(hitter.indexOf("Upgrade from Great Bone Gunlance")), QStringList({"Upgrade from Great Bone Gunlance", "Pur Rubbery Hide ×4", "Lightcrystal ×2", "Poison Sac ×5"}));
+        const QStringList horn = tip_of_weapon("Bone Horn");
+        QVERIFY(horn.contains("Upgrade from Cyclo-Hammer or Ivory Horn") && horn.contains("Notes | 3") && horn.contains("Defence | +5"));
+        const QStringList harp = tip_of_weapon("Dragonhead Harp III");
+        QVERIFY(harp.contains("Water | 300") && harp.contains("Affinity | 30%"));
+        // the fourth one needs a skill
+        QCOMPARE(harp.filter("Charge"), QStringList({"Charge 1 | Scatter 5", "Charge 2 | Rapid 2", "Charge 3 | Rapid 1"}));
+        QVERIFY(harp.contains("Coatings | Power, Poison, Para,\nSleep, Close Range, Paint"));
+        const QStringList bowgun = tip_of_weapon("Rajang Barrage");
+        QVERIFY(bowgun.contains("Reload | Normal") && bowgun.contains("Recoil | Moderate") && bowgun.contains("Rapid Fire | Crag S Lv1"));
+        QVERIFY(bowgun.contains("Normal S | 9 / 9 / 12") && bowgun.contains("Clust S | 1 / – / –") && bowgun.contains("Flaming S | 3"));
+    }
+
+    void tip_tells_the_combinations_of_an_item() {
+        QCOMPARE(tip_of(7), QStringList({"Potion", "Restores a small amount of Health.", "Combined from", "Herb + Blue Mushroom, 95%", "Combines with", "Huskberry → Recov S Lv2, 90%",
+                                         "Honey → Mega Potion, 90%"}));
+        const QStringList berry = tip_of(93);
+        QVERIFY(berry.contains("Huskberry + Iron Ore, alchemy, makes 5, 75%"));
+        QVERIFY(berry.contains("Iron Ore → Huskberry ×5, alchemy, 75%") && berry.contains("Needleberry → Normal S Lv2 ×2–4, 95%"));
+        const QStringList ore = tip_of(item_id_of("Dragonite Ore"));
+        QCOMPARE(ore.value(ore.indexOf("Material for") + 1), QString("79 weapons, 110 armor pieces, 2 decorations"));
+        const QStringList sphere = tip_of(223);
+        QCOMPARE(sphere.value(sphere.indexOf("Material for") + 1), QString("armor upgrades"));
+    }
+
+    // everything the window can name, on the smallest screen
+    void every_tip_fits_the_screen() {
+        const user_data::loaded_game& game = *reference()->game;
+        std::vector<shown_thing> things;
+        std::ranges::transform(game.get_materials(), std::back_inserter(things), [](const user_data::material_entry& one) { return shown_thing(one.get_item_id()); });
+        std::ranges::transform(game.get_weapons().get_weapons(), std::back_inserter(things), [](const data_structures::weapon& one) { return shown_thing(user_data::gear_ref(user_data::gear_kind::weapon, one.get_id())); });
+        std::ranges::transform(game.get_data().get_armor_pieces(), std::back_inserter(things), [](const data_structures::armor_piece_record& one) { return shown_thing(user_data::gear_ref(user_data::gear_kind::piece, one.get_piece()->get_id())); });
+        std::ranges::transform(game.get_decoration_lookup(), std::back_inserter(things), [](const auto& one) { return shown_thing(user_data::gear_ref(user_data::gear_kind::decoration, one.first)); });
+        const user_data::owned_list owned({}, {}, {}, {}, 1000, search_logic::hunter_sex::male, user_data::hunter_progress({"Dragonite Ore"}, 6));
+        const QSize screen(1366, 768);
+        QSize largest;
+        for (const shown_thing& thing : things) {
+            QVERIFY(thing_tip::tells_of(game, thing));
+            const thing_tip tip(reference()->game, reference()->icons, thing, owned, "In box 0, on gear 0", screen, nullptr);
+            const QSize size = tip.sizeHint();
+            largest = largest.expandedTo(size);
+            QVERIFY2(size.width() <= screen.width() && size.height() <= screen.height(), qPrintable(QString("%1: %2 x %3").arg(tip.text_lines().front()).arg(size.width()).arg(size.height())));
+        }
+        qInfo("%zu tips, the largest %d x %d", things.size(), largest.width(), largest.height());
+        QVERIFY(!thing_tip::tells_of(game, shown_thing(-1)));
+        QVERIFY(!thing_tip::tells_of(game, shown_thing(user_data::gear_ref(user_data::gear_kind::weapon, -1))));
     }
 
     void tip_names_the_gear_of_a_material() {
         const user_data::loaded_game& game = *reference()->game;
         const int ticket = item_id_of("Hard Ticket");
         const QStringList lines = tip_of(ticket);
-        QCOMPARE(lines.size(), static_cast<qsizetype>(game.get_smithy().key_for(ticket).size()) + 2);
-        QCOMPARE(lines.first(2), QStringList({"Hard Ticket", "Key for"}));
+        QCOMPARE(lines.size() - lines.indexOf("Key for") - 1, static_cast<qsizetype>(game.get_smithy().key_for(ticket).size()));
+        QCOMPARE(lines.front(), QString("Hard Ticket"));
         QVERIFY(lines.contains("Chrome Metal Boots"));
         QTemporaryDir directory;
         const app_files files = copied_game_data(directory);
@@ -7236,13 +7300,13 @@ private Q_SLOTS:
         show_page("owned_page");
         auto* owned = child<owned_page>(window, "owned_page");
         auto* kinds = child<QTabWidget>(*owned, "owned_kinds");
-        const std::array<std::pair<QString, QString>, 4> rows = {std::pair<QString, QString>("Hard Ticket", "Key for"), {"Fierce Jewel", "Key materials"},
-                                                                 {"Chrome Metal Boots", "Key materials"}, {"Buster Blade G", "After Absolute Zero"}};
+        const std::array<std::pair<QString, QString>, 4> rows = {std::pair<QString, QString>("Hard Ticket", "Key for"), {"Fierce Jewel", "Forge"},
+                                                                 {"Chrome Metal Boots", "Forge with a ticket"}, {"Buster Blade G", "After Absolute Zero"}};
         for (int kind = 0; kind < 4; kind++) {
             kinds->setCurrentIndex(kind);
             child<QCheckBox>(*kinds->widget(kind), "owned_only")->setChecked(false);
             const QStringList lines = tip_over(*owned_view(*owned, kind), owned_row(*owned, kind, rows.at(kind).first));
-            QVERIFY2(lines.size() > 1 && lines.at(0) == rows.at(kind).first && lines.at(1) == rows.at(kind).second, qPrintable(lines.join(" | ")));
+            QVERIFY2(lines.size() > 1 && lines.at(0) == rows.at(kind).first && lines.contains(rows.at(kind).second), qPrintable(lines.join(" | ")));
             // what the row said before is the last line
             QCOMPARE(lines.back() == "In box 0, on gear 0", kind == 1);
         }
@@ -7273,7 +7337,7 @@ private Q_SLOTS:
         (new window_tips(dialog.get()))->set_game(reference()->game, reference()->icons);
         auto* list = child<QTreeView>(*dialog, "weapon_list");
         const QModelIndex named = weapon_row(*dialog, "Buster Blade G", Qt::DisplayRole);
-        QCOMPARE(tip_over(*list, named.siblingAtColumn(0)), QStringList({"Buster Blade G", "After Absolute Zero"}));
+        QCOMPARE(tip_over(*list, named.siblingAtColumn(0)).value(0), QString("Buster Blade G"));
         QVERIFY(tip_over(*list, named.siblingAtColumn(1)).isEmpty());
     }
 
@@ -7297,20 +7361,21 @@ private Q_SLOTS:
         QVERIFY(body != nullptr);
         QLabel* hide = label_of(*body, "Fatalis Hide Z");
         QVERIFY(hide != nullptr);
-        QCOMPARE(tip_over(*hide), QStringList({"Fatalis Hide Z", "Key materials", "HrdFatlisCrmHorn"}));
+        QVERIFY(tip_over(*hide).value(0) == "Fatalis Hide Z" && tip_over(*hide).contains("key HrdFatlisCrmHorn ×2"));
         auto* table = child<cost_table>(*card, "cost_table");
         QLabel* row = label_of(*table, "Fatalis Hide Z");
         QVERIFY(row != nullptr);
-        QCOMPARE(tip_over(*row).value(1), QString("Key materials"));
-        QCOMPARE(tip_over(*child<QLabel>(*card, "weapon_name")), QStringList());
+        QVERIFY(tip_over(*row).contains("Forge"));
+        const auto* weapon = child<QLabel>(*card, "weapon_name");
+        QCOMPARE(tip_over(*const_cast<QLabel*>(weapon)).value(0), weapon->text());
         // the button in the row of a jewel still says what it does
         auto* leave_out = child<QToolButton>(*card, "leave_out_decoration");
         QCOMPARE(tip_over(*leave_out), QStringList({"Leave out"}));
-        QCOMPARE(tip_over(*leave_out->parentWidget()).value(1), QString("Key materials"));
+        QVERIFY(tip_over(*leave_out->parentWidget()).contains("Forge"));
         // a material that is key and one that is not
         const QList<QLabel*> marks = table->findChildren<QLabel*>("key_mark");
         QVERIFY(!marks.isEmpty());
-        QCOMPARE(tip_over(*marks.front()).value(1), QString("Key for"));
+        QVERIFY(tip_over(*marks.front()).contains("Key for"));
         QVERIFY(QApplication::sendEvent(marks.front(), std::make_unique<QEvent>(QEvent::Leave).get()));
         QTRY_VERIFY(shown_tip() == nullptr);
     }
@@ -7341,11 +7406,11 @@ private Q_SLOTS:
         const QRect screen(100, 50, 1366, 768);
         const shown_thing ticket = 911;
         QCOMPARE(reference()->game->get_smithy().key_for(911).size(), std::size_t{76});
-        const key_tip longest(reference()->game, reference()->icons, ticket, user_data::owned_list({}, {}, {}, {}), "Note", screen.size(), nullptr);
+        const thing_tip longest(reference()->game, reference()->icons, ticket, user_data::owned_list({}, {}, {}, {}), "Note", screen.size(), nullptr);
         const QSize size = longest.sizeHint();
         QVERIFY2(size.width() <= screen.width() && size.height() <= screen.height(), qPrintable(QString("%1 x %2").arg(size.width()).arg(size.height())));
-        QCOMPARE(longest.text_lines().size(), 79);
-        const key_tip small(reference()->game, reference()->icons, piece_ref("Chrome Metal Boots"), user_data::owned_list({}, {}, {}, {}), QString(), screen.size(), nullptr);
+        QCOMPARE(longest.text_lines().size() - longest.text_lines().indexOf("Key for") - 2, 76);
+        const thing_tip small(reference()->game, reference()->icons, piece_ref("Chrome Metal Boots"), user_data::owned_list({}, {}, {}, {}), QString(), screen.size(), nullptr);
         for (const QSize& each : {size, small.sizeHint()}) {
             for (const QPoint& cursor : {screen.topLeft(), screen.topRight(), screen.bottomLeft(), screen.bottomRight(), screen.center()}) {
                 QVERIFY(screen.contains(QRect(tip_window::place(cursor, each, screen), each)));
@@ -7598,13 +7663,13 @@ private Q_SLOTS:
         QVERIFY(shown_tip() == nullptr);
     }
 
-    // a material that is no key and gear without a recipe have the plain tooltip
+    // what the game data does not have has the plain tooltip
     void plain_tooltips_still_show() {
-        const std::unique_ptr<QWidget> window = tip_window_over(item_id_of("Armorskin"), nullptr);
+        const std::unique_ptr<QWidget> window = tip_window_over(-1, nullptr);
         auto* label = child<QLabel>(*window, "here");
         label->setToolTip("Plain");
         QCOMPARE(tip_over(*label), QStringList({"Plain"}));
-        show_gear(label, user_data::gear_ref(user_data::gear_kind::weapon, reference()->game->get_weapons().find("Knockout Dragonsword")->get_id()));
+        show_gear(label, user_data::gear_ref(user_data::gear_kind::weapon, -1));
         QCOMPARE(tip_over(*label), QStringList({"Plain"}));
     }
 

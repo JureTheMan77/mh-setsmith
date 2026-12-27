@@ -76,7 +76,7 @@
 #include "damage/damage_parts.h"
 #include "damage_tip.h"
 #include "damage_words.h"
-#include "key_tip.h"
+#include "thing_tip.h"
 #include "plain_tip.h"
 #include "window_tips.h"
 #include "shown_gear.h"

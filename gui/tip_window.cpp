@@ -56,15 +56,19 @@ void tip_window::add_text_line(const QString& line) {
     lines.append(line);
 }
 
-void tip_window::add_rule() {
-    auto* line = new QFrame(this);
+QWidget* tip_window::rule(QWidget* parent) {
+    auto* line = new QFrame(parent);
     line->setObjectName("tip_rule");
     line->setFixedHeight(1);
     line->setAutoFillBackground(true);
     QPalette colours = line->palette();
     colours.setColor(QPalette::Window, line_colour(QApplication::palette()));
     line->setPalette(colours);
-    body->addWidget(line);
+    return line;
+}
+
+void tip_window::add_rule() {
+    body->addWidget(rule(this));
 }
 
 QPoint tip_window::place(const QPoint& cursor, const QSize& size, const QRect& screen) {

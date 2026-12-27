@@ -1,0 +1,37 @@
+//
+// The name of gear or an item and the icon it has everywhere in the window
+//
+
+#ifndef SETSMITH_THING_LOOK_H
+#define SETSMITH_THING_LOOK_H
+
+#include <functional>
+#include <memory>
+
+#include <QPixmap>
+#include <QString>
+
+#include "search_session/loaded_game.h"
+#include "shown_gear.h"
+
+class game_icons;
+
+class thing_look {
+private:
+    QString name;
+    std::function<QPixmap(int size, qreal ratio)> icon;
+
+public:
+    // icons may not be null, the thing has to be in the game data
+    thing_look(const user_data::loaded_game& game, const std::shared_ptr<const game_icons>& icons, const shown_thing& thing);
+
+    [[nodiscard]] const QString& get_name() const {
+        return name;
+    }
+
+    [[nodiscard]] QPixmap draw(const int size, const qreal ratio) const {
+        return icon(size, ratio);
+    }
+};
+
+#endif //SETSMITH_THING_LOOK_H

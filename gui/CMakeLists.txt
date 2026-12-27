@@ -266,8 +266,14 @@ endif ()
 
 # with LTO, MinGW's ld takes the implicit destructor of a class with two bases for defined twice when a test and the
 # class's moc file both have it
+# without LTO, ld takes an inline function that the library has with LTO for defined twice, and a test file has more
+# sections than an object file of Windows holds without -mbig-obj
 if (MINGW)
     set_target_properties(setsmith_gui_tests setsmith_gui_game_tests PROPERTIES INTERPROCEDURAL_OPTIMIZATION OFF)
+    foreach (tests setsmith_gui_tests setsmith_gui_game_tests)
+        target_compile_options(${tests} PRIVATE -Wa,-mbig-obj)
+        target_link_options(${tests} PRIVATE -Wl,--allow-multiple-definition)
+    endforeach ()
 endif ()
 
 # pictures to look at, run by hand with SETSMITH_DB and SETSMITH_PICTURES, not a ctest entry

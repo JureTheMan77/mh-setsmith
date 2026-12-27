@@ -632,7 +632,7 @@ game::data game::read(const iso::iso_image& image) {
     read_lobby(image, out);
     read_quests(image, out);
     const loaded_module task = loaded_module::overlay(iso::data_bin::subfile(image, task_subfile), task_name, task_load_address);
-    out.monsters = read_monsters(task, monster_names(archive.strings(monster_name_section)));
+    out.monsters = read_monsters(eboot, task, monster_names(archive.strings(monster_name_section)));
     out.note_colours = read_note_colours(eboot);
     out.songs = read_songs(eboot, task, iso::text_archive::from_iso(image, quest_text_subfile).strings(quest_text_section));
     out.animations.emplace(shared_animations, read_animation_lengths(iso::data_bin::subfile(image, shared_animation_subfile), 0));
@@ -650,7 +650,9 @@ game::data game::read(const iso::iso_image& image) {
     out.arrow_poison = read_arrow_poison(task);
     const std::vector<rgba_image> sheet = tmh_images(iso::data_bin::subfile(image, icon_subfile));
     out.icons = read_icons(binary, sheet);
-    std::ranges::move(read_status_icons(binary, tmh_images(iso::data_bin::subfile(image, status_subfile))), std::back_inserter(out.icons));
+    const std::vector<rgba_image> marks = tmh_images(iso::data_bin::subfile(image, status_subfile));
+    std::ranges::move(read_status_icons(binary, marks), std::back_inserter(out.icons));
+    out.icons.push_back(read_note_icon(binary, marks));
     std::set<int> item_icons;
     for (size_t item = 0; item < out.item_names.size(); item++) {
         out.item_looks.push_back(item_look_of(binary, static_cast<int>(item)));
@@ -659,6 +661,11 @@ game::data game::read(const iso::iso_image& image) {
         }
     }
     std::ranges::move(read_item_icons(binary, sheet, item_icons), std::back_inserter(out.icons));
+    std::set<int> monster_icons;
+    for (const monster& one : out.monsters) {
+        monster_icons.insert(one.icon);
+    }
+    std::ranges::move(read_monster_icons(sheet, monster_icons), std::back_inserter(out.icons));
     out.save = read_save_cipher(binary, image.file(preload_path));
     return out;
 }

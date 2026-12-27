@@ -578,12 +578,12 @@ namespace {
     }
 
     void build_monsters(context& state) {
-        model::table monsters = new_table("MONSTER", {"ID", "NAME"});
+        model::table monsters = new_table("MONSTER", {"ID", "NAME", "ICON"});
         model::table parts = new_table("MONSTER_PART", {"MONSTER_ID", "POSITION", "CUT", "IMPACT", "SHOT", "FIRE", "WATER", "ICE", "THUNDER", "DRAGON"});
         model::table poison = new_table("MONSTER_POISON", {"MONSTER_ID", "THRESHOLD", "DRAIN_FRAMES", "DRAIN", "TICK_DAMAGE", "LENGTH", "TICK_FRAMES", "GROWTH"});
         for (const game::monster& monster : state.game.monsters) {
             const value id = value::number(monster.kind);
-            monsters.rows.push_back({id, value::text(trimmed(monster.name))});
+            monsters.rows.push_back({id, value::text(trimmed(monster.name)), value::number(monster.icon)});
             for (size_t position = 0; position < monster.parts.size(); position++) {
                 const game::monster_part& part = monster.parts.at(position);
                 parts.rows.push_back({id, value::number(static_cast<long long>(position)), value::number(part.cut), value::number(part.impact), value::number(part.shot),

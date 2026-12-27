@@ -3829,6 +3829,18 @@ namespace {
         CHECK(throws([&] { (void) game::read_status_icons(other_size.bytes, marked_sheet()); }));
     }
 
+    // the note the details screen draws beside a hunting horn, on the sheet of the status marks
+    void note_icon_cut_from_its_sprite() {
+        fake_eboot eboot;
+        eboot.sprite(0x177, 12, 20, 12, 0x8001, 0);
+        eboot.u16(0x089366F0 + 12 * 0x177 + 6, 16);
+        const game::icon note = game::read_note_icon(eboot.bytes, marked_sheet());
+        CHECK(note.name == "note" && note.size == 16 && note.image.width == 12 && note.image.height == 16);
+        CHECK((pixel_at(note.image, 0, 0) == std::array<unsigned char, 4>{12, 20, 1, 255}));
+        eboot.u16(0x089366F0 + 12 * 0x177 + 6, 12);
+        CHECK(throws([&] { (void) game::read_note_icon(eboot.bytes, marked_sheet()); }));
+    }
+
     // an EBOOT of zeros and a PRELOAD.BIN of zeros with the code and data read_save_cipher reads, at the game's addresses
     class fake_save_code {
     private:
@@ -4921,6 +4933,7 @@ int main() {
     RUN(decoration_price_from_item_record);
     RUN(item_icons_cut_from_sprites);
     RUN(status_icons_cut_from_sprites);
+    RUN(note_icon_cut_from_its_sprite);
     RUN(attack_factor_has_to_be_a_factor);
     RUN(two_attributes_stop_at_the_end_mark);
     RUN(blade_properties_reject_what_the_game_lacks);

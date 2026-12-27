@@ -962,6 +962,13 @@ private Q_SLOTS:
         sorted.sort();
         QCOMPARE(names, sorted);
         QVERIFY(names.contains("Rathian"));
+        for (int index = 0; index < monsters->count(); index++) {
+            QCOMPARE(monsters->itemIcon(index).isNull(), index == 0);
+        }
+        // not blank, and the subspecies has the picture of its species
+        const auto picture = [&](const QString& name) { return monsters->itemIcon(monsters->findText(name)).pixmap(24).toImage(); };
+        QVERIFY(picture("Rathian") != picture("Rathalos"));
+        QCOMPARE(picture("Rathian"), picture("Pink Rathian"));
 
         auto* list = child<QTreeView>(*dialog, "weapon_list");
         const int section = section_of(*dialog, "Damage");
@@ -1167,7 +1174,7 @@ private Q_SLOTS:
         QVERIFY(notes != nullptr);
         const std::optional<shown_songs> on_card = songs_shown_by(notes->parentWidget());
         QVERIFY(on_card.has_value());
-        QCOMPARE(song_tip(*on_card, nullptr).text_lines(), lines);
+        QCOMPARE(song_tip(*on_card, game_icons::none(), nullptr).text_lines(), lines);
 
         for (const char* other : {"Hammer", "Great Sword"}) {
             show_weapon_class(*dialog, other);

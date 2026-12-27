@@ -101,6 +101,14 @@ namespace card_parts {
         return out;
     }
 
+    QIcon monster_icon(const game_icons& icons, const int icon) {
+        QIcon out;
+        for (const int ratio : {1, 2}) {
+            out.addPixmap(icons.monster(icon, PIECE_ICON, ratio));
+        }
+        return out;
+    }
+
     QString decos_text(const int count) {
         return count == 1 ? u"1 decoration"_s : u"%1 decorations"_s.arg(count);
     }

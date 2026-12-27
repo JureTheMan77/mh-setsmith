@@ -302,7 +302,7 @@ namespace {
         CHECK(number("SELECT COUNT(*) FROM ARMOR_GAME_INDEXES") == 2091);
         CHECK(number("SELECT COUNT(DISTINCT ARMOR_PIECE_ID) FROM ARMOR_GAME_INDEXES") == 2075);
         CHECK(number("SELECT COUNT(*) FROM ITEM WHERE (SELECT COUNT(*) FROM ICONS WHERE NAME = 'item_' || ITEM.ICON) != 2") == 0);
-        CHECK(number("SELECT COUNT(*) FROM ICONS") == 36 + 3 + 2 * number("SELECT COUNT(DISTINCT ICON) FROM ITEM"));
+        CHECK(number("SELECT COUNT(*) FROM ICONS") == 36 + 3 + 1 + 2 * number("SELECT COUNT(DISTINCT ICON) FROM ITEM") + number("SELECT COUNT(DISTINCT ICON) FROM MONSTER"));
         CHECK(number("SELECT COUNT(*) FROM SAVE_KEYS WHERE length(PSP_KEY) = 16 AND length(SALT) = 20") == 2);
         CHECK(number("SELECT COUNT(*) FROM SAVE_KEYS") == 2);
         CHECK(number("SELECT COUNT(*) FROM SAVE_CIPHER WHERE length(DECODE_TABLE) = 256") == 1);
@@ -317,13 +317,13 @@ namespace {
     void game_data_has_icons(const std::filesystem::path& file) {
         const common::sqlite_database database = common::sqlite_database::open_read_only(file);
         common::sqlite_statement query = database.prepare("SELECT NAME, SIZE, WIDTH, HEIGHT, length(PIXELS), hex(PIXELS) FROM ICONS");
-        const std::set<std::string> statuses = {"poison", "sleep", "paralysis"};
+        const std::set<std::string> marks = {"poison", "sleep", "paralysis", "note"};
         std::set<std::pair<std::string, int>> found;
         while (query.step()) {
             const int size = query.column_int(1);
             found.insert({query.column_text(0), size});
-            // the marks of poison, sleep and paralysis are narrower
-            const int width = statuses.contains(query.column_text(0)) ? 12 : size;
+            // the marks of the quest screen are narrower
+            const int width = marks.contains(query.column_text(0)) ? 12 : size;
             CHECK(query.column_int(2) == width && query.column_int(3) == size);
             CHECK(query.column_int(4) == width * size * 4);
             const std::string pixels = query.column_text(5);
@@ -339,11 +339,11 @@ namespace {
         for (int kind = 0; kind <= 10; kind++) {
             names.push_back("weapon_" + std::to_string(kind));
         }
-        CHECK(std::ranges::count_if(found, [](const auto& icon) { return !icon.first.starts_with("item_"); }) == 36 + 3);
+        CHECK(std::ranges::count_if(found, [](const auto& icon) { return !icon.first.starts_with("item_") && !icon.first.starts_with("monster_"); }) == 36 + 3 + 1);
         for (const std::string& name : names) {
             CHECK(found.contains({name, 24}) && found.contains({name, 16}));
         }
-        CHECK(std::ranges::all_of(statuses, [&](const std::string& name) { return found.contains({name, 16}); }));
+        CHECK(std::ranges::all_of(marks, [&](const std::string& name) { return found.contains({name, 16}); }));
     }
 
     // the counts of decorations per colour, read from the game with a separate script on 2026-11-15
@@ -552,7 +552,7 @@ namespace {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
         // the 36 of the window, 3 statuses and item_<n> for the items
         CHECK(static_cast<int>(game.get_icons().size()) == count_rows(file, "SELECT COUNT(*) + 0 * ? FROM ICONS", 0));
-        CHECK(std::ranges::count_if(game.get_icons(), [](const user_data::icon_image& icon) { return !icon.get_name().starts_with("item_"); }) == 36 + 3);
+        CHECK(std::ranges::count_if(game.get_icons(), [](const user_data::icon_image& icon) { return !icon.get_name().starts_with("item_") && !icon.get_name().starts_with("monster_"); }) == 36 + 3 + 1);
         CHECK(std::ranges::all_of(game.get_icons(), [](const user_data::icon_image& icon) {
             return icon.get_height() == icon.get_size() && icon.get_pixels().size() == static_cast<std::size_t>(icon.get_width() * icon.get_height() * 4);
         }));

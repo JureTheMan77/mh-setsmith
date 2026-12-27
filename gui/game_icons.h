@@ -21,11 +21,14 @@
 // the icons setsmith-import cut from the game, in the colour the window asks for
 class game_icons {
 private:
-    // white and grey, by name and size 24 or 16
+    // white and grey, by name and size 24 or 16, monsters 36
     std::map<std::pair<std::string, int>, QImage> images;
     // tinted ones by name, colour, size and ratio, only on the GUI thread like every pixmap
     mutable std::map<std::tuple<std::string, QRgb, int, qreal>, QPixmap> drawn;
 
+    // from the picture of this size
+    [[nodiscard]] QPixmap draw(const std::string& name, int stored, const QColor& colour, int size, qreal ratio) const;
+    // from the size the game takes for it
     [[nodiscard]] QPixmap draw(const std::string& name, const QColor& colour, int size, qreal ratio) const;
 
 public:
@@ -48,6 +51,12 @@ public:
 
     // the item icon of this number, ITEM.ICON
     [[nodiscard]] QPixmap item(int icon, const QColor& colour, int size, qreal ratio) const;
+
+    // the picture of a monster in the colours of the game, MONSTER.ICON
+    [[nodiscard]] QPixmap monster(int icon, int size, qreal ratio) const;
+
+    // the note of a hunting horn, as high as the size and three quarters as wide
+    [[nodiscard]] QPixmap note(const QColor& colour, int size, qreal ratio) const;
 
     // the mark of poison, sleep or paralysis in the colours of the game, in the middle of a square of 20 like the drawn icons
     [[nodiscard]] QIcon status(const std::string& name) const;

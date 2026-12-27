@@ -129,10 +129,11 @@ namespace user_data {
                                                                       poison_rows.column_int(5), poison_rows.column_int(6), poison_rows.column_int(7)));
         }
         std::vector<target> out;
-        common::sqlite_statement rows = database.prepare("SELECT ID, NAME FROM MONSTER ORDER BY NAME");
+        common::sqlite_statement rows = database.prepare("SELECT ID, NAME, ICON FROM MONSTER ORDER BY NAME");
         while (rows.step()) {
             const auto poison = poisons.find(rows.column_int(0));
-            out.emplace_back(rows.column_text(1), std::move(parts[rows.column_int(0)]), poison != poisons.end() ? std::optional(poison->second) : std::nullopt);
+            out.emplace_back(rows.column_text(1), std::move(parts[rows.column_int(0)]), poison != poisons.end() ? std::optional(poison->second) : std::nullopt,
+                             rows.column_int(2));
         }
         return out;
     }

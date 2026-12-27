@@ -34,13 +34,13 @@ std::shared_ptr<const game_icons> game_icons::none() {
     return empty;
 }
 
-QPixmap game_icons::draw(const std::string& name, const QColor& colour, const int size, const qreal ratio) const {
+QPixmap game_icons::draw(const std::string& name, const int stored, const QColor& colour, const int size, const qreal ratio) const {
     const auto key = std::tuple{name, colour.rgba(), size, ratio};
     if (const auto kept = drawn.find(key); kept != drawn.end()) {
         return kept->second;
     }
     const int pixels = std::max(1, static_cast<int>(std::lround(size * ratio)));
-    const auto found = images.find({name, size < SMALL_BELOW ? 16 : 24});
+    const auto found = images.find({name, stored});
     QImage out;
     if (found == images.end()) {
         out = QImage(pixels, pixels, QImage::Format_ARGB32);
@@ -56,16 +56,20 @@ QPixmap game_icons::draw(const std::string& name, const QColor& colour, const in
             }
         }
         // whole pixels first, so that the pixel art stays sharp, the rest smooth
-        const int whole = std::max(1, pixels / tinted.width());
+        const int whole = std::max(1, pixels / tinted.height());
         out = tinted.scaled(tinted.width() * whole, tinted.height() * whole, Qt::IgnoreAspectRatio, Qt::FastTransformation);
-        if (out.width() != pixels) {
-            out = out.scaled(pixels, pixels, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        if (out.height() != pixels) {
+            out = out.scaledToHeight(pixels, Qt::SmoothTransformation);
         }
     }
     QPixmap pixmap = QPixmap::fromImage(out);
     pixmap.setDevicePixelRatio(ratio);
     drawn.emplace(key, pixmap);
     return pixmap;
+}
+
+QPixmap game_icons::draw(const std::string& name, const QColor& colour, const int size, const qreal ratio) const {
+    return draw(name, size < SMALL_BELOW ? 16 : 24, colour, size, ratio);
 }
 
 QPixmap game_icons::piece(const data_structures::armor_piece_type type, const QColor& colour, const int size, const qreal ratio) const {
@@ -82,6 +86,15 @@ QPixmap game_icons::decoration(const QColor& colour, const int size, const qreal
 
 QPixmap game_icons::item(const int icon, const QColor& colour, const int size, const qreal ratio) const {
     return draw(std::format("item_{}", icon), colour, size, ratio);
+}
+
+QPixmap game_icons::monster(const int icon, const int size, const qreal ratio) const {
+    constexpr int stored = 36;
+    return draw(std::format("monster_{}", icon), stored, Qt::white, size, ratio);
+}
+
+QPixmap game_icons::note(const QColor& colour, const int size, const qreal ratio) const {
+    return draw("note", colour, size, ratio);
 }
 
 QIcon whole_pixel_icon(const QImage& image) {

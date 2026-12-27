@@ -17,8 +17,10 @@ namespace {
     constexpr int status_page = 0;
     // u16 sprite per status of a hunter, FUN_08841ad0 draws them beside the names of the players: poison, sleep, paralysis, then others
     constexpr std::uint32_t status_sprites = 0x08938134;
-    constexpr int status_width = 12;
-    constexpr int status_height = 16;
+    constexpr int mark_width = 12;
+    constexpr int mark_height = 16;
+    // immediate in FUN_08822a84, the details screen of a hunting horn
+    constexpr int note_sprite = 0x177;
     // u16 sprite per item icon, the small ones 0x70 bytes later
     constexpr std::uint32_t item_icon_sprites = 0x08938014;
     constexpr std::uint32_t small_item_icons = 0x70;
@@ -105,6 +107,15 @@ namespace {
                 throw std::runtime_error(std::format("The {} icon of size {} is {} by {}", one.name, one.size, one.image.width, one.image.height));
             }
         }
+    }
+
+    // a mark of the quest screen, white or in its own colours
+    game::icon mark_of(const std::string& eboot, const std::vector<game::rgba_image>& sheet, const std::string& name, const int id) {
+        game::icon out{name, mark_height, cut(sheet, sprite_of(eboot, id, status_page), id)};
+        if (out.image.width != mark_width || out.image.height != mark_height) {
+            throw std::runtime_error(std::format("The {} icon is {} by {}", name, out.image.width, out.image.height));
+        }
+        return out;
     }
 
     void need(const std::string& file, const size_t end) {
@@ -206,15 +217,24 @@ std::vector<game::icon> game::read_status_icons(const std::string& eboot, const 
     std::vector<icon> out;
     std::uint32_t at = status_sprites;
     for (const char* name : {"poison", "sleep", "paralysis"}) {
-        const int id = bytes::u16(eboot, offset_of(at));
-        out.push_back({name, status_height, cut(sheet, sprite_of(eboot, id, status_page), id)});
-        const rgba_image& image = out.back().image;
-        if (image.width != status_width || image.height != status_height) {
-            throw std::runtime_error(std::format("The {} icon is {} by {}", name, image.width, image.height));
-        }
+        out.push_back(mark_of(eboot, sheet, name, bytes::u16(eboot, offset_of(at))));
         at += 2;
     }
     return out;
+}
+
+std::vector<game::icon> game::read_monster_icons(const std::vector<rgba_image>& sheet, const std::set<int>& cells) {
+    constexpr int image = 2;
+    std::vector<icon> out;
+    for (const int cell : cells) {
+        const sprite part = {cell % monster_icons_in_row * monster_icon_size, cell / monster_icons_in_row * monster_icon_size, monster_icon_size, monster_icon_size, image};
+        out.push_back({std::format("monster_{}", cell), monster_icon_size, cut(sheet, part, cell)});
+    }
+    return out;
+}
+
+game::icon game::read_note_icon(const std::string& eboot, const std::vector<rgba_image>& sheet) {
+    return mark_of(eboot, sheet, "note", note_sprite);
 }
 
 game::item_look game::item_look_of(const std::string& eboot, const int item) {

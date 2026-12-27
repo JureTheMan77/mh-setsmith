@@ -120,38 +120,38 @@ private Q_SLOTS:
 
     void songs_tell_their_notes() {
         const shown_songs songs({Qt::white, Qt::blue, Qt::red}, {{"Movement Speed Up", {Qt::white, Qt::white}}, {"Attack Up [Lo]", {Qt::white, Qt::red}}});
-        const song_tip tip(songs, nullptr);
+        const song_tip tip(songs, game_icons::none(), nullptr);
         QCOMPARE(tip.text_lines(), QStringList({"Songs", "Movement Speed Up | #ffffff #ffffff", "Attack Up [Lo] | #ffffff #ff0000"}));
         QVERIFY(tip.can_pin());
         QCOMPARE(tip.findChildren<notes_label*>().size(), 2);
     }
 
-    // every note in its colour from the left, with an outline that shows on the ground
-    void notes_are_drawn_in_their_colours() {
-        for (const QColor& ground : {QColor(Qt::white), QColor(0x20, 0x20, 0x20)}) {
-            const std::vector<QColor> notes = {Qt::white, Qt::blue, Qt::red};
-            const QSize size = notes_size(notes.size());
-            QImage image(size, QImage::Format_ARGB32_Premultiplied);
-            image.fill(ground);
-            QPainter painter(&image);
-            const QColor outline = ground.lightness() > 128 ? Qt::black : Qt::white;
-            draw_notes(painter, QRect(QPoint(), size), notes, outline);
-            painter.end();
-            std::vector<int> first(notes.size(), size.width());
-            int outlined = 0;
-            for (int x = 0; x < size.width(); x++) {
-                for (int y = 0; y < size.height(); y++) {
-                    for (std::size_t at = 0; at < notes.size(); at++) {
-                        if (image.pixelColor(x, y) == notes.at(at) && notes.at(at) != ground && notes.at(at) != outline) {
-                            first.at(at) = std::min(first.at(at), x);
-                        }
-                    }
-                    outlined += image.pixelColor(x, y) == outline ? 1 : 0;
-                }
-            }
-            QVERIFY(first.at(1) < first.at(2) && first.at(2) < size.width());
-            QVERIFY(outlined > 10);
+    // a made-up note with a black left edge, the rest takes the colour, whole pixels at both ratios
+    void notes_are_the_note_of_the_game() {
+        std::string pixels;
+        for (int at = 0; at < 12 * 16; at++) {
+            pixels += at % 12 == 0 ? std::string("\x00\x00\x00\xff", 4) : std::string("\xff\xff\xff\xff", 4);
         }
+        const game_icons icons({user_data::icon_image("note", 16, 12, 16, pixels)});
+        const std::vector<QColor> notes = {Qt::white, Qt::blue, Qt::red};
+        const QSize size = notes_size(notes.size());
+        for (const int ratio : {1, 2}) {
+            QImage image(size * ratio, QImage::Format_ARGB32_Premultiplied);
+            image.setDevicePixelRatio(ratio);
+            image.fill(Qt::green);
+            QPainter painter(&image);
+            draw_notes(painter, QRect(QPoint(), size), notes, icons);
+            painter.end();
+            for (std::size_t at = 0; at < notes.size(); at++) {
+                const QRect place(notes_size(at + 1).width() - 12, 0, 12, 16);
+                QCOMPARE(image.pixelColor(place.topLeft() * ratio), QColor(Qt::black));
+                QCOMPARE(image.pixelColor((place.left() + 1) * ratio, place.top()), notes.at(at));
+                QCOMPARE(image.pixelColor((place.right() + 1) * ratio - 1, (place.bottom() + 1) * ratio - 1), notes.at(at));
+            }
+            QCOMPARE(image.pixelColor(12 * ratio, 0), QColor(Qt::green));
+        }
+        QCOMPARE(notes_size(0).width(), 0);
+        QCOMPARE(notes_size(3).height(), 16);
     }
 
     static QString chain(const std::vector<std::string>& moves) {

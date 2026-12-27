@@ -160,6 +160,10 @@ public:
     // before the first show_class
     void show_hunter_kinds();
 
+    [[nodiscard]] const game_icons& get_icons() const {
+        return *icons;
+    }
+
     // nothing for a row of a weapon
     [[nodiscard]] std::optional<hunter_kind> kind_at(const int row) const {
         return row < kind_rows() ? std::optional(static_cast<hunter_kind>(row)) : std::nullopt;

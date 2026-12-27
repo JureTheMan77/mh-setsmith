@@ -16,7 +16,7 @@ namespace game {
     [[nodiscard]] std::vector<std::string> monster_names(const std::vector<std::string>& texts);
 
     // the names are unique, one that the game gives to several gets a number
-    [[nodiscard]] std::vector<monster> read_monsters(const loaded_module& task, const std::vector<std::string>& names);
+    [[nodiscard]] std::vector<monster> read_monsters(const loaded_module& eboot, const loaded_module& task, const std::vector<std::string>& names);
 }
 
 #endif //MHFU_ASS_DB_MONSTER_READER_H

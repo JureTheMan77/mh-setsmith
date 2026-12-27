@@ -41,6 +41,7 @@ namespace game {
         std::string name;
         std::vector<monster_part> parts;
         monster_poison poison;
+        int icon; // the cell of the picture in the monster list
     };
 }
 

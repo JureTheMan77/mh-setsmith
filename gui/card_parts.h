@@ -54,6 +54,7 @@ namespace card_parts {
     [[nodiscard]] QLabel* lock_on(QLabel* icon, const std::string& name);
 
     [[nodiscard]] QIcon weapon_icon(const game_icons& icons, data_structures::weapon_class kind, const QColor& colour);
+    [[nodiscard]] QIcon monster_icon(const game_icons& icons, int icon);
 
     [[nodiscard]] QString decos_text(int count);
 

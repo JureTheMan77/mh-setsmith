@@ -1,5 +1,7 @@
 #include "monster_reader.h"
 
+#include "icon_sheet.h"
+
 #include <algorithm>
 #include <array>
 #include <format>
@@ -25,6 +27,11 @@ namespace {
     constexpr std::uint32_t kind_record = 0x1D0;
     constexpr int part_count = 7;
     constexpr std::uint32_t part_record = 10;
+
+    // the monster list of the game: x and y of the picture and the kind, small monsters too, no subspecies
+    constexpr std::uint32_t list_table = 0x0892E2E0;
+    constexpr std::uint32_t list_record = 14;
+    constexpr std::uint32_t list_length = 62;
 
     std::string last_word(const std::string& name) {
         return name.substr(name.find_last_of(" .") + 1);
@@ -63,6 +70,38 @@ namespace {
         return out;
     }
 
+    std::map<int, int> icons_of_list(const game::loaded_module& eboot) {
+        std::map<int, int> out;
+        for (std::uint32_t number = 0; number < list_length; number++) {
+            const std::uint32_t at = list_table + number * list_record;
+            const int x = eboot.u8(at + 1);
+            const int y = eboot.u8(at + 2);
+            if (static_cast<std::uint32_t>(eboot.u8(at)) != number || x % game::monster_icon_size != 0 || y % game::monster_icon_size != 0) {
+                throw std::runtime_error(std::format("Entry {} of the monster list is not one the game has", number));
+            }
+            out.emplace(eboot.u8(at + 3), y / game::monster_icon_size * game::monster_icons_in_row + x / game::monster_icon_size);
+        }
+        return out;
+    }
+
+    // a subspecies has the picture of the listed monsters called the same
+    int icon_of(const int kind, const std::vector<std::string>& names, const std::map<int, int>& listed) {
+        if (const auto own = listed.find(kind); own != listed.end()) {
+            return own->second;
+        }
+        const std::string species = last_word(names.at(static_cast<std::size_t>(kind)));
+        std::set<int> found;
+        for (const auto& [other, icon] : listed) {
+            if (last_word(names.at(static_cast<std::size_t>(other))) == species) {
+                found.insert(icon);
+            }
+        }
+        if (found.size() != 1) {
+            throw std::runtime_error(std::format("The monster list has {} pictures for {}", found.size(), names.at(static_cast<std::size_t>(kind))));
+        }
+        return *found.begin();
+    }
+
     game::monster_poison poison_of(const game::loaded_module& task, const std::uint32_t kind) {
         const auto field = [&](const std::uint32_t number) { return task.s16(poison_table + kind * kind_record + 2 * number); };
         const game::monster_poison out = {field(0), field(1), field(2), field(3), field(4), field(5), field(6)};
@@ -94,11 +133,13 @@ std::vector<std::string> game::monster_names(const std::vector<std::string>& tex
     return out;
 }
 
-std::vector<game::monster> game::read_monsters(const loaded_module& task, const std::vector<std::string>& names) {
+std::vector<game::monster> game::read_monsters(const loaded_module& eboot, const loaded_module& task, const std::vector<std::string>& names) {
+    const std::map<int, int> listed = icons_of_list(eboot);
     std::vector<monster> out;
     for (const int kind : large) {
         const auto variant = variants.find(kind);
-        monster one = {kind, (variant == variants.end() ? "" : variant->second) + names.at(static_cast<std::size_t>(kind)), parts_of(task, static_cast<std::uint32_t>(kind)), poison_of(task, static_cast<std::uint32_t>(kind))};
+        monster one = {kind, (variant == variants.end() ? "" : variant->second) + names.at(static_cast<std::size_t>(kind)), parts_of(task, static_cast<std::uint32_t>(kind)), poison_of(task, static_cast<std::uint32_t>(kind)),
+                       icon_of(kind, names, listed)};
         const bool known = std::ranges::any_of(out, [&](const monster& other) { return other.name == one.name && other.parts == one.parts && other.poison == one.poison; });
         if (!known) {
             out.push_back(std::move(one));

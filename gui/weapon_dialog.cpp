@@ -230,12 +230,13 @@ void weapon_dialog::fit_damage() {
 void weapon_dialog::fill_monsters(const user_data::loaded_game& game, monster_state* chosen) {
     monsters = new QComboBox(this);
     monsters->setObjectName("monster");
-    monsters->setMaxVisibleItems(15);
+    monsters->setMaxVisibleItems(12);
+    monsters->setIconSize(QSize(card_parts::PIECE_ICON, card_parts::PIECE_ICON));
     monsters->setAccessibleName("Monster");
     monsters->setToolTip("Damage against");
     monsters->addItem("No monster");
     for (const user_data::target& one : game.get_monsters()) {
-        monsters->addItem(QString::fromStdString(one.get_name()), QString::fromStdString(one.get_name()));
+        monsters->addItem(card_parts::monster_icon(*icons, one.get_icon()), QString::fromStdString(one.get_name()), QString::fromStdString(one.get_name()));
     }
     const auto show = [this, chosen] {
         const QSignalBlocker quiet(monsters);

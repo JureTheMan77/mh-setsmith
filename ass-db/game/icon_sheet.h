@@ -19,7 +19,7 @@ namespace game {
         std::string pixels;
     };
 
-    // name helmet to leggings, no_weapon, weapon_0 to weapon_10 by weapon class, decoration, poison, sleep, paralysis; size 24 or 16
+    // name helmet to leggings, no_weapon, weapon_0 to weapon_10 by weapon class, decoration, poison, sleep, paralysis, note; size 24 or 16, monsters 36
     struct icon {
         std::string name;
         int size;
@@ -52,6 +52,15 @@ namespace game {
 
     // poison, sleep and paralysis in the colours of the game, 12 by 16, cut from the images of the status subfile
     std::vector<icon> read_status_icons(const std::string& eboot, const std::vector<rgba_image>& sheet);
+
+    constexpr int monster_icon_size = 36;
+    constexpr int monster_icons_in_row = 7;
+
+    // icons monster_<n> in the colours of the game for the given cells of the third image, counted row after row
+    std::vector<icon> read_monster_icons(const std::vector<rgba_image>& sheet, const std::set<int>& cells);
+
+    // the note of a hunting horn, white, 12 by 16, from the same images
+    icon read_note_icon(const std::string& eboot, const std::vector<rgba_image>& sheet);
 
     // the colour 0xRRGGBB the game gives the icon of a decoration item, runtime_error when it is no decoration icon
     int decoration_colour(const std::string& eboot, int item);

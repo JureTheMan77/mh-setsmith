@@ -262,7 +262,7 @@ namespace game {
         std::vector<ammo> ammo_kinds;
         std::vector<arrow> arrows;
         std::vector<int> arrow_poison; // by the kind of a shot
-        std::vector<icon> icons; // the 36 of read_icons, the 3 of read_status_icons, then item_<n> for every icon an item has
+        std::vector<icon> icons; // the 36 of read_icons, the 3 of read_status_icons, the note, item_<n> for every icon an item has, then monster_<n>
         std::vector<item_look> item_looks; // index as item_names
         save_cipher save;
 

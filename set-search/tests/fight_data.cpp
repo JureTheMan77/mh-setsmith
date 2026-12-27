@@ -293,6 +293,15 @@ namespace {
         check(number(database, "select count(*) from MONSTER where NAME in ('Velociprey', 'Felyne', 'NO DATA', 'Rock', 'Cat Cart')") == 0, "no small monsters");
         check(number(database, "select count(*) from MONSTER where NAME = 'Treshi'") == 0, "the man of the treasure quests is no monster");
         check(number(database, "select count(*) from MONSTER where NAME like '%(%'") == 0, "no monster is numbered");
+        // as the monster list of the game shows them, a subspecies has the picture of its species
+        const std::vector<std::pair<std::string, int>> icons = {{"Rathian", 12}, {"Pink Rathian", 12}, {"Gold Rathian", 12}, {"Azure Rathalos", 11}, {"King Shakalaka", 52}, {"Vespoid Queen", 13}, {"Rajang", 26},
+                                                                {"Fatalis", 36}, {"White Fatalis", 36}, {"Plum D.Hermitaur", 28}, {"Terra S.Ceanataur", 29}, {"One-Eared Yian Garuga", 22}, {"Nargacuga", 54},
+                                                                {"Ash Lao-Shan Lung", 21}, {"Copper Blangonga", 24}, {"Blue Yian Kut-Ku", 7}};
+        for (const auto& [name, icon] : icons) {
+            check(number(database, "select ICON from MONSTER where NAME = '" + name + "'") == icon, "the picture of " + name);
+        }
+        check(number(database, "select count(*) from MONSTER m where not exists (select 1 from ICONS i where i.NAME = 'monster_' || m.ICON and i.SIZE = 36 and i.WIDTH = 36 and i.HEIGHT = 36)") == 0,
+              "every monster has its picture");
         check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_PART p where p.MONSTER_ID = m.ID)") == 0, "every monster has a part");
         check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_POISON p where p.MONSTER_ID = m.ID)") == 0, "every monster has its poison");
         check(number(database, "select THRESHOLD from MONSTER_POISON p join MONSTER m on m.ID = p.MONSTER_ID where m.NAME = 'Yian Garuga'") == -1, "Yian Garuga cannot be poisoned");

@@ -20,11 +20,13 @@ namespace user_data {
         std::string name;
         std::vector<target_part> parts;
         std::optional<monster_poison> poison;
+        int icon;
         ////
 
     public:
         // at least one part, no poison when nothing poisons it
-        target(std::string name, std::vector<target_part> parts, const std::optional<monster_poison>& poison) : name(std::move(name)), parts(std::move(parts)), poison(poison) {
+        target(std::string name, std::vector<target_part> parts, const std::optional<monster_poison>& poison, const int icon = 0)
+            : name(std::move(name)), parts(std::move(parts)), poison(poison), icon(icon) {
         }
 
         // lets every attack through, no element does anything to it
@@ -43,6 +45,11 @@ namespace user_data {
 
         [[nodiscard]] const std::optional<monster_poison>& get_poison() const {
             return poison;
+        }
+
+        // MONSTER.ICON
+        [[nodiscard]] int get_icon() const {
+            return icon;
         }
     };
 } // user_data

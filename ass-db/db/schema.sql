@@ -26,8 +26,9 @@
 -- Version 3 added WEAPON.CLASS and QUESTS, version 4 ICONS and DECORATIONS.COLOR, version 5 ARMOR_GAME_INDEXES,
 -- ITEM.ICON, ITEM.COLOR, the item icons in ICONS, SAVE_KEYS and SAVE_CIPHER, version 6 DECORATIONS.PRICE,
 -- version 7 WEAPON.DEFENCE, AFFINITY and ATTACK_FACTOR, WEAPON_ATTRIBUTES, WEAPON_SHARPNESS, WEAPON_BOWGUNS and WEAPON_SHOTS,
--- version 8 KEY_MATERIAL and RULE of the three tables of materials, version 11 what the damage against a monster needs.
-PRAGMA user_version = 11;
+-- version 8 KEY_MATERIAL and RULE of the three tables of materials, version 11 what the damage against a monster needs,
+-- version 12 the note and the monsters in ICONS, MONSTER.ICON and the names of the rare species.
+PRAGMA user_version = 12;
 
 
 -- Armor piece types.
@@ -388,6 +389,7 @@ CREATE TABLE IF NOT EXISTS MONSTER
 (
     ID   INTEGER NOT NULL,
     NAME TEXT    NOT NULL COLLATE NOCASE,
+    ICON INTEGER NOT NULL, -- Its picture in the monster list of the game, drawn from ICONS row monster_<ICON>.
     PRIMARY KEY (ID),
     CONSTRAINT XAK_MONSTER_NAME UNIQUE (NAME)
 );
@@ -656,11 +658,11 @@ CREATE TABLE IF NOT EXISTS CODE_VALUE
 -- from the player's own copy of the game and never go into the repository.
 CREATE TABLE IF NOT EXISTS ICONS
 (
-    NAME   TEXT    NOT NULL,                       -- helmet to leggings, no_weapon, weapon_0 to weapon_10 by WEAPON.CLASS, decoration, item_<ITEM.ICON>, poison, sleep, paralysis.
-    SIZE   INTEGER NOT NULL CHECK (SIZE IN (16, 24)), -- The game draws 24 by 24 and, below 21 pixels, 16 by 16. The three statuses are 12 by 16 only.
+    NAME   TEXT    NOT NULL,                       -- helmet to leggings, no_weapon, weapon_0 to weapon_10 by WEAPON.CLASS, decoration, item_<ITEM.ICON>, poison, sleep, paralysis, note, monster_<MONSTER.ICON>.
+    SIZE   INTEGER NOT NULL CHECK (SIZE IN (16, 24, 36)), -- The game draws 24 by 24 and, below 21 pixels, 16 by 16, monsters 36 by 36. The three statuses and the note are 12 by 16 only.
     WIDTH  INTEGER NOT NULL,
     HEIGHT INTEGER NOT NULL,
-    PIXELS BLOB    NOT NULL,                       -- RGBA, row after row, white and grey, the window gives the colour. The statuses have their own.
+    PIXELS BLOB    NOT NULL,                       -- RGBA, row after row, white and grey, the window gives the colour. The statuses and the monsters have their own.
     PRIMARY KEY (NAME, SIZE)
 );
 

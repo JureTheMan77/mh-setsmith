@@ -86,8 +86,7 @@ void weapon_delegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
     }
     const bool selected = (option.state & QStyle::State_Selected) != 0;
     if (column == weapon_table_model::column::notes && !table->kind_at(source.row())) {
-        draw_notes(*painter, inside, table->entry_at(source.row()).get_songs()->get_notes(),
-                   selected ? option.palette.color(QPalette::HighlightedText) : muted_colour(option.palette, surface::view));
+        draw_notes(*painter, inside, table->entry_at(source.row()).get_songs()->get_notes(), table->get_icons());
         painter->restore();
         return;
     }

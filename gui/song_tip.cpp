@@ -11,7 +11,7 @@
 
 using namespace Qt::Literals::StringLiterals;
 
-song_tip::song_tip(const shown_songs& songs, QWidget* parent) : tip_window(true, parent) {
+song_tip::song_tip(const shown_songs& songs, const std::shared_ptr<const game_icons>& icons, QWidget* parent) : tip_window(true, parent) {
     setObjectName("song_tip");
     QLabel* title = card_parts::text_label(u"Songs"_s, this);
     QFont bold = title->font();
@@ -28,7 +28,7 @@ song_tip::song_tip(const shown_songs& songs, QWidget* parent) : tip_window(true,
     for (const shown_song& song : songs.get_songs()) {
         const int row = grid->rowCount();
         grid->addWidget(card_parts::text_label(song.get_name(), this), row, 0);
-        grid->addWidget(new notes_label(song.get_notes(), this), row, 1, Qt::AlignLeft | Qt::AlignVCenter);
+        grid->addWidget(new notes_label(song.get_notes(), icons, this), row, 1, Qt::AlignLeft | Qt::AlignVCenter);
         QStringList notes;
         for (const QColor& note : song.get_notes()) {
             notes << note.name();

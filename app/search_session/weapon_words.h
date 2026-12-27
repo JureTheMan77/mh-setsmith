@@ -8,6 +8,7 @@
 #include <string>
 
 #include "data_structures/weapon_class.h"
+#include "coating_kind.h"
 #include "weapon_attribute.h"
 
 namespace user_data {
@@ -21,6 +22,11 @@ namespace user_data {
 
     // 0 to 14, as bow_shot keeps it
     [[nodiscard]] std::string shot_name(int kind);
+
+    // as weapon_shells keeps them
+    [[nodiscard]] std::string shelling_name(int kind, int level);
+
+    [[nodiscard]] std::string coating_name(coating_kind kind);
 
     [[nodiscard]] std::string class_name(data_structures::weapon_class kind);
 } // user_data

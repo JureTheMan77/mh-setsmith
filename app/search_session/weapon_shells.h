@@ -10,6 +10,7 @@ namespace user_data {
     private:
         //// these fields cannot be changed
         int kind;
+        int level;
         int power;
         int fire;
         int wyvern_power;
@@ -17,13 +18,18 @@ namespace user_data {
         ////
 
     public:
-        weapon_shells(const int kind, const int power, const int fire, const int wyvern_power, const int wyvern_fire)
-            : kind(kind), power(power), fire(fire), wyvern_power(wyvern_power), wyvern_fire(wyvern_fire) {
+        weapon_shells(const int kind, const int level, const int power, const int fire, const int wyvern_power, const int wyvern_fire)
+            : kind(kind), level(level), power(power), fire(fire), wyvern_power(wyvern_power), wyvern_fire(wyvern_fire) {
         }
 
         // 0 Normal, 1 Wide, 2 Long
         [[nodiscard]] int get_kind() const {
             return kind;
+        }
+
+        // 1 to 5
+        [[nodiscard]] int get_level() const {
+            return level;
         }
 
         // the same on every part

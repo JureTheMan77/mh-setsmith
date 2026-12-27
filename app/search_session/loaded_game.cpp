@@ -55,10 +55,10 @@ namespace user_data {
                 shots[shot_rows.column_int(0)].emplace_back(shot_rows.column_int(1), shot_rows.column_int(2) != 0);
             }
             std::map<int, weapon_shells> shells;
-            common::sqlite_statement shell_rows = database.prepare("SELECT w.WEAPON_ID, w.ROW_ID % 3, s.POWER, s.FIRE, f.POWER, f.FIRE FROM WEAPON_SHELLS w"
+            common::sqlite_statement shell_rows = database.prepare("SELECT w.WEAPON_ID, w.ROW_ID % 3, w.ROW_ID / 3 + 1, s.POWER, s.FIRE, f.POWER, f.FIRE FROM WEAPON_SHELLS w"
                                                                    " JOIN SHELL s ON s.ROW_ID = w.ROW_ID JOIN WYVERN_FIRE f ON f.ROW_ID = w.ROW_ID / 3");
             while (shell_rows.step()) {
-                shells.emplace(shell_rows.column_int(0), weapon_shells(shell_rows.column_int(1), shell_rows.column_int(2), shell_rows.column_int(3), shell_rows.column_int(4), shell_rows.column_int(5)));
+                shells.emplace(shell_rows.column_int(0), weapon_shells(shell_rows.column_int(1), shell_rows.column_int(2), shell_rows.column_int(3), shell_rows.column_int(4), shell_rows.column_int(5), shell_rows.column_int(6)));
             }
             std::map<int, std::vector<int>> notes;
             common::sqlite_statement note_rows = database.prepare("SELECT WEAPON_ID, NOTE_ID FROM WEAPON_NOTES ORDER BY WEAPON_ID, POSITION");
@@ -66,10 +66,10 @@ namespace user_data {
                 notes[note_rows.column_int(0)].push_back(note_rows.column_int(1));
             }
 
-            std::map<int, bow_coatings> coatings;
-            common::sqlite_statement coating_rows = database.prepare("SELECT WEAPON_ID, max(KIND = 'power'), max(KIND = 'poison'), max(KIND = 'poison' AND IMPROVED) FROM WEAPON_COATING GROUP BY WEAPON_ID");
+            std::map<int, std::map<coating_kind, bool>> coatings;
+            common::sqlite_statement coating_rows = database.prepare("SELECT WEAPON_ID, KIND, IMPROVED FROM WEAPON_COATING");
             while (coating_rows.step()) {
-                coatings.emplace(coating_rows.column_int(0), bow_coatings(coating_rows.column_int(1) != 0, coating_rows.column_int(2) != 0, coating_rows.column_int(3) != 0));
+                coatings[coating_rows.column_int(0)].emplace(coating_named(coating_rows.column_text(1)), coating_rows.column_int(2) != 0);
             }
 
             const auto optional_of = [](const auto& found, const int id) {
@@ -81,7 +81,7 @@ namespace user_data {
             while (rows.step()) {
                 const int id = rows.column_int(0);
                 out.emplace(id, weapon_stats(static_cast<data_structures::weapon_class>(rows.column_int(1)), rows.column_int(2), rows.column_int(3), rows.column_int(4),
-                                             rows.column_int(5), std::move(attributes[id]), optional_of(sharpness, id), optional_of(bowguns, id), std::move(shots[id]), optional_of(shells, id), std::move(notes[id]), coatings[id]));
+                                             rows.column_int(5), std::move(attributes[id]), optional_of(sharpness, id), optional_of(bowguns, id), std::move(shots[id]), optional_of(shells, id), std::move(notes[id]), bow_coatings(std::move(coatings[id]))));
             }
             return out;
         }
@@ -159,6 +159,8 @@ namespace user_data {
             out.weapon_game_indexes.emplace(weapon_indexes.column_int(2), weapon_indexes.column_int(1));
         }
         out.smithy = smithy_book::load(database);
+        out.combinations = item_combinations::load(database);
+        out.descriptions = description_book::load(database);
         common::sqlite_statement stages = database.prepare("SELECT ARMOR_PIECE_ID, FEMALE, MIN(STAGE) FROM FELYNE_ARMOR GROUP BY ARMOR_PIECE_ID, FEMALE");
         while (stages.step()) {
             out.felyne_stages.emplace(std::make_pair(stages.column_int(0), stages.column_int(1) != 0), stages.column_int(2));

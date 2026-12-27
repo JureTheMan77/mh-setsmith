@@ -169,6 +169,16 @@ add_library(mhfu_app STATIC
         search_session/form_choices.h
         search_session/live_results.cpp
         search_session/live_results.h
+        search_session/ammo_clips.cpp
+        search_session/ammo_clips.h
+        search_session/coating_kind.h
+        search_session/item_combination.h
+        search_session/item_combinations.cpp
+        search_session/item_combinations.h
+        search_session/description_book.cpp
+        search_session/description_book.h
+        search_session/material_uses.h
+        search_session/weapon_upgrade_recipe.h
         search_session/loaded_ammo.h
         search_session/loaded_game.cpp
         search_session/loaded_game.h

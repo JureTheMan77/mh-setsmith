@@ -14,4 +14,14 @@ namespace user_data {
         }
         return found->second;
     }
+
+    coating_kind coating_named(const std::string& name) {
+        using enum coating_kind;
+        static const std::map<std::string, coating_kind> kinds = {{"power", power}, {"poison", poison}, {"paralysis", paralysis}, {"sleep", sleep}, {"close_range", close_range}, {"paint", paint}};
+        const auto found = kinds.find(name);
+        if (found == kinds.end()) {
+            throw std::runtime_error("The game data holds the unknown coating " + name);
+        }
+        return found->second;
+    }
 } // user_data

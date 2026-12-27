@@ -40,6 +40,16 @@ namespace user_data {
         return std::format("{} {}", name_at(names, kind / 5), kind % 5 + 1);
     }
 
+    std::string shelling_name(const int kind, const int level) {
+        constexpr std::array names = {"Normal", "Wide", "Long"};
+        return std::format("{} Lv{}", name_at(names, kind), level);
+    }
+
+    std::string coating_name(const coating_kind kind) {
+        constexpr std::array names = {"Power", "Poison", "Para", "Sleep", "Close Range", "Paint"};
+        return name_at(names, std::to_underlying(kind));
+    }
+
     std::string class_name(const data_structures::weapon_class kind) {
         constexpr std::array names = {"Great Sword", "Heavy Bowgun", "Hammer", "Lance", "Sword & Shield", "Light Bowgun", "Dual Blades", "Long Sword", "Hunting Horn", "Gunlance", "Bow"};
         return name_at(names, std::to_underlying(kind));

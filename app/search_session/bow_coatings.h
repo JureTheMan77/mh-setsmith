@@ -1,37 +1,47 @@
 //
-// The coatings of a bow that add to its damage.
+// The coatings a bow takes.
 //
 
 #ifndef MHFU_APP_BOW_COATINGS_H
 #define MHFU_APP_BOW_COATINGS_H
 
+#include <map>
+#include <ranges>
+#include <utility>
+
+#include "coating_kind.h"
+
 namespace user_data {
     class bow_coatings {
     private:
         //// these fields cannot be changed
-        bool power = false;
-        bool poison = false;
-        bool poison_improved = false;
+        std::map<coating_kind, bool> kinds; // whether the bow raises the coating
         ////
 
     public:
         // a bow that takes none of them
         bow_coatings() = default;
 
-        bow_coatings(const bool power, const bool poison, const bool poison_improved) : power(power), poison(poison), poison_improved(poison_improved) {
+        explicit bow_coatings(std::map<coating_kind, bool> kinds) : kinds(std::move(kinds)) {
         }
 
         [[nodiscard]] bool has_power() const {
-            return power;
+            return kinds.contains(coating_kind::power);
         }
 
         [[nodiscard]] bool has_poison() const {
-            return poison;
+            return kinds.contains(coating_kind::poison);
         }
 
         // whether the bow raises the poison
         [[nodiscard]] bool is_poison_improved() const {
-            return poison_improved;
+            const auto poison = kinds.find(coating_kind::poison);
+            return poison != kinds.end() && poison->second;
+        }
+
+        // in the order of coating_kind
+        [[nodiscard]] auto get_kinds() const {
+            return std::views::keys(kinds);
         }
     };
 } // user_data

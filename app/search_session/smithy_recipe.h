@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "data_structures/material_amount.h"
+#include "data_structures/step_kind.h"
 
 namespace user_data {
     enum class smithy_rule {
@@ -23,11 +24,12 @@ namespace user_data {
         std::vector<data_structures::material_amount> materials;
         std::vector<int> keys; // the item ids of the key materials, empty but for the rule keys
         smithy_rule rule;
+        data_structures::step_kind kind;
         ////
 
     public:
-        smithy_recipe(std::vector<data_structures::material_amount> materials, std::vector<int> keys, const smithy_rule rule)
-            : materials(std::move(materials)), keys(std::move(keys)), rule(rule) {
+        smithy_recipe(std::vector<data_structures::material_amount> materials, std::vector<int> keys, const smithy_rule rule, const data_structures::step_kind kind)
+            : materials(std::move(materials)), keys(std::move(keys)), rule(rule), kind(kind) {
         }
 
         [[nodiscard]] const std::vector<data_structures::material_amount>& get_materials() const {
@@ -40,6 +42,11 @@ namespace user_data {
 
         [[nodiscard]] smithy_rule get_rule() const {
             return rule;
+        }
+
+        // forge or ticket
+        [[nodiscard]] data_structures::step_kind get_kind() const {
+            return kind;
         }
     };
 } // user_data

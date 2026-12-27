@@ -79,6 +79,7 @@
 #include "search_session/find_extra.h"
 #include "search_session/form_choices.h"
 #include "search_session/live_results.h"
+#include "search_session/ammo_clips.h"
 #include "search_session/loaded_game.h"
 #include "search_session/key_items.h"
 #include "search_session/obtained_items.h"
@@ -457,6 +458,101 @@ namespace {
         CHECK(blade.size() == 1 && blade.at(0).get_rule() == user_data::smithy_rule::last_quest);
         CHECK(smithy.recipes_of({piece, -1}).empty() && smithy.key_for(-1).empty());
         CHECK(game.quest_name(common::LAST_QUEST) == "Absolute Zero" && !game.quest_name(-1).has_value());
+    }
+
+    void smithy_book_tells_the_ways(const std::filesystem::path& file) {
+        using enum user_data::gear_kind;
+        using data_structures::step_kind;
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::smithy_book& smithy = game.get_smithy();
+        const auto weapon_id = [&game](const std::string& name) { return game.get_weapons().find(name)->get_id(); };
+        const auto kinds = [&smithy](const user_data::gear_ref& gear) {
+            std::vector<step_kind> out;
+            std::ranges::transform(smithy.recipes_of(gear), std::back_inserter(out), &user_data::smithy_recipe::get_kind);
+            return out;
+        };
+        CHECK(kinds({weapon, weapon_id("Agito")}) == (std::vector{step_kind::forge, step_kind::ticket}));
+        CHECK(kinds({piece, piece_id_of(game, "Comrade Piercing")}) == (std::vector{step_kind::forge, step_kind::ticket}));
+        CHECK(kinds({piece, piece_id_of(game, "Chrome Metal Boots")}) == std::vector{step_kind::ticket});
+
+        const std::optional<user_data::weapon_upgrade_recipe>& agito = smithy.upgrade_to(weapon_id("Agito"));
+        CHECK(agito.has_value() && agito->get_from() == std::vector<int>{weapon_id("Executioner")} && agito->get_materials().size() == 3);
+        const std::optional<user_data::weapon_upgrade_recipe>& horn = smithy.upgrade_to(weapon_id("Bone Horn"));
+        CHECK(horn.has_value() && horn->get_from().size() == 2);
+        CHECK(!smithy.upgrade_to(weapon_id("Buster Blade G")).has_value() && !smithy.upgrade_to(-1).has_value());
+
+        const user_data::material_uses ore = smithy.uses_of(205);
+        CHECK(ore.get_weapons() == 79 && ore.get_pieces() == 110 && ore.get_decorations() == 2 && !ore.is_for_armor_upgrades());
+        CHECK(smithy.uses_of(223).is_for_armor_upgrades() && smithy.uses_of(223).get_weapons() == 0);
+        CHECK(smithy.uses_of(-1) == user_data::material_uses());
+    }
+
+    void item_combinations_read_both_ways(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::item_combinations& book = game.get_combinations();
+        const std::vector<user_data::item_combination>& potion = book.making(7);
+        CHECK(potion.size() == 1 && potion.at(0).get_result() == 7 && potion.at(0).get_chance() == 95 && potion.at(0).get_most() == 1 && !potion.at(0).is_alchemy());
+        CHECK(potion.size() == 1 && potion.at(0).other_than(163) == potion.at(0).get_second() && potion.at(0).other_than(potion.at(0).get_second()) == 163);
+        CHECK(book.using_item(7).size() == 2 && book.using_item(93).size() == 21);
+        CHECK(book.making(-1).empty() && book.using_item(-1).empty());
+        // the game takes an item with itself nowhere, so every combination is told twice
+        std::size_t made = 0;
+        std::size_t used = 0;
+        for (int item = 1; item < 1262; item++) {
+            made += book.making(item).size();
+            used += book.using_item(item).size();
+        }
+        CHECK(made == 172 && used == 344);
+    }
+
+    void description_book_knows_everything(const std::filesystem::path& file) {
+        using enum user_data::gear_kind;
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::description_book& book = game.get_descriptions();
+        CHECK(book.of_item(7) == "Restores a small amount of Health.");
+        CHECK(book.of({piece, piece_id_of(game, "Leather Belt")}) == "Made from light materials on a base of leather. A basic belt aimed at the masses.");
+        CHECK(book.of({weapon, game.get_weapons().find("Chain Blitz")->get_id()}) == "Experimental technology for rapid fire functions. Rapid Fire of Normal S Lv1.");
+        CHECK(std::ranges::all_of(game.get_weapons().get_weapons(), [&book](const data_structures::weapon& one) { return !book.of({weapon, one.get_id()}).empty(); }));
+        CHECK(std::ranges::all_of(game.get_data().get_armor_pieces(), [&book](const data_structures::armor_piece_record& one) { return !book.of({piece, one.get_piece()->get_id()}).empty(); }));
+        CHECK(std::ranges::all_of(game.get_data().get_decorations(), [&book](const data_structures::decoration& one) { return !book.of({decoration, one.get_id()}).empty(); }));
+        CHECK(book.of_item(-1).empty() && book.of({weapon, -1}).empty());
+    }
+
+    void weapon_stats_have_shelling_and_coatings(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        int gunlances = 0;
+        for (const data_structures::weapon& one : game.get_weapons().get_weapons()) {
+            // the game writes the level into the description of every Gunlance
+            if (const std::optional<user_data::weapon_shells>& shells = game.weapon_stats_of(one.get_id()).get_shells()) {
+                gunlances++;
+                CHECK(game.get_descriptions().of({user_data::gear_kind::weapon, one.get_id()}).contains(std::format("Lv{}", shells->get_level())));
+            }
+        }
+        CHECK(gunlances == 87);
+        const user_data::loaded_game& same = game;
+        std::map<user_data::coating_kind, int> bows;
+        for (const data_structures::weapon& one : same.get_weapons().get_weapons()) {
+            for (const user_data::coating_kind kind : same.weapon_stats_of(one.get_id()).get_coatings().get_kinds()) {
+                bows[kind]++;
+            }
+        }
+        using enum user_data::coating_kind;
+        CHECK(bows == (std::map<user_data::coating_kind, int>{{power, 105}, {poison, 78}, {paralysis, 72}, {sleep, 72}, {close_range, 60}, {paint, 117}}));
+    }
+
+    void ammo_clips_by_name(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::weapon_stats& stats = game.weapon_stats_of(game.get_weapons().find("Rajang Barrage")->get_id());
+        std::vector<std::string> told;
+        for (const user_data::ammo_clips& one : user_data::ammo_clips_of(*stats.get_bowgun(), game.get_moves().get_shots())) {
+            std::string line = one.get_name();
+            for (const int clip : one.get_clips()) {
+                line += std::format(" {}", clip);
+            }
+            told.push_back(line);
+        }
+        // what only a skill makes it load is not there
+        CHECK(told == (std::vector<std::string>{"Normal S 9 9 12", "Pierce S 4 4 4", "Crag S 2 2 2", "Clust S 1 0 0", "Flaming S 3", "Water S 3", "Thunder S 3", "Para S 3 1"}));
     }
 
     void felyne_stage_is_the_lowest(const std::filesystem::path& file) {
@@ -2707,6 +2803,8 @@ namespace {
         CHECK(user_data::recoil_name(0) == "Strongest" && user_data::recoil_name(2) == "Moderate" && user_data::recoil_name(6) == "Weakest");
         CHECK(user_data::shot_name(0) == "Rapid 1" && user_data::shot_name(5) == "Scatter 1" && user_data::shot_name(14) == "Pierce 5");
         CHECK(user_data::attribute_name(user_data::weapon_attribute::paralysis) == "Para");
+        CHECK(user_data::shelling_name(0, 1) == "Normal Lv1" && user_data::shelling_name(2, 5) == "Long Lv5");
+        CHECK(user_data::coating_name(user_data::coating_kind::close_range) == "Close Range" && user_data::coating_name(user_data::coating_kind::paralysis) == "Para");
         CHECK(user_data::class_name(data_structures::weapon_class::sword_and_shield) == "Sword & Shield");
         CHECK(user_data::class_name(data_structures::weapon_class::bow) == "Bow");
         for (const auto& wrong : std::vector<std::function<std::string()>>{[] { return user_data::reload_name(10); }, [] { return user_data::recoil_name(7); },
@@ -4245,7 +4343,7 @@ namespace {
     void recipe_shows_by_the_rule_of_the_game() {
         using enum user_data::smithy_rule;
         const std::vector<data_structures::material_amount> materials = {{1, "Hard Ticket", 1}, {2, "Dragonite Ore", 2}, {3, "Iron Ore", 3}};
-        const user_data::smithy_recipe by_keys(materials, {1, 2}, keys);
+        const user_data::smithy_recipe by_keys(materials, {1, 2}, keys, data_structures::step_kind::ticket);
         CHECK(!user_data::is_shown(by_keys, {}, {}, 0));
         CHECK(!user_data::is_shown(by_keys, {1}, {}, 14));
         CHECK(!user_data::is_shown(by_keys, {1, 3}, {}, 14));
@@ -4254,9 +4352,9 @@ namespace {
         CHECK(user_data::is_shown(by_keys, {}, {{1, 1}, {2, 2}, {3, 3}}, 0));
         CHECK(!user_data::is_shown(by_keys, {}, {{1, 1}, {2, 2}, {3, 2}}, 0));
         CHECK(!user_data::is_shown(by_keys, {}, {{1, 1}, {2, 2}}, 0));
-        CHECK(user_data::is_shown(user_data::smithy_recipe(materials, {}, always), {}, {}, 0));
+        CHECK(user_data::is_shown(user_data::smithy_recipe(materials, {}, always, data_structures::step_kind::forge), {}, {}, 0));
         // the last quest counts even against a full box
-        const user_data::smithy_recipe late(materials, {}, last_quest);
+        const user_data::smithy_recipe late(materials, {}, last_quest, data_structures::step_kind::forge);
         CHECK(!user_data::is_shown(late, {1, 2, 3}, {{1, 9}, {2, 9}, {3, 9}}, 13));
         CHECK(user_data::is_shown(late, {}, {}, 14));
     }
@@ -4480,6 +4578,11 @@ int game_part() {
         RUN_CHOSEN(loaded_game_has_icons_and_colours, database);
         RUN_CHOSEN(loaded_game_has_save_data, database);
         RUN_CHOSEN(smithy_book_reads_both_ways, database);
+        RUN_CHOSEN(smithy_book_tells_the_ways, database);
+        RUN_CHOSEN(item_combinations_read_both_ways, database);
+        RUN_CHOSEN(description_book_knows_everything, database);
+        RUN_CHOSEN(weapon_stats_have_shelling_and_coatings, database);
+        RUN_CHOSEN(ammo_clips_by_name, database);
         RUN_CHOSEN(felyne_stage_is_the_lowest, database);
         RUN_CHOSEN(loaded_game_has_game_order, database);
         RUN_CHOSEN(decorations_have_game_colours, database);

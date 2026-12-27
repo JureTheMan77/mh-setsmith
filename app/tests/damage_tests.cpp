@@ -295,7 +295,7 @@ namespace {
         int hits_before = 0;
         for (const auto& [kind, frames] : put_away) {
             const std::string name = user_data::class_name(kind);
-            const auto with = [kind](std::set<int> thresholds) { return attacker(kind, 200, 0, {}, std::nullopt, std::move(thresholds), user_data::weapon_shells(0, 15, 5, 36, 12)); };
+            const auto with = [kind](std::set<int> thresholds) { return attacker(kind, 200, 0, {}, std::nullopt, std::move(thresholds), user_data::weapon_shells(0, 1, 15, 5, 36, 12)); };
             const attacker weapon = with({});
             const user_data::stance how = kind == long_sword ? user_data::stance::filling : user_data::stance::plain;
             const std::vector<user_data::weapon_move>& moves = book.moves_of(kind);
@@ -576,7 +576,7 @@ namespace {
     }
 
     void shells_of_the_game(const move_book& book) {
-        const std::vector<user_data::weapon_shells> shells = {{0, 15, 5, 36, 12}, {1, 32, 8, 36, 12}, {2, 22, 11, 36, 12}};
+        const std::vector<user_data::weapon_shells> shells = {{0, 2, 15, 5, 36, 12}, {1, 2, 32, 8, 36, 12}, {2, 2, 22, 11, 36, 12}};
         const std::vector<std::array<double, 3>> rates = {{0.41398, 1.27861, 2.03123}, {0.49109, 1.24131, 1.99010}, {0.45141, 1.25860, 1.99017}};
         const auto gunlance = [](const user_data::weapon_shells& one, std::set<int> thresholds) { return attacker(weapon_class::gunlance, 200, 0, {}, std::nullopt, std::move(thresholds), one); };
         const auto plan = [&](const attacker& weapon, const int cut, const int colour = yellow) { return user_data::class_plan(weapon, {cut, cut, 0, 25, 0, 0, 0, 0}, colour, book); };
@@ -591,7 +591,7 @@ namespace {
                 const double bare = speed(plan(gunlance(shells.at(kind), {}), cut));
                 check(speed(plan(gunlance(shells.at(kind), {ids::gunnery_master}), cut)) >= bare && speed(plan(gunlance(shells.at(kind), {ids::capacity_up}), cut)) >= bare, "a skill for the shells takes nothing away");
             }
-            const attacker without = gunlance({shells.at(kind).get_kind(), 0, 0, 0, 0}, {});
+            const attacker without = gunlance({shells.at(kind).get_kind(), 2, 0, 0, 0, 0}, {});
             check(speed(plan(gunlance(shells.at(kind), {}), 100, white)) >= speed(plan(without, 100, white)), "shells take nothing away");
         }
         check(has_move(plan(gunlance(shells.at(2), {}), 25).get_cycle(), "Shell") && has_move(plan(gunlance(shells.at(2), {}), 25).get_cycle(), "Reload"), "a hard part is shelled");
@@ -1134,7 +1134,7 @@ namespace {
 
         // Rapid Lv1 without a charge: 13 * 0.5 is 6, 7 with Status Attack Up, 9 from a bow that raises it, 20 arrows
         const auto poisons = [&](const int threshold, const bool improved, std::set<int> thresholds) {
-            const attacker bow = attacker(weapon_class::bow, 200, 0, {}, std::nullopt, std::move(thresholds)).with_bow({user_data::bow_shot(0, false)}, user_data::bow_coatings(false, true, improved));
+            const attacker bow = attacker(weapon_class::bow, 200, 0, {}, std::nullopt, std::move(thresholds)).with_bow({user_data::bow_shot(0, false)}, user_data::bow_coatings({{user_data::coating_kind::poison, improved}}));
             return poison(bow, {"", {{0, 0, 50, 0, 0, 0, 0, 0}}, poison_of(threshold, 500)}) > 0;
         };
         check(poisons(120, false, {}) && !poisons(121, false, {}), "6 of each arrow");

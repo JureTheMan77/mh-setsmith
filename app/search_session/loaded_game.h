@@ -18,6 +18,8 @@
 #include "data_structures/recipe_book.h"
 #include "damage/move_book.h"
 #include "damage/target.h"
+#include "item_combinations.h"
+#include "description_book.h"
 #include "data_structures/weapon_tree.h"
 #include "icon_image.h"
 #include "material_entry.h"
@@ -52,6 +54,8 @@ namespace user_data {
         std::map<int, std::string> item_names;
         std::map<int, std::pair<int, int>> item_looks; // icon, colour
         smithy_book smithy;
+        item_combinations combinations;
+        description_book descriptions;
         std::map<std::pair<int, bool>, int> felyne_stages; // (piece id, female) -> lowest stage
         std::map<int, std::string> quest_names;
         std::map<int, int> note_colours;
@@ -155,6 +159,14 @@ namespace user_data {
 
         [[nodiscard]] const smithy_book& get_smithy() const {
             return smithy;
+        }
+
+        [[nodiscard]] const item_combinations& get_combinations() const {
+            return combinations;
+        }
+
+        [[nodiscard]] const description_book& get_descriptions() const {
+            return descriptions;
         }
 
         // the lowest stage at which the Felyne beside the smithy sells the piece, nothing when never

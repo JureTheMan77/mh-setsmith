@@ -32,6 +32,11 @@ namespace user_data {
         shot_book(std::vector<ammo> kinds, std::map<int, std::vector<arrow>> arrows, std::map<int, int> poison) : kinds(std::move(kinds)), arrows(std::move(arrows)), poison(std::move(poison)) {
         }
 
+        // in the order of the game
+        [[nodiscard]] const std::vector<ammo>& get_kinds() const {
+            return kinds;
+        }
+
         // out_of_range for an id that is not there, and so for the others
         [[nodiscard]] const ammo& ammo_of(const int id) const {
             const auto found = std::ranges::find(kinds, id, &ammo::get_id);

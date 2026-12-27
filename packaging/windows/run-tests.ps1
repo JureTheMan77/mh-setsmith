@@ -24,23 +24,71 @@ function Write-Result([string]$name, [string]$problem, [TimeSpan]$took) {
     [IO.File]::AppendAllText($summary, ("{0}, {1:0} s`n" -f $line, $took.TotalSeconds))
 }
 
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class Launcher {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct StartupInfo {
+        public int Size;
+        public string Reserved;
+        public string Desktop;
+        public string Title;
+        public int X, Y, Width, Height, Columns, Rows, Fill, Flags;
+        public short Show, Reserved2;
+        public IntPtr Reserved3, Input, Output, Error;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProcessInfo {
+        public IntPtr Process, Thread;
+        public int ProcessId, ThreadId;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr mode, int flags, uint access, IntPtr security);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateProcessW(string program, StringBuilder line, IntPtr process, IntPtr thread, bool inherit, uint flags, IntPtr environment, string folder,
+        ref StartupInfo startup, out ProcessInfo started);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr handle);
+
+    static FileStream Log(string file) {
+        return new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Inheritable);
+    }
+
+    // an empty desktop is the one on the screen, any other name is made and stays until this script ends
+    public static Process Start(string line, string folder, string output, string errors, string desktop) {
+        if (desktop != "" && CreateDesktopW(desktop, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero) == IntPtr.Zero) {
+            throw new Win32Exception();
+        }
+        using (FileStream first = Log(output), second = Log(errors)) {
+            // STARTF_USESTDHANDLES; the console of this script is theirs too, without one Qt sends the lines of a test to the debugger
+            StartupInfo startup = new StartupInfo { Flags = 0x100, Output = first.SafeFileHandle.DangerousGetHandle(), Error = second.SafeFileHandle.DangerousGetHandle() };
+            startup.Size = Marshal.SizeOf(startup);
+            startup.Desktop = desktop == "" ? null : @"WinSta0\" + desktop;
+            ProcessInfo started;
+            if (!CreateProcessW(null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, true, 0, IntPtr.Zero, folder, ref startup, out started)) {
+                throw new Win32Exception();
+            }
+            Process process = Process.GetProcessById(started.ProcessId);
+            // without the handle, the exit code is lost when the process ends
+            IntPtr kept = process.Handle;
+            CloseHandle(started.Thread);
+            CloseHandle(started.Process);
+            return process;
+        }
+    }
+}
+'@
+
 # starts a program with its output in <name>.txt and <name>-errors.txt of the logs, on the disk of Windows:
 # in the shared folder every line written costs a trip over the network
-function Start-Logged([string]$name, [string]$program, [string[]]$arguments) {
-    $options = @{
-        FilePath = $program
-        WorkingDirectory = $work
-        RedirectStandardOutput = Join-Path $logs "$name.txt"
-        RedirectStandardError = Join-Path $logs "$name-errors.txt"
-        PassThru = $true
-    }
-    if ($arguments) {
-        $options.ArgumentList = $arguments | ForEach-Object { '"' + $_ + '"' }
-    }
-    $process = Start-Process @options
-    # without the handle, the exit code is lost when the process ends
-    $null = $process.Handle
-    return $process
+function Start-Logged([string]$name, [string]$program, [string[]]$arguments, [string]$desktop = '') {
+    $line = (@($program) + @($arguments | Where-Object { $_ }) | ForEach-Object { '"' + $_ + '"' }) -join ' '
+    return [Launcher]::Start($line, $work, (Join-Path $logs "$name.txt"), (Join-Path $logs "$name-errors.txt"), $desktop)
 }
 
 function Copy-Logs([string]$name) {
@@ -50,8 +98,17 @@ function Copy-Logs([string]$name) {
 }
 
 # a test started with the environment of now, for Complete-Tests
-function Start-Test([string]$name, [string]$program, [string[]]$arguments) {
-    return [PSCustomObject]@{ Name = $name; Process = (Start-Logged $name $program $arguments); Watch = [Diagnostics.Stopwatch]::StartNew() }
+function Start-Test([string]$name, [string]$program, [string[]]$arguments, [string]$desktop = '') {
+    return [PSCustomObject]@{ Name = $name; Process = (Start-Logged $name $program $arguments $desktop); Watch = [Diagnostics.Stopwatch]::StartNew() }
+}
+
+# the parts of a test program, side by side
+function Start-Parts([string]$name, [string]$program, [int]$count, [string[]]$arguments, [switch]$ownDesktops) {
+    foreach ($part in 1..$count) {
+        # windows on one desktop take the focus from each other
+        $desktop = if ($ownDesktops) { "${name}_$part" } else { '' }
+        Start-Test "${name}_$part" $program ($arguments + @('--part', "$part/$count")) $desktop
+    }
 }
 
 # waits for the tests that run side by side; one passes with exit code 0, and only when it was not skipped
@@ -201,30 +258,28 @@ try {
     $env:QT_PLUGIN_PATH = $release
     $env:SETSMITH_ISO = $iso
     $cmake = Join-Path $tests 'cmake\bin\cmake.exe'
-    $running = @(
-        Start-Test 'mhfu_tests' (Join-Path $tests 'mhfu_tests.exe') @()
-        Start-Test 'mhfu_app_tests' (Join-Path $tests 'mhfu_app_tests.exe') @()
-        Start-Test 'mhfu_damage_tests' (Join-Path $tests 'mhfu_damage_tests.exe') @()
-        Start-Test 'game_data' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$database", '-P', "$tests\import_game_data.cmake")
-    )
-    # the command line programs with a path that the code page of Windows does not hold
+    # the command line programs also with a path that the code page of Windows does not hold
     $other = Join-Path $work 'čšž\game.sqlite3'
     $null = New-Item -ItemType Directory -Path (Split-Path $other)
-    $running += Start-Test 'import_other_letters' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$other", '-P', "$tests\import_game_data.cmake")
-    Complete-Tests $running
-    # the window tests share the screen and the focus, so each has Windows for itself
-    Complete-Tests @(Start-Test 'setsmith_gui_tests' (Join-Path $tests 'setsmith_gui_tests.exe') @())
-    # these read the databases of the imports
+    Complete-Tests @(
+        Start-Test 'game_data' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$database", '-P', "$tests\import_game_data.cmake")
+        Start-Test 'import_other_letters' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$other", '-P', "$tests\import_game_data.cmake")
+    )
+    # the rest runs all at once, the databases are there
     $env:SETSMITH_DB = $other
     $running = @(Start-Test 'search_other_letters' $cmake @("-DPROGRAM=$release\setsmith-search.exe", '-P', "$tests\both_signs.cmake"))
     $env:SETSMITH_DB = $database
+    $running += Start-Parts 'setsmith_gui_game_tests' (Join-Path $tests 'setsmith_gui_game_tests.exe') 16 @() -ownDesktops
+    $running += Start-Test 'setsmith_gui_tests' (Join-Path $tests 'setsmith_gui_tests.exe') @()
+    $running += Start-Parts 'mhfu_app_game_tests' (Join-Path $tests 'mhfu_app_tests.exe') 4 @('--game')
+    $running += Start-Parts 'mhfu_damage_game_tests' (Join-Path $tests 'mhfu_damage_tests.exe') 8 @('--game')
+    $running += Start-Test 'mhfu_tests' (Join-Path $tests 'mhfu_tests.exe') @()
     $running += Start-Test 'mhfu_known_sets' (Join-Path $tests 'mhfu_known_sets.exe') @()
-    $running += Start-Test 'setsmith_search_both_signs' $cmake @("-DPROGRAM=$release\setsmith-search.exe", '-P', "$tests\both_signs.cmake")
-    $running += Start-Test 'mhfu_app_game_tests' (Join-Path $tests 'mhfu_app_tests.exe') @('--game')
+    $running += Start-Test 'mhfu_app_tests' (Join-Path $tests 'mhfu_app_tests.exe') @()
+    $running += Start-Test 'mhfu_damage_tests' (Join-Path $tests 'mhfu_damage_tests.exe') @()
     $running += Start-Test 'mhfu_fight_data' (Join-Path $tests 'mhfu_fight_data.exe') @()
+    $running += Start-Test 'setsmith_search_both_signs' $cmake @("-DPROGRAM=$release\setsmith-search.exe", '-P', "$tests\both_signs.cmake")
     Complete-Tests $running
-    Complete-Tests @(1..8 | ForEach-Object { Start-Test "mhfu_damage_game_tests_$_" (Join-Path $tests 'mhfu_damage_tests.exe') @('--game', '--part', "$_/8") })
-    Complete-Tests @(Start-Test 'setsmith_gui_game_tests' (Join-Path $tests 'setsmith_gui_game_tests.exe') @())
 
     $env:PATH = $path
     Remove-Item Env:QT_PLUGIN_PATH, Env:SETSMITH_ISO, Env:SETSMITH_DB

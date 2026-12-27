@@ -39,6 +39,7 @@
 #include "damage/gauge_mix.h"
 #include "damage/hit.h"
 #include "damage/move_book.h"
+#include "damage/named_moves.h"
 #include "damage/poison.h"
 #include "damage/recital.h"
 #include "damage/shot_damage.h"
@@ -305,7 +306,7 @@ namespace {
             const user_data::whetstone_stop stop = user_data::stop_for_whetstone(weapon, part, white, white, book, rate);
             near(stop.get_frames(), 185, 0, "370 units: " + name);
             check(stop.get_before().get_frames() >= frames && (kind == sword_and_shield || has_move(stop.get_before(), "Sheathe")), "the weapon is put away: " + name);
-            check(stop.get_after().get_hits() > 0 && (kind == great_sword || stop.get_after().get_moves().front() == "Draw Attack"), "a draw attack follows: " + name);
+            check(stop.get_after().get_hits() > 0 && (kind == great_sword || kind == hammer || stop.get_after().get_moves().front() == "Draw Attack"), "a draw attack follows: " + name);
             near(user_data::stop_for_whetstone(with({ids::fast_sharpening}), part, white, white, book, rate).get_frames(), 115, 0, "Sharpening Skl Inc skips 140 units: " + name);
 
             const user_data::whetstone_stop blunt = user_data::stop_for_whetstone(weapon, part, yellow, white, book, rate);
@@ -323,7 +324,9 @@ namespace {
                 double out = -1e9;
                 double in = -1e9;
                 walk(steps, place, gate, 0, 5, worth, out);
-                walk(steps, place_of("draw"), place, 0, 6, worth, in);
+                for (const user_data::move_next& next : user_data::move_named(moves, "sharpen").get_next()) {
+                    walk(steps, next.get_to(), place, 0, 6, worth, in);
+                }
                 best = std::max(best, out + in);
             }
             // a longer way may be better still
@@ -532,6 +535,31 @@ namespace {
         const user_data::damage_result drawn = slashes(-100, {ids::art_of_unsheathing});
         check(drawn.get_total() > slashes(-100, {}).get_total(), "but not with a bad affinity");
         check(drawn.get_moves() == std::vector<std::string>{"Sheathe", "Charged Slash III", "Dodge"}, "every slash is drawn then");
+    }
+
+    // the attack after a whetstone is drawn too, of every blade
+    void drawn_attacks(const user_data::loaded_game& game) {
+        using enum weapon_class;
+        for (const weapon_class kind : {great_sword, hammer, lance, sword_and_shield, dual_blades, long_sword, hunting_horn, gunlance}) {
+            const std::optional<user_data::weapon_shells> shells = kind == gunlance ? std::optional(user_data::weapon_shells(0, 1, 15, 5, 36, 12)) : std::nullopt;
+            const auto fight = [&](const std::set<int>& thresholds) {
+                return user_data::five_minutes({kind, 300, -100, {}, user_data::weapon_sharpness(0, {40, 50, 60, 110, 450, 450, 450}), thresholds, shells}, {"", {{60, 60, 0, 0, 0, 0, 0, 0}}, std::nullopt}, game.get_moves());
+            };
+            const user_data::damage_result plain = fight({});
+            const std::string name = user_data::class_name(kind);
+            check(plain.get_sharpenings() > 0, name + " is sharpened");
+            check(fight({ids::art_of_unsheathing}).get_total() > plain.get_total(), name + " gains from Art of Unsheathing");
+            const std::vector<user_data::weapon_move>& moves = game.get_moves().moves_of(kind);
+            const auto follows = [&](const std::string& first, const std::string& second) {
+                return std::ranges::any_of(user_data::move_named(moves, first).get_next(), [&](const user_data::move_next& next) { return moves.at(next.get_to()).get_name() == second; });
+            };
+            check(follows("idle", "sheathe") && follows("sheathe", "draw"), name + " can be put away and drawn at once");
+        }
+        // a charge begun with the hammer on the back
+        const std::vector<user_data::weapon_move>& moves = game.get_moves().moves_of(hammer);
+        for (const std::string release : {"release_0", "release_1", "release_2"}) {
+            check(user_data::move_named(moves, release + "_drawn").get_hits().size() == user_data::move_named(moves, release).get_hits().size(), release + " has the same hits when drawn");
+        }
     }
 
     double rate_of(const user_data::fight_plan& plan) {
@@ -1320,7 +1348,7 @@ namespace {
         }
         tests.append_range(std::vector<std::pair<std::string, std::function<void()>>>{
             {"data", [&] { data_of_the_game(game); }}, {"chains", [&] { chains_of_the_game(book); }}, {"whetstone stops", [&] { whetstone_stops(book); }}, {"price of the bar", [&] { price_of_the_bar(book); }}, {"wear between whetstones", [&] { wear_between_whetstones(book); }}, {"gauges", [&] { gauges_of_the_game(book); }}, {"shells", [&] { shells_of_the_game(book); }},
-            {"gauge kept level", [&] { gauge_kept_level(game); }}, {"whole fights", [&] { fights_take_five_minutes(game); }}, {"demon mode", [&] { demon_mode(book); }}, {"sharpening", [&] { sharpening(game); }}, {"drawn slashes", [&] { drawn_slashes(game); }}, {"effects of songs", [&] { effects_of_songs(book); }},
+            {"gauge kept level", [&] { gauge_kept_level(game); }}, {"whole fights", [&] { fights_take_five_minutes(game); }}, {"demon mode", [&] { demon_mode(book); }}, {"sharpening", [&] { sharpening(game); }}, {"drawn slashes", [&] { drawn_slashes(game); }}, {"drawn attacks", [&] { drawn_attacks(game); }}, {"effects of songs", [&] { effects_of_songs(book); }},
             {"recitals", [&] { recitals(book); }}, {"lengths of songs", [&] { lengths_of_songs(book); }}, {"songs in a fight", [&] { songs_in_a_fight(game); }}, {"bows", [&] { bows_of_the_game(game); }},
             {"ammo", [&] { ammo_of_the_game(book); }}, {"bowguns", [&] { bowguns_of_the_game(game); }}, {"amounts of poison", [&] { amounts_of_poison(game); }}, {"damage in a set", [&] { damage_in_a_set(game); }},
             {"songs of every horn", [&] { songs_of_every_horn(game); }}, {"blunt blades", [&] { blunt_blades_are_sharpened(game); }}});

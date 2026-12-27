@@ -105,9 +105,14 @@ namespace user_data {
             return how != stance::filling || (next.get_spirit_from() == 0 && next.get_spirit_to() == full_gauge);
         }
 
+        // begun with the weapon on the back, 0x09AA0F60 marks the attacks of every class
+        bool is_drawn(const weapon_move& one) {
+            return one.get_name() == "draw" || one.get_name().ends_with("_drawn");
+        }
+
         swing swing_of(const attacker& weapon, const weapon_move& one, const std::size_t index, const move_book& book, const stance how) {
             const move_hit& hit = one.get_hits().at(index);
-            const bool drawn = weapon.has(threshold_ids::art_of_unsheathing) && one.get_name().ends_with("_drawn");
+            const bool drawn = weapon.has(threshold_ids::art_of_unsheathing) && is_drawn(one);
             const int factor = how == stance::spirited ? hit.get_factor() * static_cast<int>(book.get("spirit.boost")) / 100 : hit.get_factor();
             // the element of dual blades is cut, in the demon dance all but the first hit twice
             const int cuts = weapon.get_class() != data_structures::weapon_class::dual_blades ? 0 : one.get_name() == "demon_dance" && index > 0 ? 2 : 1;

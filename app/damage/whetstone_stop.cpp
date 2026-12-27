@@ -116,7 +116,9 @@ namespace user_data {
         const prices price(moves, rate, frames_of_wear);
         const ways out = ways_to(last_moves(moves, price), worn_colour == colour ? steps : blade_steps(weapon, part, worn_colour, book, how), price);
         ways drawn(moves.size());
-        drawn.at(static_cast<std::size_t>(&move_named(moves, "draw") - moves.data())) = way(chain({}, 0, {}, 0, 0, false), 0);
+        for (const move_next& next : move_named(moves, "sharpen").get_next()) {
+            drawn.at(next.get_to()) = way(chain({}, 0, {}, 0, 0, false), 0);
+        }
         const ways back = ways_from(std::move(drawn), steps, price);
 
         // the chain is left and taken up again before the same move

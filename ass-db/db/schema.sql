@@ -29,7 +29,7 @@
 -- version 8 KEY_MATERIAL and RULE of the three tables of materials, version 11 what the damage against a monster needs,
 -- version 12 the note and the monsters in ICONS, MONSTER.ICON, WEAPON_AMMO.FROM_SKILL and
 -- the names of the rare species, the descriptions, COMBINATION and DECORATIONS.ITEM_ID.
-PRAGMA user_version = 12;
+PRAGMA user_version = 13;
 
 
 -- Armor piece types.

@@ -71,8 +71,8 @@ namespace {
     }
 
     // the weapon is on the back after it
-    move_source sharpen(const int weapon_class) {
-        return {.weapon_class = weapon_class, .name = "sharpen", .label = "Whetstone", .pieces = {{.call = 0x09A9ECE0}}, .next = from({}, {"draw"}), .bounces = false, .held = true};
+    move_source sharpen(const int weapon_class, const names& next = {"draw"}) {
+        return {.weapon_class = weapon_class, .name = "sharpen", .label = "Whetstone", .pieces = {{.call = 0x09A9ECE0}}, .next = from({}, next), .bounces = false, .held = true};
     }
 
     // the attack of a hunter who runs with the weapon on the back
@@ -134,17 +134,17 @@ namespace {
         constexpr int own = 2;
         const follow_ups after_second = from(0x09B9FD68, {"third_swing"}) + from(0x09B9FD14, {"dodge"});
         // the charge counts from the last piece, a level takes the same 30 frames as in the EBOOT, 0x09BA1B38 divides by it
-        const auto charge = [](const std::string& name, std::vector<game::piece_source> pieces) {
+        const auto charge = [](const std::string& name, std::vector<game::piece_source> pieces, const std::string& drawn = "") {
             const std::size_t loop = pieces.size();
             pieces.push_back({.call = 0x09BA02F0});
             return move_source{.weapon_class = own, .name = name, .pieces = std::move(pieces),
-                               .next = at_once(0x09BA1AC0, {{.name = "release_0", .piece = loop - 1}, {.name = "release_1", .piece = loop - 1, .charge = level_1}, {.name = "release_2", .piece = loop - 1, .charge = level_2}}),
+                               .next = at_once(0x09BA1AC0, {{.name = "release_0" + drawn, .piece = loop - 1}, {.name = "release_1" + drawn, .piece = loop - 1, .charge = level_1}, {.name = "release_2" + drawn, .piece = loop - 1, .charge = level_2}}),
                                .bounces = false, .held = true};
         };
-        return {
+        std::vector<move_source> out = {
             idle(own, {"first_swing", "second_swing", "charge", "sheathe"}),
-            sheathe(own, {"sharpen"}),
-            sharpen(own),
+            sheathe(own, {"draw", "charge_drawn", "sharpen"}),
+            sharpen(own, {"draw", "charge_drawn"}),
             draw(own, {{.call = 0x09BA0E94}, {.call = 0x09BA0EDC, .blend = 0x09BA0E44}}, {{.record = 0x09BA0F34, .at = 0x09BA0E4C, .piece = 1}}, from(0x09BA0FA4, {"charge_after_release"}) + from(0x09BA0FBC, {"dodge"})),
             {.weapon_class = own, .name = "first_swing", .label = "Side Swing", .pieces = {{.call = 0x09B9F904}}, .hits = {{.record = 0x09B9F91C}},
              .next = from(0x09B9F9A8, {"second_swing_after_first", "dodge"}) + from(0x09B9F9FC, {"charge_after_swing"})},
@@ -154,6 +154,7 @@ namespace {
              .next = from({}, {"golf_swing"}, 0) + from(0x09BA0008, {"dodge"})},
             {.weapon_class = own, .name = "golf_swing", .label = "Golf Swing", .pieces = {{.call = 0x09BA111C}, {.call = 0x09BA1194}}, .hits = {{.record = 0x09BA11AC, .piece = 1}}, .next = from(0x09BA1204, {"dodge"}), .bounces = false},
             charge("charge", {{.call = 0x09BA01E8}}),
+            charge("charge_drawn", {{.call = 0x09BA01E8}}, "_drawn"),
             charge("charge_after_swing", {{.call = 0x09BA0260}, {.call = 0x09BA0298}}),
             charge("charge_after_release", {{.call = 0x09BA01D0}}),
             {.weapon_class = own, .name = "release_0", .label = "Side Smash", .pieces = {{.call = 0x09BA0810, .blend = 0x09BA07E8, .until = 0x09BA07D0}, {.call = 0x09BA0B18}}, .hits = {{.record = 0x09BA083C}},
@@ -166,6 +167,13 @@ namespace {
             bounce(own, 0x09BA12E0, 0x09BA12FC, "smash_after_bounce"),
             dodge(own, from(0x09A990E4, {"charge"})),
         };
+        // charged with the weapon on the back
+        for (const std::string release : {"release_0", "release_1", "release_2"}) {
+            move_source drawn = *std::ranges::find(out, release, &move_source::name);
+            drawn.name += "_drawn";
+            out.push_back(std::move(drawn));
+        }
+        return out;
     }
 
     std::vector<move_source> lance() {
@@ -176,7 +184,7 @@ namespace {
         const names third = {"third_thrust", "third_up", "hop"};
         return {
             idle(own, {"thrust", "up", "sheathe"}),
-            sheathe(own, {"sharpen"}),
+            sheathe(own, {"draw", "sharpen"}),
             sharpen(own),
             draw(own, {{.call = 0x09BA1E54, .blend = 0x09BA1DF0}, {.call = 0x09BA1F50}}, {{.record = 0x09BA1E78}}, from(thrust, second)),
             {.weapon_class = own, .name = "thrust", .label = "Thrust", .pieces = {{.call = 0x09BA1E1C}}, .hits = {{.record = 0x09BA1E34}}, .next = from(thrust, second)},
@@ -196,7 +204,8 @@ namespace {
         const follow_ups after_first = from(0x09BA33F4, {"side", "round", "dodge"});
         const follow_ups after_rising = from(0x09BA3CC4, {"first_after_rising", "round", "dodge"});
         return {
-            idle(own, {"first", "lunge", "round", "sharpen"}), // items are used from behind the shield
+            idle(own, {"first", "lunge", "round", "sheathe", "sharpen"}), // items are used from behind the shield
+            sheathe(own, {"draw"}),
             sharpen(own),
             draw(own, {{.call = 0x09BA36BC, .blend = 0x09BA364C}, {.call = 0x09BA372C}}, {{.record = 0x09BA3744, .piece = 1}}, from(0x09BA3820, {"rising", "dodge"})),
             {.weapon_class = own, .name = "first", .label = "Vertical Slash", .pieces = {{.call = 0x09BA3224}}, .hits = {{.record = 0x09BA323C}}, .next = after_first},
@@ -235,7 +244,7 @@ namespace {
         dance.push_back({.record = 0x09BA5A34, .at = {dance_times + 32, place_kind::real}});
         return {
             idle(own, {"first", "spin", "demon_dance", "sheathe"}),
-            sheathe(own, {"sharpen"}),
+            sheathe(own, {"draw", "sharpen"}),
             sharpen(own),
             draw(own, {{.call = 0x09BA4B7C}, {.call = 0x09BA4C04, .blend = 0x09BA4AB8}},
                  {{.record = 0x09BA4C1C, .piece = 1}, {.record = 0x09BA4C34, .piece = 1}, {.record = 0x09BA4D58, .at = 0x09BA4D00, .piece = 1}, {.record = 0x09BA4D70, .at = 0x09BA4D00, .piece = 1}}, after_rush),
@@ -292,7 +301,7 @@ namespace {
         };
         return {
             {.weapon_class = own, .name = "idle", .next = from({}, {"slash", "stab", "fade", "sheathe"}) + spirit({}, 0x09BA8A5C, "spirit_slash", "spirit_slash_empty"), .bounces = false, .held = true},
-            sheathe(own, {"sharpen"}),
+            sheathe(own, {"draw", "sharpen"}),
             sharpen(own),
             draw(own, {{.call = 0x09BA6594}, {.call = 0x09BA65CC}}, {{.record = 0x09BA65F0, .piece = 1}}, after_slash),
             {.weapon_class = own, .name = "slash", .label = "Vertical Slash", .pieces = {{.call = 0x09BA6498}}, .hits = {{.record = 0x09BA64B0}}, .next = after_slash},
@@ -361,7 +370,7 @@ namespace {
         out_of_stance.next = at_once(out_of_idle, out_of_stance.next);
         return {
             out_of_stance,
-            sheathe(own, {"sharpen"}),
+            sheathe(own, {"draw", "sharpen"}),
             sharpen(own),
             drawn,
             {.weapon_class = own, .name = "right", .label = "Right Swing", .pieces = {{.call = 0x09BA9E5C}}, .hits = {{.record = 0x09BA9E74}}, .next = after_right},
@@ -415,7 +424,7 @@ namespace {
         };
         return {
             idle(own, {"thrust", "slam", "drawn_shot", "guard", "sheathe"}),
-            sheathe(own, {"sharpen"}),
+            sheathe(own, {"draw", "sharpen"}),
             sharpen(own),
             draw(own, {{.call = 0x09BAF414}, {.call = 0x09BAF47C}}, {{.record = 0x09BAF494, .piece = 1}}, from(0x09BAF5B4, {"second_thrust", "shot"}) + from(0x09BAF638, {"hop"})),
             {.weapon_class = own, .name = "guard", .label = "Guard", .next = from(0x09A89148, {"reload", "swing", "wyvern_fire"}), .bounces = false, .held = true},

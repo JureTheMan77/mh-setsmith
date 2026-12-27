@@ -180,11 +180,11 @@ namespace user_data {
             }
             return kind == weapon_class::bow ? one_of({focus, distracted, runner, flat_footed, poison_coating, power_coating}) : holds(recoil_bonuses, threshold) || adds_ammo(threshold) || one_of({gunnery_master, gunnery_king});
         }
-        if (one_of({sharp_sword, blunt, sharpness_up, sharpness_down, esp, fast_sharpening, weak_sharpening, status_up, element_up})) {
+        if (one_of({sharp_sword, blunt, sharpness_up, sharpness_down, esp, fast_sharpening, weak_sharpening, status_up, element_up, art_of_unsheathing})) {
             return true;
         }
         switch (kind) {
-            case weapon_class::great_sword: return one_of({focus, distracted, art_of_unsheathing});
+            case weapon_class::great_sword: return one_of({focus, distracted});
             case weapon_class::long_sword: return one_of({focus, distracted});
             case weapon_class::dual_blades: return one_of({runner, flat_footed, constitution_1, constitution_2, constitution_minus_1, constitution_minus_2});
             case weapon_class::hunting_horn: return threshold == flute_expert;

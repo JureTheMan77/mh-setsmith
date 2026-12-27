@@ -206,7 +206,7 @@ namespace {
     void data_of_the_game(const user_data::loaded_game& game) {
         const move_book& book = game.get_moves();
         near(book.get("sharpness.attack", white), 1.3F, 0, "a value of the game");
-        check(game.get_monsters().size() == 58, "the monsters");
+        check(game.get_monsters().size() == 59, "the monsters");
         const std::vector<user_data::target>& monsters = game.get_monsters();
         const auto found = std::ranges::find(monsters, std::string("Rathian"), &user_data::target::get_name);
         check(found != monsters.end() && found->get_parts().size() == 7 && found->get_parts().front() == target_part(80, 70, 60, 0, 15, 15, 20, 35), "the parts of Rathian");
@@ -1178,7 +1178,7 @@ namespace {
     void skills_change_their_weapons(const user_data::loaded_game& game, const weapon_class kind, const int quarter) {
         constexpr int thresholds = 256 / skill_quarters;
         std::vector<user_data::target> monsters;
-        for (const std::string_view name : {"Rathian", "Akantor", "Lunastra", "Yian Garuga (2)", "Azure Rathalos", "Gold Rathian", "Blangonga", "Basarios", "Khezu"}) {
+        for (const std::string_view name : {"Rathian", "Akantor", "Lunastra", "One-Eared Yian Garuga", "Azure Rathalos", "Gold Rathian", "Blangonga", "Basarios", "Khezu"}) {
             monsters.push_back(*std::ranges::find(game.get_monsters(), name, &user_data::target::get_name));
         }
         std::string wrong;

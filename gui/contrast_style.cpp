@@ -1,6 +1,7 @@
 #include "contrast_style.h"
 
 #include <QApplication>
+#include <QFrame>
 #include <QPainter>
 #include <QStyleOption>
 
@@ -42,4 +43,16 @@ void contrast_style::drawPrimitive(const PrimitiveElement element, const QStyleO
         copy.palette.setColor(QPalette::Window, edge.lighter(140));
         QProxyStyle::drawPrimitive(element, &copy, painter, widget);
     }
+}
+
+int contrast_style::styleHint(const StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* returned) const {
+    if (hint == SH_ComboBox_Popup) {
+        // a list opened as a menu does not keep to maxVisibleItems
+        return 0;
+    }
+    if (hint == SH_ComboBox_PopupFrameStyle) {
+        // an edge, the list lies over tables of the same colour
+        return static_cast<int>(QFrame::StyledPanel) | static_cast<int>(QFrame::Raised);
+    }
+    return QProxyStyle::styleHint(hint, option, widget, returned);
 }

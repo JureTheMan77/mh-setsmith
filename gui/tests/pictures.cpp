@@ -193,6 +193,15 @@ private Q_SLOTS:
                 dialog->show();
                 QVERIFY(counted.wait());
                 QVERIFY(dialog->grab().save(QDir(pictures).filePath(QString("choose-%1-%2.png").arg(name, dark ? "dark" : "light"))));
+                if (name == "dual") {
+                    // over the whole screen, the list is a window of its own
+                    auto* monsters = child<QComboBox>(*dialog, "monster");
+                    monsters->showPopup();
+                    QTRY_VERIFY(monsters->view()->isVisible());
+                    QTest::qWait(200);
+                    QVERIFY(dialog->screen()->grabWindow(0).save(QDir(pictures).filePath(QString("choose-monster-%1.png").arg(dark ? "dark" : "light"))));
+                    monsters->hidePopup();
+                }
                 dialog->close();
             }
         }

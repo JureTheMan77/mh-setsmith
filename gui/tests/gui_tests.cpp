@@ -2724,6 +2724,31 @@ private Q_SLOTS:
         }
     }
 
+    // Fusion alone opens every entry at once, as high as the screen
+    void long_combo_box_stays_low() {
+        contrast_style style(QStyleFactory::create("Fusion"));
+        QWidget window;
+        window.resize(300, 100);
+        auto* box = new QComboBox(&window);
+        box->setStyle(&style);
+        for (int index = 0; index < 60; index++) {
+            box->addItem(QString("Entry %1").arg(index));
+        }
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        box->setCurrentIndex(45);
+        box->showPopup();
+        const QAbstractItemView* list = box->view();
+        QTRY_VERIFY(list->isVisible());
+        const int row = list->sizeHintForRow(0);
+        QVERIFY2(list->window()->height() <= (box->maxVisibleItems() + 1) * row, qPrintable(QString("%1 high, a row %2").arg(list->window()->height()).arg(row)));
+        QVERIFY(list->window()->height() >= (box->maxVisibleItems() - 1) * row);
+        // the chosen one can be seen, the rest is a scroll away
+        QVERIFY(list->viewport()->rect().intersects(list->visualRect(box->model()->index(45, 0))));
+        QVERIFY(list->verticalScrollBar()->isVisible());
+        box->hidePopup();
+    }
+
     // over another style it draws nothing of its own
     void contrast_style_leaves_other_styles() {
         contrast_style style(QStyleFactory::create("Windows"));

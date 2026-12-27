@@ -286,10 +286,13 @@ namespace {
         check(rathian.size() == 7 && rathian.front() == "80 70 60 0 15 15 20 35", "the parts of Rathian");
         check(rows(database, "select THRESHOLD, DRAIN_FRAMES, DRAIN, TICK_DAMAGE, LENGTH, TICK_FRAMES, GROWTH from MONSTER_POISON p join MONSTER m on m.ID = p.MONSTER_ID where m.NAME = 'Rathian'", 7)
                   == std::vector<std::string>{"200 150 10 20 1800 150 75"}, "the poison of Rathian");
-        for (const std::string name : {"Pink Rathian", "Silver Rathalos", "Black Diablos", "Emerald Congalala", "Terra S.Ceanataur", "Yama Tsukami", "Ukanlos"}) {
+        for (const std::string name : {"Pink Rathian", "Silver Rathalos", "Black Diablos", "Emerald Congalala", "Terra S.Ceanataur", "Yama Tsukami", "Ukanlos", "King Shakalaka", "Fatalis", "Crimson Fatalis", "White Fatalis", "Kushala Daora",
+                                       "Rusted Kushala Daora", "Yian Garuga", "One-Eared Yian Garuga", "Rajang"}) {
             check(number(database, "select count(*) from MONSTER where NAME = '" + name + "'") == 1, name + " is there");
         }
         check(number(database, "select count(*) from MONSTER where NAME in ('Velociprey', 'Felyne', 'NO DATA', 'Rock', 'Cat Cart')") == 0, "no small monsters");
+        check(number(database, "select count(*) from MONSTER where NAME = 'Treshi'") == 0, "the man of the treasure quests is no monster");
+        check(number(database, "select count(*) from MONSTER where NAME like '%(%'") == 0, "no monster is numbered");
         check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_PART p where p.MONSTER_ID = m.ID)") == 0, "every monster has a part");
         check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_POISON p where p.MONSTER_ID = m.ID)") == 0, "every monster has its poison");
         check(number(database, "select THRESHOLD from MONSTER_POISON p join MONSTER m on m.ID = p.MONSTER_ID where m.NAME = 'Yian Garuga'") == -1, "Yian Garuga cannot be poisoned");

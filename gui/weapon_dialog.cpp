@@ -230,6 +230,7 @@ void weapon_dialog::fit_damage() {
 void weapon_dialog::fill_monsters(const user_data::loaded_game& game, monster_state* chosen) {
     monsters = new QComboBox(this);
     monsters->setObjectName("monster");
+    monsters->setMaxVisibleItems(15);
     monsters->setAccessibleName("Monster");
     monsters->setToolTip("Damage against");
     monsters->addItem("No monster");

@@ -4,6 +4,7 @@
 #include <array>
 #include <format>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -14,7 +15,10 @@ namespace {
     constexpr std::array unnamed = {18, 29, 32, 72}; // not in the second list
 
     constexpr std::array large = {1, 2, 6, 7, 8, 11, 14, 15, 17, 20, 21, 22, 26, 27, 28, 31, 33, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52,
-                                  53, 54, 55, 58, 59, 60, 64, 65, 67, 68, 71, 72, 74, 75, 76, 77, 78, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89};
+                                  53, 54, 55, 58, 59, 60, 64, 65, 67, 68, 71, 72, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89};
+
+    // the game calls them the same as the first of their kind, the quests tell them apart: the red dragon, the ancestral one, the brown one
+    const std::map<int, std::string> variants = {{36, "Crimson "}, {60, "Rusted "}, {71, "White "}, {78, "One-Eared "}};
 
     constexpr std::uint32_t parts_table = 0x09BB3D2C;
     constexpr std::uint32_t poison_table = 0x09BB3D58;
@@ -93,16 +97,17 @@ std::vector<std::string> game::monster_names(const std::vector<std::string>& tex
 std::vector<game::monster> game::read_monsters(const loaded_module& task, const std::vector<std::string>& names) {
     std::vector<monster> out;
     for (const int kind : large) {
-        monster one = {kind, names.at(static_cast<std::size_t>(kind)), parts_of(task, static_cast<std::uint32_t>(kind)), poison_of(task, static_cast<std::uint32_t>(kind))};
+        const auto variant = variants.find(kind);
+        monster one = {kind, (variant == variants.end() ? "" : variant->second) + names.at(static_cast<std::size_t>(kind)), parts_of(task, static_cast<std::uint32_t>(kind)), poison_of(task, static_cast<std::uint32_t>(kind))};
         const bool known = std::ranges::any_of(out, [&](const monster& other) { return other.name == one.name && other.parts == one.parts && other.poison == one.poison; });
         if (!known) {
             out.push_back(std::move(one));
         }
     }
-    std::map<std::string, int> seen;
-    for (monster& one : out) {
-        if (const int count = ++seen[one.name]; count > 1) {
-            one.name += std::format(" ({})", count);
+    std::set<std::string> seen;
+    for (const monster& one : out) {
+        if (!seen.insert(one.name).second) {
+            throw std::runtime_error(std::format("Two different monsters are called {}", one.name));
         }
     }
     return out;

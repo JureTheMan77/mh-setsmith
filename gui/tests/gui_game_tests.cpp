@@ -7208,6 +7208,9 @@ private Q_SLOTS:
         // a count the player typed is had too
         QVERIFY(owned.set_material("Hard Ticket", 1));
         QCOMPARE(tip_of(boots, &owned), values + QStringList({"✓ key Hard Ticket ×1", "✓ key Dragonite Ore ×1"}));
+        // only the keys are marked
+        const QStringList blade = tip_of(user_data::gear_ref(user_data::gear_kind::weapon, reference()->game->get_weapons().find("Buster Blade G")->get_id()), &owned);
+        QVERIFY2(blade.contains("Dragonite Ore ×20"), qPrintable(blade.join('\n')));
         // two recipes, each opens on its own
         const QStringList piercing = tip_of(piece_ref("Comrade Piercing"));
         QCOMPARE(piercing.sliced(piercing.indexOf("Forge")), QStringList({"Forge", "key Commendation G ×8", "Felyne Fur Ruby ×2", "Emperor Cricket ×10", "FlynMealPassPlus ×10",
@@ -7247,6 +7250,16 @@ private Q_SLOTS:
         const QStringList berry = tip_of(93);
         QVERIFY(berry.contains("Huskberry + Iron Ore, alchemy, makes 5, 75%"));
         QVERIFY(berry.contains("Iron Ore → Huskberry ×5, alchemy, 75%") && berry.contains("Needleberry → Normal S Lv2 ×2–4, 95%"));
+        // drawn as told
+        const thing_tip drawn(reference()->game, reference()->icons, 93, user_data::owned_list({}, {}, {}, {}), "", QSize(1366, 768), nullptr);
+        QStringList names;
+        for (const auto* label : drawn.findChildren<QLabel*>()) {
+            names << label->text();
+        }
+        for (const user_data::item_combination& one : reference()->game->get_combinations().using_item(93)) {
+            const QString other = QString::fromStdString(*reference()->game->item_name(one.other_than(93)));
+            QVERIFY2(names.contains(other), qPrintable(other));
+        }
         const QStringList ore = tip_of(item_id_of("Dragonite Ore"));
         QCOMPARE(ore.value(ore.indexOf("Material for") + 1), QString("79 weapons, 110 armor pieces, 2 decorations"));
         const QStringList sphere = tip_of(223);

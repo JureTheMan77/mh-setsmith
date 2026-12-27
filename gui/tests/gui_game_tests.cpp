@@ -7522,6 +7522,9 @@ private Q_SLOTS:
         QVERIFY2(tip.text_lines().at(3).startsWith(u"Vertical\u00A0Slash → Spirit\u00A0Slash\u00A0I → Rising\u00A0Slash"), qPrintable(tip.text_lines().join('\n')));
         QVERIFY(tip.sizeHint().width() < 520);
         QVERIFY(tip.text_lines().filter("Sharpened").size() == 1);
+        // Adrenaline +2
+        QCOMPARE(damage_of(damage_in_set("Phantom Mirage", {164}, "Rathian"), rathian).get_about(), QString("5 minutes of attacks on Rathian at 40% of your health"));
+        QCOMPARE(damage_of(damage_in_set("Phantom Mirage", {163}, "Rathian"), rathian).get_about(), QString("5 minutes of attacks on Rathian"));
     }
 
     // for every class of weapons and skills that change each part

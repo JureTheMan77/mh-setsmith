@@ -20,10 +20,11 @@ namespace user_data {
         //// these fields cannot be changed
         damage_result plain;
         damage_result with_skills;
+        bool low_health;
         ////
 
     public:
-        weapon_damage(damage_result plain, damage_result with_skills) : plain(std::move(plain)), with_skills(std::move(with_skills)) {
+        weapon_damage(damage_result plain, damage_result with_skills, const bool low_health) : plain(std::move(plain)), with_skills(std::move(with_skills)), low_health(low_health) {
         }
 
         // with the attachments, without the skills
@@ -33,6 +34,11 @@ namespace user_data {
 
         [[nodiscard]] const damage_result& get_with_skills() const {
             return with_skills;
+        }
+
+        // the skills count on little health
+        [[nodiscard]] bool is_at_low_health() const {
+            return low_health;
         }
     };
 

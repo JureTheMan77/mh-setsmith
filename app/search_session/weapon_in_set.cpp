@@ -10,6 +10,7 @@
 
 #include "damage/added_shots.h"
 #include "damage/hit.h"
+#include "damage/low_health.h"
 #include "damage/threshold_ids.h"
 
 namespace user_data {
@@ -102,7 +103,7 @@ namespace user_data {
         }
 
         weapon_values values_with(const weapon_stats& stats, const std::set<int>& thresholds, const data_structures::bowgun_state& state) {
-            const int attack = attack_with(stats, thresholds, state) * stats.get_attack_factor() / 100;
+            const int attack = raised_by_low_health(attack_with(stats, thresholds, state), thresholds) * stats.get_attack_factor() / 100;
 
             const int own_affinity = own_affinity_of(stats, thresholds);
             int affinity = own_affinity;
@@ -170,7 +171,7 @@ namespace user_data {
     }
 
     bool changes_weapon(const int threshold, const weapon_class kind) {
-        if (holds(attack_bonuses, threshold) || holds(affinity_bonuses, threshold)) {
+        if (holds(attack_bonuses, threshold) || holds(affinity_bonuses, threshold) || fights_at_low_health({threshold})) {
             return true;
         }
         const auto one_of = [threshold](const std::initializer_list<int> skills) { return std::ranges::contains(skills, threshold); };

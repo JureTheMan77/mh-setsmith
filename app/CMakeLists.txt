@@ -53,6 +53,7 @@ add_library(mhfu_app STATIC
         damage/gunlance_plan.cpp
         damage/gunlance_plan.h
         damage/hit.cpp
+        damage/low_health.cpp
         damage/hit.h
         damage/hit_kind.h
         damage/long_sword_plan.cpp

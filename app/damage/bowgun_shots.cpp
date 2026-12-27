@@ -11,6 +11,7 @@
 
 #include "added_shots.h"
 #include "class_plan.h"
+#include "low_health.h"
 #include "named_moves.h"
 #include "poison_state.h"
 #include "shot_damage.h"
@@ -74,7 +75,7 @@ namespace user_data {
             constexpr int first_raised = 15; // Pellet S has a little water of its own
             const double raised = one.get_id() >= first_raised && weapon.has(threshold_ids::element_up) ? book.get("shot.element_up") : 1;
             if (one.is_by_attack()) {
-                return cut(std::max(1, cut(one.get_value() * (weapon.get_attack() / 100.0) * rapid)) * raised);
+                return cut(std::max(1, cut(one.get_value() * (attack_in_fight(weapon) / 100.0) * rapid)) * raised);
             }
             return std::max(1, cut(cut(one.get_value() * raised) * rapid));
         }

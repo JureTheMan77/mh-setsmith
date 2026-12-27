@@ -346,7 +346,7 @@ QVariant weapon_table_model::data(const QModelIndex& index, const int role) cons
         return kind == column::affinity ? QVariant(affinity_tip(one.get_values())) : QVariant();
     case DAMAGE_ROLE:
         return kind == column::damage && !counting && one.get_damage()
-                   ? QVariant::fromValue(damage_of(one.get_damage()->get_with_skills(), game->monster_named(monster))) : QVariant();
+                   ? QVariant::fromValue(damage_of(*one.get_damage(), game->monster_named(monster))) : QVariant();
     case SONGS_ROLE:
         return kind == column::notes && one.get_songs() ? QVariant::fromValue(*one.get_songs()) : QVariant();
     default:

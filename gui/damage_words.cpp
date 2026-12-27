@@ -11,8 +11,8 @@
 
 using namespace Qt::Literals::StringLiterals;
 
-QString damage_about(const user_data::target& monster) {
-    return u"5 minutes of attacks on %1"_s.arg(monster.get_name().empty() ? u"a target without resistances"_s : QString::fromStdString(monster.get_name()));
+QString damage_about(const user_data::target& monster, const bool low_health) {
+    return (low_health ? u"5 minutes of attacks on %1 at 40% of your health"_s : u"5 minutes of attacks on %1"_s).arg(monster.get_name().empty() ? u"a target without resistances"_s : QString::fromStdString(monster.get_name()));
 }
 
 namespace {
@@ -88,11 +88,15 @@ QString chain_text(const std::vector<std::string>& moves) {
     return chain_text(std::span(moves));
 }
 
-shown_damage damage_of(const user_data::damage_result& result, const user_data::target& monster) {
+shown_damage damage_of(const user_data::damage_result& result, const user_data::target& monster, const bool low_health) {
     // a bow is never loaded
     const bool bowgun = result.get_reloads() > 0;
-    return shown_damage(user_data::parts_of(result), damage_about(monster), monster.get_parts().size() > 1 ? u"Part %1"_s.arg(result.get_part() + 1) : QString(),
+    return shown_damage(user_data::parts_of(result), damage_about(monster, low_health), monster.get_parts().size() > 1 ? u"Part %1"_s.arg(result.get_part() + 1) : QString(),
                         !result.get_moves().empty() ? chain_text(result.get_moves()) : bowgun ? QString() : shots_text(result.get_shots()), notes_of(result));
+}
+
+shown_damage damage_of(const user_data::weapon_damage& damage, const user_data::target& monster) {
+    return damage_of(damage.get_with_skills(), monster, damage.is_at_low_health());
 }
 
 QString affinity_tip(const user_data::weapon_in_set& weapon) {

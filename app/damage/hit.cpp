@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "low_health.h"
 #include "threshold_ids.h"
 
 namespace user_data {
@@ -27,7 +28,7 @@ namespace user_data {
         int raw_damage(const attacker& weapon, const swing& one, const float critical, const float effect) {
             int power = cut(static_cast<float>(one.get_power()) * critical);
             power = cut(static_cast<float>(power) * static_cast<float>(one.get_boost()));
-            return std::max(1, cut(percent(weapon.get_attack()) * static_cast<float>(power) * effect));
+            return std::max(1, cut(percent(attack_in_fight(weapon)) * static_cast<float>(power) * effect));
         }
 
         // every other hit is of the other sword

@@ -18,6 +18,7 @@ namespace user_data::threshold_ids {
     inline constexpr int pellet_up = 57; // Scatter of a bow too
     inline constexpr int status_up = 67;
     inline constexpr int element_up = 68;
+    inline constexpr int adrenaline_2 = 164;
     inline constexpr int runner = 168;
     inline constexpr int flat_footed = 169;
     inline constexpr int capacity_up = 170;
@@ -32,6 +33,7 @@ namespace user_data::threshold_ids {
     inline constexpr int constitution_minus_1 = 203;
     inline constexpr int constitution_minus_2 = 204;
     inline constexpr int every_shot_up = 210;
+    inline constexpr int emboldened = 211;
     inline constexpr int focus = 215;
     inline constexpr int distracted = 216;
     inline constexpr int auto_reload = 217;

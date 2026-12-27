@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdlib>
 
+#include "low_health.h"
 #include "threshold_ids.h"
 
 namespace user_data {
@@ -16,7 +17,7 @@ namespace user_data {
         }
 
         int raw_damage(const attacker& weapon, const target_part& part, const shot_hit& one, const float critical, const move_book& book) {
-            const float attack = static_cast<float>(weapon.get_attack()) / 100.0F;
+            const float attack = static_cast<float>(attack_in_fight(weapon)) / 100.0F;
             int power = power_of(static_cast<float>(one.get_power()) * (attack * static_cast<float>(one.get_factor()) * critical));
             if (one.is_from_critical_distance()) {
                 power = power_of(static_cast<float>(power) * static_cast<float>(book.get("shot.critical_distance")));

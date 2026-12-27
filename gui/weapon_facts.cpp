@@ -102,7 +102,7 @@ namespace {
         if (const int more = total - without; more != 0) {
             damage.muted_value("weapon_damage_change", u"(%1)"_s.arg(signed_number(more)));
         }
-        show_damage(damage.widget(), damage_of(done.get_with_skills(), monster));
+        show_damage(damage.widget(), damage_of(done, monster));
         if (songs) {
             const part notes(row);
             notes.name("Notes");

@@ -39,6 +39,7 @@
 #include "damage/gauge_mix.h"
 #include "damage/hit.h"
 #include "damage/move_book.h"
+#include "damage/low_health.h"
 #include "damage/named_moves.h"
 #include "damage/poison.h"
 #include "damage/recital.h"
@@ -1306,7 +1307,34 @@ namespace {
         near(sharp.get_plain().get_damage().get_total(), by_hand({blade.get_class(), blade.get_attack(), blade.get_affinity(), blade.get_attributes(), blade.get_sharpness(), {}}), 0,
              "the same blade without them");
 
+        // Adrenaline +2 and Emboldened, the attack is cut to a whole number after Attack Up
+        const auto raised_attack = [](const int attack) { return static_cast<int>(static_cast<float>(attack) * 1.3F); };
         const user_data::weapon_stats& gun = stats_of("Raven Heirloom");
+        for (const int skill : {ids::adrenaline_2, ids::emboldened}) {
+            const user_data::weapon_damage low = with(blade, {77, skill});
+            near(low.get_with_skills().get_damage().get_total(),
+                 by_hand({blade.get_class(), raised_attack(blade.get_attack() + 15), blade.get_affinity(), blade.get_attributes(), blade.get_sharpness(), {77}}), 0, "a blade at low health");
+            near(with(gun, {76, skill}).get_with_skills().get_damage().get_total(), by_hand(shooter(gun, {}, false, raised_attack(gun.get_attack() + 10 + gun.get_bowgun()->get_stage_attack().at(0)) - gun.get_attack())), 0,
+                 "a bowgun at low health");
+            check(low.is_at_low_health() && user_data::weapon_with_skills(blade, {77, skill}, {}).get_with_skills().get_attack() == raised_attack(blade.get_attack() + 15) * blade.get_attack_factor() / 100, "the attack shown is raised");
+            // the song comes first
+            const attacker singer(weapon_class::hunting_horn, 201, 0, {}, std::nullopt, {skill}, std::nullopt, {2, 3, 5});
+            const user_data::move_book& book = game.get_moves();
+            check(user_data::attack_in_fight(user_data::with_songs(singer, {1}, book)) == raised_attack(user_data::with_songs(singer, {1}, book).get_attack()), "after the songs");
+            const attacker sung = user_data::with_songs(singer, {1}, book);
+            user_data::damage_split whole;
+            whole.add(damage_source::attack, 100);
+            near(user_data::split_songs(whole, singer, sung).get(damage_source::attack), 100.0 * raised_attack(201) / raised_attack(sung.get_attack()), 1e-9, "the share of the songs");
+            // ammo whose fire comes from the attack
+            const user_data::target soft("", {{0, 0, 1, 100, 0, 0, 0, 0}}, std::nullopt);
+            const auto flaming = [&](const attacker& weapon) { return user_data::five_minutes(weapon, soft, book).get_damage().get(damage_source::element); };
+            const int raise = raised_attack(gun.get_attack()) - gun.get_attack();
+            check(flaming(shooter(gun, {skill})) > flaming(shooter(gun, {})), "the element of ammo is raised");
+            near(flaming(shooter(gun, {skill})), flaming(shooter(gun, {}, false, raise)), 0, "the element of ammo at low health");
+        }
+        // Adrenaline +1 raises the defence, no one fights at the health Worry needs
+        check(!with(blade, {163}).is_at_low_health() && !with(blade, {165}).is_at_low_health(), "the other skills of Potential");
+
         const user_data::weapon_damage silent = with(gun, {76}, bowgun_state(2, {bowgun_attachment::silencer}));
         const int upgraded = gun.get_bowgun()->get_stage_attack().at(2);
         near(silent.get_with_skills().get_damage().get_total(), by_hand(shooter(gun, {76}, true, upgraded + 10)), 0, "a bowgun of stage 3 with a silencer");

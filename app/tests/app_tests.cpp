@@ -2854,7 +2854,8 @@ namespace {
         CHECK(blunt.sharpness_change() == -50 && blunt.top_colour() == 4);
         CHECK(with("Knockout Dragonsword", {209, 76}).get_with_skills().get_attack() == 1152 && with("Knockout Dragonsword", {209, 76}).sharpness_change() == 50);
         CHECK(with("Knockout Dragonsword", {209, 30}).sharpness_change() == 50);
-        CHECK(with("Knockout Dragonsword", {164, 211, 165}).get_with_skills() == plain.get_plain());
+        CHECK(with("Knockout Dragonsword", {163, 165}).get_with_skills() == plain.get_plain());
+        CHECK(with("Knockout Dragonsword", {164}).get_with_skills().get_attack() == 1372 && with("Knockout Dragonsword", {164, 211}).get_with_skills().get_attack() == 1372);
         CHECK(sharpness_text(with("Valkyrie Blade", {29}).get_with_skills()) == "80 30 110 80 0 0 0" && with("Valkyrie Blade", {29}).top_colour() == 3);
         CHECK(plain.get_plain().get_defence() == 0 && with("Valkyrie Blade", {}).get_plain().get_defence() == 6);
         CHECK(with("Tigrex Great Katana", {29}).sharpness_change() == 0);

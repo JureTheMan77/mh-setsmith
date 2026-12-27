@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "low_health.h"
 #include "threshold_ids.h"
 
 namespace user_data {
@@ -68,7 +69,7 @@ namespace user_data {
     }
 
     damage_split split_songs(const damage_split& damage, const attacker& without, const attacker& with) {
-        const double attack = share(without.get_attack(), with.get_attack());
+        const double attack = share(attack_in_fight(without), attack_in_fight(with));
         const double element = share(element_of(without), element_of(with));
         damage_split out;
         for (std::size_t place = 0; place < damage_source_count; place++) {

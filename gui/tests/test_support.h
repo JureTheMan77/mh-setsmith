@@ -181,10 +181,28 @@
 #include "support/made_up_game.h"
 #include "support/made_up_save.h"
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace gui_test {
-    // of this program, other busy programs do not count; on Windows it is the time on the clock
+    // of this program, other busy programs do not count
     inline double processor_ms() {
+#ifdef _WIN32
+        // clock() of Windows is the time on the clock; these count in 100 ns
+        FILETIME started, ended, kernel, user;
+        if (GetProcessTimes(GetCurrentProcess(), &started, &ended, &kernel, &user) == 0) {
+            return 0;
+        }
+        const auto ms = [](const FILETIME& time) { return static_cast<double>((static_cast<unsigned long long>(time.dwHighDateTime) << 32) | time.dwLowDateTime) / 1e4; };
+        return ms(kernel) + ms(user);
+#else
         return 1000.0 * static_cast<double>(std::clock()) / CLOCKS_PER_SEC;
+#endif
     }
 
     inline QString label_text(const QWidget& window, const char* name) {

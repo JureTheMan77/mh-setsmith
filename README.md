@@ -16,6 +16,7 @@ MH Setsmith finds the best armor sets for the skills you want in Monster Hunter 
 - Weapons can be compared by the damage of five minutes of attacks on a monster you choose, with the best chain of attacks, sharpening, reloading, poison and the songs of a hunting horn counted in.
 - With a weapon, every set shows its attack, element or status, affinity and sharpness, shots or reload with the skills of the set, and the weapon can be changed for any other that fits.
 - Every set shows the decorations to slot, its cost in zenny and materials, and what upgrading the armor costs.
+- Pointing at gear shows its values, recipes and the game's own description, pointing at a material shows what it combines into and what it is needed for.
 - With your save it shows what each hunter owns, and saved sets track the pieces you have collected.
 - Searches can be saved and opened again, and changes to the skills and the left-out items can be undone and redone.
 

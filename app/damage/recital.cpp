@@ -51,6 +51,25 @@ namespace user_data {
                 return least < std::numeric_limits<int>::max() ? least / units_in_frame : 0;
             }
 
+            // out of the swing before it, which another attack would let go on for longer
+            [[nodiscard]] double frames_to_quick() const {
+                const std::size_t quick = place_of("quick_recital");
+                int least = std::numeric_limits<int>::max();
+                for (const weapon_move& swing : moves) {
+                    const auto begins = std::ranges::find(swing.get_next(), quick, &move_next::get_to);
+                    if (begins == swing.get_next().end()) {
+                        continue;
+                    }
+                    for (const move_next& other : swing.get_next()) {
+                        const std::string& name = moves.at(other.get_to()).get_name();
+                        if (other.get_to() != quick && name != "dodge" && name != "idle") {
+                            least = std::min(least, begins->get_at() - other.get_at());
+                        }
+                    }
+                }
+                return least < std::numeric_limits<int>::max() ? least / units_in_frame : 0;
+            }
+
             // the move up to the next one
             [[nodiscard]] chain part_of(const std::string_view name, const std::string_view following) const {
                 const std::size_t from = place_of(name);
@@ -76,10 +95,15 @@ namespace user_data {
             }
 
             // after gets the frame every note sounds in
-            [[nodiscard]] chain play(const std::vector<int>& stances, std::vector<double>& after) const {
-                chain out = pause(frames_to_stand()).followed_by(part_of("recital", "leave_1"));
-                int stance = 1;
+            [[nodiscard]] chain play(const std::vector<int>& stances, const bool quick, std::vector<double>& after) const {
+                const chain begins = quick ? part_of("quick_recital", "leave_3") : part_of("recital", "leave_1");
+                chain out = pause(quick ? frames_to_quick() : frames_to_stand()).followed_by(begins);
+                int stance = quick ? 3 : 1;
                 bool fresh = true;
+                if (quick && stances.front() == stance) {
+                    // the time to the first note runs from the start of the recital
+                    out = out.followed_by(pause(-std::min(begins.get_frames(), book.get("song.first_note"))));
+                }
                 for (const int wanted : stances) {
                     if (wanted != stance) {
                         out = out.followed_by(part_of(std::format("swing_{}_to_{}", stance, wanted), std::format("leave_{}", wanted)));
@@ -129,14 +153,16 @@ namespace user_data {
             for (const int note : joined(songs, lasts)) {
                 stances.push_back(static_cast<int>(std::ranges::find(weapon.get_notes(), note) - weapon.get_notes().begin()) + 1);
             }
-            std::vector<double> after;
-            const chain played = place.play(stances, after);
-            if (!best || played.get_frames() < best->get_chain().get_frames()) {
-                std::map<int, double> sounds;
-                for (const auto& [effect, last] : lasts) {
-                    sounds.emplace(effect, after.at(last));
+            for (const bool quick : {false, true}) {
+                std::vector<double> after;
+                const chain played = place.play(stances, quick, after);
+                if (!best || played.get_frames() < best->get_chain().get_frames()) {
+                    std::map<int, double> sounds;
+                    for (const auto& [effect, last] : lasts) {
+                        sounds.emplace(effect, after.at(last));
+                    }
+                    best = recital(played, std::move(sounds));
                 }
-                best = recital(played, std::move(sounds));
             }
         } while (std::ranges::next_permutation(songs).found);
         return *best;

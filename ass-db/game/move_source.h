@@ -56,6 +56,7 @@ namespace game {
         place charge{};
         place spirit{};
         bool spirit_missing = false; // only when the gauge is below spirit
+        std::uint32_t at_once = 0; // the call of 0x09A62A78 that begins it in the same step, any other way takes one more
     };
 
     struct move_source {

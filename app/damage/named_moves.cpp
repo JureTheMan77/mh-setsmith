@@ -1,6 +1,7 @@
 #include "named_moves.h"
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <stdexcept>
 
@@ -20,5 +21,10 @@ namespace user_data {
             throw std::runtime_error(std::format("The game data has no way from {} to {}", from, to));
         }
         return found->get_at() / units_in_frame;
+    }
+
+    double frames_at_speed(const std::vector<weapon_move>& moves, const std::string_view from, const std::string_view to, const double speed) {
+        // the last frame is the one in which the animation is past its end
+        return std::floor((frames_between(moves, from, to) - 1) / speed) + 1;
     }
 } // user_data

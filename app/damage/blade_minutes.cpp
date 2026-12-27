@@ -17,7 +17,11 @@ namespace user_data {
         struct open_part {
             std::unique_ptr<blade_search> search;
             double most;
+            double found = 0;
         };
+
+        // the finest search adds at most so much, parts closer than this are all searched to the end
+        constexpr double close = 0.01;
     }
 
     damage_result blade_minutes(const attacker& weapon, const target& monster, const move_book& book) {
@@ -25,7 +29,7 @@ namespace user_data {
         for (std::size_t place = 0; place < monster.get_parts().size(); place++) {
             auto search = std::make_unique<blade_search>(weapon, monster, place, book);
             const double most = search->most();
-            parts.emplace_back(std::move(search), most);
+            parts.push_back({std::move(search), most});
         }
         // the most promising first, most of the others need no fight then
         std::vector<open_part*> order;
@@ -39,14 +43,23 @@ namespace user_data {
             if (best != nullptr && one->most <= done) {
                 break;
             }
-            if (const double found = one->search->found().get_damage().get_total(); best == nullptr || found > done) {
+            one->found = one->search->found().get_damage().get_total();
+            if (best == nullptr || one->found > done) {
                 best = one;
-                done = found;
+                done = one->found;
             }
         }
         if (best == nullptr) {
             throw std::invalid_argument("a monster without parts");
         }
-        return best->search->found_exactly();
+        damage_result out = best->search->found_exactly();
+        for (const open_part* one : order) {
+            if (one != best && one->found >= done * (1 - close)) {
+                if (damage_result other = one->search->found_exactly(); other.get_damage().get_total() > out.get_damage().get_total()) {
+                    out = std::move(other);
+                }
+            }
+        }
+        return out;
     }
 } // user_data

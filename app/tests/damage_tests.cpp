@@ -218,7 +218,7 @@ namespace {
         const std::vector<user_data::weapon_move>& slashes = book.moves_of(weapon_class::great_sword);
         const auto slash = std::ranges::find(slashes, std::string("slash_3"), &user_data::weapon_move::get_name);
         check(slash != slashes.end() && slash->get_label() == "Charged Slash III" && slash->get_hits().size() == 1 && slash->get_hits().front().get_power() == 110, "a move with its hit");
-        const auto back = slash->get_next().empty() ? slashes.end() : std::ranges::find(slash->get_next(), 50, &user_data::move_next::get_at) == slash->get_next().end() ? slashes.end() : slash;
+        const auto back = slash->get_next().empty() ? slashes.end() : std::ranges::find(slash->get_next(), 52, &user_data::move_next::get_at) == slash->get_next().end() ? slashes.end() : slash;
         check(back != slashes.end(), "what follows it");
         check(slashes.at(slash->get_next().back().get_to()).get_name() == "idle", "the next move by its place");
         check(book.factor_of(weapon_class::lance).get_impact() == 72, "the factors of a class");
@@ -291,7 +291,7 @@ namespace {
     void whetstone_stops(const move_book& book) {
         using enum weapon_class;
         const target_part part(60, 60, 0, 0, 0, 0, 0, 0);
-        const std::map<weapon_class, double> put_away = {{great_sword, 30}, {hammer, 37}, {lance, 46}, {sword_and_shield, 0}, {dual_blades, 26}, {long_sword, 33}, {hunting_horn, 39}, {gunlance, 46}};
+        const std::map<weapon_class, double> put_away = {{great_sword, 32}, {hammer, 39}, {lance, 48}, {sword_and_shield, 2}, {dual_blades, 28}, {long_sword, 35}, {hunting_horn, 41}, {gunlance, 48}};
         int hits_before = 0;
         for (const auto& [kind, frames] : put_away) {
             const std::string name = user_data::class_name(kind);
@@ -303,10 +303,10 @@ namespace {
             const std::vector<std::size_t> circle = user_data::best_cycle(steps).value();
             const double rate = user_data::chain_of(circle, steps, moves).get_rate();
             const user_data::whetstone_stop stop = user_data::stop_for_whetstone(weapon, part, white, white, book, rate);
-            near(stop.get_frames(), 183, 0, "366 units: " + name);
-            check(stop.get_before().get_frames() >= frames && (frames == 0 || has_move(stop.get_before(), "Sheathe")), "the weapon is put away: " + name);
+            near(stop.get_frames(), 185, 0, "370 units: " + name);
+            check(stop.get_before().get_frames() >= frames && (kind == sword_and_shield || has_move(stop.get_before(), "Sheathe")), "the weapon is put away: " + name);
             check(stop.get_after().get_hits() > 0 && (kind == great_sword || stop.get_after().get_moves().front() == "Draw Attack"), "a draw attack follows: " + name);
-            near(user_data::stop_for_whetstone(with({ids::fast_sharpening}), part, white, white, book, rate).get_frames(), 113, 0, "Sharpening Skl Inc skips 140 units: " + name);
+            near(user_data::stop_for_whetstone(with({ids::fast_sharpening}), part, white, white, book, rate).get_frames(), 115, 0, "Sharpening Skl Inc skips 140 units: " + name);
 
             const user_data::whetstone_stop blunt = user_data::stop_for_whetstone(weapon, part, yellow, white, book, rate);
             if (stop.get_before().get_hits() > 0 && blunt.get_before().get_moves() == stop.get_before().get_moves()) {
@@ -316,7 +316,7 @@ namespace {
 
             const auto place_of = [&](const std::string_view move) { return static_cast<std::size_t>(std::ranges::find(moves, move, &user_data::weapon_move::get_name) - moves.begin()); };
             const auto worth = [&](const user_data::move_edge& one) { return one.get_damage().get_total() - rate * one.get_frames(); };
-            const std::size_t gate = place_of(frames > 0 ? "sheathe" : "idle");
+            const std::size_t gate = place_of(kind == sword_and_shield ? "idle" : "sheathe");
             double best = -1e9;
             for (const std::size_t step : circle) {
                 const std::size_t place = steps.at(step).get_from();
@@ -327,7 +327,7 @@ namespace {
                 best = std::max(best, out + in);
             }
             // a longer way may be better still
-            const double found = -rate * (stop.lost_frames(rate) - 183 - frames);
+            const double found = -rate * (stop.lost_frames(rate) - 185 - frames);
             check(found >= best - 1e-6 && found <= best + rate * 3, std::format("the best way out and back: {}, {} instead of {}", name, found, best));
         }
         check(hits_before > 0, "some hit on the way out");
@@ -384,30 +384,30 @@ namespace {
             double rate;
         };
         const std::vector<expected> all = {
-            {great_sword, 20, 0, false, false, 0.59375}, {great_sword, 20, 0, false, true, 0.59375}, {great_sword, 20, 30, false, false, 0.75000},
-            {great_sword, 20, 30, false, true, 0.75000}, {great_sword, 20, 0, true, false, 0.47973}, {great_sword, 20, 0, true, true, 0.53788},
-            {great_sword, 20, 30, true, false, 0.55263}, {great_sword, 20, 30, true, true, 0.61364}, {great_sword, 60, 0, false, false, 1.36306},
-            {great_sword, 60, 0, false, true, 1.51773}, {great_sword, 60, 30, false, false, 1.42675}, {great_sword, 60, 30, false, true, 1.58865},
-            {great_sword, 60, 0, true, false, 1.36306}, {great_sword, 60, 0, true, true, 1.51773}, {great_sword, 60, 30, true, false, 1.42675},
-            {great_sword, 60, 30, true, true, 1.58865}, {great_sword, 120, 0, false, false, 2.55357}, {great_sword, 120, 0, false, true, 2.82237},
-            {great_sword, 120, 30, false, false, 2.61310}, {great_sword, 120, 30, false, true, 2.88816}, {great_sword, 120, 0, true, false, 2.55357},
-            {great_sword, 120, 0, true, true, 2.82237}, {great_sword, 120, 30, true, false, 2.61310}, {great_sword, 120, 30, true, true, 2.88816},
-            {hammer, 20, 0, false, false, 0.66667}, {hammer, 20, 30, false, false, 0.85185}, {hammer, 20, 0, true, false, 0.46258},
-            {hammer, 20, 30, true, false, 0.56463}, {hammer, 60, 0, false, false, 1.32818}, {hammer, 60, 30, false, false, 1.42489},
-            {hammer, 60, 0, true, false, 1.32818}, {hammer, 60, 30, true, false, 1.42489}, {hammer, 120, 0, false, false, 2.49697},
-            {hammer, 120, 30, false, false, 2.58788}, {hammer, 120, 0, true, false, 2.49697}, {hammer, 120, 30, true, false, 2.58788},
-            {lance, 20, 0, false, false, 0.32143}, {lance, 20, 30, false, false, 0.50000}, {lance, 20, 0, true, false, 0.50000},
-            {lance, 20, 30, true, false, 0.72059}, {lance, 60, 0, false, false, 1.38965}, {lance, 60, 30, false, false, 1.59401},
-            {lance, 60, 0, true, false, 1.38965}, {lance, 60, 30, true, false, 1.59401}, {lance, 120, 0, false, false, 2.57500},
-            {lance, 120, 30, false, false, 2.76250}, {lance, 120, 0, true, false, 2.57500}, {lance, 120, 30, true, false, 2.76250},
-            {sword_and_shield, 20, 0, false, false, 0.23810}, {sword_and_shield, 20, 30, false, false, 0.35714}, {sword_and_shield, 20, 0, true, false, 0.33784},
-            {sword_and_shield, 20, 30, true, false, 0.60870}, {sword_and_shield, 60, 0, false, false, 0.99754}, {sword_and_shield, 60, 30, false, false, 1.24384},
-            {sword_and_shield, 60, 0, true, false, 0.99754}, {sword_and_shield, 60, 30, true, false, 1.24384}, {sword_and_shield, 120, 0, false, false, 1.82222},
-            {sword_and_shield, 120, 30, false, false, 2.04444}, {sword_and_shield, 120, 0, true, false, 1.82222}, {sword_and_shield, 120, 30, true, false, 2.04444},
-            {hunting_horn, 20, 0, false, false, 0.32258}, {hunting_horn, 20, 30, false, false, 0.48387}, {hunting_horn, 20, 0, true, false, 0.30864},
-            {hunting_horn, 20, 30, true, false, 0.46087}, {hunting_horn, 60, 0, false, false, 0.86806}, {hunting_horn, 60, 30, false, false, 0.98380},
-            {hunting_horn, 60, 0, true, false, 0.86806}, {hunting_horn, 60, 30, true, false, 0.98380}, {hunting_horn, 120, 0, false, false, 1.62366},
-            {hunting_horn, 120, 30, false, false, 1.73118}, {hunting_horn, 120, 0, true, false, 1.62366}, {hunting_horn, 120, 30, true, false, 1.73118}
+            {great_sword, 20, 0, false, false, 0.55882}, {great_sword, 20, 0, false, true, 0.55882}, {great_sword, 20, 30, false, false, 0.70588},
+            {great_sword, 20, 30, false, true, 0.70588}, {great_sword, 20, 0, true, false, 0.46405}, {great_sword, 20, 0, true, true, 0.51825},
+            {great_sword, 20, 30, true, false, 0.52941}, {great_sword, 20, 30, true, true, 0.59124}, {great_sword, 60, 0, false, false, 1.32099},
+            {great_sword, 60, 0, false, true, 1.46575}, {great_sword, 60, 30, false, false, 1.38272}, {great_sword, 60, 30, false, true, 1.53425},
+            {great_sword, 60, 0, true, false, 1.32099}, {great_sword, 60, 0, true, true, 1.46575}, {great_sword, 60, 30, true, false, 1.38272},
+            {great_sword, 60, 30, true, true, 1.53425}, {great_sword, 120, 0, false, false, 2.47977}, {great_sword, 120, 0, false, true, 2.73248},
+            {great_sword, 120, 30, false, false, 2.53757}, {great_sword, 120, 30, false, true, 2.79618}, {great_sword, 120, 0, true, false, 2.47977},
+            {great_sword, 120, 0, true, true, 2.73248}, {great_sword, 120, 30, true, false, 2.53757}, {great_sword, 120, 30, true, true, 2.79618},
+            {hammer, 20, 0, false, false, 0.64286}, {hammer, 20, 30, false, false, 0.82143}, {hammer, 20, 0, true, false, 0.43871},
+            {hammer, 20, 30, true, false, 0.53548}, {hammer, 60, 0, false, false, 1.26303}, {hammer, 60, 30, false, false, 1.35500},
+            {hammer, 60, 0, true, false, 1.26303}, {hammer, 60, 30, true, false, 1.35500}, {hammer, 120, 0, false, false, 2.38150},
+            {hammer, 120, 30, false, false, 2.46821}, {hammer, 120, 0, true, false, 2.38150}, {hammer, 120, 30, true, false, 2.46821},
+            {lance, 20, 0, false, false, 0.31034}, {lance, 20, 30, false, false, 0.48276}, {lance, 20, 0, true, false, 0.47222},
+            {lance, 20, 30, true, false, 0.68056}, {lance, 60, 0, false, false, 1.31783}, {lance, 60, 30, false, false, 1.51163},
+            {lance, 60, 0, true, false, 1.31783}, {lance, 60, 30, true, false, 1.51163}, {lance, 120, 0, false, false, 2.45238},
+            {lance, 120, 30, false, false, 2.63095}, {lance, 120, 0, true, false, 2.45238}, {lance, 120, 30, true, false, 2.63095},
+            {sword_and_shield, 20, 0, false, false, 0.22222}, {sword_and_shield, 20, 30, false, false, 0.35294}, {sword_and_shield, 20, 0, true, false, 0.31646},
+            {sword_and_shield, 20, 30, true, false, 0.56962}, {sword_and_shield, 60, 0, false, false, 0.93968}, {sword_and_shield, 60, 30, false, false, 1.17169},
+            {sword_and_shield, 60, 0, true, false, 0.93968}, {sword_and_shield, 60, 30, true, false, 1.17169}, {sword_and_shield, 120, 0, false, false, 1.72632},
+            {sword_and_shield, 120, 30, false, false, 1.93684}, {sword_and_shield, 120, 0, true, false, 1.72632}, {sword_and_shield, 120, 30, true, false, 1.93684},
+            {hunting_horn, 20, 0, false, false, 0.30303}, {hunting_horn, 20, 30, false, false, 0.45455}, {hunting_horn, 20, 0, true, false, 0.29762},
+            {hunting_horn, 20, 30, true, false, 0.44538}, {hunting_horn, 60, 0, false, false, 0.83893}, {hunting_horn, 60, 30, false, false, 0.95078},
+            {hunting_horn, 60, 0, true, false, 0.83893}, {hunting_horn, 60, 30, true, false, 0.95078}, {hunting_horn, 120, 0, false, false, 1.57292},
+            {hunting_horn, 120, 30, false, false, 1.67708}, {hunting_horn, 120, 0, true, false, 1.57292}, {hunting_horn, 120, 30, true, false, 1.67708}
         };
         for (const expected& one : all) {
             std::set<int> thresholds;
@@ -552,15 +552,15 @@ namespace {
         };
         using enum weapon_class;
         const std::vector<expected> all = {
-            {dual_blades, 30, 0, {}, 0.79157}, {dual_blades, 60, 0, {}, 1.40806}, {dual_blades, 120, 0, {}, 2.50283}, {dual_blades, 30, 40, {}, 1.32086}, {dual_blades, 60, 40, {}, 1.86807},
-            {dual_blades, 30, 0, {ids::runner}, 0.85338}, {dual_blades, 60, 0, {ids::runner}, 1.51623}, {dual_blades, 120, 0, {ids::runner}, 2.70284}, {dual_blades, 60, 40, {ids::runner}, 2.00231},
-            {dual_blades, 15, 40, {ids::esp}, 0.94505}, {dual_blades, 15, 40, {ids::esp, ids::runner}, 0.95745},
-            {long_sword, 30, 0, {}, 0.72269}, {long_sword, 60, 0, {}, 1.45351}, {long_sword, 120, 0, {}, 2.83069}, {long_sword, 60, 40, {}, 1.71761},
-            {long_sword, 30, 0, {ids::focus}, 0.72230}, {long_sword, 60, 0, {ids::focus}, 1.45733}, {long_sword, 120, 0, {ids::focus}, 2.82480}, {long_sword, 60, 40, {ids::focus}, 1.71457},
+            {dual_blades, 30, 0, {}, 0.75153}, {dual_blades, 60, 0, {}, 1.35053}, {dual_blades, 120, 0, {}, 2.40571}, {dual_blades, 30, 40, {}, 1.25064}, {dual_blades, 60, 40, {}, 1.76869},
+            {dual_blades, 30, 0, {ids::runner}, 0.80876}, {dual_blades, 60, 0, {ids::runner}, 1.44576}, {dual_blades, 120, 0, {ids::runner}, 2.58591}, {dual_blades, 60, 40, {ids::runner}, 1.90924},
+            {dual_blades, 15, 40, {ids::esp}, 0.89525}, {dual_blades, 15, 40, {ids::esp, ids::runner}, 0.90438},
+            {long_sword, 30, 0, {}, 0.68373}, {long_sword, 60, 0, {}, 1.38396}, {long_sword, 120, 0, {}, 2.69491}, {long_sword, 60, 40, {}, 1.62651},
+            {long_sword, 30, 0, {ids::focus}, 0.68304}, {long_sword, 60, 0, {ids::focus}, 1.38584}, {long_sword, 120, 0, {ids::focus}, 2.69480}, {long_sword, 60, 40, {ids::focus}, 1.62847},
         };
         for (const expected& one : all) {
             const attacker weapon(one.kind, 200, 0, {{weapon_attribute::fire, one.element}}, std::nullopt, one.thresholds);
-            near(rate_of(user_data::class_plan(weapon, {one.part, one.part, 0, 25, 0, 0, 0, 0}, yellow, book)), one.rate, one.rate * (one.kind == dual_blades ? 0.03 : 0.02),
+            near(rate_of(user_data::class_plan(weapon, {one.part, one.part, 0, 25, 0, 0, 0, 0}, yellow, book)), one.rate, one.rate * 0.02,
                  std::format("class {} on {} with element {}{}", static_cast<int>(one.kind), one.part, one.element, one.thresholds.empty() ? "" : " and a skill"));
         }
     }
@@ -577,7 +577,7 @@ namespace {
 
     void shells_of_the_game(const move_book& book) {
         const std::vector<user_data::weapon_shells> shells = {{0, 15, 5, 36, 12}, {1, 32, 8, 36, 12}, {2, 22, 11, 36, 12}};
-        const std::vector<std::array<double, 3>> rates = {{0.42880, 1.35216, 2.14805}, {0.52122, 1.31232, 2.09832}, {0.47539, 1.33091, 2.09844}};
+        const std::vector<std::array<double, 3>> rates = {{0.41398, 1.27861, 2.03123}, {0.49109, 1.24131, 1.99010}, {0.45141, 1.25860, 1.99017}};
         const auto gunlance = [](const user_data::weapon_shells& one, std::set<int> thresholds) { return attacker(weapon_class::gunlance, 200, 0, {}, std::nullopt, std::move(thresholds), one); };
         const auto plan = [&](const attacker& weapon, const int cut, const int colour = yellow) { return user_data::class_plan(weapon, {cut, cut, 0, 25, 0, 0, 0, 0}, colour, book); };
         const auto speed = [](const user_data::fight_plan& one) { return one.get_cycle().get_damage().get_total() / one.get_cycle().get_frames(); };
@@ -652,12 +652,16 @@ namespace {
     void recitals(const move_book& book) {
         const auto played = [&](std::vector<int> notes, const std::set<int>& effects) { return user_data::play_songs(horn(std::move(notes), {ids::esp}), flesh(10), yellow, book, effects); };
         const user_data::recital attack = played({2, 3, 5}, {2});
-        near(attack.get_chain().get_frames(), 12 + 60 + 40 + 68 + 40 + 60 + 33, 1e-9, "purple, red, red");
-        near(attack.get_sounds().at(2), 12 + 60 + 40 + 68 + 40 + 60, 1e-9, "the song begins with the last note");
-        near(played({2, 3, 5}, {0}).get_chain().get_frames(), 12 + 60 + 40 + 60 + 34, 1e-9, "purple, purple");
+        near(attack.get_chain().get_frames(), 13 + 61 + 40 + 69 + 40 + 60 + 34, 1e-9, "purple, red, red");
+        near(attack.get_sounds().at(2), 13 + 61 + 40 + 69 + 40 + 60, 1e-9, "the song begins with the last note");
+        near(played({2, 3, 5}, {0}).get_chain().get_frames(), 13 + 61 + 40 + 60 + 34, 1e-9, "purple, purple");
         const user_data::recital both = played({2, 3, 5}, {0, 2});
-        near(both.get_chain().get_frames(), 12 + 60 + 40 + 60 + 68 + 40 + 60 + 33, 1e-9, "purple, purple, red, red are two songs");
+        near(both.get_chain().get_frames(), 13 + 61 + 40 + 60 + 69 + 40 + 60 + 34, 1e-9, "purple, purple, red, red are two songs");
         check(both.get_sounds().at(0) < both.get_sounds().at(2), "one after the other");
+        // out of a swing the stance of the last note is the nearest and its time runs from the end of the swing, which is cut by 10 frames
+        const user_data::recital element = user_data::play_songs(horn({1, 3, 4}, {ids::esp}), flesh(10), yellow, book, {30});
+        near(element.get_chain().get_frames(), -10 + 40 + 85 + 40 + 70 + 40 + 66 + 40 + 34, 1e-9, "a song that begins with the last note of the horn");
+        near(element.get_sounds().at(30), -10 + 40 + 85 + 40 + 70 + 40 + 66 + 40, 1e-9, "and its sound");
         check(attack.get_chain().get_damage().get_total() > 0 && attack.get_chain().get_wear() > 0, "the swings hit");
         const user_data::recital hard = user_data::play_songs(horn({2, 3, 5}), flesh(10), yellow, book, {2});
         near(hard.get_chain().get_frames(), attack.get_chain().get_frames(), 1e-9, "a swing that would bounce does not stop the recital");
@@ -883,7 +887,11 @@ namespace {
             check(with({52}).get_total() <= bare.get_total(), "Reload Speed -3: " + name);
             with_crag += with({ids::gunnery_king}).get_total() > bare.get_total() ? 1 : 0;
         }
-        check(raising == std::set<int>{58, 59, 60, 62, 64, 65, 66}, "the skills whose ammo raises the damage of some bowgun");
+        std::string raised;
+        for (const int threshold : raising) {
+            raised += std::format(" {}", threshold);
+        }
+        check(raising == std::set<int>{58, 59, 60, 64, 65, 66}, "the skills whose ammo raises the damage of some bowgun, found" + raised);
         check(with_crag > 0, "Artillery raises the damage of some of them");
     }
 
@@ -907,17 +915,18 @@ namespace {
         near(blasts(100, 1, {ids::gunnery_master}), 9 * (1 + 30), 1e-9, "Artillery Expert");
         near(blasts(100, 1, {ids::gunnery_king}), 9 * (1 + 40), 1e-9, "Artillery God");
 
-        // 24 * 1.5 * 1.15 is 41, a shot of 55 frames and one of six of the reload of 77
+        // measured in the game: 28 frames from a weak shot to the next one, 63 more with a fast reload in between and 79 with an ordinary one
+        // 24 * 1.5 * 1.15 is 41, a shot of 58 frames and one of six of the reload
         const user_data::loaded_ammo normal(normal_2, 6, std::nullopt);
         near(fight(gun_with(normal, 200), 100).get_damage().get_total(), 99 * 41, 1e-9, "all 99 in the five minutes");
         const user_data::loaded_ammo ricochet(2, 6, std::nullopt);
         near(fight(gun_with(ricochet, 200), 100).get_damage().get_total(), 99 * 34, 1e-9, "20 * 1.5 * 1.15 is 34, where a ricochet goes nobody knows");
         const user_data::loaded_ammo endless(normal_1, 6, std::nullopt);
-        near(fight(gun_with(endless, 200), 100).get_damage().get_total(), 9000 / (25 + 77 / 6.0) * 20, 1e-6, "12 * 1.5 * 1.15 is 20, the recoil of 8 plays the shortest animation");
-        near(fight(gun_with(endless, 200, {ids::auto_reload}), 100).get_damage().get_total(), (9000 - 77) / 25.0 * 20, 1e-6, "Auto-Reload loads once");
+        near(fight(gun_with(endless, 200), 100).get_damage().get_total(), 9000 / (28 + 79 / 6.0) * 20, 1e-6, "12 * 1.5 * 1.15 is 20, the recoil of 8 plays the shortest animation");
+        near(fight(gun_with(endless, 200, {ids::auto_reload}), 100).get_damage().get_total(), (9000 - 79) / 28.0 * 20, 1e-6, "Auto-Reload loads once");
         const user_data::loaded_ammo rapid(normal_1, 6, user_data::rapid_fire(3, 0.6, 0));
         // 7 * 1.5 is 10, 11 with the bowgun
-        near(fight(gun_with(rapid, 200), 100).get_damage().get_total(), 9000 / ((26 + 20 + 44) / 2.0 + 77 / 6.0) * 3 * 11, 1e-6, "three weaker ones from one of the clip");
+        near(fight(gun_with(rapid, 200), 100).get_damage().get_total(), 9000 / ((26 + 20 + 46 + 4) / 2.0 + 79 / 6.0) * 3 * 11, 1e-6, "three weaker ones from one of the clip");
 
         const user_data::loaded_ammo pierce(3, 6, std::nullopt, true);
         check(fight(gun_with(pierce, 200), 100).get_total() == 0 && fight(gun_with(pierce, 200, {61, 58, 65}), 100).get_total() == 0, "ammo the gun does not load");
@@ -928,8 +937,10 @@ namespace {
         check(reloads(normal) == 17, "99 out of a clip of 6");
         check(reloads(normal, {ids::capacity_up}) == 15, "99 out of a clip of 7");
         check(reloads(normal, {ids::auto_reload}) == 1, "Auto-Reload loads once");
-        // 9000 / (25 + 77 / 6) are 237.9 shots
-        check(reloads(endless) == 40, "the last clip is not emptied");
+        // 9000 / (28 + 79 / 6) are 218.6 shots
+        check(reloads(endless) == 37, "the last clip is not emptied");
+        const auto fast = [&](const user_data::loaded_ammo& one) { return attacker(weapon_class::heavy_bowgun, 200, 0, {}, std::nullopt, {}).with_gun({7, 0, {}, {one}}, false); };
+        near(fight(fast(endless), 100).get_damage().get_total(), 9000 / (28 + 63 / 6.0) * 20, 1e-6, "a fast reload");
     }
 
     user_data::damage_result result_of(const std::vector<std::pair<damage_source, double>>& amounts, std::vector<user_data::fired_shots> shots = {}) {

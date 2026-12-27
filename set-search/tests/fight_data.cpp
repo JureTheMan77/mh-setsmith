@@ -118,10 +118,10 @@ namespace {
 
     void moves_come_out_of_the_code() {
         const std::vector<game::move> moves = read_one(code + 8, code + 20, code + 28);
-        check(moves.size() == 1 && moves.front().length == 94, "a move is its blend and the rest of the animation");
+        check(moves.size() == 1 && moves.front().length == 96, "a move is its blend, the rest of the animation and the step that sees its end");
         const game::move& swing = moves.front();
         check(swing.hits.size() == 1 && swing.hits.front().at == 14 && swing.hits.front().power == 46 && swing.hits.front().freeze == 5 && swing.hits.front().spirit == 28, "the hit with its unit");
-        check(swing.next.size() == 1 && swing.next.front().at == 30 && swing.next.front().name == "swing", "the window with its unit");
+        check(swing.next.size() == 1 && swing.next.front().at == 32 && swing.next.front().name == "swing", "the window with its unit");
         const std::vector<std::vector<std::uint32_t>> shifted = {{code + 12, code + 20, code + 28}, {code + 8, code + 24, code + 28}, {code + 8, code + 20, code + 32}};
         for (std::size_t index = 0; index < shifted.size(); index++) {
             const std::vector<std::uint32_t>& places = shifted.at(index);
@@ -148,20 +148,31 @@ namespace {
             std::string to;
             std::string expected; // AT, CHARGE
         };
-        // the window of the code with the blend of the move before it
-        const std::vector<edge> edges = {
-            {0, "side", "up_after_side", "76 0"}, {0, "side_after_charge", "dodge", "84 0"}, {0, "charge", "slash_3", "38 80"}, {0, "charge_after_side", "slash_3_after_side", "4 80"},
-            {0, "charge_after_up", "slash_2", "48 60"}, {0, "idle", "sheathe", "0 0"}, {0, "sheathe", "draw", "60 0"}, {0, "draw", "slash_3_drawn", "42 80"}, {0, "slash_3", "side_after_charge", "50 0"}, {2, "charge", "release_2", "40 60"}, {2, "third_swing", "golf_swing", "62 0"},
-            {2, "dodge", "charge", "42 0"}, {3, "thrust", "second_thrust", "40 0"}, {3, "hop", "thrust", "32 0"}, {4, "dodge", "rising_after_dodge", "46 0"}, {6, "spin", "dodge", "66 0"},
-            {7, "bounce", "slash_after_bounce", "22 0"}, {8, "bounce", "right_after_bounce", "32 0"}, {9, "thrust", "shot", "40 0"}, {9, "hop", "quick_reload", "32 0"}, {9, "guard", "wyvern_fire", "19 0"},
-            {0, "side", "idle", "196 0"}, {0, "idle", "side", "0 0"}, {5, "shot_weak", "idle", "50 0"}, {5, "shot_medium", "idle", "110 0"}, {1, "shot_strong", "idle", "142 0"},
-            {5, "rapid_next", "idle", "20 0"}, {5, "rapid_next_slow", "idle", "34 0"}, {1, "reload", "idle", "154 0"}, {10, "draw", "shot", "30 0"}, {10, "shot", "draw", "40 0"},
-            {10, "shot_uncharged", "draw", "22 0"}, {10, "coat", "idle", "174 0"},
+        // the window of the code with the blend of the move before it and the steps the game takes in between
+        std::vector<edge> edges = {
+            {0, "side", "up_after_side", "78 0"}, {0, "side_after_charge", "dodge", "88 0"}, {0, "charge", "slash_3", "38 80"}, {0, "charge_after_side", "slash_3_after_side", "6 80"},
+            {0, "charge_after_up", "slash_2", "52 60"}, {0, "idle", "sheathe", "4 0"}, {0, "sheathe", "draw", "64 0"}, {0, "draw", "slash_3_drawn", "46 80"}, {0, "slash_3", "side_after_charge", "52 0"}, {2, "charge", "release_2", "42 60"}, {2, "third_swing", "golf_swing", "66 0"},
+            {2, "dodge", "charge", "44 0"}, {3, "thrust", "second_thrust", "42 0"}, {3, "hop", "thrust", "34 0"}, {4, "dodge", "rising_after_dodge", "48 0"}, {6, "spin", "dodge", "68 0"},
+            {7, "bounce", "slash_after_bounce", "24 0"}, {8, "bounce", "right_after_bounce", "34 0"}, {9, "thrust", "shot", "42 0"}, {9, "hop", "quick_reload", "34 0"}, {9, "guard", "wyvern_fire", "21 0"},
+            {0, "side", "idle", "198 0"}, {0, "idle", "side", "4 0"}, {5, "shot_weak", "idle", "52 0"}, {5, "shot_medium", "idle", "112 0"}, {1, "shot_strong", "idle", "144 0"},
+            {5, "rapid_next", "idle", "20 0"}, {5, "rapid_next_slow", "idle", "34 0"}, {1, "reload", "idle", "156 0"}, {10, "draw", "shot", "34 0"}, {10, "shot", "draw", "40 0"},
+            {10, "shot_uncharged", "draw", "22 0"}, {10, "coat", "idle", "176 0"},
             // a whetstone: the weapon is put away first, only Sword and Shield keeps it drawn
-            {0, "sheathe", "sharpen", "60 0"}, {2, "sheathe", "sharpen", "74 0"}, {3, "sheathe", "sharpen", "92 0"}, {6, "sheathe", "sharpen", "52 0"}, {7, "sheathe", "sharpen", "66 0"},
-            {8, "sheathe", "sharpen", "78 0"}, {9, "sheathe", "sharpen", "92 0"}, {4, "idle", "sharpen", "0 0"}, {0, "sharpen", "draw", "366 0"}, {4, "sharpen", "draw", "366 0"},
-            {2, "draw", "charge_after_release", "54 0"}, {2, "draw", "dodge", "62 0"}, {3, "draw", "second_thrust", "54 0"}, {4, "draw", "rising", "36 0"}, {6, "draw", "reverse", "46 0"},
-            {7, "draw", "second_slash", "66 0"}, {8, "draw", "leave_1", "130 0"}, {8, "draw", "dodge", "118 0"}, {9, "draw", "second_thrust", "76 0"}, {9, "draw", "shot", "76 0"}};
+            {0, "sheathe", "sharpen", "64 0"}, {2, "sheathe", "sharpen", "78 0"}, {3, "sheathe", "sharpen", "96 0"}, {6, "sheathe", "sharpen", "56 0"}, {7, "sheathe", "sharpen", "70 0"},
+            {8, "sheathe", "sharpen", "82 0"}, {9, "sheathe", "sharpen", "96 0"}, {4, "idle", "sharpen", "4 0"}, {0, "sharpen", "draw", "370 0"}, {4, "sharpen", "draw", "370 0"},
+            {2, "draw", "charge_after_release", "58 0"}, {2, "draw", "dodge", "66 0"}, {3, "draw", "second_thrust", "58 0"}, {4, "draw", "rising", "40 0"}, {6, "draw", "reverse", "50 0"},
+            {7, "draw", "second_slash", "70 0"}, {8, "draw", "leave_1", "134 0"}, {8, "draw", "dodge", "122 0"}, {9, "draw", "second_thrust", "80 0"}, {9, "draw", "shot", "80 0"}};
+        // measured in the game step by step, from the first step of a move to that of the next one: a finished animation takes one step more and most moves
+        // begin a step after the press, those of the Hunting Horn and the end of a charge at once
+        const std::vector<edge> measured = {
+            {0, "side", "up_after_side", "78 0"}, {0, "up_after_side", "side_after_up", "88 0"}, {0, "side_after_up", "dodge", "72 0"}, {0, "side", "idle", "198 0"}, {0, "idle", "side", "4 0"},
+            {0, "charge", "slash_0", "62 0"}, {0, "charge", "slash_3", "38 80"}, {2, "charge", "release_1", "42 30"}, {2, "charge", "release_2", "42 60"},
+            {8, "right", "left", "84 0"}, {8, "left", "right", "84 0"}, {8, "left", "idle", "110 0"}, {8, "idle", "pound", "2 0"},
+            {5, "shot_weak", "idle", "52 0"}, {5, "idle", "shot_weak", "4 0"}, {5, "idle", "reload", "2 0"}, {1, "shot_weak", "idle", "52 0"}, {1, "idle", "shot_weak", "4 0"}, {1, "idle", "reload", "2 0"},
+            {5, "rapid_first", "idle", "26 0"}, {5, "rapid_next", "idle", "20 0"}, {5, "rapid_last_0", "idle", "46 0"}, {10, "draw", "shot_uncharged", "34 0"}, {10, "shot", "draw", "40 0"}, {10, "shot", "idle", "48 0"},
+            {8, "recital", "leave_1", "122 0"}, {8, "right", "quick_recital", "64 0"}, {8, "left", "quick_recital", "66 0"}, {8, "quick_recital", "leave_3", "64 0"}, {8, "leave_1", "idle", "90 0"},
+            {6, "spin", "dodge", "68 0"}, {7, "stab_after_slash", "dodge", "94 0"}, {8, "right", "dodge", "76 0"}, {9, "next_shot", "slam", "42 0"}, {9, "shot", "next_shot", "32 0"}};
+        edges.append_range(measured);
         for (const edge& one : edges) {
             const std::vector<std::string> found = rows(database, std::format("select n.AT, n.CHARGE from MOVE_NEXT n join MOVE f on f.ID = n.MOVE_ID join MOVE t on t.ID = n.NEXT_ID where f.CLASS = {} and f.NAME = '{}' and t.NAME = '{}'",
                                                                        one.weapon_class, one.from, one.to), 2);
@@ -174,10 +185,10 @@ namespace {
             std::vector<std::string> expected; // AT, POWER, FREEZE, SPIRIT, FACTOR
         };
         const std::vector<hits> all = {
-            {0, "side_after_charge", {"64 36 5 0 100"}}, {0, "slash_3", {"38 110 5 0 130"}}, {0, "slash_3_drawn", {"38 110 5 0 130"}}, {2, "release_2", {"22 20 3 0 100", "76 76 3 0 100"}}, {6, "spin", {"20 15 2 0 100", "28 10 2 0 100", "38 6 2 0 100", "68 15 2 0 100", "72 10 1 0 100", "82 6 1 0 100"}},
+            {0, "side_after_charge", {"66 36 5 0 100"}}, {0, "slash_3", {"38 110 5 0 130"}}, {0, "slash_3_drawn", {"38 110 5 0 130"}}, {2, "release_2", {"22 20 3 0 100", "76 76 3 0 100"}}, {6, "spin", {"20 15 2 0 100", "28 10 2 0 100", "38 6 2 0 100", "68 15 2 0 100", "72 10 1 0 100", "82 6 1 0 100"}},
             {7, "slash", {"50 33 1 28 100"}}, {8, "pound", {"26 15 3 0 100", "86 48 3 0 100"}},
-            {2, "draw", {"30 20 3 0 100"}}, {3, "draw", {"38 28 2 0 100"}}, {4, "draw", {"30 16 2 0 100"}}, {6, "draw", {"32 7 1 0 100", "32 7 1 0 100", "40 7 1 0 100", "40 7 1 0 100"}},
-            {7, "draw", {"42 33 1 28 100"}}, {8, "draw", {"34 38 3 0 100"}}, {9, "draw", {"40 34 2 0 100"}}};
+            {2, "draw", {"32 20 3 0 100"}}, {3, "draw", {"38 28 2 0 100"}}, {4, "draw", {"32 16 2 0 100"}}, {6, "draw", {"34 7 1 0 100", "34 7 1 0 100", "42 7 1 0 100", "42 7 1 0 100"}},
+            {7, "draw", {"44 33 1 28 100"}}, {8, "draw", {"36 38 3 0 100"}}, {9, "draw", {"42 34 2 0 100"}}};
         for (const hits& one : all) {
             check(rows(database, std::format("select h.AT, h.POWER, h.FREEZE, h.SPIRIT, h.FACTOR from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where m.CLASS = {} and m.NAME = '{}' order by h.POSITION", one.weapon_class, one.name), 5) == one.expected,
                   std::format("class {}: the hits of {}", one.weapon_class, one.name));
@@ -187,7 +198,7 @@ namespace {
                   == std::vector<std::string>{"6 third 1", "6 third 2"}, "the hits that are never well timed");
         check(number(database, "select count(*) from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where m.CLASS = 6 and m.NAME = 'demon_dance'") == 11, "the demon dance hits eleven times");
         check(rows(database, "select KIND, AT from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where m.CLASS = 9 and m.NAME in ('shot', 'reload', 'wyvern_fire') order by m.NAME, h.POSITION", 2)
-                  == std::vector<std::string>{"reload 46", "shell 2", "wyvern 150"}, "shells, the reload and Wyvern's Fire");
+                  == std::vector<std::string>{"reload 46", "shell 2", "wyvern 152"}, "shells, the reload and Wyvern's Fire");
         check(number(database, "select count(distinct CLASS) from MOVE") == 11, "every class has moves");
         check(number(database, "select count(*) from MOVE m where CLASS not in (1, 5, 10) and NAME not in ('idle', 'bounce', 'demon_mode', 'recital') and not exists (select 1 from MOVE_NEXT n where n.NEXT_ID = m.ID)") == 0, "every move can be reached");
         check(number(database, "select count(*) from MOVE m where not exists (select 1 from MOVE_NEXT n where n.MOVE_ID = m.ID)") == 0, "every move goes on");
@@ -197,8 +208,8 @@ namespace {
                   == std::vector<std::string>{"idle spirit_slash 15 100", "idle spirit_slash_empty 0 14"}, "the gauge a spirit slash needs");
         // a recital by hand from the table at 0x09C06DD8 and the lengths of the animations
         check(rows(database, "select m.NAME, m.LENGTH, h.AT, h.POWER from MOVE m join MOVE_HIT h on h.MOVE_ID = m.ID where m.CLASS = 8 and (m.NAME = 'recital' or m.NAME like 'swing_%' or m.NAME like 'leave_%') order by m.NAME", 4)
-                  == std::vector<std::string>{"leave_1 88 34 26", "leave_2 90 36 26", "leave_3 86 32 26", "recital 120 44 26", "swing_1_to_2 168 42 43", "swing_1_to_3 136 30 41", "swing_2_to_1 130 34 38",
-                                              "swing_2_to_3 136 32 41", "swing_3_to_1 128 32 38", "swing_3_to_2 166 40 43"}, "the recital");
+                  == std::vector<std::string>{"leave_1 90 34 26", "leave_2 94 38 26", "leave_3 90 34 26", "recital 122 44 26", "swing_1_to_2 170 42 43", "swing_1_to_3 138 30 41", "swing_2_to_1 134 36 38",
+                                              "swing_2_to_3 140 34 41", "swing_3_to_1 132 34 38", "swing_3_to_2 170 42 43"}, "the recital");
         check(rows(database, "select VALUE from CODE_VALUE where NAME in ('sharpen.effect', 'sharpen.skip_from', 'sharpen.skip_to') order by NAME", 1) == std::vector<std::string>{"260.0", "98.0", "238.0"}, "the sharpening");
     }
 

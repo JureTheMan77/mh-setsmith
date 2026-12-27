@@ -20,6 +20,8 @@ namespace {
     constexpr int hit_count = 110;
     constexpr int full_gauge = 100;
     constexpr int units_in_frame = 2;
+    constexpr int step = units_in_frame; // of the game, 30 in a second
+    constexpr std::uint32_t at_once_function = 0x09A62A78; // (hunter, group, move, 4), sets the flag 4 at +0x410 too
 
     constexpr unsigned a1 = 5;
     constexpr unsigned a2 = 6;
@@ -159,8 +161,10 @@ namespace {
         int end; // both in units of the animation
         bool looped;
 
+        bool whole; // up to the end of the animation, the game sees that a step later
+
         [[nodiscard]] int length() const {
-            return blend + end - start;
+            return blend + end - start + (whole ? step : 0);
         }
 
         [[nodiscard]] int time_of(const int unit) const {
@@ -181,13 +185,15 @@ namespace {
         code.expect_call(source.call, play_function);
         const auto argument = [&](const game::place& given, const unsigned target) { return given.given() ? code.whole(given) : code.argument(source.call, target); };
         const int length = length_of(animations, weapon_class, argument(source.animation, a1));
-        piece out{offset, std::abs(argument(source.blend, a2)), argument(source.start, a3), length, false};
+        piece out{offset, std::abs(argument(source.blend, a2)), argument(source.start, a3), length, false, true};
         if (source.frames.given()) {
             out.end = out.start + units_in_frame * code.whole(source.frames);
             out.looped = true;
+            out.whole = false;
         }
         else if (source.until.given()) {
             out.end = code.whole(source.until);
+            out.whole = false;
         }
         if (out.start < 0 || out.end <= out.start || (!out.looped && out.end > length)) {
             throw std::runtime_error(std::format("The piece at {:#x} goes from {} to {} in an animation of {} units", source.call, out.start, out.end, length));
@@ -232,13 +238,25 @@ namespace {
 
     game::move_next read_next(const code_reader& code, const std::vector<piece>& pieces, const game::next_source& source) {
         game::move_next out{source.name, 0, source.charge.given() ? code.whole(source.charge) : 0, 0, full_gauge};
+        if (source.at_once != 0) {
+            code.expect_call(source.at_once, at_once_function);
+        }
+        // the idle stance begins by itself
+        const int begins = source.at_once != 0 || source.name == "idle" ? 0 : step;
         if (pieces.empty()) {
-            out.at = source.from.given() ? code.whole(source.from) : 0;
+            out.at = (source.from.given() ? code.whole(source.from) : step) + begins;
         }
         else {
             const piece& one = source.piece == game::last_piece ? pieces.back() : pieces.at(source.piece);
-            const int from = source.from.given() ? code.whole(source.from) : 0;
-            out.at = time_in(one, source.before_end || !source.from.given() ? one.end - from : from, source.from.address);
+            out.at = begins;
+            if (source.from.given()) {
+                const int from = code.whole(source.from);
+                // the animation has to begin before its unit is asked
+                out.at += std::max(time_in(one, source.before_end ? one.end - from : from, source.from.address), one.offset + one.blend + step);
+            }
+            else {
+                out.at += one.offset + one.length();
+            }
         }
         if (source.spirit.given()) {
             const int needed = code.whole(source.spirit);

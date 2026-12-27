@@ -139,6 +139,11 @@ namespace user_data {
                 attempt(level, thrift);
             }
         }
+        // a few levels next to each other can do the same and the best one is past the last of them
+        const whetstone_use rough = best->fight.get_use();
+        for (int level = rough.get_level() - 2 * large; level <= rough.get_level() + 2 * large; level += std::max(large / 2, 1)) {
+            attempt(level, rough.get_thrift());
+        }
         for (int step = large / 2; step > 0; step /= 2) {
             const whetstone_use use = best->fight.get_use();
             attempt(use.get_level() - step, use.get_thrift());

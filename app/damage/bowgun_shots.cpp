@@ -92,6 +92,7 @@ namespace user_data {
             return out;
         }
 
+        // with the moment before the next shot
         double recoil_frames(const attacker& weapon, const ammo& one, const move_book& book) {
             int recoil = one.get_recoil();
             if (weapon.has(threshold_ids::auto_reload)) {
@@ -103,7 +104,8 @@ namespace user_data {
                 recoil += static_cast<int>(weapon.has(threshold_ids::recoil_2) ? book.get("bowgun.recoil_2") : weapon.has(threshold_ids::recoil_1) ? book.get("bowgun.recoil_1") : 0);
             }
             const std::string name = recoil < book.get("bowgun.weak_recoil") ? "shot_weak" : recoil < book.get("bowgun.medium_recoil") ? "shot_medium" : "shot_strong";
-            return frames_between(book.moves_of(weapon.get_class()), name, "idle");
+            const std::vector<weapon_move>& moves = book.moves_of(weapon.get_class());
+            return frames_between(moves, name, "idle") + frames_between(moves, "idle", name);
         }
 
         // the recoil does not matter to it
@@ -112,7 +114,7 @@ namespace user_data {
             const std::vector<weapon_move>& moves = book.moves_of(weapon.get_class());
             const std::string slow = rapid.get_pace() == slow_pace ? "_slow" : "";
             return frames_between(moves, "rapid_first" + slow, "idle") + (rapid.get_shots() - 2) * frames_between(moves, "rapid_next" + slow, "idle")
-                   + frames_between(moves, "rapid_last_" + std::to_string(rapid.get_pace()), "idle");
+                   + frames_between(moves, "rapid_last_" + std::to_string(rapid.get_pace()), "idle") + frames_between(moves, "idle", "shot_weak");
         }
 
         double reload_frames(const attacker& weapon, const ammo& one, const move_book& book) {
@@ -124,7 +126,8 @@ namespace user_data {
                 reload += weapon.has(skill) ? static_cast<int>(book.get("bowgun.reload_skill", skill)) : 0;
             }
             const double speed = reload < book.get("bowgun.fast_reload") ? book.get("bowgun.reload_speed_fast") : reload < book.get("bowgun.medium_reload") ? 1 : book.get("bowgun.reload_speed_slow");
-            return frames_between(book.moves_of(weapon.get_class()), "reload", "idle") / speed;
+            const std::vector<weapon_move>& moves = book.moves_of(weapon.get_class());
+            return frames_between(moves, "idle", "reload") + frames_at_speed(moves, "reload", "idle", speed);
         }
 
         // 0x09B6B670, all the shots of rapid fire carry it

@@ -27,6 +27,14 @@ namespace {
         return first;
     }
 
+    // the same begun by a call of 0x09A62A78
+    follow_ups at_once(const std::uint32_t call, follow_ups moves) {
+        for (next_source& one : moves) {
+            one.at_once = call;
+        }
+        return moves;
+    }
+
     // charged slashes: the window counts from, charge is how many frames a level takes
     constexpr place level_1 = 0x088D4584;
     constexpr place level_2 = 0x088D458C;
@@ -53,8 +61,8 @@ namespace {
         return {.weapon_class = weapon_class, .name = "hop", .label = "Hop", .pieces = {{.call = hop_call}}, .next = std::move(next), .bounces = false};
     }
 
-    move_source bounce(const int weapon_class, const std::uint32_t call, const place window, const std::string& move) {
-        return {.weapon_class = weapon_class, .name = "bounce", .label = "Bounce", .pieces = {{.call = call}}, .next = from(window, {move}), .bounces = false};
+    move_source bounce(const int weapon_class, const std::uint32_t call, const place window, const std::string& move, const std::uint32_t begun_at_once = 0) {
+        return {.weapon_class = weapon_class, .name = "bounce", .label = "Bounce", .pieces = {{.call = call}}, .next = at_once(begun_at_once, from(window, {move})), .bounces = false};
     }
 
     move_source sheathe(const int weapon_class, const names& next) {
@@ -79,8 +87,8 @@ namespace {
         const follow_ups after_slash = from(0x09B9DA9C, {"side_after_charge", "up_after_charge", "dodge"});
         const auto charge = [](const std::string& name, const std::vector<game::piece_source>& pieces, const place count, const place release, const std::string& way) {
             return move_source{.weapon_class = own, .name = name, .pieces = pieces,
-                               .next = {{.name = "slash_0" + way, .from = release}, {.name = "slash_1" + way, .from = count, .charge = level_1},
-                                        {.name = "slash_2" + way, .from = count, .charge = level_2}, {.name = "slash_3" + way, .from = count, .charge = level_3}},
+                               .next = at_once(0x09B9D798, {{.name = "slash_0" + way, .from = release}, {.name = "slash_1" + way, .from = count, .charge = level_1},
+                                                            {.name = "slash_2" + way, .from = count, .charge = level_2}, {.name = "slash_3" + way, .from = count, .charge = level_3}}),
                                .bounces = false, .held = true};
         };
         std::vector<move_source> out = {
@@ -130,7 +138,7 @@ namespace {
             const std::size_t loop = pieces.size();
             pieces.push_back({.call = 0x09BA02F0});
             return move_source{.weapon_class = own, .name = name, .pieces = std::move(pieces),
-                               .next = {{.name = "release_0", .piece = loop - 1}, {.name = "release_1", .piece = loop - 1, .charge = level_1}, {.name = "release_2", .piece = loop - 1, .charge = level_2}},
+                               .next = at_once(0x09BA1AC0, {{.name = "release_0", .piece = loop - 1}, {.name = "release_1", .piece = loop - 1, .charge = level_1}, {.name = "release_2", .piece = loop - 1, .charge = level_2}}),
                                .bounces = false, .held = true};
         };
         return {
@@ -201,7 +209,7 @@ namespace {
             {.weapon_class = own, .name = "lunge_after_bounce", .label = "Lunging Slash", .pieces = {{.call = 0x09BA36E0}}, .hits = {{.record = 0x09BA36F8}}, .next = from(0x09BA3820, {"rising", "dodge"})},
             {.weapon_class = own, .name = "rising", .label = "Rising Slash", .pieces = {{.call = 0x09BA3B04}}, .hits = {{.record = 0x09BA3B1C}}, .next = after_rising},
             {.weapon_class = own, .name = "rising_after_dodge", .label = "Rising Slash", .pieces = {{.call = 0x09BA3B34, .blend = 0x09BA3ADC}}, .hits = {{.record = 0x09BA3B4C}}, .next = after_rising},
-            bounce(own, 0x09BA3DA8, 0x09BA3DEC, "lunge_after_bounce"),
+            bounce(own, 0x09BA3DA8, 0x09BA3DEC, "lunge_after_bounce", 0x09BA3E18),
             dodge(own, from(0x09A99110, {"rising_after_dodge"})),
         };
     }
@@ -247,7 +255,7 @@ namespace {
             {.weapon_class = own, .name = "reverse_after_dodge", .label = "Reverse Slash", .pieces = {{.call = 0x09BA4E80, .start = 0x09BA4E70}}, .hits = {{.record = 0x09BA4E98}}, .next = after_reverse},
             {.weapon_class = own, .name = "demon_dance", .label = "Demon Dance", .pieces = {{.call = 0x09BA58D8}}, .hits = dance, .next = from(0x09BA5A80, {"dodge"}), .bounces = false},
             {.weapon_class = own, .name = "demon_mode", .label = "Demon Mode", .pieces = {{.call = 0x09BA511C, .until = 0x09BA5180}}, .bounces = false},
-            bounce(own, 0x09BA5B90, 0x09BA5BD4, "rush_after_bounce"),
+            bounce(own, 0x09BA5B90, 0x09BA5BD4, "rush_after_bounce", 0x09BA5C00),
             dodge(own, from(0x09A99110, {"reverse_after_dodge"})),
         };
     }
@@ -323,7 +331,12 @@ namespace {
 
     std::vector<move_source> hunting_horn() {
         constexpr int own = 8;
-        const follow_ups after_right = from(0x09BAA12C, {"left", "pound"}) + from(0x09BAA0A4, {"dodge"});
+        constexpr std::uint32_t swings = 0x09BAB600;
+        constexpr std::uint32_t pokes = 0x09BAA674;
+        constexpr std::uint32_t more_pokes = 0x09BAA8EC;
+        constexpr std::uint32_t notes = 0x09BAB8AC; // of a recital
+        constexpr std::uint32_t out_of_idle = 0x09BAB4B8;
+        const follow_ups after_right = at_once(swings, from(0x09BAA12C, {"left", "pound"})) + from(0x09BAA0A4, {"dodge"}) + at_once(0x09BAA0C8, from(0x09BAA088, {"quick_recital"}));
         // in a recital a swing takes from the stance of one note to that of another, the notes count from the left
         const auto swing = [](const std::string& name, const std::uint32_t row, const names& next) {
             constexpr std::uint32_t table = 0x09C06DD8;
@@ -334,31 +347,35 @@ namespace {
             const game::piece_source second = {.call = 0x09BAABDC, .animation = {at + 6, place_kind::half}, .start = {at + 8, place_kind::half}};
             const bool turns = row > 3; // out of the stance first
             return move_source{.weapon_class = own, .name = name, .label = "Recital Swing", .pieces = turns ? std::vector{first, second} : std::vector{first}, .hits = {{.record = record, .piece = turns ? 1U : 0U}},
-                               .next = from({}, next), .held = true};
+                               .next = at_once(notes, from({}, next)), .held = true};
         };
         const auto leave = [](const std::string& name, const std::vector<game::piece_source>& pieces, const place record) {
-            return move_source{.weapon_class = own, .name = name, .label = "End Recital", .pieces = pieces, .hits = {{.record = record, .piece = pieces.size() - 1}}, .next = from(0x09BAB0BC, {"right", "left", "pound"}), .bounces = false};
+            return move_source{.weapon_class = own, .name = name, .label = "End Recital", .pieces = pieces, .hits = {{.record = record, .piece = pieces.size() - 1}}, .next = at_once(swings, from(0x09BAB0BC, {"right", "left", "pound"})), .bounces = false};
         };
         constexpr place leave_blend = 0x09BAAF74;
         // the swing to the first note, a recital goes on from it
         move_source drawn = swing("draw", 6, {"leave_1"});
         drawn.label = "Draw Attack";
         drawn.next.append_range(from(0x09BAAD4C, {"dodge"}));
+        move_source out_of_stance = idle(own, {"right", "left", "poke", "pound", "sheathe"});
+        out_of_stance.next = at_once(out_of_idle, out_of_stance.next);
         return {
-            idle(own, {"right", "left", "poke", "pound", "sheathe"}),
+            out_of_stance,
             sheathe(own, {"sharpen"}),
             sharpen(own),
             drawn,
             {.weapon_class = own, .name = "right", .label = "Right Swing", .pieces = {{.call = 0x09BA9E5C}}, .hits = {{.record = 0x09BA9E74}}, .next = after_right},
             {.weapon_class = own, .name = "right_after_bounce", .label = "Right Swing", .pieces = {{.call = 0x09BA9EBC, .blend = 0x09BA9E30}, {.call = 0x09BA9F44, .animation = 0x09BA9EF4}}, .hits = {{.record = 0x09BA9F68, .piece = 1}},
              .next = after_right},
-            {.weapon_class = own, .name = "left", .label = "Left Swing", .pieces = {{.call = 0x09BAA1F8}}, .hits = {{.record = 0x09BAA21C}}, .next = from(0x09BAA3E8, {"right", "pound"}) + from(0x09BAA368, {"dodge"})},
-            {.weapon_class = own, .name = "poke", .label = "Hilt Stab", .pieces = {{.call = 0x09BAA4B0}}, .hits = {{.record = 0x09BAA4D4}}, .next = from(0x09BAA560, {"right", "left", "pound", "second_poke"}) + from(0x09BAA5B4, {"dodge"})},
+            {.weapon_class = own, .name = "left", .label = "Left Swing", .pieces = {{.call = 0x09BAA1F8}}, .hits = {{.record = 0x09BAA21C}}, .next = at_once(swings, from(0x09BAA3E8, {"right", "pound"})) + from(0x09BAA368, {"dodge"}) + at_once(0x09BAA384, from(0x09BAA34C, {"quick_recital"}))},
+            {.weapon_class = own, .name = "poke", .label = "Hilt Stab", .pieces = {{.call = 0x09BAA4B0}}, .hits = {{.record = 0x09BAA4D4}}, .next = at_once(pokes, from(0x09BAA560, {"right", "left", "pound", "second_poke"})) + from(0x09BAA5B4, {"dodge"})},
             {.weapon_class = own, .name = "second_poke", .label = "Hilt Stab", .pieces = {{.call = 0x09BAA6F4}, {.call = 0x09BAA738}}, .hits = {{.record = 0x09BAA75C, .piece = 1}},
-             .next = from(0x09BAA7D8, {"right", "left", "pound", "third_poke"}) + from(0x09BAA82C, {"dodge"})},
+             .next = at_once(more_pokes, from(0x09BAA7D8, {"right", "left", "pound", "third_poke"})) + from(0x09BAA82C, {"dodge"})},
             {.weapon_class = own, .name = "third_poke", .label = "Hilt Stab", .pieces = {{.call = 0x09BAA6F4}, {.call = 0x09BAA738}}, .hits = {{.record = 0x09BAA75C, .piece = 1}}, .next = from(0x09BAA7D4, {"dodge"})},
-            {.weapon_class = own, .name = "recital", .label = "Recital", .pieces = {{.call = 0x09BAAA38}, {.call = 0x09BAAA80}}, .hits = {{.record = 0x09BAAAA4, .piece = 1}},
-             .next = from({}, {"swing_1_to_2", "swing_1_to_3", "leave_1"}), .bounces = false, .held = true},
+            {.weapon_class = own, .name = "recital", .label = "Recital", .pieces = {{.call = 0x09BAA9FC}}, .hits = {{.record = 0x09BAAAA4}},
+             .next = at_once(notes, from({}, {"swing_1_to_2", "swing_1_to_3", "leave_1"})), .bounces = false, .held = true},
+            // out of a swing, after the hilt it takes a move more
+            {.weapon_class = own, .name = "quick_recital", .label = "Recital", .pieces = {{.call = 0x09BA99CC}}, .next = at_once(notes, from({}, {"swing_3_to_1", "swing_3_to_2", "leave_3"})), .bounces = false, .held = true},
             swing("swing_1_to_2", 0, {"swing_2_to_1", "swing_2_to_3", "leave_2"}),
             swing("swing_1_to_3", 3, {"swing_3_to_1", "swing_3_to_2", "leave_3"}),
             swing("swing_2_to_1", 6, {"swing_1_to_2", "swing_1_to_3", "leave_1"}),
@@ -377,6 +394,7 @@ namespace {
     std::vector<move_source> gunlance() {
         constexpr int own = 9;
         constexpr std::uint32_t shot_call = 0x09BAE47C;
+        constexpr std::uint32_t more_shots = 0x09BAE778;
         constexpr place shot_at = 0x09BAE5A0;
         constexpr place thrust_window = 0x09BAE2CC;
         constexpr place slam_window = 0x09BAF144;
@@ -389,9 +407,9 @@ namespace {
             pieces.append_range(second);
             return move_source{.weapon_class = own, .name = name, .label = "Shell", .pieces = pieces, .hits = {{.at = shot_at, .piece = pieces.size() - 1, .kind = hit_kind::shell}}, .next = std::move(next), .bounces = false};
         };
-        const follow_ups after_shot = from(0x09BAE688, {"next_shot"}) + from(0x09BAE738, {"thrust_after_shot", "slam"});
-        const follow_ups after_swing_shot = from(0x09BAE6A0, {"next_shot_after_swing"}) + from(0x09BAE81C, {"swing"});
-        const follow_ups after_slam_shot = from(0x09BAE6B8, {"next_shot_after_slam"}) + from(0x09BAE81C, {"swing"});
+        const follow_ups after_shot = at_once(more_shots, from(0x09BAE688, {"next_shot"})) + from(0x09BAE738, {"thrust_after_shot", "slam"});
+        const follow_ups after_swing_shot = at_once(more_shots, from(0x09BAE6A0, {"next_shot_after_swing"})) + from(0x09BAE81C, {"swing"});
+        const follow_ups after_slam_shot = at_once(more_shots, from(0x09BAE6B8, {"next_shot_after_slam"})) + from(0x09BAE81C, {"swing"});
         const auto swing = [&](const std::string& name, const std::vector<game::piece_source>& pieces, const place record, const names& next) {
             return move_source{.weapon_class = own, .name = name, .label = "Guard Thrust", .pieces = pieces, .hits = {{.record = record, .piece = pieces.size() - 1}}, .next = from(swing_window, next) + swing_hop};
         };
@@ -439,7 +457,7 @@ namespace {
             return move_source{.weapon_class = own, .name = name, .label = "Shot", .pieces = {{.call = call, .until = until}}, .hits = {{.at = shot_at, .kind = hit_kind::shell}}, .bounces = false};
         };
         std::vector<move_source> out = {
-            idle(own, {"shot_weak", "shot_medium", "shot_strong", "reload"}),
+            {.weapon_class = own, .name = "idle", .next = from({}, {"shot_weak", "shot_medium", "shot_strong"}) + at_once(0x09B9F20C, from({}, {"reload"})), .bounces = false, .held = true},
             shot("shot_weak", 0x09B9E760),
             shot("shot_medium", 0x09B9E738),
             shot("shot_strong", 0x09B9E784),
@@ -461,10 +479,10 @@ namespace {
         constexpr int own = 10;
         constexpr place shot_at = 0x09BB0424;
         return {
-            idle(own, {"draw"}),
-            {.weapon_class = own, .name = "draw", .label = "Draw", .pieces = {{.call = 0x09BB0724}}, .next = from({}, {"shot", "shot_uncharged"}), .bounces = false, .held = true},
-            {.weapon_class = own, .name = "shot", .label = "Shot", .pieces = {{.call = 0x09BB02C4}}, .hits = {{.at = shot_at, .kind = hit_kind::shell}}, .next = from(0x09BB048C, {"draw"}), .bounces = false},
-            {.weapon_class = own, .name = "shot_uncharged", .label = "Shot", .pieces = {{.call = 0x09BB02EC}}, .hits = {{.at = shot_at, .kind = hit_kind::shell}}, .next = from(0x09BB0488, {"draw"}), .bounces = false},
+            {.weapon_class = own, .name = "idle", .next = at_once(0x09BB1908, from({}, {"draw"})), .bounces = false, .held = true},
+            {.weapon_class = own, .name = "draw", .label = "Draw", .pieces = {{.call = 0x09BB0724}, {.call = 0x09BB0890}}, .next = at_once(0x09BB0974, from(0x09BB08C4, {"shot", "shot_uncharged"})), .bounces = false, .held = true},
+            {.weapon_class = own, .name = "shot", .label = "Shot", .pieces = {{.call = 0x09BB02C4}}, .hits = {{.at = shot_at, .kind = hit_kind::shell}}, .next = at_once(0x09BB0474, from(0x09BB048C, {"draw"})), .bounces = false},
+            {.weapon_class = own, .name = "shot_uncharged", .label = "Shot", .pieces = {{.call = 0x09BB02EC}}, .hits = {{.at = shot_at, .kind = hit_kind::shell}}, .next = at_once(0x09BB0474, from(0x09BB0488, {"draw"})), .bounces = false},
             {.weapon_class = own, .name = "coat", .label = "Coating", .pieces = {{.call = 0x09BB1640}}, .bounces = false},
         };
     }

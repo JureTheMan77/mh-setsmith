@@ -138,7 +138,7 @@ namespace user_data {
                     break;
                 }
             }
-            return frames_between(book.moves_of(weapon.get_class()), "coat", "idle") / speed;
+            return frames_at_speed(book.moves_of(weapon.get_class()), "coat", "idle", speed);
         }
 
         // so many poisoned shots of one charge, with the rest they need when the stamina is not enough

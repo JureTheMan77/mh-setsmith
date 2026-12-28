@@ -229,6 +229,53 @@ namespace {
         check(book.factor_of(weapon_class::lance).get_impact() == 72, "the factors of a class");
     }
 
+    // the moves of a class on a part as if it were so high
+    std::map<std::pair<std::string, std::string>, user_data::move_edge> steps_at(const attacker& weapon, const int low, const move_book& book, const user_data::stance how) {
+        const std::vector<user_data::weapon_move>& moves = book.moves_of(weapon.get_class());
+        std::map<std::pair<std::string, std::string>, user_data::move_edge> out;
+        for (const user_data::move_edge& one : user_data::blade_steps(weapon, flesh(60, 60).raised_to(low), green, book, how)) {
+            out.emplace(std::pair(moves.at(one.get_from()).get_name(), moves.at(one.get_to()).get_name()), one);
+        }
+        return out;
+    }
+
+    void hits_below_a_part(const move_book& book) {
+        const target_part head = flesh(60).raised_to(227);
+        check(head.is_reached_by(std::nullopt) && head.is_reached_by(228) && !head.is_reached_by(227) && head.get_cut() == 60 && head.raised_to(0) == flesh(60), "a hit has to get above the low end of a part");
+
+        const auto ground = steps_at(great_sword(), 0, book, user_data::stance::plain);
+        const auto air = steps_at(great_sword(), 300, book, user_data::stance::plain);
+        check(ground.size() == air.size(), "the same moves");
+        int missed = 0;
+        for (const auto& [names, one] : ground) {
+            const user_data::move_edge& high = air.at(names);
+            if (names.first.starts_with("slash_")) {
+                near(high.get_damage().get_total(), one.get_damage().get_total(), 0, names.first + " reaches 300");
+                near(high.get_frames(), one.get_frames(), 0, names.first + " takes as long");
+            }
+            if (names.first == "side") {
+                missed++;
+                check(one.get_damage().get_total() > 0 && one.get_wear() > 0 && one.get_hits() == 1, "the side swing on the ground");
+                check(high.get_damage().get_total() == 0 && high.get_wear() == 0 && high.get_hits() == 0 && high.get_frames() < one.get_frames(), "a swing into the air does nothing, not even wait");
+            }
+        }
+        check(missed > 0, "the side swing is there");
+        // a part so hard that every hit bounces
+        const std::vector<user_data::weapon_move>& moves = book.moves_of(weapon_class::great_sword);
+        const auto bounced = [&](const int low) {
+            return std::ranges::any_of(user_data::blade_steps(great_sword(), flesh(10).raised_to(low), green, book), [&](const user_data::move_edge& one) { return moves.at(one.get_from()).get_name() == "side" && moves.at(one.get_to()).get_name() == "bounce"; });
+        };
+        check(bounced(0) && !bounced(300), "a swing into the air does not bounce");
+        const user_data::chain nothing({}, 30, {}, 0, 0, false);
+        near(user_data::whetstone_stop(nothing, 60, nothing).lost_frames(0), 0, 0, "a fight without damage loses nothing");
+
+        const attacker katana(weapon_class::long_sword, 200, 0, {}, std::nullopt, {});
+        for (const auto& [names, one] : steps_at(katana, 600, book, user_data::stance::filling)) {
+            check(one.get_gauge() <= 0, names.first + " fills no gauge in the air");
+        }
+        check(std::ranges::any_of(steps_at(katana, 0, book, user_data::stance::filling), [](const auto& one) { return one.second.get_gauge() > 0; }), "on the ground it does");
+    }
+
     user_data::move_edge step(const std::size_t from, const std::size_t to, const double frames, const double damage, const double wear = 0) {
         user_data::damage_split split;
         split.add(damage_source::attack, damage);
@@ -1286,6 +1333,89 @@ namespace {
         return kind == weapon_class::bow || data_structures::is_bowgun(kind);
     }
 
+    // of two hits at once the lower one misses, the other one still holds the animation
+    void two_hits_at_once(const move_book& book) {
+        using user_data::hit_kind;
+        const auto frames = [&](const std::optional<int> first, const std::optional<int> second) {
+            const std::vector<user_data::weapon_move> moves = {{"idle", "", 0, false, {{hit_kind::blade, 10, 40, 5, 0, 100, true, first}, {hit_kind::blade, 10, 40, 5, 0, 100, true, second}}, {{0, 60, 0, 0, 100}}}};
+            const move_book twin({{"sharpness.attack.3", 1}, {"sharpness.element.3", 1}, {"critical.better", 1.25}, {"critical.worse", 0.75}, {"hit.bounce", 0.25}, {"hit.good", 0.45}, {"sharpness.hit", 1}, {"sharpness.bounce", 2}, {"spirit.gain_good", 1}}, {{weapon_class::great_sword, book.factor_of(weapon_class::great_sword)}},
+                                 {{weapon_class::great_sword, moves}});
+            return user_data::blade_steps(great_sword(), flesh(100).raised_to(200), green, twin).front().get_frames();
+        };
+        near(frames(300, 300), 40, 0, "both");
+        near(frames(100, 300), 40, 0, "the second one");
+        near(frames(300, 100), 40, 0, "the first one");
+        near(frames(100, 100), 30, 0, "none");
+    }
+
+    // every class against a part at any height
+    void parts_in_the_air(const user_data::loaded_game& game) {
+        const move_book& book = game.get_moves();
+        for (int number = 0; number < std::to_underlying(weapon_class::bow); number++) {
+            const auto kind = static_cast<weapon_class>(number);
+            if (is_shooter(kind)) {
+                continue;
+            }
+            const user_data::weapon_stats weapon = weapons_of(game, {kind}).back().second;
+            const auto damage = [&](const int low) { return user_data::five_minutes(user_data::attacker_with(weapon, {}, {}), {"", {flesh(60, 60, 20).raised_to(low)}, std::nullopt}, book).get_damage().get_total(); };
+            const int reach = book.reach_of(kind);
+            const double ground = damage(0);
+            check(reach > 200 && reach < 500 && ground > 0, std::format("class {} reaches {}", number, reach));
+            for (int low = 100; low < 500; low += 20) {
+                const double high = damage(low);
+                // only the last spirit slash gets there, and nothing below fills the gauge for it
+                const bool never = low >= reach || (kind == weapon_class::long_sword && low == 400);
+                check(never ? high == 0 : high > 0 && high <= ground * 1.0001, std::format("class {} at {}: {} of {}", number, low, high, ground));
+            }
+        }
+    }
+
+    void fights_of_monsters(const user_data::loaded_game& game) {
+        using user_data::hunt_rank;
+        for (const user_data::target& monster : game.get_monsters()) {
+            const std::string& name = monster.get_name();
+            check(!monster.get_ranks().empty() && std::ranges::is_sorted(monster.get_ranks(), {}, &user_data::rank_effect::get_rank), "the ranks of " + name);
+            for (const user_data::rank_effect& one : monster.get_ranks()) {
+                const user_data::body_motion& motion = one.get_motion();
+                const auto whole = [](const std::vector<user_data::body_stance>& stances) { return std::abs(std::ranges::fold_left(stances | std::views::transform(&user_data::body_stance::get_share), 0.0, std::plus()) - 1) < 1e-9; };
+                check(whole(motion.get_stances()) && std::ranges::all_of(motion.get_breaks(), [&](const user_data::part_break& other) { return whole(other.get_stances()) && other.get_part() < monster.get_parts().size(); }), "the time of " + name + " adds up");
+            }
+        }
+        const auto of = [&](const std::string& name) { return game.monster_named(name); };
+        for (const user_data::target& monster : game.get_monsters()) {
+            for (const hunt_rank asked : {hunt_rank::low, hunt_rank::high, hunt_rank::g}) {
+                std::set<int> above;
+                std::set<int> all;
+                for (const user_data::rank_effect& one : monster.get_ranks()) {
+                    all.insert(std::to_underlying(one.get_rank()));
+                    if (one.get_rank() >= asked) {
+                        above.insert(std::to_underlying(one.get_rank()));
+                    }
+                }
+                check(std::to_underlying(monster.in_rank(asked).get_rank().get_rank()) == (above.empty() ? *all.rbegin() : *above.begin()), std::format("{} in rank {}", monster.get_name(), std::to_underlying(asked)));
+            }
+        }
+        const auto near_share = [&](const std::string& name) {
+            return std::ranges::fold_left(of(name).get_motion().get_stances(), 0.0, [](const double sum, const user_data::body_stance& one) { return sum + (one.is_near() ? one.get_share() : 0); });
+        };
+        check(near_share("Plesioth") > 0.2 && near_share("Plesioth") < 0.9, std::format("the hunter is at Plesioth for {:.2f}", near_share("Plesioth")));
+        const user_data::target rathian = of("Rathian");
+        near(rathian.in_rank(hunt_rank::low).get_rank().get_damage(), 0.95, 0.005, "Rathian in low rank");
+        near(rathian.in_rank(hunt_rank::g).get_rank().get_damage(), 0.7, 0.005, "Rathian in G rank");
+        near(rathian.in_rank(hunt_rank::g).get_rank().get_part_health(), 3.29, 0.01, "the parts of Rathian in G rank");
+        check(rathian.get_rank().get_rank() == hunt_rank::g && of("Lao-Shan Lung").get_rank().get_rank() == hunt_rank::low, "the highest rank when none is chosen");
+        check(of("Lao-Shan Lung").in_rank(hunt_rank::g).get_rank().get_rank() == hunt_rank::low && of("White Fatalis").in_rank(hunt_rank::low).get_rank().get_rank() == hunt_rank::high, "the closest rank it is hunted in");
+        const auto length = [](const user_data::target& one) { return one.get_motion().get_stances().size(); };
+        check(&rathian.in_rank(hunt_rank::low).get_motion() == &rathian.in_rank(hunt_rank::high).get_motion() && length(rathian.in_rank(hunt_rank::g)) != length(rathian.in_rank(hunt_rank::low)), "Rathian fights harder in G rank only");
+        const auto falls = std::ranges::find(rathian.get_motion().get_breaks(), 3U, &user_data::part_break::get_part);
+        check(falls != rathian.get_motion().get_breaks().end() && falls->get_health() > 0 && falls->get_frames() >= 200 && falls->get_frames() <= 235, "Rathian falls");
+        // the only one under the ground
+        const auto hidden = [](const user_data::target& one) { return std::ranges::any_of(one.get_motion().get_stances(), [&](const user_data::body_stance& stance) { return !stance.low_of(0) && !stance.low_of(1); }); };
+        check(hidden(of("Diablos")) && !hidden(of("Tigrex")), "Diablos digs, Tigrex does not");
+        const user_data::target none = user_data::target::none();
+        check(none.get_ranks().empty() && none.get_motion().empty() && none.in_rank(hunt_rank::low).get_rank().get_damage() == 1 && none.get_rank().get_part_health() == 1, "no monster has no rank");
+    }
+
     void poison_on_blades(const user_data::loaded_game& game, const weapon_class kind) {
         const move_book& book = game.get_moves();
         const user_data::target& rathian = monster_of(game, "Rathian");
@@ -1560,7 +1690,7 @@ namespace {
             tests.emplace_back("poison of " + name, [&, kind] { is_shooter(kind) ? poison_of_shots(game, kind) : poison_on_blades(game, kind); });
         }
         tests.append_range(std::vector<std::pair<std::string, std::function<void()>>>{
-            {"data", [&] { data_of_the_game(game); }}, {"chains", [&] { chains_of_the_game(book); }}, {"whetstone stops", [&] { whetstone_stops(book); }}, {"price of the bar", [&] { price_of_the_bar(book); }}, {"wear between whetstones", [&] { wear_between_whetstones(book); }}, {"gauges", [&] { gauges_of_the_game(book); }}, {"shells", [&] { shells_of_the_game(book); }},
+            {"data", [&] { data_of_the_game(game); }}, {"hits below a part", [&] { hits_below_a_part(book); }}, {"two hits at once", [&] { two_hits_at_once(book); }}, {"parts in the air", [&] { parts_in_the_air(game); }}, {"fights of monsters", [&] { fights_of_monsters(game); }}, {"chains", [&] { chains_of_the_game(book); }}, {"whetstone stops", [&] { whetstone_stops(book); }}, {"price of the bar", [&] { price_of_the_bar(book); }}, {"wear between whetstones", [&] { wear_between_whetstones(book); }}, {"gauges", [&] { gauges_of_the_game(book); }}, {"shells", [&] { shells_of_the_game(book); }},
             {"gauge kept level", [&] { gauge_kept_level(game); }}, {"whole fights", [&] { fights_take_five_minutes(game); }}, {"demon mode", [&] { demon_mode(book); }}, {"sharpening", [&] { sharpening(game); }}, {"drawn slashes", [&] { drawn_slashes(game); }}, {"drawn attacks", [&] { drawn_attacks(game); }}, {"effects of songs", [&] { effects_of_songs(book); }},
             {"recitals", [&] { recitals(book); }}, {"lengths of songs", [&] { lengths_of_songs(book); }}, {"songs in a fight", [&] { songs_in_a_fight(game); }}, {"bows", [&] { bows_of_the_game(game); }},
             {"shots at monsters", [&] { shots_at_monsters(game); }}, {"close parts", [&] { close_parts_are_searched(game); }}, {"ammo", [&] { ammo_of_the_game(book); }}, {"bowguns", [&] { bowguns_of_the_game(game); }}, {"amounts of poison", [&] { amounts_of_poison(game); }}, {"damage in a set", [&] { damage_in_a_set(game); }},

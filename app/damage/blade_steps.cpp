@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -132,9 +133,11 @@ namespace user_data {
             const weapon_move& one = moves.at(from);
             std::vector<so_far> after; // after every hit
             so_far sum;
+            std::optional<int> landed_at;
             for (std::size_t index = 0; index < one.get_hits().size(); index++) {
                 const move_hit& hit = one.get_hits().at(index);
-                if (hit.get_kind() != hit_kind::blade) {
+                // a swing below the part only takes its time
+                if (hit.get_kind() != hit_kind::blade || !part.is_reached_by(hit.get_top())) {
                     after.push_back(sum);
                     continue;
                 }
@@ -150,9 +153,10 @@ namespace user_data {
                     return;
                 }
                 // two hits at once hold the animation once
-                if (index == 0 || one.get_hits().at(index - 1).get_at() != hit.get_at()) {
+                if (landed_at != hit.get_at()) {
                     sum.frames += frozen_frames(hit.get_freeze(), effect, book);
                 }
+                landed_at = hit.get_at();
                 after.push_back(sum);
             }
             for (const move_next& next : one.get_next()) {

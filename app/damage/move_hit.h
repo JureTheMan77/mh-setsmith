@@ -5,6 +5,8 @@
 #ifndef MHFU_APP_MOVE_HIT_H
 #define MHFU_APP_MOVE_HIT_H
 
+#include <optional>
+
 #include "hit_kind.h"
 
 namespace user_data {
@@ -18,11 +20,12 @@ namespace user_data {
         int spirit;
         int factor;
         bool well_timed;
+        std::optional<int> top;
         ////
 
     public:
-        move_hit(const hit_kind kind, const int at, const int power, const int freeze, const int spirit, const int factor, const bool well_timed)
-            : kind(kind), at(at), power(power), freeze(freeze), spirit(spirit), factor(factor), well_timed(well_timed) {
+        move_hit(const hit_kind kind, const int at, const int power, const int freeze, const int spirit, const int factor, const bool well_timed, const std::optional<int> top = std::nullopt)
+            : kind(kind), at(at), power(power), freeze(freeze), spirit(spirit), factor(factor), well_timed(well_timed), top(top) {
         }
 
         [[nodiscard]] hit_kind get_kind() const {
@@ -57,6 +60,11 @@ namespace user_data {
         // whether the swing has a good part to hit with
         [[nodiscard]] bool is_well_timed() const {
             return well_timed;
+        }
+
+        // how high above the ground the blade gets, empty for a shell
+        [[nodiscard]] const std::optional<int>& get_top() const {
+            return top;
         }
     };
 } // user_data

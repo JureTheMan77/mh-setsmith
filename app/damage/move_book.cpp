@@ -1,6 +1,8 @@
 #include "move_book.h"
 
+#include <algorithm>
 #include <format>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -38,5 +40,17 @@ namespace user_data {
             throw std::out_of_range(std::format("The game data has no moves for class {}", static_cast<int>(kind)));
         }
         return found->second;
+    }
+
+    int move_book::reach_of(const weapon_class kind) const {
+        int out = 0;
+        for (const weapon_move& one : moves_of(kind)) {
+            for (const move_hit& hit : one.get_hits()) {
+                if (hit.get_kind() == hit_kind::blade) {
+                    out = std::max(out, hit.get_top().value_or(std::numeric_limits<int>::max()));
+                }
+            }
+        }
+        return out;
     }
 } // user_data

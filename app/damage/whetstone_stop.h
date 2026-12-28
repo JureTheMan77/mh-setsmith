@@ -46,6 +46,9 @@ namespace user_data {
 
         // what the stop takes from a fight that does so much damage in a frame
         [[nodiscard]] double lost_frames(const double rate) const {
+            if (rate <= 0) {
+                return 0; // nothing to lose
+            }
             return get_all_frames() - (before.get_damage().get_total() + after.get_damage().get_total()) / rate;
         }
     };

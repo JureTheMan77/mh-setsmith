@@ -33,7 +33,9 @@ add_library(mhfu_app STATIC
         damage/blade_wear.cpp
         damage/blade_wear.h
         damage/blast.h
+        damage/body_motion.h
         damage/body_sphere.h
+        damage/body_stance.h
         damage/bow_shots.cpp
         damage/bow_shots.h
         damage/bowgun_shots.cpp
@@ -66,6 +68,7 @@ add_library(mhfu_app STATIC
         damage/low_health.cpp
         damage/hit.h
         damage/hit_kind.h
+        damage/hunt_rank.h
         damage/long_sword_plan.cpp
         damage/long_sword_plan.h
         damage/hit_run.h
@@ -78,11 +81,13 @@ add_library(mhfu_app STATIC
         damage/named_moves.cpp
         damage/named_moves.h
         damage/point.h
+        damage/part_break.h
         damage/poison.cpp
         damage/poison.h
         damage/poison_dose.h
         damage/poison_state.cpp
         damage/poison_state.h
+        damage/rank_effect.h
         damage/recital.cpp
         damage/recital.h
         damage/shell_search.cpp

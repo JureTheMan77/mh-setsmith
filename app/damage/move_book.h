@@ -48,6 +48,9 @@ namespace user_data {
         // out_of_range for a class without moves
         [[nodiscard]] const std::vector<weapon_move>& moves_of(data_structures::weapon_class kind) const;
 
+        // how high the blades of the class get
+        [[nodiscard]] int reach_of(data_structures::weapon_class kind) const;
+
         // in the order of the game
         [[nodiscard]] const std::vector<song>& get_songs() const {
             return songs;

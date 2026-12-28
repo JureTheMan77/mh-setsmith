@@ -15,8 +15,8 @@ namespace user_data {
         constexpr double full_gauge = 100;
         constexpr double only_gauge = 1e4; // damage for a unit of the gauge
 
-        // the quickest way to a full gauge, unless a slower one does more in the end
-        chain first_filling(const std::vector<move_edge>& steps, const std::vector<weapon_move>& moves, const double price, const double frames_of_wear) {
+        // the quickest way to a full gauge, unless a slower one does more in the end; nothing when the blade does not reach the part often enough
+        std::optional<chain> first_filling(const std::vector<move_edge>& steps, const std::vector<weapon_move>& moves, const double price, const double frames_of_wear) {
             for (const double worth : {price, only_gauge}) {
                 if (std::optional<std::vector<std::size_t>> circle = best_cycle(steps, frames_of_wear, worth)) {
                     const chain found = chain_of(std::move(*circle), steps, moves);
@@ -25,7 +25,16 @@ namespace user_data {
                     }
                 }
             }
-            throw std::runtime_error("The game data has no way to fill the spirit gauge");
+            return std::nullopt;
+        }
+
+        // the spirit slashes need a gauge
+        fight_plan plan_without_gauge(const std::vector<move_edge>& steps, const std::vector<weapon_move>& moves, const double frames_of_wear) {
+            std::optional<std::vector<std::size_t>> circle = best_cycle(steps, frames_of_wear);
+            if (!circle) {
+                throw std::runtime_error("The game data has no chain of attacks for a long sword");
+            }
+            return fight_plan(chain_of(std::move(*circle), steps, moves));
         }
     }
 
@@ -35,14 +44,16 @@ namespace user_data {
         const attacker stronger = weapon.with_attack(weapon.get_attack() + static_cast<int>(book.get("spirit.attack")));
         const std::vector<move_edge> steps = blade_steps(stronger, part, colour, book, stance::spirited);
         const std::optional<gauge_mix> mix = best_mix(steps, frames_of_wear);
-        if (!mix) {
-            throw std::runtime_error("The game data has no chain of attacks for a long sword");
+        const std::vector<move_edge> first_steps = blade_steps(weapon, part, colour, book, stance::filling);
+        std::optional<chain> opening = mix ? first_filling(first_steps, moves, mix->get_price(), frames_of_wear) : std::nullopt;
+        if (!opening) {
+            return plan_without_gauge(first_steps, moves, frames_of_wear);
         }
         chain cycle = chain_of(mix->get_spending(), steps, moves);
         if (mix->get_filling()) {
             const chain filling = chain_of(*mix->get_filling(), steps, moves);
             cycle = filling.repeated(-cycle.get_gauge() / filling.get_gauge()).followed_by(cycle);
         }
-        return fight_plan(std::move(cycle), first_filling(blade_steps(weapon, part, colour, book, stance::filling), moves, mix->get_price(), frames_of_wear));
+        return fight_plan(std::move(cycle), std::move(opening));
     }
 } // user_data

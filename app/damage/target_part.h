@@ -5,6 +5,8 @@
 #ifndef MHFU_APP_TARGET_PART_H
 #define MHFU_APP_TARGET_PART_H
 
+#include <optional>
+
 #include "search_session/weapon_attribute.h"
 
 namespace user_data {
@@ -21,6 +23,7 @@ namespace user_data {
         int dragon;
         int shell_fire;
         int wyvern_fire;
+        int low = 0;
         ////
 
     public:
@@ -34,6 +37,18 @@ namespace user_data {
             out.shell_fire = fire_of_shells;
             out.wyvern_fire = fire_of_wyvern;
             return out;
+        }
+
+        // the same part so high above the ground
+        [[nodiscard]] target_part raised_to(const int height) const {
+            target_part out = *this;
+            out.low = height;
+            return out;
+        }
+
+        // by a hit that gets as high as top, one without a top reaches everything
+        [[nodiscard]] bool is_reached_by(const std::optional<int>& top) const {
+            return !top || *top > low;
         }
 
         [[nodiscard]] int get_cut() const {

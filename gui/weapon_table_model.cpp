@@ -67,7 +67,7 @@ weapon_table_model::weapon_table_model(std::shared_ptr<const user_data::loaded_g
     connect(worker, &damage_worker::counted, this, [this](const std::shared_ptr<const damage_worker::results>& damage) {
         counting = false;
         if (damage != nullptr) {
-            counted.emplace(std::pair(shown_class, monster.value_or(std::string())), damage);
+            counted.emplace(std::pair(shown_class, monster), damage);
             take_damage(*damage);
         } else {
             for (entry& one : entries) {
@@ -103,11 +103,11 @@ void weapon_table_model::show_class(const data_structures::weapon_class kind) {
     endResetModel();
 }
 
-void weapon_table_model::show_monster(const std::optional<std::string>& name) {
-    if (name == monster) {
+void weapon_table_model::show_monster(const user_data::hunted_monster& hunted) {
+    if (hunted == monster) {
         return;
     }
-    monster = name;
+    monster = hunted;
     if (!columns.empty()) {
         count_damage();
         tell_damage_changed();
@@ -119,7 +119,7 @@ void weapon_table_model::show_monster(const std::optional<std::string>& name) {
 }
 
 void weapon_table_model::count_damage() {
-    const auto known = counted.find(std::pair(shown_class, monster.value_or(std::string())));
+    const auto known = counted.find(std::pair(shown_class, monster));
     counting = known == counted.end();
     if (!counting) {
         worker->stop();
@@ -325,7 +325,7 @@ QVariant weapon_table_model::data(const QModelIndex& index, const int role) cons
     }
     case Qt::DecorationRole:
         if (kind == column::name) {
-            return card_parts::weapon_icon(*icons, one.get_weapon().get_class(), rarity_color(game->weapon_rarity_of(one.get_weapon().get_id())));
+            return card_parts::weapon_icon(*icons, one.get_weapon().get_class(), rarity_color(rarity_of(one)));
         }
         return {};
     case Qt::TextAlignmentRole:
@@ -346,7 +346,7 @@ QVariant weapon_table_model::data(const QModelIndex& index, const int role) cons
         return kind == column::affinity ? QVariant(affinity_tip(one.get_values())) : QVariant();
     case DAMAGE_ROLE:
         return kind == column::damage && !counting && one.get_damage()
-                   ? QVariant::fromValue(damage_of(*one.get_damage(), game->monster_named(monster))) : QVariant();
+                   ? QVariant::fromValue(damage_of(*one.get_damage(), game->target_of(monster))) : QVariant();
     case SONGS_ROLE:
         return kind == column::notes && one.get_songs() ? QVariant::fromValue(*one.get_songs()) : QVariant();
     default:
@@ -362,7 +362,7 @@ QVariant weapon_table_model::headerData(const int section, const Qt::Orientation
         return QVariant::fromValue(Qt::Alignment(is_number(column_at(section)) ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter));
     }
     if (role == Qt::ToolTipRole && column_at(section) == column::damage) {
-        return damage_about(game->monster_named(monster));
+        return damage_about(game->target_of(monster));
     }
     if (role != Qt::DisplayRole) {
         return {};

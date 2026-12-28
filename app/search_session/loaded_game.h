@@ -25,6 +25,7 @@
 #include "material_entry.h"
 #include "save_cipher_data.h"
 #include "smithy_book.h"
+#include "user_data/hunted_monster.h"
 #include "weapon_stats.h"
 
 namespace user_data {
@@ -194,6 +195,11 @@ namespace user_data {
 
         // target::none() without a name or for one the data does not have
         [[nodiscard]] const target& monster_named(const std::optional<std::string>& name) const;
+
+        // in the closest rank it is hunted in
+        [[nodiscard]] target target_of(const hunted_monster& one) const {
+            return monster_named(one.get_name()).in_rank(one.get_rank());
+        }
     };
 } // user_data
 

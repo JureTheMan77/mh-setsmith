@@ -14,18 +14,22 @@ user_data::chosen_monster user_data::chosen_monster::open(const std::filesystem:
     return chosen_monster(user_file::open(file));
 }
 
-void user_data::chosen_monster::save(const std::optional<std::string>& name) {
+void user_data::chosen_monster::save(const hunted_monster& monster) {
     in_transaction(database, [&] {
         database.execute("DELETE FROM CHOSEN_MONSTER");
-        if (name) {
-            common::sqlite_statement insert = database.prepare("INSERT INTO CHOSEN_MONSTER (ID, NAME) VALUES (1, ?)");
-            insert.bind(1, *name);
-            run(std::move(insert));
+        common::sqlite_statement insert = database.prepare("INSERT INTO CHOSEN_MONSTER (ID, NAME, RANK) VALUES (1, ?, ?)");
+        if (monster.get_name()) {
+            insert.bind(1, *monster.get_name());
         }
+        insert.bind(2, std::to_underlying(monster.get_rank()));
+        run(std::move(insert));
     });
 }
 
-std::optional<std::string> user_data::chosen_monster::load() const {
-    common::sqlite_statement query = database.prepare("SELECT NAME FROM CHOSEN_MONSTER WHERE ID = 1");
-    return query.step() ? std::optional(query.column_text(0)) : std::nullopt;
+user_data::hunted_monster user_data::chosen_monster::load() const {
+    common::sqlite_statement query = database.prepare("SELECT NAME, RANK, NAME IS NULL FROM CHOSEN_MONSTER WHERE ID = 1");
+    if (!query.step()) {
+        return {};
+    }
+    return {query.column_int(2) != 0 ? std::nullopt : std::optional(query.column_text(0)), static_cast<hunt_rank>(query.column_int(1))};
 }

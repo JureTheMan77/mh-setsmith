@@ -9,6 +9,7 @@
 
 #include "data_structures/weapon_class.h"
 #include "coating_kind.h"
+#include "damage/hunt_rank.h"
 #include "weapon_attribute.h"
 
 namespace user_data {
@@ -32,6 +33,11 @@ namespace user_data {
     [[nodiscard]] std::string coating_item(coating_kind kind);
 
     [[nodiscard]] std::string class_name(data_structures::weapon_class kind);
+
+    [[nodiscard]] std::string rank_name(hunt_rank rank);
+
+    // where a weapon of this rarity comes from, by the rewards of the quests
+    [[nodiscard]] hunt_rank rank_of_weapon(int rarity);
 } // user_data
 
 #endif //MHFU_APP_WEAPON_WORDS_H

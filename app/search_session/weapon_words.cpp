@@ -59,4 +59,15 @@ namespace user_data {
         constexpr std::array names = {"Great Sword", "Heavy Bowgun", "Hammer", "Lance", "Sword & Shield", "Light Bowgun", "Dual Blades", "Long Sword", "Hunting Horn", "Gunlance", "Bow"};
         return name_at(names, std::to_underlying(kind));
     }
+
+    std::string rank_name(const hunt_rank rank) {
+        constexpr std::array names = {"Low rank", "High rank", "G rank"};
+        return name_at(names, std::to_underlying(rank) - 1);
+    }
+
+    hunt_rank rank_of_weapon(const int rarity) {
+        constexpr int last_of_low = 5;
+        constexpr int last_of_high = 8;
+        return rarity <= last_of_low ? hunt_rank::low : rarity <= last_of_high ? hunt_rank::high : hunt_rank::g;
+    }
 } // user_data

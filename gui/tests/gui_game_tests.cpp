@@ -455,7 +455,7 @@ private Q_SLOTS:
             QWidget* part = holder.findChild<QLabel*>("weapon_damage")->parentWidget();
             const std::optional<shown_damage> shown = damage_shown_by(part);
             QVERIFY(shown.has_value() && user_data::total_of(shown->get_parts()) == now);
-            QCOMPARE(shown->get_about(), QString("5 minutes of attacks on Tigrex"));
+            QCOMPARE(shown->get_about(), QString("5 minutes of attacks on G rank Tigrex"));
         }
         // after the attack, before the element
         QWidget holder;
@@ -886,7 +886,8 @@ private Q_SLOTS:
     static void wait_for_damage(const weapon_dialog& dialog) {
         const QAbstractItemModel* model = rows_of(dialog);
         const int section = section_of(dialog, "Damage");
-        QTRY_VERIFY(model->rowCount() > 0 && model->index(model->rowCount() - 1, section).data().toString() != u"…");
+        // every core can be busy with other tests
+        QTRY_VERIFY_WITH_TIMEOUT(model->rowCount() > 0 && model->index(model->rowCount() - 1, section).data().toString() != u"…", 60000);
     }
 
     static QStringList damage_column(const weapon_dialog& dialog) {
@@ -990,7 +991,7 @@ private Q_SLOTS:
         wait_for_damage(*dialog);
         QVERIFY(damage_column(*dialog) != before);
         QCOMPARE(cell(*dialog, "Teostra del Sol", "Damage"), damage_text("Teostra del Sol", {}, "Rathian"));
-        QCOMPARE(rows_of(*dialog)->headerData(section, Qt::Horizontal, Qt::ToolTipRole).toString(), QString("5 minutes of attacks on Rathian"));
+        QCOMPARE(rows_of(*dialog)->headerData(section, Qt::Horizontal, Qt::ToolTipRole).toString(), QString("5 minutes of attacks on G rank Rathian"));
         // the weapon and the order stay, and the weapon stays in sight
         QCOMPARE(list->currentIndex().siblingAtColumn(0).data().toString(), QString("Teostra del Sol"));
         QVERIFY(list->viewport()->rect().intersects(list->visualRect(list->currentIndex().siblingAtColumn(0))));
@@ -1008,14 +1009,96 @@ private Q_SLOTS:
         QCOMPARE(told.count(), 1);
         later.set_file(file);
         QCOMPARE(told.count(), 1);
-        QCOMPARE(later.get_name(), std::optional<std::string>("Rathian"));
+        QCOMPARE(later.get().get_name(), std::optional<std::string>("Rathian"));
         const std::unique_ptr<weapon_dialog> next = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &later);
         QCOMPARE(child<QComboBox>(*next, "monster")->currentText(), QString("Rathian"));
         wait_for_damage(*next);
         QCOMPARE(cell(*next, "Teostra del Sol", "Damage"), damage_text("Teostra del Sol", {}, "Rathian"));
         child<QComboBox>(*next, "monster")->setCurrentIndex(0);
         later.set_file(file);
-        QVERIFY(!later.get_name().has_value());
+        QVERIFY(!later.get().get_name().has_value());
+    }
+
+    void rank_is_chosen_in_the_dialog() {
+        using user_data::hunt_rank;
+        QTemporaryDir directory;
+        const std::filesystem::path file = std::filesystem::path(directory.path().toStdString()) / "user.sqlite3";
+        monster_state state;
+        state.set_file(file);
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state);
+        auto* monsters = child<QComboBox>(*dialog, "monster");
+        auto* ranks = child<QComboBox>(*dialog, "monster_rank");
+        QCOMPARE(ranks->accessibleName(), QString("Rank of the monster"));
+        const auto texts = [&] {
+            QStringList out;
+            for (int index = 0; index < ranks->count(); index++) {
+                out.append(ranks->itemText(index));
+            }
+            return out;
+        };
+        const auto damage = [&](const std::string& monster, const hunt_rank rank) {
+            const user_data::loaded_game& game = *reference()->game;
+            return QString::number(user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find("Teostra del Sol").value().get_id()), {}, {}, game.target_of({monster, rank}), game.get_moves())
+                                       .get_with_skills().get_total());
+        };
+        QVERIFY(!ranks->isEnabled());
+        QCOMPARE(ranks->currentText(), QString("G rank"));
+        monsters->setCurrentText("Rathian");
+        QVERIFY(ranks->isEnabled());
+        QCOMPARE(texts(), QStringList({"Low rank", "High rank", "G rank"}));
+        QCOMPARE(ranks->currentText(), QString("G rank"));
+        wait_for_damage(*dialog);
+        const QString hardest = cell(*dialog, "Teostra del Sol", "Damage");
+        QCOMPARE(hardest, damage("Rathian", hunt_rank::g));
+        ranks->setCurrentText("Low rank");
+        wait_for_damage(*dialog);
+        QCOMPARE(cell(*dialog, "Teostra del Sol", "Damage"), damage("Rathian", hunt_rank::low));
+        QVERIFY(cell(*dialog, "Teostra del Sol", "Damage").toInt() > hardest.toInt());
+        QCOMPARE(rows_of(*dialog)->headerData(section_of(*dialog, "Damage"), Qt::Horizontal, Qt::ToolTipRole).toString(), QString("5 minutes of attacks on Low rank Rathian"));
+
+        // the next run has it, and the choice waits for a monster that is hunted in it
+        monster_state later;
+        later.set_file(file);
+        QCOMPARE(later.get(), user_data::hunted_monster("Rathian", hunt_rank::low));
+        // the rank stays for another monster
+        monsters->setCurrentText("Khezu");
+        QCOMPARE(state.get(), user_data::hunted_monster("Khezu", hunt_rank::low));
+        QCOMPARE(ranks->currentText(), QString("Low rank"));
+        ranks->setCurrentText("G rank");
+        monsters->setCurrentText("Lao-Shan Lung");
+        QCOMPARE(texts(), QStringList("Low rank"));
+        QCOMPARE(ranks->currentText(), QString("Low rank"));
+        QCOMPARE(state.get().get_rank(), hunt_rank::g);
+        monsters->setCurrentText("Rathian");
+        QCOMPARE(ranks->currentText(), QString("G rank"));
+        monsters->setCurrentIndex(0);
+        QVERIFY(!ranks->isEnabled());
+    }
+
+    void weapons_of_a_rank() {
+        const user_data::loaded_game& game = *reference()->game;
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol");
+        auto* ranks = child<QComboBox>(*dialog, "weapon_rank");
+        QCOMPARE(ranks->accessibleName(), QString("Rank of the weapon"));
+        const QAbstractItemModel* rows = rows_of(*dialog);
+        const int all = rows->rowCount();
+        int sum = 0;
+        for (const auto& [text, lowest, highest] : {std::tuple("Low rank", 1, 5), std::tuple("High rank", 6, 8), std::tuple("G rank", 9, 10)}) {
+            ranks->setCurrentText(text);
+            QVERIFY(rows->rowCount() > 0);
+            sum += rows->rowCount();
+            for (int row = 0; row < rows->rowCount(); row++) {
+                const int rarity = game.weapon_rarity_of(rows->index(row, 0).data(weapon_table_model::ID_ROLE).toInt());
+                QVERIFY(rarity >= lowest && rarity <= highest);
+            }
+        }
+        QCOMPARE(sum, all);
+        ranks->setCurrentText("Any rank");
+        QCOMPARE(rows->rowCount(), all);
+        // the kinds of hunters are of no rank
+        const std::unique_ptr<weapon_dialog> search = search_dialog(hunter_kind::blademaster);
+        child<QComboBox>(*search, "weapon_rank")->setCurrentText("Low rank");
+        QCOMPARE(rows_of(*search)->index(0, 0).data().toString(), QString("Blademaster"));
     }
 
     // back to a monster counted before, nothing has to be waited for then
@@ -1072,7 +1155,7 @@ private Q_SLOTS:
     void unknown_monster_is_none() {
         QTemporaryDir directory;
         const std::filesystem::path file = std::filesystem::path(directory.path().toStdString()) / "user.sqlite3";
-        user_data::chosen_monster::open(file).save("Fatalis of Another Game");
+        user_data::chosen_monster::open(file).save({"Fatalis of Another Game", user_data::hunt_rank::g});
         monster_state state;
         state.set_file(file);
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state);
@@ -1109,6 +1192,8 @@ private Q_SLOTS:
         QCOMPARE(child<QComboBox>(*dialog, "monster")->currentText(), QString("Fatalis"));
         child<QComboBox>(*dialog, "monster")->setCurrentText("Khezu");
         QCOMPARE(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Khezu"));
+        child<QComboBox>(*dialog, "monster_rank")->setCurrentText("Low rank");
+        QVERIFY(fact(*open, "weapon_damage")->toInt() > damage_text("Knockout Dragonsword", thresholds, "Khezu").toInt());
         dialog->close();
     }
 
@@ -7612,14 +7697,14 @@ private Q_SLOTS:
     void damage_tip_of_a_real_weapon() {
         const user_data::target& rathian = reference()->game->monster_named("Rathian");
         const damage_tip tip(damage_of(damage_in_set("Phantom Mirage", {}, "Rathian").get_with_skills(), rathian), nullptr, game_icons::none(), nullptr);
-        QCOMPARE(tip.text_lines().at(1), QString("5 minutes of attacks on Rathian"));
+        QCOMPARE(tip.text_lines().at(1), QString("5 minutes of attacks on G rank Rathian"));
         QVERIFY(tip.text_lines().at(2).startsWith("Part "));
         QVERIFY2(tip.text_lines().at(3).startsWith(u"Vertical\u00A0Slash → Spirit\u00A0Slash\u00A0I → Rising\u00A0Slash"), qPrintable(tip.text_lines().join('\n')));
         QVERIFY(tip.sizeHint().width() < 520);
         QVERIFY(tip.text_lines().filter("Sharpened").size() == 1);
         // Adrenaline +2
-        QCOMPARE(damage_of(damage_in_set("Phantom Mirage", {164}, "Rathian"), rathian).get_about(), QString("5 minutes of attacks on Rathian at 40% of your health"));
-        QCOMPARE(damage_of(damage_in_set("Phantom Mirage", {163}, "Rathian"), rathian).get_about(), QString("5 minutes of attacks on Rathian"));
+        QCOMPARE(damage_of(damage_in_set("Phantom Mirage", {164}, "Rathian"), rathian).get_about(), QString("5 minutes of attacks on G rank Rathian at 40% of your health"));
+        QCOMPARE(damage_of(damage_in_set("Phantom Mirage", {163}, "Rathian"), rathian).get_about(), QString("5 minutes of attacks on G rank Rathian"));
     }
 
     // for every class of weapons and skills that change each part

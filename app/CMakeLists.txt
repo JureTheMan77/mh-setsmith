@@ -249,6 +249,7 @@ add_library(mhfu_app STATIC
         user_data/condition_tree.h
         user_data/chosen_monster.cpp
         user_data/chosen_monster.h
+        user_data/hunted_monster.h
         user_data/conversion.cpp
         user_data/conversion.h
         user_data/cost_choices.cpp

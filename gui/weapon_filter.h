@@ -1,5 +1,5 @@
 //
-// The rows of the weapon table that match the search box, the element and Owned only
+// The rows of the weapon table that match the search box, the element, the rank and Owned only
 //
 
 #ifndef SETSMITH_WEAPON_FILTER_H
@@ -10,6 +10,7 @@
 #include <QSortFilterProxyModel>
 #include <QString>
 
+#include "damage/hunt_rank.h"
 #include "search_session/weapon_attribute.h"
 
 class weapon_table_model;
@@ -21,6 +22,7 @@ private:
     const weapon_table_model* table;
     QString name;
     std::optional<user_data::weapon_attribute> attribute;
+    std::optional<user_data::hunt_rank> rank;
     bool only_owned = false;
 
 protected:
@@ -34,6 +36,8 @@ public:
     void set_name(const QString& text);
     // nothing: any element and none
     void set_attribute(std::optional<user_data::weapon_attribute> wanted);
+    // nothing: any rank
+    void set_rank(std::optional<user_data::hunt_rank> wanted);
     void set_only_owned(bool only);
 };
 

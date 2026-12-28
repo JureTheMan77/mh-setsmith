@@ -4,6 +4,7 @@
 #include <compare>
 #include <string>
 
+#include "search_session/weapon_words.h"
 #include "weapon_table_model.h"
 
 weapon_filter::weapon_filter(weapon_table_model* table, QObject* parent) : QSortFilterProxyModel(parent), table(table) {
@@ -16,6 +17,9 @@ bool weapon_filter::filterAcceptsRow(const int row, const QModelIndex&) const {
     }
     const weapon_table_model::entry& one = table->entry_at(row);
     if (only_owned && !one.is_owned()) {
+        return false;
+    }
+    if (rank && *rank != user_data::rank_of_weapon(table->rarity_of(one))) {
         return false;
     }
     if (attribute && !std::ranges::contains(one.get_values().get_with_skills().get_attributes(), *attribute, &user_data::attribute_value::get_kind)) {
@@ -47,6 +51,12 @@ void weapon_filter::set_name(const QString& text) {
 void weapon_filter::set_attribute(const std::optional<user_data::weapon_attribute> wanted) {
     beginFilterChange();
     attribute = wanted;
+    endFilterChange(Direction::Rows);
+}
+
+void weapon_filter::set_rank(const std::optional<user_data::hunt_rank> wanted) {
+    beginFilterChange();
+    rank = wanted;
     endFilterChange(Direction::Rows);
 }
 

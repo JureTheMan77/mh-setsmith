@@ -128,11 +128,11 @@ private:
     std::vector<column> columns;
     // only of the shown class
     std::vector<entry> entries;
-    std::optional<std::string> monster;
+    user_data::hunted_monster monster;
     damage_worker* worker;
     // the damage shown is of another monster, or not counted yet
     bool counting = false;
-    std::map<std::pair<data_structures::weapon_class, std::string>, std::shared_ptr<const damage_worker::results>> counted;
+    std::map<std::pair<data_structures::weapon_class, user_data::hunted_monster>, std::shared_ptr<const damage_worker::results>> counted;
     // Blademaster and Gunner in the first rows, whatever the class
     bool with_kinds = false;
 
@@ -154,8 +154,8 @@ public:
     // the weapons and columns of this class
     void show_class(data_structures::weapon_class kind);
 
-    // the damage against it, nothing for no monster
-    void show_monster(const std::optional<std::string>& name);
+    // the damage against it
+    void show_monster(const user_data::hunted_monster& hunted);
 
     // before the first show_class
     void show_hunter_kinds();
@@ -172,6 +172,10 @@ public:
     // only of a row without a kind
     [[nodiscard]] const entry& entry_at(const int row) const {
         return entries.at(static_cast<std::size_t>(row - kind_rows()));
+    }
+
+    [[nodiscard]] int rarity_of(const entry& one) const {
+        return game->weapon_rarity_of(one.get_weapon().get_id());
     }
 
     [[nodiscard]] weapon_pick pick_at(int row) const;

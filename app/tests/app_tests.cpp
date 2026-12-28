@@ -254,10 +254,13 @@ namespace {
     constexpr char user_schema_9_sql[] = {
 #embed "../user_schema_9.sql"
     };
+    constexpr char user_schema_10_sql[] = {
+#embed "../user_schema_10.sql"
+    };
 
     // gives an empty user file the structure of an older version
     void write_version(common::sqlite_database& database, const int version) {
-        const std::array<std::string, 9> steps = {
+        const std::array<std::string, 10> steps = {
             std::string(user_schema_sql, sizeof user_schema_sql),
             std::string(user_schema_2_sql, sizeof user_schema_2_sql),
             std::string(user_schema_3_sql, sizeof user_schema_3_sql),
@@ -267,6 +270,7 @@ namespace {
             std::string(user_schema_7_sql, sizeof user_schema_7_sql),
             std::string(user_schema_8_sql, sizeof user_schema_8_sql),
             std::string(user_schema_9_sql, sizeof user_schema_9_sql),
+            std::string(user_schema_10_sql, sizeof user_schema_10_sql),
         };
         for (int step = 0; step < version; step++) {
             database.execute(steps.at(step));
@@ -967,7 +971,7 @@ namespace {
             (void) user_data::user_file::open(directory / "new.sqlite3");
         }
         CHECK(count_rows(directory / "new.sqlite3", "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
-        CHECK(user_data::user_file::VERSION == 10);
+        CHECK(user_data::user_file::VERSION == 11);
         // opening again keeps what is there
         {
             user_data::saved_searches again = user_data::saved_searches::open(directory / "new.sqlite3");
@@ -978,7 +982,7 @@ namespace {
         const std::filesystem::path newer = directory / "newer.sqlite3";
         {
             common::sqlite_database database = common::sqlite_database::create_new(newer);
-            database.execute("CREATE TABLE FUTURE (ID INTEGER); PRAGMA user_version = 11");
+            database.execute("CREATE TABLE FUTURE (ID INTEGER); PRAGMA user_version = 12");
         }
         const std::string before = bytes_of(newer);
         int version = 0;
@@ -988,7 +992,7 @@ namespace {
         catch (const user_data::newer_file_error& error) {
             version = error.get_version();
         }
-        CHECK(version == 11);
+        CHECK(version == 12);
         CHECK(bytes_of(newer) == before);
 
         const std::filesystem::path garbage = directory / "garbage.sqlite3";
@@ -1298,7 +1302,7 @@ namespace {
             database.execute("INSERT INTO SAVED_SEARCHES (SAVED_AT, NAME, BLADEMASTER, MALE, WEAPON_DECORATION_SLOTS, WEAPON_NAME, MIN_RARITY, MAX_RARITY, "
                              "MAX_NEGATIVE_THRESHOLDS, MAX_SOLUTIONS) VALUES ('2026-12-26T10:00:00Z', 'Old', 1, 1, 0, '', 1, 10, 0, 100)");
         }
-        CHECK(!user_data::chosen_monster::open(file).load().has_value());
+        CHECK(user_data::chosen_monster::open(file).load() == user_data::hunted_monster());
         CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
         const auto searches = user_data::saved_searches::open(file).list();
         CHECK(searches.size() == 1 && searches.front().get_name() == "Old");
@@ -1306,14 +1310,33 @@ namespace {
 
     void chosen_monster_is_kept() {
         const std::filesystem::path file = fresh_directory("monster") / "user-data.sqlite3";
+        using user_data::hunt_rank;
+        using user_data::hunted_monster;
         const auto kept = [&] { return user_data::chosen_monster::open(file).load(); };
-        CHECK(!kept().has_value());
-        user_data::chosen_monster::open(file).save("Rathian");
-        CHECK(kept() == "Rathian");
-        user_data::chosen_monster::open(file).save("Tigrex");
-        CHECK(kept() == "Tigrex");
-        user_data::chosen_monster::open(file).save(std::nullopt);
-        CHECK(!kept().has_value());
+        CHECK(kept() == hunted_monster(std::nullopt, hunt_rank::g));
+        // the rank stays without a monster
+        for (const hunted_monster& one : {hunted_monster("Rathian", hunt_rank::g), hunted_monster("Tigrex", hunt_rank::low), hunted_monster(std::nullopt, hunt_rank::high)}) {
+            user_data::chosen_monster::open(file).save(one);
+            CHECK(kept() == one);
+        }
+    }
+
+    // the monster of a version 10 file is hunted in G rank
+    void file_of_version_10_keeps_its_monster() {
+        const std::filesystem::path file = fresh_directory("upgrade-10") / "user-data.sqlite3";
+        {
+            common::sqlite_database database = common::sqlite_database::create_new(file);
+            write_version(database, 10);
+            database.execute("INSERT INTO CHOSEN_MONSTER (ID, NAME) VALUES (1, 'Rathian')");
+        }
+        CHECK(user_data::chosen_monster::open(file).load() == user_data::hunted_monster("Rathian", user_data::hunt_rank::g));
+    }
+
+    void ranks_of_weapons() {
+        using user_data::hunt_rank;
+        for (int rarity = 1; rarity <= 10; rarity++) {
+            CHECK(user_data::rank_of_weapon(rarity) == (rarity <= 5 ? hunt_rank::low : rarity <= 8 ? hunt_rank::high : hunt_rank::g));
+        }
     }
 
     // the Torso Inc set of two_sets with every kind of choice
@@ -4666,6 +4689,8 @@ int main(const int argc, char** argv) {
     RUN(file_of_version_8_has_no_progress);
     RUN(file_of_version_9_has_no_monster);
     RUN(chosen_monster_is_kept);
+    RUN(file_of_version_10_keeps_its_monster);
+    RUN(ranks_of_weapons);
     RUN(progress_is_kept_with_the_owned_list);
     RUN(recipe_shows_by_the_rule_of_the_game);
     RUN(felyne_stage_follows_the_level);

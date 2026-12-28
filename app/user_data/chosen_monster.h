@@ -6,10 +6,9 @@
 #define MHFU_APP_CHOSEN_MONSTER_H
 
 #include <filesystem>
-#include <optional>
-#include <string>
 
 #include "common/sqlite_database.h"
+#include "hunted_monster.h"
 
 namespace user_data {
     class chosen_monster {
@@ -24,11 +23,10 @@ namespace user_data {
         // see user_file::open
         [[nodiscard]] static chosen_monster open(const std::filesystem::path& file);
 
-        // nothing for no monster
-        void save(const std::optional<std::string>& name);
+        void save(const hunted_monster& monster);
 
-        // by name, the game data may no longer have it
-        [[nodiscard]] std::optional<std::string> load() const;
+        // the game data may no longer have it, without a choice no monster in G rank
+        [[nodiscard]] hunted_monster load() const;
     };
 } // user_data
 

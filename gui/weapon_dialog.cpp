@@ -1,6 +1,7 @@
 #include "weapon_dialog.h"
 
 #include <algorithm>
+#include <array>
 #include <set>
 #include <utility>
 
@@ -33,7 +34,10 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
     using data_structures::weapon_class;
+    using user_data::hunt_rank;
     using user_data::weapon_attribute;
+
+    constexpr std::array all_ranks = {hunt_rank::low, hunt_rank::high, hunt_rank::g};
 
     // the names of the skills that change a weapon of this class
     QStringList names_of(const std::vector<data_structures::skill_threshold>& thresholds, const weapon_class kind) {
@@ -105,6 +109,8 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     name->setPlaceholderText("Find a weapon");
     name->setAccessibleName("Find a weapon");
     name->setClearButtonEnabled(true);
+    // on a narrow screen the monster gives way first
+    name->setMinimumWidth(fontMetrics().averageCharWidth() * 16);
     filters->addWidget(name, 1);
     classes = new QComboBox(this);
     classes->setObjectName("weapon_class");
@@ -123,12 +129,22 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     attributes->setObjectName("weapon_attributes");
     attributes->setAccessibleName("Element");
     filters->addWidget(attributes);
+    auto* ranks = new QComboBox(this);
+    ranks->setObjectName("weapon_rank");
+    ranks->setAccessibleName("Rank of the weapon");
+    ranks->setToolTip("Rank of the weapon");
+    ranks->addItem("Any rank");
+    for (const hunt_rank rank : all_ranks) {
+        ranks->addItem(QString::fromStdString(user_data::rank_name(rank)), std::to_underlying(rank));
+    }
+    filters->addWidget(ranks);
     auto* only_owned = new QCheckBox("Owned only", this);
     only_owned->setObjectName("owned_only");
     only_owned->setEnabled(!owned.get_weapons().empty());
     filters->addWidget(only_owned);
-    fill_monsters(*game, monster != nullptr ? monster : new monster_state(this));
+    fill_monsters(game, monster != nullptr ? monster : new monster_state(this));
     filters->addWidget(monsters);
+    filters->addWidget(monster_ranks);
     layout->addLayout(filters);
 
     list = new QTreeView(this);
@@ -162,6 +178,10 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
 
     connect(name, &QLineEdit::textChanged, this, [this](const QString& text) { change_rows([&] { filter->set_name(text); }); });
     connect(only_owned, &QCheckBox::toggled, this, [this](const bool only) { change_rows([&] { filter->set_only_owned(only); }); });
+    connect(ranks, &QComboBox::currentIndexChanged, this, [this, ranks] {
+        const QVariant rank = ranks->currentData();
+        change_rows([&] { filter->set_rank(rank.isValid() ? std::optional(static_cast<hunt_rank>(rank.toInt())) : std::nullopt); });
+    });
     connect(attributes, &QComboBox::currentIndexChanged, this, &weapon_dialog::show_attribute);
     connect(classes, &QComboBox::currentIndexChanged, this, &weapon_dialog::show_class);
     connect(table, &weapon_table_model::damage_shown, this, [this] {
@@ -228,22 +248,42 @@ void weapon_dialog::fit_damage() {
     list->setColumnWidth(column, std::max(before, list->columnWidth(column) + fontMetrics().averageCharWidth()));
 }
 
-void weapon_dialog::fill_monsters(const user_data::loaded_game& game, monster_state* chosen) {
+void weapon_dialog::show_ranks_of(const user_data::target& monster, const hunt_rank wanted) {
+    const QSignalBlocker quiet(monster_ranks);
+    monster_ranks->clear();
+    const bool any = !monster.get_ranks().empty();
+    for (const hunt_rank rank : all_ranks) {
+        if (!any || std::ranges::contains(monster.get_ranks(), rank, &user_data::rank_effect::get_rank)) {
+            monster_ranks->addItem(QString::fromStdString(user_data::rank_name(rank)), std::to_underlying(rank));
+        }
+    }
+    monster_ranks->setCurrentIndex(monster_ranks->findData(std::to_underlying(any ? monster.in_rank(wanted).get_rank().get_rank() : wanted)));
+    monster_ranks->setEnabled(any);
+}
+
+void weapon_dialog::fill_monsters(const std::shared_ptr<const user_data::loaded_game>& game, monster_state* chosen) {
+    monster_ranks = new QComboBox(this);
+    monster_ranks->setObjectName("monster_rank");
+    monster_ranks->setAccessibleName("Rank of the monster");
+    monster_ranks->setToolTip("Rank of the monster");
+    monster_ranks->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     monsters = new QComboBox(this);
     monsters->setObjectName("monster");
     monsters->setMaxVisibleItems(12);
     monsters->setIconSize(QSize(card_parts::PIECE_ICON, card_parts::PIECE_ICON));
     monsters->setAccessibleName("Monster");
     monsters->setToolTip("Damage against");
+    monsters->setMinimumWidth(card_parts::PIECE_ICON + fontMetrics().averageCharWidth() * 14);
     monsters->addItem("No monster");
-    for (const user_data::target& one : game.get_monsters()) {
+    for (const user_data::target& one : game->get_monsters()) {
         monsters->addItem(card_parts::monster_icon(*icons, one.get_icon()), QString::fromStdString(one.get_name()), QString::fromStdString(one.get_name()));
     }
-    const auto show = [this, chosen] {
+    const auto show = [this, chosen, game] {
         const QSignalBlocker quiet(monsters);
-        const std::optional<std::string>& name = chosen->get_name();
+        const std::optional<std::string>& name = chosen->get().get_name();
         monsters->setCurrentIndex(name ? std::max(0, monsters->findData(QString::fromStdString(*name))) : 0);
-        table->show_monster(name);
+        show_ranks_of(game->monster_named(name), chosen->get().get_rank());
+        table->show_monster(chosen->get());
     };
     show();
     connect(chosen, &monster_state::changed, this, show);
@@ -251,6 +291,7 @@ void weapon_dialog::fill_monsters(const user_data::loaded_game& game, monster_st
         const QVariant name = monsters->currentData();
         chosen->choose(name.isValid() ? std::optional(name.toString().toStdString()) : std::nullopt);
     });
+    connect(monster_ranks, &QComboBox::currentIndexChanged, this, [this, chosen] { chosen->choose_rank(static_cast<hunt_rank>(monster_ranks->currentData().toInt())); });
 }
 
 void weapon_dialog::fill_attributes(const weapon_class kind) {

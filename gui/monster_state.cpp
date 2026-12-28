@@ -11,31 +11,39 @@ monster_state::monster_state(QObject* parent) : QObject(parent) {
 
 void monster_state::set_file(std::optional<std::filesystem::path> new_file) {
     file = std::move(new_file);
-    std::optional<std::string> kept;
+    user_data::hunted_monster kept;
     try {
-        kept = file ? user_data::chosen_monster::open(*file).load() : std::nullopt;
+        kept = file ? user_data::chosen_monster::open(*file).load() : user_data::hunted_monster();
     }
     catch (const std::exception& failure) {
         Q_EMIT failed(notices::text_of(failure, notices::notice_subject::saved_data));
     }
-    if (kept != name) {
-        name = kept;
+    if (kept != hunted) {
+        hunted = std::move(kept);
         Q_EMIT changed();
     }
 }
 
-void monster_state::choose(const std::optional<std::string>& monster) {
-    if (monster == name) {
+void monster_state::change(user_data::hunted_monster wanted) {
+    if (wanted == hunted) {
         return;
     }
-    name = monster;
+    hunted = std::move(wanted);
     if (file) {
         try {
-            user_data::chosen_monster::open(*file).save(name);
+            user_data::chosen_monster::open(*file).save(hunted);
         }
         catch (const std::exception& failure) {
             Q_EMIT failed(notices::text_of(failure, notices::notice_subject::saved_data, notices::file_use::write));
         }
     }
     Q_EMIT changed();
+}
+
+void monster_state::choose(const std::optional<std::string>& monster) {
+    change({monster, hunted.get_rank()});
+}
+
+void monster_state::choose_rank(const user_data::hunt_rank rank) {
+    change({hunted.get_name(), rank});
 }

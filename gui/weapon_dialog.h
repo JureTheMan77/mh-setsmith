@@ -39,6 +39,7 @@ private:
     QComboBox* classes = nullptr;
     QComboBox* attributes = nullptr;
     QComboBox* monsters = nullptr;
+    QComboBox* monster_ranks = nullptr;
     QPushButton* choose = nullptr;
     QLineEdit* name = nullptr;
     QLabel* skills = nullptr;
@@ -54,8 +55,10 @@ private:
     // the elements and statuses the weapons of the class have
     void fill_attributes(data_structures::weapon_class kind);
     void show_attribute();
-    // No monster and every monster of the game, the choice is shared with the cards
-    void fill_monsters(const user_data::loaded_game& game, monster_state* chosen);
+    // No monster and every monster of the game with its ranks, the choice is shared with the cards
+    void fill_monsters(const std::shared_ptr<const user_data::loaded_game>& game, monster_state* chosen);
+    // the ones it is hunted in, the closest to the wanted one is shown
+    void show_ranks_of(const user_data::target& monster, user_data::hunt_rank wanted);
     // as wide as its numbers, which come after the rest
     void fit_damage();
     // changes the rows and selects the last choice when it is still there, nothing when not

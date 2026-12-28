@@ -8,11 +8,16 @@
 #include <QStringList>
 
 #include "damage/damage_parts.h"
+#include "search_session/weapon_words.h"
 
 using namespace Qt::Literals::StringLiterals;
 
 QString damage_about(const user_data::target& monster, const bool low_health) {
-    return (low_health ? u"5 minutes of attacks on %1 at 40% of your health"_s : u"5 minutes of attacks on %1"_s).arg(monster.get_name().empty() ? u"a target without resistances"_s : QString::fromStdString(monster.get_name()));
+    QString who = monster.get_name().empty() ? u"a target without resistances"_s : QString::fromStdString(monster.get_name());
+    if (!monster.get_ranks().empty()) {
+        who.prepend(QString::fromStdString(user_data::rank_name(monster.get_rank().get_rank())) + ' ');
+    }
+    return (low_health ? u"5 minutes of attacks on %1 at 40% of your health"_s : u"5 minutes of attacks on %1"_s).arg(who);
 }
 
 namespace {

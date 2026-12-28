@@ -1,17 +1,19 @@
 #include "damage_worker.h"
 
+#include <optional>
+
 #include <QtConcurrent/QtConcurrentMap>
 
 damage_worker::damage_worker(std::shared_ptr<const user_data::loaded_game> game, std::set<int> thresholds, QObject* parent)
     : QObject(parent), game(std::move(game)), thresholds(std::move(thresholds)) {
 }
 
-void damage_worker::start(std::vector<job> weapons, const std::optional<std::string>& monster) {
+void damage_worker::start(std::vector<job> weapons, const user_data::hunted_monster& monster) {
     const int number = ++latest;
     background.start(
         this, std::make_unique<stop_flag>(),
         [game = game, thresholds = thresholds, weapons = std::move(weapons), monster](const stop_flag& flag) {
-            const user_data::target& against = game->monster_named(monster);
+            const user_data::target against = game->target_of(monster);
             std::vector<std::optional<user_data::weapon_damage>> counted(weapons.size());
             std::vector<std::pair<const job*, std::optional<user_data::weapon_damage>*>> places;
             for (std::size_t at = 0; at < weapons.size(); at++) {

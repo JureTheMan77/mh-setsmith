@@ -7,9 +7,7 @@
 
 #include <atomic>
 #include <memory>
-#include <optional>
 #include <set>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -19,6 +17,7 @@
 #include "data_structures/bowgun_state.h"
 #include "search_session/loaded_game.h"
 #include "search_session/weapon_damage.h"
+#include "user_data/hunted_monster.h"
 
 class damage_worker : public QObject {
     Q_OBJECT
@@ -53,7 +52,7 @@ public:
     damage_worker(std::shared_ptr<const user_data::loaded_game> game, std::set<int> thresholds, QObject* parent);
 
     // instead of what is still being counted; no monster for a name the game does not have
-    void start(std::vector<job> weapons, const std::optional<std::string>& monster);
+    void start(std::vector<job> weapons, const user_data::hunted_monster& monster);
 
     // nothing more is told
     void stop();

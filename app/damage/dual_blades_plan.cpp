@@ -66,7 +66,7 @@ namespace user_data {
             std::vector<move_edge> steps = normal;
             for (const move_edge& step : demon) {
                 if (!dance || (!is_from(step, "demon_dance") && moves.at(step.get_to()).get_name() != "demon_dance")) {
-                    steps.emplace_back(step.get_from() + moves.size(), step.get_to() + moves.size(), step.get_frames(), step.get_damage(), step.get_wear(), step.get_gauge(), step.get_hits());
+                    steps.emplace_back(step.get_from() + moves.size(), step.get_to() + moves.size(), step.get_frames(), step.get_damage(), step.get_wear(), step.get_gauge(), step.get_hits(), step.get_stun());
                 }
             }
             const gauge_mix mix = mix_of(steps, frames_of_wear);

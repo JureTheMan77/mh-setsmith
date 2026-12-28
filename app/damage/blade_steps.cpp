@@ -30,6 +30,7 @@ namespace user_data {
             double wear = 0;
             int spirit = 0;
             int hits = 0;
+            int stun = 0;
         };
 
         double frozen_frames(const int freeze, const double effect, const move_book& book) {
@@ -111,15 +112,6 @@ namespace user_data {
             return one.get_name() == "draw" || one.get_name().ends_with("_drawn");
         }
 
-        swing swing_of(const attacker& weapon, const weapon_move& one, const std::size_t index, const move_book& book, const stance how) {
-            const move_hit& hit = one.get_hits().at(index);
-            const bool drawn = weapon.has(threshold_ids::art_of_unsheathing) && is_drawn(one);
-            const int factor = how == stance::spirited ? hit.get_factor() * static_cast<int>(book.get("spirit.boost")) / 100 : hit.get_factor();
-            // the element of dual blades is cut, in the demon dance all but the first hit twice
-            const int cuts = weapon.get_class() != data_structures::weapon_class::dual_blades ? 0 : one.get_name() == "demon_dance" && index > 0 ? 2 : 1;
-            return swing(hit.get_power(), factor, how == stance::demon ? book.get("demon_mode.power") : 1, cuts, drawn, hit.is_well_timed());
-        }
-
         std::size_t place_of(const std::vector<weapon_move>& moves, const std::string& name) {
             const auto found = std::ranges::find(moves, name, &weapon_move::get_name);
             if (found == moves.end()) {
@@ -146,10 +138,11 @@ namespace user_data {
                 sum.damage.add(hit_damage(weapon, part, blow, colour, book));
                 sum.wear += wear_of_hit(weapon, effect, book);
                 sum.hits++;
+                sum.stun += hit.get_stun() * part.get_stun() / 100;
                 sum.spirit += spirit_of(weapon, hit.get_spirit(), effect, book);
                 if (one.can_bounce() && bounces(weapon, effect, book)) {
                     const double frames = hit.get_at() / units_in_frame + sum.frames;
-                    steps.emplace_back(from, place_of(moves, "bounce"), frames, sum.damage, sum.wear, gauge_of(weapon, one, sum, frames, book, how), sum.hits);
+                    steps.emplace_back(from, place_of(moves, "bounce"), frames, sum.damage, sum.wear, gauge_of(weapon, one, sum, frames, book, how), sum.hits, sum.stun);
                     return;
                 }
                 // two hits at once hold the animation once
@@ -166,7 +159,7 @@ namespace user_data {
                 const auto landed = std::ranges::count_if(one.get_hits(), [&](const move_hit& hit) { return hit.get_at() < next.get_at(); });
                 const so_far done = landed > 0 ? after.at(static_cast<std::size_t>(landed) - 1) : so_far{};
                 const double frames = next.get_at() / units_in_frame + frames_of_charge(weapon, next.get_charge(), book) + done.frames;
-                steps.emplace_back(from, next.get_to(), frames, done.damage, done.wear, gauge_of(weapon, one, done, frames, book, how), done.hits);
+                steps.emplace_back(from, next.get_to(), frames, done.damage, done.wear, gauge_of(weapon, one, done, frames, book, how), done.hits, done.stun);
             }
         }
 
@@ -180,6 +173,15 @@ namespace user_data {
             }
             return 0;
         }
+    }
+
+    swing swing_of(const attacker& weapon, const weapon_move& one, const std::size_t index, const move_book& book, const stance how) {
+        const move_hit& hit = one.get_hits().at(index);
+        const bool drawn = weapon.has(threshold_ids::art_of_unsheathing) && is_drawn(one);
+        const int factor = how == stance::spirited ? hit.get_factor() * static_cast<int>(book.get("spirit.boost")) / 100 : hit.get_factor();
+        // the element of dual blades is cut, in the demon dance all but the first hit twice
+        const int cuts = weapon.get_class() != data_structures::weapon_class::dual_blades ? 0 : one.get_name() == "demon_dance" && index > 0 ? 2 : 1;
+        return swing(hit.get_power(), factor, how == stance::demon ? book.get("demon_mode.power") : 1, cuts, drawn, hit.is_well_timed());
     }
 
     std::vector<move_edge> blade_steps(const attacker& weapon, const target_part& part, const int colour, const move_book& book, const stance how) {
@@ -197,6 +199,7 @@ namespace user_data {
         double wear = 0;
         double gauge = 0;
         double hits = 0;
+        double stun = 0;
         damage_split damage;
         bool bouncing = false;
         for (const std::size_t index : circle) {
@@ -210,8 +213,9 @@ namespace user_data {
             wear += step.get_wear();
             gauge += step.get_gauge();
             hits += step.get_hits();
+            stun += step.get_stun();
             damage.add(step.get_damage());
         }
-        return {std::move(labels), frames, damage, wear, gauge, bouncing, hits};
+        return {std::move(labels), frames, damage, wear, gauge, bouncing, hits, stun};
     }
 } // user_data

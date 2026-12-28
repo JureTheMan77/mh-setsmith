@@ -51,8 +51,8 @@ namespace user_data {
             return arrows.at(kind);
         }
 
-        // of one arrow with Poison Coating, before the charge
-        [[nodiscard]] int poison_of(const int kind) const {
+        // of one arrow with the coating of a status, before the charge
+        [[nodiscard]] int status_of(const int kind) const {
             return poison.at(kind);
         }
     };

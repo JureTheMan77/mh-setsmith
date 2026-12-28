@@ -60,6 +60,9 @@ namespace user_data {
             return options;
         }
 
+        // the places of the options that are in reach at some time
+        [[nodiscard]] std::vector<std::size_t> open_in(fight_phase phase) const;
+
         // rates is the damage in a frame of every option before the rank takes its part, to_parts what of it counts against the health of the part
         [[nodiscard]] chosen_shares best(fight_phase phase, std::span<const double> rates, std::span<const double> to_parts) const;
 

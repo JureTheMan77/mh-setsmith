@@ -34,7 +34,7 @@ namespace user_data {
         out.add(source, plain);
         out.add(damage_source::critical_hits, chance * (critical - plain));
         if (one.get_kind()) {
-            out.add(damage_source::element, static_cast<int>(static_cast<float>(one.get_element()) * (static_cast<float>(part.get_element(*one.get_kind())) / 100.0F)));
+            out.add_other(damage_source::element, static_cast<int>(static_cast<float>(one.get_element()) * (static_cast<float>(part.get_element(*one.get_kind())) / 100.0F)));
         }
         return out;
     }

@@ -16,6 +16,7 @@
 #include "damage_result.h"
 #include "monster_poison.h"
 #include "move_book.h"
+#include "option_rates.h"
 #include "song_plan.h"
 #include "target.h"
 #include "whetstone_use.h"
@@ -52,18 +53,21 @@ namespace user_data {
         void refine();
 
     public:
-        // low is how high above the ground the part begins
-        blade_search(const attacker& weapon, const target& monster, std::size_t part, const move_book& book, int low = 0);
+        // low is how high above the ground the part begins, carried are the whetstones, all the hunter can have when nobody says
+        blade_search(const attacker& weapon, const target& monster, std::size_t part, const move_book& book, int low = 0, std::optional<int> carried = std::nullopt);
 
         // the fights point to the plans
         blade_search(const blade_search&) = delete;
         blade_search& operator=(const blade_search&) = delete;
 
         // no fight on the part does more
-        [[nodiscard]] double most();
+        [[nodiscard]] option_rates most();
 
-        // with all the ways to keep the songs up, but only the likely times to sharpen
+        // With all the ways to keep the songs up, but only the likely times to sharpen. The poison counts when it looks for the fight, but is not in it.
         [[nodiscard]] damage_result found();
+
+        // of the fight that found() or found_exactly() gave last
+        [[nodiscard]] option_rates get_rates() const;
 
         // never less than found(), takes longer
         [[nodiscard]] damage_result found_exactly();

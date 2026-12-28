@@ -53,6 +53,16 @@ namespace user_data {
         return rates[option] + to_parts[option] * reactions.at(part).frames * (known.of_reactions.at(part) - known.rate);
     }
 
+    std::vector<std::size_t> target_choice::open_in(const fight_phase phase) const {
+        std::vector<std::size_t> out;
+        for (const moment& now : moments.at(static_cast<std::size_t>(phase))) {
+            out.append_range(now.open);
+        }
+        std::ranges::sort(out);
+        out.erase(std::ranges::unique(out).begin(), out.end());
+        return out;
+    }
+
     // Howard's algorithm for a renewal process: the best targets for a known rate, then the rate of these targets, until it stays.
     target_choice::outcome target_choice::solved(const fight_phase phase, const std::span<const double> rates, const std::span<const double> to_parts) const {
         constexpr double same = 1e-12;

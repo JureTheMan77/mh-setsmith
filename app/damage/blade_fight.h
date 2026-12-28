@@ -25,6 +25,7 @@ namespace user_data {
         int sharpenings = 0;
         double stopped = 0;
         std::vector<hit_run> hits;
+        double stun = 0;
 
         void strike(const chain& one, double times);
         [[nodiscard]] double attack(int colour, double wear, bool to_the_end);
@@ -51,6 +52,11 @@ namespace user_data {
         // in the order they land
         [[nodiscard]] const std::vector<hit_run>& get_hits() const {
             return hits;
+        }
+
+        // that the part lets through
+        [[nodiscard]] double get_stun() const {
+            return stun;
         }
 
         [[nodiscard]] const whetstone_use& get_use() const {

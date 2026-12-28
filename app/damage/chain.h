@@ -22,11 +22,12 @@ namespace user_data {
         double gauge;
         bool bounces;
         double hits;
+        double stun;
         ////
 
     public:
-        chain(std::vector<std::string> moves, const double frames, const damage_split& damage, const double wear, const double gauge, const bool bounces, const double hits = 0)
-            : moves(std::move(moves)), frames(frames), damage(damage), wear(wear), gauge(gauge), bounces(bounces), hits(hits) {
+        chain(std::vector<std::string> moves, const double frames, const damage_split& damage, const double wear, const double gauge, const bool bounces, const double hits = 0, const double stun = 0)
+            : moves(std::move(moves)), frames(frames), damage(damage), wear(wear), gauge(gauge), bounces(bounces), hits(hits), stun(stun) {
         }
 
         // the labels in the order they are made
@@ -63,14 +64,19 @@ namespace user_data {
             return hits;
         }
 
+        // that the part lets through
+        [[nodiscard]] double get_stun() const {
+            return stun;
+        }
+
         [[nodiscard]] chain with_damage(const damage_split& other) const {
-            return {moves, frames, other, wear, gauge, bounces, hits};
+            return {moves, frames, other, wear, gauge, bounces, hits, stun};
         }
 
         [[nodiscard]] chain repeated(const double times) const {
             damage_split sum;
             sum.add(damage, times);
-            return {moves, frames * times, sum, wear * times, gauge * times, bounces, hits * times};
+            return {moves, frames * times, sum, wear * times, gauge * times, bounces, hits * times, stun * times};
         }
 
         // this one and then the other
@@ -79,7 +85,7 @@ namespace user_data {
             all.append_range(other.moves);
             damage_split sum = damage;
             sum.add(other.damage);
-            return {std::move(all), frames + other.frames, sum, wear + other.wear, gauge + other.gauge, bounces || other.bounces, hits + other.hits};
+            return {std::move(all), frames + other.frames, sum, wear + other.wear, gauge + other.gauge, bounces || other.bounces, hits + other.hits, stun + other.stun};
         }
 
         // damage in a frame when every unit of wear costs so many frames more

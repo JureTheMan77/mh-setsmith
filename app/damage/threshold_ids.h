@@ -27,7 +27,10 @@ namespace user_data::threshold_ids {
     inline constexpr int flute_expert = 186;
     inline constexpr int art_of_unsheathing = 189;
     inline constexpr int poison_coating = 195;
+    inline constexpr int paralysis_coating = 196;
+    inline constexpr int sleep_coating = 197;
     inline constexpr int power_coating = 198;
+    inline constexpr int close_coating = 199;
     inline constexpr int constitution_1 = 201;
     inline constexpr int constitution_2 = 202;
     inline constexpr int constitution_minus_1 = 203;

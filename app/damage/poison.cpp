@@ -3,19 +3,24 @@
 #include <algorithm>
 
 #include "class_plan.h"
-#include "poison_state.h"
+#include "status_counter.h"
 
 namespace user_data {
-    // every poisoning begins with a tick
-    double most_poison(const monster_poison& poison) {
-        return poison.get_tick_damage() * (fight_frames / poison.get_tick_frames() + fight_frames / std::max(poison.get_length(), 1) + 1);
-    }
-
-    double poison_damage(const monster_poison& poison, const std::vector<poison_dose>& doses) {
-        poison_state state(poison);
-        for (const poison_dose& one : doses) {
-            state.give(one.get_at(), one.get_value());
+    double poison_damage(const monster_poison& poison, const dose_rate& doses) {
+        status_counter counter(poison.get_threshold(), poison.get_drain_frames(), poison.get_drain(), poison.get_growth(), poison.get_most_growths());
+        const double kept = counter.kept_of(doses);
+        if (kept <= 0 || poison.get_length() < 1) {
+            return 0;
         }
-        return state.get_damage();
+        double damage = 0;
+        for (double now = counter.get_left() / kept; now < fight_frames; now += counter.get_left() / kept) {
+            const double frames = std::min(static_cast<double>(poison.get_length()), fight_frames - now);
+            damage += poison.get_rate() * frames;
+            now += frames;
+            counter.empty();
+            counter.give_below(kept * frames);
+            counter.grow();
+        }
+        return damage;
     }
 } // user_data

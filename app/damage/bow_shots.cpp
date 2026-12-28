@@ -2,15 +2,16 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <optional>
+#include <ranges>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "best_shares.h"
-#include "class_plan.h"
 #include "named_moves.h"
-#include "poison.h"
 #include "shot_damage.h"
 #include "shot_reach.h"
 #include "stamina.h"
@@ -18,12 +19,31 @@
 
 namespace user_data {
     namespace {
-        bool takes_power(const attacker& weapon) {
-            return weapon.get_coatings().has_power() || weapon.has(threshold_ids::power_coating);
+        struct status_coating {
+            coating_kind coating;
+            int threshold; // the skill that lets every bow take it
+            std::optional<status_kind> kind; // poison without one
+            std::string name;
+            std::string values; // of the game
+        };
+
+        const std::vector<status_coating>& status_coatings() {
+            static const std::vector<status_coating> out = {{coating_kind::poison, threshold_ids::poison_coating, std::nullopt, "Poison Coating", "poison"},
+                                                            {coating_kind::paralysis, threshold_ids::paralysis_coating, status_kind::paralysis, "Paralysis Coating", "paralysis"},
+                                                            {coating_kind::sleep, threshold_ids::sleep_coating, status_kind::sleep, "Sleep Coating", "sleep"}};
+            return out;
         }
 
-        bool takes_poison(const attacker& weapon) {
-            return weapon.get_coatings().has_poison() || weapon.has(threshold_ids::poison_coating);
+        bool takes(const attacker& weapon, const coating_kind coating, const int threshold) {
+            return weapon.get_coatings().has(coating) || weapon.has(threshold);
+        }
+
+        bool takes_power(const attacker& weapon) {
+            return takes(weapon, coating_kind::power, threshold_ids::power_coating);
+        }
+
+        bool takes_close(const attacker& weapon) {
+            return weapon.uses_close_coating() && takes(weapon, coating_kind::close_range, threshold_ids::close_coating);
         }
 
         constexpr int charge_frames = 30; // of one level, 0x09BB1DA8 divides by it
@@ -36,16 +56,8 @@ namespace user_data {
             double stamina; // it takes, below 0 what it gives
             damage_split plain;
             damage_split powered;
-            damage_split poisoned; // without the poison, the coating takes the place of the element
-            std::vector<int> doses; // of every arrow that hits, with Poison Coating
-        };
-
-        // the poisoned shots at the start of the fight
-        struct poisoned_start {
-            double frames = 0;
-            double stamina = 0; // it takes
-            damage_split damage{};
-            std::vector<fired_shots> fired{};
+            damage_split close; // with Close Range Coating
+            damage_split first; // of the plain one, a single hit
         };
 
         // the game counts the frames times the skill and cuts them
@@ -79,10 +91,10 @@ namespace user_data {
         }
 
         // the best one for this bow and coating, nothing when the shot cannot hit the part
-        const shot_aim* aim_of(const attacker& weapon, const target& monster, const std::size_t part, const int charge, const double coating, const bool with_element, const move_book& book) {
+        const shot_aim* aim_of(const attacker& weapon, const target& monster, const std::size_t part, const int charge, const double coating, const bool with_element, const move_book& book, const bool close_range = false) {
             const shot_aim* out = nullptr;
             double most = 0;
-            for (const shot_aim& one : monster.get_aims().arrows_at(part, weapon.get_shots().at(static_cast<std::size_t>(charge)).get_kind(), charge, book)) {
+            for (const shot_aim& one : monster.get_aims().arrows_at(part, weapon.get_shots().at(static_cast<std::size_t>(charge)).get_kind(), charge, book, close_range)) {
                 if (const double damage = damage_of(weapon, monster, one, charge, coating, with_element, book).get_total(); out == nullptr || damage > most) {
                     out = &one;
                     most = damage;
@@ -91,61 +103,62 @@ namespace user_data {
             return out;
         }
 
-        // 0x09B89468 counts in floats and keeps a byte
-        std::vector<int> doses_of(const attacker& weapon, const shot_aim& aim, const int charge, const move_book& book) {
+        // of all the arrows that hit; 0x09B89468 counts in floats and keeps a byte
+        double dose_of(const attacker& weapon, const status_coating& coating, const shot_aim& aim, const int charge, const move_book& book) {
             constexpr int strongest = 255;
-            float times = static_cast<float>(book.get("bow.poison", charge));
-            times *= weapon.get_coatings().is_poison_improved() ? static_cast<float>(book.get("poison_coating.improved")) : 1;
+            float times = static_cast<float>(book.get("bow." + coating.values, charge));
+            times *= weapon.get_coatings().improves(coating.coating) ? static_cast<float>(book.get(coating.values + "_coating.improved")) : 1;
             times *= weapon.has(threshold_ids::status_up) ? static_cast<float>(book.get("shot.status_up")) : 1;
             const int kind = weapon.get_shots().at(static_cast<std::size_t>(charge)).get_kind();
-            const int value = std::min(strongest, static_cast<int>(static_cast<float>(book.get_shots().poison_of(kind)) * times));
-            double hits = 0;
-            for (const aimed_hits& one : aim.get_hits()) {
-                hits += one.get_count();
-            }
-            // what is left of an average hit is a weaker dose
-            constexpr double whole = 1e-6;
-            std::vector<int> out(static_cast<std::size_t>(hits + whole), value);
-            if (const int rest = static_cast<int>((hits - static_cast<double>(out.size())) * value); rest > 0) {
-                out.push_back(rest);
-            }
-            return out;
+            const int value = std::min(strongest, static_cast<int>(static_cast<float>(book.get_shots().status_of(kind)) * times));
+            return value * std::ranges::fold_left(aim.get_hits() | std::views::transform(&aimed_hits::get_count), 0.0, std::plus{});
         }
 
         // what the coating adds to the arrows has its own place
-        damage_split powered_damage(const damage_split& plain, damage_split powered) {
+        damage_split with_coating(const damage_split& plain, damage_split powered) {
             const double more = powered.get(damage_source::arrows) - plain.get(damage_source::arrows);
             powered.add(damage_source::arrows, -more);
             powered.add(damage_source::coatings, more);
             return powered;
         }
 
-        std::vector<charged_shot> shots_by_charge(const attacker& weapon, const target& monster, const std::size_t part, const int low, const move_book& book) {
+        // with the pause before the next one
+        double frames_of_shot(const attacker& weapon, const int level, const move_book& book) {
             const std::vector<weapon_move>& moves = book.moves_of(weapon.get_class());
-            const double drawn = drained_stamina(weapon, -book.get("stamina.draw"), book);
+            const std::string name = level > 0 ? "shot" : "shot_uncharged";
+            return std::max<double>(frames_between(moves, "draw", name), frames_of(weapon, level, book)) + frames_between(moves, name, "draw");
+        }
+
+        // below 0 when it gives some back
+        double stamina_of_shot(const attacker& weapon, const int level, const move_book& book) {
+            const double pause = frames_between(book.moves_of(weapon.get_class()), level > 0 ? "shot" : "shot_uncharged", "draw");
+            return (frames_of_shot(weapon, level, book) - pause) * drained_stamina(weapon, -book.get("stamina.draw"), book) - pause * book.get("stamina.back");
+        }
+
+        bool can_shoot(const attacker& weapon, const std::size_t charge, const int low, const move_book& book) {
+            return (!weapon.get_shots().at(charge).is_from_skill() || weapon.has(threshold_ids::capacity_up)) && reach_of_arrows(weapon, static_cast<int>(charge), book) > low;
+        }
+
+        std::vector<charged_shot> shots_by_charge(const attacker& weapon, const target& monster, const std::size_t part, const int low, const move_book& book) {
             std::vector<charged_shot> out;
             for (std::size_t charge = 0; charge < weapon.get_shots().size(); charge++) {
-                if (weapon.get_shots().at(charge).is_from_skill() && !weapon.has(threshold_ids::capacity_up)) {
-                    continue;
-                }
                 const int level = static_cast<int>(charge);
-                if (reach_of_arrows(weapon, level, book) <= low) {
-                    continue;
-                }
-                const double power = book.get("power_coating.power");
-                const shot_aim* aim = aim_of(weapon, monster, part, level, 1, true, book);
+                const shot_aim* aim = can_shoot(weapon, charge, low, book) ? aim_of(weapon, monster, part, level, 1, true, book) : nullptr;
                 if (aim == nullptr) {
                     continue;
                 }
-                const shot_aim* poisoning = takes_poison(weapon) ? aim_of(weapon, monster, part, level, 1, false, book) : nullptr;
-                const std::string name = level > 0 ? "shot" : "shot_uncharged";
-                const double draw = std::max<double>(frames_between(moves, "draw", name), frames_of(weapon, level, book));
-                const double pause = frames_between(moves, name, "draw");
                 const damage_split plain = damage_of(weapon, monster, *aim, level, 1, true, book);
-                out.push_back({level, draw + pause, draw * drawn - pause * book.get("stamina.back"), plain,
-                               takes_power(weapon) ? powered_damage(plain, damage_of(weapon, monster, *aim_of(weapon, monster, part, level, power, true, book), level, power, true, book)) : plain,
-                               poisoning != nullptr ? damage_of(weapon, monster, *poisoning, level, 1, false, book) : damage_split(),
-                               poisoning != nullptr ? doses_of(weapon, *poisoning, level, book) : std::vector<int>()});
+                charged_shot one = {level, frames_of_shot(weapon, level, book), stamina_of_shot(weapon, level, book), plain, plain, plain, {}};
+                if (takes_power(weapon)) {
+                    const double power = book.get("power_coating.power");
+                    one.powered = with_coating(plain, damage_of(weapon, monster, *aim_of(weapon, monster, part, level, power, true, book), level, power, true, book));
+                }
+                if (takes_close(weapon)) {
+                    one.close = with_coating(plain, damage_of(weapon, monster, *aim_of(weapon, monster, part, level, 1, true, book, true), level, 1, true, book));
+                }
+                const aimed_hits& hit = aim->get_hits().front();
+                one.first = damage_of(weapon, monster, shot_aim({aimed_hits(hit.get_arrow(), hit.get_part(), hit.get_power(), std::min(hit.get_count(), 1.0))}), level, 1, true, book);
+                out.push_back(std::move(one));
             }
             return out;
         }
@@ -167,95 +180,112 @@ namespace user_data {
             return frames_at_speed(book.moves_of(weapon.get_class()), "coat", "idle", speed);
         }
 
-        // so many poisoned shots of one charge, with the rest they need when the stamina is not enough
-        poisoned_start start_with(const charged_shot& one, const int count, const double coating_time, const monster_poison& poison, const move_book& book) {
-            const double missing = std::max(0.0, count * one.stamina - book.get("stamina.full"));
-            const double of_shot = one.frames + missing / book.get("stamina.back") / count;
-            std::vector<poison_dose> doses;
-            for (int index = 0; index < count; index++) {
-                for (const int value : one.doses) {
-                    doses.emplace_back(coating_time + index * of_shot, value);
-                }
-            }
-            damage_split sum;
-            sum.add(one.poisoned, count);
-            sum.add(damage_source::poison, poison_damage(poison, doses));
-            return {coating_time + count * of_shot, count * one.stamina - missing, sum, {fired_shots("Poison Coating", one.charge, count, sum)}};
-        }
+        // so many shots with each coating at most
+        struct coated {
+            double power = 0;
+            double close = 0;
+            double frames = 0; // to put them on
+        };
 
-        // every start that is worth a try, the first one without poison: a shot that begins no new poison only takes the time
-        std::vector<poisoned_start> starts_of(const attacker& weapon, const target& monster, const std::vector<charged_shot>& shots, const move_book& book) {
-            std::vector<poisoned_start> out(1);
-            const std::optional<monster_poison> poison = monster.get_poison_before_rank();
-            if (!poison || !takes_poison(weapon)) {
-                return out;
-            }
-            for (const charged_shot& one : shots) {
-                double most = 0;
-                for (int count = 1; count <= static_cast<int>(book.get("poison_coating.carried")); count++) {
-                    poisoned_start start = start_with(one, count, coating_frames(weapon, book), *poison, book);
-                    if (start.damage.get(damage_source::poison) > most) {
-                        most = start.damage.get(damage_source::poison);
-                        out.push_back(std::move(start));
-                    }
-                }
-            }
-            return out;
-        }
-
-        // the best shares of the shots with so much of the coating, the rest of the time gives the stamina back
-        damage_result shot_out(const std::vector<charged_shot>& shots, const poisoned_start& start, const std::size_t part, const double coatings, const double coating_time, const move_book& book) {
+        // the best shares of the shots in that time, the rest of it gives the stamina back
+        damage_result shot_out(const std::vector<charged_shot>& shots, const std::size_t part, const coated& coatings, const double time, const move_book& book) {
+            struct choice {
+                const charged_shot* shot;
+                std::string name;
+                const damage_split* damage;
+            };
+            std::vector<choice> choices;
             std::vector<double> gains;
-            std::vector<std::vector<double>> costs(3);
-            const auto choice = [&](const double gain, const double frames, const double stamina, const double coating) {
+            std::vector<std::vector<double>> costs(4);
+            const auto cost = [&](const double gain, const double frames, const double stamina, const double power, const double close) {
                 gains.push_back(gain);
                 costs.at(0).push_back(frames);
                 costs.at(1).push_back(stamina);
-                costs.at(2).push_back(coating);
+                costs.at(2).push_back(power);
+                costs.at(3).push_back(close);
             };
-            for (const charged_shot& one : shots) {
-                choice(one.powered.get_total(), one.frames, one.stamina, 1);
+            const auto choose = [&](const std::string& name, const auto damage, const double power, const double close) {
+                for (const charged_shot& one : shots) {
+                    choices.push_back({&one, name, &(one.*damage)});
+                    cost(choices.back().damage->get_total(), one.frames, one.stamina, power, close);
+                }
+            };
+            if (coatings.power > 0) {
+                choose("Power Coating", &charged_shot::powered, 1, 0);
             }
-            for (const charged_shot& one : shots) {
-                choice(one.plain.get_total(), one.frames, one.stamina, 0);
+            if (coatings.close > 0) {
+                choose("Close Range Coating", &charged_shot::close, 0, 1);
             }
-            choice(0, 1, -book.get("stamina.back"), 0);
-            const std::vector<double> shares = best_shares(gains, costs, {fight_frames - start.frames - coating_time, book.get("stamina.full") - start.stamina + coating_time * book.get("stamina.back"), coatings});
+            choose("", &charged_shot::plain, 0, 0);
+            cost(0, 1, -book.get("stamina.back"), 0, 0);
+            const std::vector<double> shares = best_shares(gains, costs, {time - coatings.frames, book.get("stamina.full") + coatings.frames * book.get("stamina.back"), coatings.power, coatings.close});
 
-            damage_split whole = start.damage;
-            std::vector<fired_shots> fired = start.fired;
-            for (std::size_t place = 0; place < 2 * shots.size(); place++) {
+            damage_split whole;
+            std::vector<fired_shots> fired;
+            for (std::size_t place = 0; place < choices.size(); place++) {
                 if (shares.at(place) <= 0) {
                     continue;
                 }
-                const bool powered = place < shots.size();
-                const charged_shot& one = shots.at(place % shots.size());
                 damage_split sum;
-                sum.add(powered ? one.powered : one.plain, shares.at(place));
+                sum.add(*choices.at(place).damage, shares.at(place));
                 whole.add(sum);
-                fired.emplace_back(powered ? "Power Coating" : "", one.charge, shares.at(place), sum);
+                fired.emplace_back(choices.at(place).name, choices.at(place).shot->charge, shares.at(place), sum);
             }
-            return {whole, {}, part, 0, false, 0, std::move(fired)};
+            return {whole, {}, part, 0, false, 0, std::move(fired), 0, time};
+        }
+
+        std::optional<damage_result> best_shots(const attacker& weapon, const std::vector<charged_shot>& shots, const std::size_t part, const double time, const move_book& book) {
+            std::optional<damage_result> best;
+            const double once = coating_frames(weapon, book);
+            for (const bool power : {false, true}) {
+                for (const bool close : {false, true}) {
+                    const coated coatings = {power ? book.get("power_coating.carried") : 0, close ? book.get("close_range_coating.carried") : 0, once * ((power ? 1 : 0) + (close ? 1 : 0))};
+                    if (shots.empty() || (power && !takes_power(weapon)) || (close && !takes_close(weapon)) || coatings.frames >= time) {
+                        continue;
+                    }
+                    if (damage_result other = shot_out(shots, part, coatings, time, book); !best || other.get_damage().get_total() > best->get_damage().get_total()) {
+                        best = std::move(other);
+                    }
+                }
+            }
+            return best;
+        }
+
+        // the shots of one charge with a status, their stamina comes back before the next one
+        void add_load(shooter& out, const status_coating& coating, const int level, const attacker& weapon, const target& monster, const std::vector<aim_option>& options, const move_book& book) {
+            load_shot shot = {coating.name, level, frames_of_shot(weapon, level, book) + std::max(stamina_of_shot(weapon, level, book), 0.0) / book.get("stamina.back"), {}};
+            std::vector<double> doses;
+            for (const aim_option& one : options) {
+                // the coating takes the place of the element
+                const shot_aim* aim = can_shoot(weapon, static_cast<std::size_t>(level), one.low, book) ? aim_of(weapon, monster, one.part, level, 1, false, book) : nullptr;
+                shot.damage.push_back(aim != nullptr ? damage_of(weapon, monster, *aim, level, 1, false, book) : damage_split());
+                doses.push_back(aim != nullptr ? dose_of(weapon, coating, *aim, level, book) : 0);
+            }
+            out.stock.loads.push_back(load_of(coating.kind, out.stock.supplies.size() - 1, coating_frames(weapon, book), shot, doses));
+            out.loads.push_back(std::move(shot));
         }
     }
 
-    std::optional<damage_result> bow_shots(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book, const int low) {
-        const std::vector<charged_shot> shots = shots_by_charge(weapon, monster, part, low, book);
-        if (shots.empty()) {
-            return std::nullopt;
-        }
-        std::optional<damage_result> best;
-        const auto better = [&](damage_result other) {
-            if (!best || other.get_damage().get_total() > best->get_damage().get_total()) {
-                best = std::move(other);
-            }
-        };
-        for (const poisoned_start& start : starts_of(weapon, monster, shots, book)) {
-            better(shot_out(shots, start, part, 0, 0, book));
-            if (takes_power(weapon)) {
-                better(shot_out(shots, start, part, book.get("power_coating.carried"), coating_frames(weapon, book), book));
+    shooter bow_shots(const attacker& weapon, const target& monster, const std::vector<aim_option>& options, const move_book& book) {
+        shooter out;
+        std::vector<std::vector<charged_shot>> shots;
+        for (const aim_option& one : options) {
+            shots.push_back(shots_by_charge(weapon, monster, one.part, one.low, book));
+            std::vector<strong_hit>& strong = out.strong.emplace_back();
+            for (const charged_shot& shot : shots.back()) {
+                strong.push_back(strong_shot(shot.first, shot.plain, shot.frames));
             }
         }
-        return best;
+        for (const status_coating& coating : status_coatings()) {
+            if (!takes(weapon, coating.coating, coating.threshold) || !minds(monster, coating.kind)) {
+                continue;
+            }
+            out.stock.supplies.push_back(static_cast<int>(book.get(coating.values + "_coating.carried")));
+            for (std::size_t charge = 0; charge < weapon.get_shots().size(); charge++) {
+                add_load(out, coating, static_cast<int>(charge), weapon, monster, options, book);
+            }
+        }
+        out.usual = [&weapon, &options, &book, shots = std::move(shots)](const std::size_t option, const double frames, const std::set<std::string>&) { return best_shots(weapon, shots.at(option), options.at(option).part, frames, book); };
+        return out;
     }
 } // user_data

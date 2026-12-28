@@ -21,6 +21,7 @@ namespace user_data {
         const double frames = times * one.get_frames();
         damage.add(one.get_damage(), times);
         hits.emplace_back(now, frames, times * one.get_hits());
+        stun += times * one.get_stun();
         now += frames;
     }
 

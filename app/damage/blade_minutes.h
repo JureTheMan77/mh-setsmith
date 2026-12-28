@@ -1,5 +1,5 @@
 //
-// Five minutes of attacks with a blade on the part of the monster that takes the most.
+// A fight with a blade on the parts of the monster that take the most.
 //
 
 #ifndef MHFU_APP_BLADE_MINUTES_H

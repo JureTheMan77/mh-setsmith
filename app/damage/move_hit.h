@@ -21,11 +21,12 @@ namespace user_data {
         int factor;
         bool well_timed;
         std::optional<int> top;
+        int stun;
         ////
 
     public:
-        move_hit(const hit_kind kind, const int at, const int power, const int freeze, const int spirit, const int factor, const bool well_timed, const std::optional<int> top = std::nullopt)
-            : kind(kind), at(at), power(power), freeze(freeze), spirit(spirit), factor(factor), well_timed(well_timed), top(top) {
+        move_hit(const hit_kind kind, const int at, const int power, const int freeze, const int spirit, const int factor, const bool well_timed, const std::optional<int> top = std::nullopt, const int stun = 0)
+            : kind(kind), at(at), power(power), freeze(freeze), spirit(spirit), factor(factor), well_timed(well_timed), top(top), stun(stun) {
         }
 
         [[nodiscard]] hit_kind get_kind() const {
@@ -60,6 +61,11 @@ namespace user_data {
         // whether the swing has a good part to hit with
         [[nodiscard]] bool is_well_timed() const {
             return well_timed;
+        }
+
+        // before the part takes its share
+        [[nodiscard]] int get_stun() const {
+            return stun;
         }
 
         // how high above the ground the blade gets, empty for a shell

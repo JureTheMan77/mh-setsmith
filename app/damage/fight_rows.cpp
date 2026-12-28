@@ -40,10 +40,10 @@ namespace user_data {
 
         std::map<weapon_class, std::vector<weapon_move>> read_moves(const common::sqlite_database& database) {
             std::map<int, std::vector<move_hit>> hits;
-            common::sqlite_statement hit_rows = database.prepare("SELECT MOVE_ID, KIND, AT, POWER, FREEZE, SPIRIT, FACTOR, WELL_TIMED, TOP FROM MOVE_HIT ORDER BY MOVE_ID, POSITION");
+            common::sqlite_statement hit_rows = database.prepare("SELECT MOVE_ID, KIND, AT, POWER, FREEZE, SPIRIT, FACTOR, WELL_TIMED, TOP, STUN FROM MOVE_HIT ORDER BY MOVE_ID, POSITION");
             while (hit_rows.step()) {
                 hits[hit_rows.column_int(0)].emplace_back(kind_of(hit_rows.column_text(1)), hit_rows.column_int(2), hit_rows.column_int(3), hit_rows.column_int(4), hit_rows.column_int(5),
-                                                          hit_rows.column_int(6), hit_rows.column_int(7) != 0, hit_rows.column_is_null(8) ? std::nullopt : std::optional(hit_rows.column_int(8)));
+                                                          hit_rows.column_int(6), hit_rows.column_int(7) != 0, hit_rows.column_is_null(8) ? std::nullopt : std::optional(hit_rows.column_int(8)), hit_rows.column_int(9));
             }
             // a move is found by its place among those of the class
             std::map<int, std::size_t> places;
@@ -122,11 +122,11 @@ namespace user_data {
         shot_book read_shots(const common::sqlite_database& database, const code_values& values) {
             std::vector<ammo> kinds;
             common::sqlite_statement rows = database.prepare("SELECT ID, NAME, POWER, KIND, VALUE, BY_ATTACK, CARRIED, RECOIL, RELOAD, BLAST_POWER, BLAST_FIRE, BLASTS, BLAST_RADIUS,"
-                                                             " FLIGHT, MOST_HITS, SPEED, SLOWED, 0, RANGE_1, RANGE_2, RANGE_3, RANGE_4, RANGE_5 FROM AMMO ORDER BY ID");
+                                                             " FLIGHT, MOST_HITS, SPEED, SLOWED, 0, RANGE_1, RANGE_2, RANGE_3, RANGE_4, RANGE_5, BLAST_STUN FROM AMMO ORDER BY ID");
             while (rows.step()) {
                 kinds.emplace_back(rows.column_int(0), rows.column_text(1), rows.column_int(2), rows.column_is_null(3) ? std::nullopt : std::optional(attribute_named(rows.column_text(3))),
                                    rows.column_int(4), rows.column_int(5) != 0, flight_from(rows, 13, values), rows.column_is_null(6) ? std::nullopt : std::optional(rows.column_int(6)),
-                                   rows.column_int(7), rows.column_int(8), blast(rows.column_int(9), rows.column_int(10), rows.column_int(11), rows.column_double(12)));
+                                   rows.column_int(7), rows.column_int(8), blast(rows.column_int(9), rows.column_int(10), rows.column_int(11), rows.column_double(12), rows.column_int(23)));
             }
             std::map<int, std::vector<arrow>> arrows;
             common::sqlite_statement arrow_rows =
@@ -263,10 +263,11 @@ namespace user_data {
 
     std::vector<target> read_monsters(const common::sqlite_database& database) {
         std::map<int, std::vector<target_part>> parts;
-        common::sqlite_statement part_rows = database.prepare("SELECT MONSTER_ID, CUT, IMPACT, SHOT, FIRE, WATER, ICE, THUNDER, DRAGON FROM MONSTER_PART ORDER BY MONSTER_ID, POSITION");
+        common::sqlite_statement part_rows = database.prepare("SELECT MONSTER_ID, CUT, IMPACT, SHOT, FIRE, WATER, ICE, THUNDER, DRAGON, STUN FROM MONSTER_PART ORDER BY MONSTER_ID, POSITION");
         while (part_rows.step()) {
             parts[part_rows.column_int(0)].emplace_back(part_rows.column_int(1), part_rows.column_int(2), part_rows.column_int(3), part_rows.column_int(4), part_rows.column_int(5),
                                                         part_rows.column_int(6), part_rows.column_int(7), part_rows.column_int(8));
+            parts[part_rows.column_int(0)].back() = parts[part_rows.column_int(0)].back().with_stun(part_rows.column_int(9));
         }
         std::map<int, monster_poison> poisons;
         common::sqlite_statement poison_rows =

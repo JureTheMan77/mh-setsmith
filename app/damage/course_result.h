@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -20,6 +21,7 @@ namespace user_data {
         double frames;
         double raised; // times the raw damage
         double taken; // times all of it, the rank and the rage
+        std::optional<std::size_t> load{}; // the place among the status_loads
     };
 
     class course_result {

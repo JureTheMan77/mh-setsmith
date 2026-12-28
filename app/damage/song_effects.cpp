@@ -74,9 +74,12 @@ namespace user_data {
         damage_split out;
         for (std::size_t place = 0; place < damage_source_count; place++) {
             const auto source = static_cast<damage_source>(place);
-            const double kept = damage.get(source) * (source == damage_source::element ? element : attack);
-            out.add(source, kept);
-            out.add(damage_source::songs, damage.get(source) - kept);
+            const double other = damage.get_other(source);
+            const double raw = damage.get(source) - other;
+            out.add(source, raw * attack);
+            out.add(damage_source::songs, raw * (1 - attack));
+            out.add_other(source, other * element);
+            out.add_other(damage_source::songs, other * (1 - element));
         }
         return out;
     }

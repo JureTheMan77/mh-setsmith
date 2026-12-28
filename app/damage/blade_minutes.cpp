@@ -3,43 +3,47 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "blade_search.h"
 #include "class_plan.h"
+#include "fight_course.h"
 #include "mixed_fight.h"
+#include "strongest_hit.h"
 #include "target_choice.h"
 
 namespace user_data {
     namespace {
+        constexpr double finest = 0.06; // the finest search adds at most so much
+
         // the fight on one target, searched only as far as somebody needs it
         class open_fight {
         private:
-            static constexpr double finest = 0.06; // the finest search adds at most so much
-
             blade_search search;
-            double most;
+            option_rates most;
             std::optional<damage_result> found{};
             bool exact = false;
 
         public:
-            open_fight(const attacker& weapon, const target& monster, const aim_option& option, const move_book& book) : search(weapon, monster, option.part, book, option.low), most(search.most()) {
+            open_fight(const attacker& weapon, const target& monster, const aim_option& option, const move_book& book, const int carried)
+                : search(weapon, monster, option.part, book, option.low, carried), most(search.most()) {
             }
 
             // no fight on the target does more
-            [[nodiscard]] double get_most() const {
+            [[nodiscard]] const option_rates& get_most() const {
                 return most;
-            }
-
-            // how much of it counts against the health of the part, all as long as nobody knows
-            [[nodiscard]] double get_to_part() const {
-                return found && found->get_damage().get_total() > 0 ? most * (1 - found->get_damage().get(damage_source::poison) / found->get_damage().get_total()) : most;
             }
 
             [[nodiscard]] const std::optional<damage_result>& get_found() const {
                 return found;
+            }
+
+            // what it really does, as far as it is known
+            [[nodiscard]] option_rates get_rates() const {
+                return search.get_rates();
             }
 
             [[nodiscard]] bool is_exact() const {
@@ -48,12 +52,17 @@ namespace user_data {
 
             void look() {
                 found = search.found();
-                most = std::min(most, found->get_damage().get_total() / (1 - finest));
+                const option_rates known = search.get_rates();
+                const double times = std::min(1 / (1 - finest), known.get_damage() > 0 ? std::max(most.get_damage() / known.get_damage(), 1.0) : 1);
+                most = known;
+                most.raw *= times;
+                most.other *= times;
+                most.to_part *= times;
             }
 
             void look_closer() {
                 found = search.found_exactly();
-                most = found->get_damage().get_total();
+                most = search.get_rates();
                 exact = true;
             }
         };
@@ -64,36 +73,50 @@ namespace user_data {
             const attacker& weapon; // all three outlive this
             const target& monster;
             const move_book& book;
+            int carried; // whetstones for five minutes
             target_choice choice;
             std::vector<std::optional<open_fight>> fights;
-            std::vector<double> rates; // the most each could do
-            std::vector<double> to_parts;
-
-            void open(const std::size_t option) {
-                fights.at(option).emplace(weapon, monster, choice.get_options().at(option), book);
-                update(option);
-            }
+            std::vector<option_rates> rates; // the most each could do
 
             void update(const std::size_t option) {
-                rates.at(option) = fights.at(option)->get_most() / fight_frames;
-                to_parts.at(option) = fights.at(option)->get_to_part() / fight_frames;
+                rates.at(option) = fights.at(option)->get_most();
+            }
+
+            // the best part of a sleeping monster
+            [[nodiscard]] strong_hit waking_hit(const std::vector<option_rates>& known) const {
+                strong_hit out;
+                if (!std::ranges::contains(weapon.get_attributes(), weapon_attribute::sleep, &attribute_value::get_kind)) {
+                    return out;
+                }
+                const double rate = known.empty() ? 0 : std::ranges::max(known | std::views::transform(&option_rates::get_damage));
+                for (const std::size_t option : choice.open_in(fight_phase::asleep)) {
+                    const aim_option& one = choice.get_options().at(option);
+                    const strong_hit hit = strongest_hit(weapon, monster.get_parts().at(one.part).raised_to(one.low), book, rate);
+                    if (gain_of(hit, book, rate) > gain_of(out, book, rate)) {
+                        out = hit;
+                    }
+                }
+                return out;
+            }
+
+            [[nodiscard]] course_result fought(const std::vector<option_rates>& known) const {
+                return fight_course(monster, choice, known, waking_hit(known), rules_of(book));
             }
 
             // one step closer to what the chosen ones really do, false when there is nothing left to see
             [[nodiscard]] bool look_closer() {
-                const chosen_shares chosen = choice.best(rates, to_parts);
-                const std::vector<double>& shares = chosen.get_shares();
+                std::vector<double> done(fights.size());
+                for (const course_share& one : fought(rates).get_shares()) {
+                    done.at(one.option) += one.frames * one.taken * (rates.at(one.option).raw * one.raised + rates.at(one.option).other);
+                }
                 bool settled = true;
-                std::size_t main = 0;
                 for (std::size_t option = 0; option < fights.size(); option++) {
-                    if (shares.at(option) <= 0) {
+                    if (done.at(option) <= 0) {
                         continue;
                     }
-                    if (shares.at(option) * rates.at(option) > shares.at(main) * rates.at(main)) {
-                        main = option;
-                    }
                     if (!fights.at(option)) {
-                        open(option);
+                        fights.at(option).emplace(weapon, monster, choice.get_options().at(option), book, carried);
+                        update(option);
                         settled = false;
                     }
                     else if (!fights.at(option)->get_found()) {
@@ -103,7 +126,8 @@ namespace user_data {
                     }
                 }
                 // the finest search takes the longest, so it is only for the target that counts the most
-                if (settled && shares.at(main) > 0 && !fights.at(main)->is_exact()) {
+                const auto main = static_cast<std::size_t>(std::ranges::max_element(done) - done.begin());
+                if (settled && done.at(main) > 0 && !fights.at(main)->is_exact()) {
                     fights.at(main)->look_closer();
                     update(main);
                     settled = false;
@@ -113,8 +137,8 @@ namespace user_data {
 
         public:
             // the shells of a gunlance go no higher than the lance
-            open_fights(const attacker& weapon, const target& monster, const move_book& book)
-                : weapon(weapon), monster(monster), book(book), choice(monster, book.reaches_of(weapon.get_class()), true), fights(choice.get_options().size()), rates(fights.size()), to_parts(fights.size()) {
+            open_fights(const attacker& weapon, const target& monster, const move_book& book, const int carried)
+                : weapon(weapon), monster(monster), book(book), carried(carried), choice(monster, book.reaches_of(weapon.get_class()), true), fights(choice.get_options().size()), rates(fights.size()) {
                 // a part hardly ever takes more when it is higher: only a swing that misses is not held up
                 const std::vector<aim_option>& options = choice.get_options();
                 for (std::size_t option = 0; option < options.size(); option++) {
@@ -125,34 +149,24 @@ namespace user_data {
                         }
                     }
                     if (!fights.at(low)) {
-                        fights.at(low).emplace(weapon, monster, options.at(low), book);
+                        fights.at(low).emplace(weapon, monster, options.at(low), book, carried);
                     }
-                    rates.at(option) = fights.at(low)->get_most() / fight_frames;
-                    to_parts.at(option) = rates.at(option);
+                    rates.at(option) = fights.at(low)->get_most();
                 }
             }
 
             [[nodiscard]] damage_result best() {
-                if (fights.empty()) {
-                    return mixed_fight({});
+                while (!fights.empty() && look_closer()) {
                 }
-                while (look_closer()) {
-                }
-                std::vector<double> done;
-                std::vector<double> done_to_parts;
-                for (const std::optional<open_fight>& one : fights) {
-                    const damage_split damage = one && one->get_found() ? one->get_found()->get_damage() : damage_split();
-                    done.push_back(damage.get_total() / fight_frames);
-                    done_to_parts.push_back((damage.get_total() - damage.get(damage_source::poison)) / fight_frames);
-                }
-                const chosen_shares shares = choice.best(done, done_to_parts);
-                std::vector<std::pair<double, damage_result>> out;
+                std::vector<option_rates> done(fights.size());
+                std::vector<std::pair<std::size_t, damage_result>> out;
                 for (std::size_t option = 0; option < fights.size(); option++) {
-                    if (done.at(option) > 0) {
-                        out.emplace_back(shares.get_shares().at(option), *fights.at(option)->get_found());
+                    if (fights.at(option) && fights.at(option)->get_found()) {
+                        done.at(option) = fights.at(option)->get_rates();
+                        out.emplace_back(option, *fights.at(option)->get_found());
                     }
                 }
-                return mixed_fight(out, monster.get_rank().get_damage());
+                return mixed_fight(out, fought(done));
             }
         };
     }
@@ -165,6 +179,13 @@ namespace user_data {
         if (!any) {
             throw std::invalid_argument("a monster without parts");
         }
-        return open_fights(weapon, monster, book).best();
+        // a longer fight takes more whetstones than the five minutes the attacks are looked for in
+        const int all = static_cast<int>(book.get("whetstone.carried"));
+        damage_result out = open_fights(weapon, monster, book, all).best();
+        for (int carried = all; out.get_sharpenings() > all && carried > 0;) {
+            carried = std::min(carried - 1, static_cast<int>(all * fight_frames / out.get_frames()));
+            out = open_fights(weapon, monster, book, carried).best();
+        }
+        return out;
     }
 } // user_data

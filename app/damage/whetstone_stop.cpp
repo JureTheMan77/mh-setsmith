@@ -44,7 +44,7 @@ namespace user_data {
                 std::vector<way> out;
                 for (const move_edge& step : steps) {
                     const std::string& label = moves.at(step.get_from()).get_label();
-                    out.push_back(of(chain(label.empty() ? std::vector<std::string>{} : std::vector{label}, step.get_frames(), step.get_damage(), step.get_wear(), 0, false, step.get_hits())));
+                    out.push_back(of(chain(label.empty() ? std::vector<std::string>{} : std::vector{label}, step.get_frames(), step.get_damage(), step.get_wear(), 0, false, step.get_hits(), step.get_stun())));
                 }
                 return out;
             }

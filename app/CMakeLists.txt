@@ -26,8 +26,8 @@ add_library(mhfu_app STATIC
         damage/blade_plans.h
         damage/blade_search.cpp
         damage/blade_search.h
-        damage/blade_poison.cpp
-        damage/blade_poison.h
+        damage/blade_rates.cpp
+        damage/blade_rates.h
         damage/blade_steps.cpp
         damage/blade_steps.h
         damage/blade_wear.cpp
@@ -84,9 +84,13 @@ add_library(mhfu_app STATIC
         damage/monster_rage.h
         damage/monster_status.h
         damage/option_rates.h
+        damage/shooter.cpp
+        damage/shooter.h
         damage/status_counter.cpp
         damage/status_counter.h
         damage/status_kind.h
+        damage/strongest_hit.cpp
+        damage/strongest_hit.h
         damage/move_book.cpp
         damage/move_book.h
         damage/move_edge.h
@@ -98,9 +102,6 @@ add_library(mhfu_app STATIC
         damage/part_break.h
         damage/poison.cpp
         damage/poison.h
-        damage/poison_dose.h
-        damage/poison_state.cpp
-        damage/poison_state.h
         damage/rank_effect.h
         damage/recital.cpp
         damage/recital.h

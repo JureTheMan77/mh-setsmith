@@ -74,7 +74,7 @@ namespace user_data {
         out.add(damage_source::attack, bare);
         out.add(damage_source::sharpness, plain - bare);
         out.add(damage_source::critical_hits, chance * (critical - plain));
-        out.add(damage_source::element, element_damage(weapon, part, one, colour, book));
+        out.add_other(damage_source::element, element_damage(weapon, part, one, colour, book));
         return out;
     }
 } // user_data

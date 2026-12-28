@@ -39,14 +39,15 @@ namespace user_data {
         return body.empty() ? aims_without_body(shot, blast_radius) : aims_at(body, parts, shot, blast_radius);
     }
 
-    const std::vector<shot_aim>& aim_book::arrows_at(const std::size_t part, const int shot_kind, const int charge, const move_book& book) const {
+    const std::vector<shot_aim>& aim_book::arrows_at(const std::size_t part, const int shot_kind, const int charge, const move_book& book, const bool close_range) const {
         const std::scoped_lock lock(guard);
-        const shot_key key = {0, static_cast<double>(shot_kind), static_cast<double>(charge), 0};
+        const shot_key key = {0, static_cast<double>(shot_kind), static_cast<double>(charge), close_range ? 1.0 : 0.0};
         auto place = found.find(key);
         if (place == found.end()) {
             std::vector<flying_piece> shot;
             for (const arrow& one : book.get_shots().arrows_of(shot_kind)) {
-                shot.emplace_back(one.get_flight().changed(1, book.get("bow.arrow_speed", charge), 1), one.get_power());
+                const flight way = one.get_flight().changed(1, book.get("bow.arrow_speed", charge), 1);
+                shot.emplace_back(close_range ? way.strong_from_near() : way, one.get_power());
             }
             place = found.emplace(key, aims(shot, 0)).first;
         }

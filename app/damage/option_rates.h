@@ -6,6 +6,9 @@
 #define MHFU_APP_OPTION_RATES_H
 
 #include <array>
+#include <cstddef>
+#include <optional>
+#include <vector>
 
 #include "dose_rate.h"
 #include "status_kind.h"
@@ -28,6 +31,20 @@ namespace user_data {
         double raw = 0;
         double other = 0;
         double frames = 0;
+    };
+
+    // Shots that only build up a status, fired when that pays and there are some left.
+    struct status_load {
+        std::optional<status_kind> kind; // poison without one
+        std::size_t supply; // the place among the supplies
+        double frames; // of one shot
+        double setup; // before the first one
+        std::vector<option_rates> rates; // by option
+    };
+
+    struct status_loads {
+        std::vector<status_load> loads{};
+        std::vector<int> supplies{}; // shots the hunter carries, several loads can share them
     };
 
     // how much more raw damage counts on a monster that does not move, values of the game

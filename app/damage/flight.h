@@ -76,6 +76,15 @@ namespace user_data {
             return static_cast<int>(speed * ranges.back().get_last_frame() * steepest);
         }
 
+        // the nearest range as strong as the next one
+        [[nodiscard]] flight strong_from_near() const {
+            flight out = *this;
+            if (ranges.size() > 1) {
+                out.ranges.front() = shot_range(ranges.front().get_last_frame(), ranges.at(1).get_power());
+            }
+            return out;
+        }
+
         // the speed times and plus something and the ranges times something
         [[nodiscard]] flight changed(const double speed_times, const double speed_more, const double reach) const {
             std::vector<shot_range> longer;

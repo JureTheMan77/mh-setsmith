@@ -63,6 +63,11 @@ namespace user_data {
             return tick_frames;
         }
 
+        // the damage in a frame while it lasts, the first tick comes at once
+        [[nodiscard]] double get_rate() const {
+            return length > 1 ? ((length - 2) / tick_frames + 1) * tick_damage / length : 0;
+        }
+
         // of the threshold after each poisoning
         [[nodiscard]] int get_growth() const {
             return growth;

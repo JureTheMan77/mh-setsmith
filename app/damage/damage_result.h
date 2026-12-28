@@ -1,5 +1,5 @@
 //
-// What a weapon does to a monster in five minutes of attacks.
+// What a weapon does to a monster in a fight.
 //
 
 #ifndef MHFU_APP_DAMAGE_RESULT_H
@@ -7,10 +7,13 @@
 
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "class_plan.h"
+#include "course_result.h"
 #include "damage_split.h"
 #include "fired_shots.h"
 
@@ -26,12 +29,36 @@ namespace user_data {
         int recitals;
         std::vector<fired_shots> shots;
         int reloads;
+        double frames;
+        std::optional<course_result> course{};
         ////
 
     public:
         damage_result(const damage_split& damage, std::vector<std::string> moves, const std::size_t part, const int sharpenings, const bool bounces, const int recitals = 0, std::vector<fired_shots> shots = {},
-                      const int reloads = 0)
-            : damage(damage), moves(std::move(moves)), part(part), sharpenings(sharpenings), bounces(bounces), recitals(recitals), shots(std::move(shots)), reloads(reloads) {
+                      const int reloads = 0, const double frames = fight_frames)
+            : damage(damage), moves(std::move(moves)), part(part), sharpenings(sharpenings), bounces(bounces), recitals(recitals), shots(std::move(shots)), reloads(reloads), frames(frames) {
+        }
+
+        [[nodiscard]] damage_result with_course(const course_result& other) const {
+            damage_result out = *this;
+            out.course = other;
+            out.frames = other.get_frames();
+            return out;
+        }
+
+        // how long it took, 30 in a second
+        [[nodiscard]] double get_frames() const {
+            return frames;
+        }
+
+        // what happened to the monster, nothing for a part of a fight
+        [[nodiscard]] const std::optional<course_result>& get_course() const {
+            return course;
+        }
+
+        [[nodiscard]] int get_per_minute() const {
+            constexpr double minute = 60 * 30;
+            return static_cast<int>(std::lround(damage.get_total() * minute / frames));
         }
 
         [[nodiscard]] const damage_split& get_damage() const {

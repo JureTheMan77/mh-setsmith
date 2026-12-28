@@ -13,10 +13,11 @@ namespace user_data {
         int fire;
         int count;
         double radius;
+        int stun;
         ////
 
     public:
-        blast(const int power, const int fire, const int count, const double radius) : power(power), fire(fire), count(count), radius(radius) {
+        blast(const int power, const int fire, const int count, const double radius, const int stun = 0) : power(power), fire(fire), count(count), radius(radius), stun(stun) {
         }
 
         // of one of them
@@ -31,6 +32,11 @@ namespace user_data {
         // 0 for ammo that does not explode
         [[nodiscard]] int get_count() const {
             return count;
+        }
+
+        // of one of them before the part takes its share
+        [[nodiscard]] int get_stun() const {
+            return stun;
         }
 
         [[nodiscard]] double get_radius() const {

@@ -20,11 +20,12 @@ namespace user_data {
         double wear;
         double gauge;
         double hits;
+        double stun;
         ////
 
     public:
-        move_edge(const std::size_t from, const std::size_t to, const double frames, const damage_split& damage, const double wear, const double gauge = 0, const double hits = 0)
-            : from(from), to(to), frames(frames), damage(damage), wear(wear), gauge(gauge), hits(hits) {
+        move_edge(const std::size_t from, const std::size_t to, const double frames, const damage_split& damage, const double wear, const double gauge = 0, const double hits = 0, const double stun = 0)
+            : from(from), to(to), frames(frames), damage(damage), wear(wear), gauge(gauge), hits(hits), stun(stun) {
         }
 
         [[nodiscard]] std::size_t get_from() const {
@@ -57,6 +58,11 @@ namespace user_data {
         // with the blade
         [[nodiscard]] double get_hits() const {
             return hits;
+        }
+
+        // that the part lets through
+        [[nodiscard]] double get_stun() const {
+            return stun;
         }
     };
 } // user_data

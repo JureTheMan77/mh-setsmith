@@ -33,9 +33,12 @@ namespace user_data {
             return 1 + static_cast<int>(book.get("wyvern_fire.again")) % 16;
         }
 
-        int shell_damage(const attacker& weapon, const target_part& part, const int colour, const move_book& book) {
+        damage_split shell_damage(const attacker& weapon, const target_part& part, const int colour, const move_book& book) {
             const double blade = colour < yellow ? book.get("shell.low_sharpness") : 1;
-            return scaled(scaled(weapon.get_shells()->get_power(), skill_of(weapon, book)), blade) + scaled(scaled(weapon.get_shells()->get_fire(), blade), part.get_shell_fire() / 100.0);
+            damage_split out;
+            out.add(damage_source::shells, scaled(scaled(weapon.get_shells()->get_power(), skill_of(weapon, book)), blade));
+            out.add_other(damage_source::shells, scaled(scaled(weapon.get_shells()->get_fire(), blade), part.get_shell_fire() / 100.0));
+            return out;
         }
 
         bool has_hit(const weapon_move& one, const hit_kind kind) {
@@ -50,7 +53,7 @@ namespace user_data {
             const int kind = weapon.get_shells()->get_kind();
             const std::size_t most = static_cast<std::size_t>(book.get("shell.loaded", kind)) + (weapon.has(threshold_ids::capacity_up) ? 1 : 0);
             const double wear = worn(weapon, static_cast<int>(std::abs(book.get("shell.sharpness", kind))));
-            const int damage = shell_damage(weapon, known.get_part(), colour, book);
+            const damage_split fired = shell_damage(weapon, known.get_part(), colour, book);
             std::vector<move_edge> out;
             for (const move_edge& step : known.of(colour)) {
                 const weapon_move& one = moves.at(step.get_from());
@@ -59,10 +62,12 @@ namespace user_data {
                 }
                 const bool shoots = has_hit(one, hit_kind::shell);
                 damage_split sum = step.get_damage();
-                sum.add(damage_source::shells, shoots ? damage : 0);
+                if (shoots) {
+                    sum.add(fired);
+                }
                 for (std::size_t shells = shoots ? 1 : 0; shells <= most; shells++) {
                     const std::size_t left = has_hit(one, hit_kind::reload) ? most : shoots ? shells - 1 : shells;
-                    out.emplace_back(step.get_from() + shells * moves.size(), step.get_to() + left * moves.size(), step.get_frames(), sum, step.get_wear() + (shoots ? wear : 0), 0, step.get_hits());
+                    out.emplace_back(step.get_from() + shells * moves.size(), step.get_to() + left * moves.size(), step.get_frames(), sum, step.get_wear() + (shoots ? wear : 0), 0, step.get_hits(), step.get_stun());
                 }
             }
             return out;
@@ -80,7 +85,8 @@ namespace user_data {
             const double frames = (start->get_at() + fire.get_next().front().get_at()) / units_in_frame;
             const double cooldown = book.get(weapon.has(threshold_ids::gunnery_king) ? "wyvern_fire.cooldown_short" : "wyvern_fire.cooldown");
             damage_split damage;
-            damage.add(damage_source::shells, wyvern_hits(book) * (scaled(weapon.get_shells()->get_wyvern_power(), skill_of(weapon, book)) + scaled(weapon.get_shells()->get_wyvern_fire(), part.get_wyvern_fire() / 100.0)));
+            damage.add(damage_source::shells, wyvern_hits(book) * scaled(weapon.get_shells()->get_wyvern_power(), skill_of(weapon, book)));
+            damage.add_other(damage_source::shells, wyvern_hits(book) * scaled(weapon.get_shells()->get_wyvern_fire(), part.get_wyvern_fire() / 100.0));
             const chain once({fire.get_label()}, frames, damage, worn(weapon, static_cast<int>(std::abs(book.get("wyvern_fire.sharpness")))), 0, false);
             return once.repeated(std::floor((fight_frames - frames) / cooldown) + 1);
         }

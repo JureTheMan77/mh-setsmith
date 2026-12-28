@@ -34,6 +34,7 @@ namespace user_data {
         bow_coatings coatings;
         std::optional<bowgun_stats> gun;
         bool silencer = false;
+        bool close_coating = false;
         ////
 
     public:
@@ -101,6 +102,17 @@ namespace user_data {
 
         [[nodiscard]] bool has_silencer() const {
             return silencer;
+        }
+
+        // whether the hunter goes near enough for Close Range Coating
+        [[nodiscard]] bool uses_close_coating() const {
+            return close_coating;
+        }
+
+        [[nodiscard]] attacker with_close_coating(const bool uses) const {
+            attacker out = *this;
+            out.close_coating = uses;
+            return out;
         }
 
         [[nodiscard]] attacker with_attack(const int other) const {

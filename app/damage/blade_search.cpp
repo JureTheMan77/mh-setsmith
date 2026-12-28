@@ -5,7 +5,7 @@
 #include <set>
 #include <utility>
 
-#include "blade_poison.h"
+#include "blade_rates.h"
 #include "class_plan.h"
 #include "poison.h"
 #include "song_effects.h"
@@ -18,6 +18,14 @@ namespace user_data {
         target_part part_for(const attacker& weapon, const target& monster, const std::size_t part, const int low, const move_book& book) {
             const target_part own = monster.get_parts().at(part).raised_to(low);
             return weapon.get_shells() ? own.with_shells(monster.get_aims().shell_fire_at(part, weapon.get_shells()->get_kind(), book), monster.get_aims().wyvern_fire_at(part, book)) : own;
+        }
+
+        option_rates rates_of(const attacker& weapon, const blade_fight& fight) {
+            double hits = 0;
+            for (const hit_run& one : fight.get_hits()) {
+                hits += one.get_hits();
+            }
+            return blade_rates(weapon, fight.get_damage(), hits, fight.get_stun(), fight_frames);
         }
 
         // all but the empty one
@@ -36,8 +44,8 @@ namespace user_data {
         }
     }
 
-    blade_search::blade_search(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book, const int low)
-        : weapon(weapon), monster(monster), book(book), part(part), carried(static_cast<int>(book.get("whetstone.carried"))),
+    blade_search::blade_search(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book, const int low, const std::optional<int> carried)
+        : weapon(weapon), monster(monster), book(book), part(part), carried(carried.value_or(static_cast<int>(book.get("whetstone.carried")))),
           poison(std::ranges::contains(weapon.get_attributes(), weapon_attribute::poison, &attribute_value::get_kind) ? monster.get_poison_before_rank() : std::nullopt),
           plans(weapon, part_for(weapon, monster, part, low, book), book) {
     }
@@ -45,7 +53,7 @@ namespace user_data {
     blade_search::outcome blade_search::fought(const song_plan& songs, const whetstone_use& use) {
         blade_fight one(plans, songs, use);
         one.run();
-        const double of_poison = poison ? poison_damage(*poison, blade_doses(weapon, one.get_hits())) : 0;
+        const double of_poison = poison ? poison_damage(*poison, rates_of(weapon, one).poison) : 0;
         return {std::move(one), of_poison};
     }
 
@@ -156,17 +164,33 @@ namespace user_data {
     }
 
     // The best chain with every song and never a whetstone. A worse colour can do more, a hit that is not good holds the animation for
-    // less. The poison can at most go on all the time.
-    double blade_search::most() {
+    // less. The best of the hits and of the stun can come from another colour.
+    option_rates blade_search::most() {
         const std::set<int> songs = song_effects(weapon, book);
-        double rate = 0;
+        option_rates out;
         double opening = 0;
+        double opening_of_other = 0;
+        double hits = 0;
+        double stun = 0;
         for (int colour = plans.get_top(); colour >= blade_bar::red; colour--) {
             const fight_plan& plan = plans.plan_of(colour, songs, 0);
-            rate = std::max(rate, plan.get_cycle().get_rate());
-            opening = std::max(opening, plan.get_opening() ? plan.get_opening()->get_damage().get_total() : 0);
+            const chain& cycle = plan.get_cycle();
+            const chain& start = plan.get_opening() ? *plan.get_opening() : cycle;
+            if (cycle.get_rate() > out.get_damage()) {
+                out.raw = cycle.get_damage().get_raw() / cycle.get_frames();
+                out.other = cycle.get_damage().get_other() / cycle.get_frames();
+            }
+            if (plan.get_opening() && start.get_damage().get_total() > opening) {
+                opening = start.get_damage().get_total();
+                opening_of_other = start.get_damage().get_other();
+            }
+            hits = std::max({hits, cycle.get_hits() / cycle.get_frames(), start.get_hits() / start.get_frames()});
+            stun = std::max({stun, cycle.get_stun() / cycle.get_frames(), start.get_stun() / start.get_frames()});
         }
-        return rate * fight_frames + opening + (poison ? most_poison(*poison) : 0);
+        damage_split whole;
+        whole.add(damage_source::attack, out.raw * fight_frames + opening - opening_of_other);
+        whole.add_other(damage_source::element, out.other * fight_frames + opening_of_other);
+        return blade_rates(weapon, whole, hits * fight_frames, stun * fight_frames, fight_frames);
     }
 
     damage_result blade_search::found() {
@@ -176,9 +200,11 @@ namespace user_data {
         const blade_fight& fight = best->fight;
         const int top = plans.get_top();
         const chain& cycle = plans.plan_of(top, song_effects(weapon, book), plans.frames_of_wear(top, fight.get_use())).get_cycle();
-        damage_split damage = fight.get_damage();
-        damage.add(damage_source::poison, best->poison);
-        return {damage, cycle.get_moves(), part, fight.get_sharpenings(), cycle.is_bouncing(), fight.get_songs().get_replays()};
+        return {fight.get_damage(), cycle.get_moves(), part, fight.get_sharpenings(), cycle.is_bouncing(), fight.get_songs().get_replays()};
+    }
+
+    option_rates blade_search::get_rates() const {
+        return rates_of(weapon, best->fight);
     }
 
     damage_result blade_search::found_exactly() {

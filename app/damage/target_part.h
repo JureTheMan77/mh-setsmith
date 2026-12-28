@@ -24,6 +24,7 @@ namespace user_data {
         int shell_fire;
         int wyvern_fire;
         int low = 0;
+        int stun = 0;
         ////
 
     public:
@@ -36,6 +37,12 @@ namespace user_data {
             target_part out = *this;
             out.shell_fire = fire_of_shells;
             out.wyvern_fire = fire_of_wyvern;
+            return out;
+        }
+
+        [[nodiscard]] target_part with_stun(const int share) const {
+            target_part out = *this;
+            out.stun = share;
             return out;
         }
 
@@ -81,6 +88,11 @@ namespace user_data {
                 case weapon_attribute::sleep: break;
             }
             return 0;
+        }
+
+        // the share of what stuns the monster, in percent
+        [[nodiscard]] int get_stun() const {
+            return stun;
         }
 
         [[nodiscard]] int get_shell_fire() const {

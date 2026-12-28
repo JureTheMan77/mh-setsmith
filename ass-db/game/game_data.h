@@ -30,6 +30,7 @@
 #include "code_value.h"
 #include "combination.h"
 #include "monster.h"
+#include "motion_watch.h"
 #include "move.h"
 #include "shot.h"
 #include "song.h"
@@ -233,12 +234,7 @@ namespace game {
     struct quest {
         int id;
         std::string name;
-        int map = 0;
-        std::vector<int> hunted{}; // the kinds it asks for
     };
-
-    // the least map a quest hunts the kind on, 0 when none does
-    [[nodiscard]] int first_map_of(const std::vector<quest>& quests, int kind);
 
     // the quests of one subfile of DATA.BIN, runtime_error on a broken record
     std::vector<quest> quests_in(const std::string& subfile);
@@ -291,7 +287,8 @@ namespace game {
     // a material called "... Ticket" marks the recipe as the ticket variant of the same piece
     bool is_ticket(const std::string& item_name);
 
-    data read(const iso::iso_image& image);
+    // throws reading_stopped when the watch asks it to stop
+    data read(const iso::iso_image& image, const motion_watch& watch = {});
 }
 
 #endif //MHFU_ASS_DB_GAME_DATA_H

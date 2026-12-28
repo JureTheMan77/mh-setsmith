@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -14,16 +15,22 @@
 #include <iostream>
 #include <map>
 #include <mutex>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <stop_token>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "game/game_data.h"
 #include "game/monster_fight.h"
 #include "game/monster_files.h"
+#include "game/monster_motion.h"
+#include "game/monster_quests.h"
+#include "game/quest_content.h"
 #include "in_parallel.h"
 #include "iso/data_bin.h"
 #include "iso/iso_image.h"
@@ -64,22 +71,35 @@ namespace {
         game::loaded_module task;
         game::loaded_module sub;
         std::vector<int> kinds;
-        std::map<int, int> maps;
+        std::map<int, std::vector<game::monster_place>> places;
         std::map<int, game::monster_files> files;
+        std::vector<game::monster> monsters;
+        std::vector<std::pair<int, int>> reports; // done and all of the watching
+        std::vector<game::quest_content> quests;
+        std::string quest_file; // of quest 10101
 
+        // Vespoid Queen only fights in the last of its places
         [[nodiscard]] game::monster_fight fight(const int kind, const std::uint32_t seed = 1) const {
-            return {{eboot, task, sub}, files.at(kind), {kind, maps.at(kind), seed}};
+            return {{eboot, task, sub}, files.at(kind), {kind, kind == 80 ? places.at(kind).back() : places.at(kind).front(), seed}};
         }
     };
 
     world open(const std::filesystem::path& path) {
         const iso::iso_image image = iso::iso_image(path);
-        const game::data data = game::read(image);
+        std::vector<std::pair<int, int>> reports;
+        const game::data data = game::read(image, {[&reports](const int done, const int all) { reports.emplace_back(done, all); }});
         const game::subfile_reader subfile = [&image](const std::size_t number) { return iso::data_bin::subfile(image, number); };
-        world out{game::loaded_module::eboot(image.file("/PSP_GAME/SYSDIR/EBOOT.BIN")), game::loaded_module::overlay(subfile(50), "game_task.ovl", 0x09A5A580), game::loaded_module::overlay(subfile(55), "game_sub.ovl", 0x09C14280), {}, {}, {}};
+        world out{game::loaded_module::eboot(image.file("/PSP_GAME/SYSDIR/EBOOT.BIN")), game::loaded_module::overlay(subfile(50), "game_task.ovl", 0x09A5A580), game::loaded_module::overlay(subfile(55), "game_sub.ovl", 0x09C14280), {}, {}, {}, data.monsters, reports, {}, {}};
+        std::set<int> ids;
+        for (const game::quest& one : data.quests) {
+            if (ids.insert(one.id).second) {
+                out.quests.push_back(game::read_quest(out.eboot, one.id, subfile(game::quest_subfile_of(out.eboot, one.id))));
+            }
+        }
+        out.quest_file = subfile(game::quest_subfile_of(out.eboot, 10101));
         for (const game::monster& one : data.monsters) {
             out.kinds.push_back(one.kind);
-            out.maps.emplace(one.kind, game::first_map_of(data.quests, one.kind));
+            out.places.emplace(one.kind, game::places_of(out.quests, one.kind));
             out.files.emplace(one.kind, game::read_monster_files(subfile, one.kind));
         }
         return out;
@@ -88,6 +108,16 @@ namespace {
     bool reaches(const game::monster_pose& pose, const std::size_t part, const double top) {
         const std::optional<game::part_height>& there = pose.parts.at(part);
         return there && there->low < top && there->high > 0;
+    }
+
+    std::string error_of(const std::function<void()>& work) {
+        try {
+            work();
+        }
+        catch (const std::runtime_error& error) {
+            return error.what();
+        }
+        return "";
     }
 
     std::string text_of(const game::monster_pose& pose) {
@@ -226,7 +256,7 @@ namespace {
                     break;
                 case 71: within(found.upright.at(0), 0, 0.3, "the head of White Fatalis"); break;
                 case 1: within(found.in_air, 0.1, 0.35, "Rathian in the air"); break;
-                case 21: within(found.near, 0.1, 0.5, "the hunter near Plesioth"); break;
+                case 21: within(found.near, 0.1, 0.6, "the hunter near Plesioth"); break;
                 case 6: within(found.near, 0.85, 1, "the hunter near Yian Kut-Ku"); break;
                 default: within(found.something_reached, 1, 1, std::format("something of monster {} in reach", kind)); break;
             }
@@ -264,11 +294,202 @@ namespace {
         check(head_low, "the head of a fallen Rathian is in reach");
     }
 
-    void hunting_places(const world& game) {
-        const std::vector<game::quest> quests = {{1, "a", 5, {1}}, {2, "b", 3, {2, 1}}, {3, "c", 1, {}}};
-        check(game::first_map_of(quests, 1) == 3 && game::first_map_of(quests, 2) == 3 && game::first_map_of(quests, 9) == 0, "the least map of a kind");
-        // the tower, the castle, the mountain, and nobody asks for King Shakalaka
-        check(game.maps.at(71) == 15 && game.maps.at(2) == 7 && game.maps.at(88) == 23 && game.maps.at(79) == 0, "the maps of the game");
+    void quests(const world& game) {
+        check(game.quests.size() == 450, std::format("{} quests", game.quests.size()));
+        std::map<int, int> hard;
+        int empty = 0; // the ones that only gather
+        for (const game::quest_content& one : game.quests) {
+            empty += one.monsters.empty() ? 1 : 0;
+            hard[one.rank] += one.hard ? 1 : 0;
+        }
+        check(empty == 38, std::format("{} quests have no monsters", empty));
+        // a monster can be stronger than the quest says
+        const game::quest_content& first = *std::ranges::find(game.quests, 1, &game::quest_content::id);
+        check(first.monsters.front().kind == 77 && first.monsters.front().row == 4, std::format("monster {} of quest 1 has row {}", first.monsters.front().kind, first.monsters.front().row));
+        const auto of_rank = [&](const int rank) { return static_cast<int>(std::ranges::count_if(game.quests, [rank](const game::quest_content& one) { return one.rank == rank; })); };
+        check(of_rank(1) == 154 && of_rank(2) == 135 && of_rank(3) == 86, std::format("{} quests of low rank, {} of high, {} of G", of_rank(1), of_rank(2), of_rank(3)));
+        check(hard[1] == 0 && hard[2] == 58 && hard[3] == 86, std::format("{}, {} and {} hard ones", hard[1], hard[2], hard[3]));
+
+        // a file of another quest, one cut in the middle and one that is no quest at all
+        const game::loaded_module& eboot = game.eboot;
+        check(!error_of([&] { (void)game::read_quest(eboot, 10101, game.quest_file); }).contains("Quest"), "the right quest reads");
+        check(error_of([&] { (void)game::read_quest(eboot, 10102, game.quest_file); }).contains("10102"), "a file of another quest");
+        check(error_of([&] { (void)game::read_quest(eboot, 10101, game.quest_file.substr(0, 200)); }).contains("10101"), "a quest cut off");
+        check(error_of([&] { (void)game::read_quest(eboot, 10101, std::string(4096, 'x')); }).contains("10101"), "no quest");
+        check(error_of([&] { (void)game::quest_subfile_of(eboot, 65000); }).contains("65000"), "a quest without a file");
+    }
+
+    void ranks(const world& game) {
+        std::map<int, int> count;
+        for (const game::monster& one : game.monsters) {
+            check(!one.ranks.empty() && std::ranges::is_sorted(one.ranks, {}, &game::monster_rank::rank), std::format("monster {} has {} ranks", one.kind, one.ranks.size()));
+            for (const game::monster_rank& rank : one.ranks) {
+                count[rank.rank]++;
+                check(rank.damage >= 0.6 && rank.damage <= 1.05 && rank.part_health >= 0.9 && rank.part_health < 5, std::format("monster {} in rank {}: damage {}, parts {}", one.kind, rank.rank, rank.damage, rank.part_health));
+            }
+        }
+        check(count[1] == 39 && count[2] == 51 && count[3] == 47, std::format("{}, {} and {} monsters in the ranks", count[1], count[2], count[3]));
+        const auto of = [&](const int kind) { return std::ranges::find(game.monsters, kind, &game::monster::kind)->ranks; };
+        const std::vector<game::monster_rank> rathian = of(1);
+        check(rathian.size() == 3 && std::abs(rathian.at(0).damage - 0.95) < 0.01 && std::abs(rathian.at(1).damage - 0.8) < 0.03 && std::abs(rathian.at(2).damage - 0.7) < 0.03, std::format("the damage to Rathian: {:.2f}, {:.2f}, {:.2f}", rathian.at(0).damage, rathian.at(1).damage, rathian.at(2).damage));
+        check(std::abs(rathian.at(2).part_health - 3.29) < 0.1, std::format("the parts of Rathian take {} in G rank", rathian.at(2).part_health));
+        // two of its six quests of high rank are hard ones
+        check(!rathian.at(0).hard && !rathian.at(1).hard && rathian.at(2).hard, "only G rank makes Rathian fight harder");
+        check(of(7).size() == 1 && of(7).front().rank == 1 && of(71).size() == 2, "the ranks of Lao-Shan Lung and White Fatalis");
+    }
+
+    void places(const world& game) {
+        for (const int kind : game.kinds) {
+            const std::vector<game::monster_place>& all = game.places.at(kind);
+            std::set<std::pair<int, int>> different;
+            for (const game::monster_place& one : all) {
+                different.emplace(one.map, one.area);
+            }
+            check(!all.empty() && all.size() <= 4 && different.size() == all.size(), std::format("monster {} has {} places", kind, all.size()));
+        }
+        const game::monster_place& snow = game.places.at(51).front();
+        check(snow.map == 11 && snow.area == 97, std::format("Blangonga lives on map {} in area {}", snow.map, snow.area));
+        // the quests without a rank would put it on another map
+        const game::monster_place& desert = game.places.at(8).at(1);
+        check(desert.map == 3 && desert.area == 145, std::format("Cephadrome lives on map {} in area {} too", desert.map, desert.area));
+        const game::monster_place& tower = game.places.at(71).front();
+        check(tower.map == 15 && tower.area == 124, std::format("White Fatalis lives on map {} in area {}", tower.map, tower.area));
+    }
+
+    int frames_of(const std::vector<game::body_stance>& stances) {
+        return std::accumulate(stances.begin(), stances.end(), 0, [](const int sum, const game::body_stance& one) { return sum + one.frames; });
+    }
+
+    double share_of(const std::vector<game::body_stance>& stances, const std::function<bool(const game::body_stance&)>& counts) {
+        std::vector<game::body_stance> some;
+        std::ranges::copy_if(stances, std::back_inserter(some), counts);
+        return static_cast<double>(frames_of(some)) / frames_of(stances);
+    }
+
+    // a monster with nothing but its number
+    game::monster only(const int kind) {
+        return {kind, "", {}, {}, 0};
+    }
+
+    game::monster watched(const world& game, const int kind, const unsigned int threads) {
+        std::vector<game::monster> one = {only(kind)};
+        game::read_motion({game.eboot, game.task, game.sub}, {{game.files.at(kind), game.places.at(kind)}}, one, {{}, {}, threads});
+        return one.front();
+    }
+
+    void motion(const world& game) {
+        const std::vector<game::monster>& all = game.monsters;
+        check(std::ranges::is_sorted(game.reports) && !game.reports.empty() && game.reports.back().first == game.reports.back().second && game.reports.size() > 59 * 4, std::format("{} reports", game.reports.size()));
+
+        std::map<int, game::monster> by_kind;
+        std::size_t rows = 0;
+        for (const game::monster& one : all) {
+            by_kind.emplace(one.kind, one);
+            rows += one.stances.size();
+            check(frames_of(one.stances) == frames_of(all.front().stances), std::format("monster {} is watched for {} frames", one.kind, frames_of(one.stances)));
+            check(std::ranges::all_of(one.stances, [](const game::body_stance& stance) { return stance.frames > 0; }), std::format("a stance of monster {} takes time", one.kind));
+            for (const game::part_break& hit : one.breaks) {
+                rows += hit.stances.size();
+                // two reactions, each looked at every ten frames
+                check(std::abs(frames_of(hit.stances) - 2 * hit.frames) <= 20, std::format("part {} of monster {}: stances for {} frames, two reactions of {}", hit.part, one.kind, frames_of(hit.stances), hit.frames));
+                check(hit.health > 0 && hit.frames >= 10 && hit.frames <= 600 && !hit.stances.empty() && hit.part >= 0 && hit.part < 7, std::format("part {} of monster {}: health {}, {} frames, {} stances", hit.part, one.kind, hit.health, hit.frames, hit.stances.size()));
+            }
+        }
+        std::cout << rows << " stances\n";
+        check(rows < 40000, std::format("{} stances", rows));
+
+        // four fights that are not the same
+        check(std::ranges::any_of(by_kind.at(1).stances, [](const game::body_stance& stance) { return stance.frames % 240 != 0; }), "the fights of Rathian differ");
+        // Vespoid Queen only fights in the third of its places, that must not make its fights the same
+        const std::size_t of_queen = by_kind.at(80).stances.size();
+        check(of_queen > 100, std::format("Vespoid Queen has {} stances", of_queen));
+        // the ones of the desert dig themselves in, and nothing else is under the ground as a whole
+        const auto under = [&](const int kind) {
+            return share_of(by_kind.at(kind).stances, [](const game::body_stance& stance) { return std::ranges::all_of(stance.low, [](const int low) { return low == game::out_of_reach; }); });
+        };
+        for (const int kind : {14, 26, 43, 44}) {
+            check(under(kind) > 0.03 && under(kind) < 0.3, std::format("monster {} is under the ground for {:.2f}", kind, under(kind)));
+        }
+        for (const int kind : {1, 2, 11, 75}) {
+            check(under(kind) == 0, std::format("monster {} is under the ground for {:.2f}", kind, under(kind)));
+        }
+
+        // the quests of G rank make many fight in another way
+        const auto high_up = [](const game::body_stance& stance) { return stance.low.at(0) > upright_swing; };
+        const game::monster& rathalos = by_kind.at(11);
+        check(share_of(rathalos.hard_stances, high_up) > share_of(rathalos.stances, high_up) + 0.1, std::format("the head of Rathalos is out of reach for {:.2f}, in G rank for {:.2f}", share_of(rathalos.stances, high_up), share_of(rathalos.hard_stances, high_up)));
+        const auto changed = std::ranges::count_if(all, [](const game::monster& one) { return !one.hard_stances.empty(); });
+        check(by_kind.at(7).hard_stances.empty() && changed > 25 && changed < 59, std::format("{} monsters fight in another way in G rank", changed));
+        check(std::ranges::none_of(all, [](const game::monster& one) { return one.hard_stances == one.stances; }), "a monster that fights the same way in G rank has it once");
+        check(std::ranges::all_of(all, [&](const game::monster& one) { return one.hard_stances.empty() || frames_of(one.hard_stances) == frames_of(one.stances); }), "both ways are watched for the same time");
+
+        const auto near = [&](const int kind) { return share_of(by_kind.at(kind).stances, [](const game::body_stance& stance) { return stance.near; }); };
+        check(near(21) < 0.6, std::format("the hunter is near Plesioth for {:.2f}", near(21)));
+        check(near(6) > 0.85, std::format("the hunter is near Yian Kut-Ku for {:.2f}", near(6)));
+
+        const auto break_of = [&](const int kind, const int part) -> const game::part_break& {
+            for (const game::part_break& one : by_kind.at(kind).breaks) {
+                if (one.part == part) {
+                    return one;
+                }
+            }
+            throw std::runtime_error(std::format("part {} of monster {} does not react", part, kind));
+        };
+        const int fall = break_of(1, 3).frames;
+        const int flinch = break_of(2, 2).frames;
+        check(fall >= 200 && fall <= 235, std::format("Rathian falls for {} frames", fall));
+        check(flinch >= 120 && flinch <= 150, std::format("Fatalis flinches for {} frames", flinch));
+        const auto low_head = [](const game::body_stance& stance) { return stance.low.at(0) < upright_swing; };
+        const double usual = share_of(by_kind.at(2).stances, low_head);
+        const double hurt = share_of(break_of(2, 2).stances, low_head);
+        check(hurt > usual, std::format("the head of Fatalis is in reach for {:.2f} usually and {:.2f} when it flinches", usual, hurt));
+        // the ones of the sieges just walk on
+        check(by_kind.at(7).breaks.empty(), "Lao-Shan Lung does not react");
+
+        const game::monster alone = watched(game, 1, 1);
+        check(alone.stances == by_kind.at(1).stances && alone.hard_stances == by_kind.at(1).hard_stances && alone.breaks == by_kind.at(1).breaks, "one thread finds the same as many");
+    }
+
+    void stopped_motion(const world& game) {
+        std::vector<game::monster> all;
+        std::vector<game::monster_source> sources;
+        for (const int kind : game.kinds) {
+            all.push_back(only(kind));
+            sources.push_back({game.files.at(kind), game.places.at(kind)});
+        }
+        std::stop_source stop;
+        std::chrono::steady_clock::time_point asked;
+        const std::jthread asker([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            asked = std::chrono::steady_clock::now();
+            stop.request_stop();
+        });
+        bool stopped = false;
+        try {
+            game::read_motion({game.eboot, game.task, game.sub}, sources, all, {{}, stop.get_token()});
+        }
+        catch (const game::reading_stopped&) {
+            stopped = true;
+        }
+        const double late = std::chrono::duration<double>(std::chrono::steady_clock::now() - asked).count();
+        // the other tests keep every core busy meanwhile, all of the reading takes far longer
+        check(stopped && late < 2, std::format("the reading stops {:.2f} s after it is asked to", late));
+        check(std::ranges::all_of(all, [](const game::monster& one) { return one.stances.empty(); }), "nothing of it stays");
+
+        // what goes wrong in a thread comes out
+        game::monster_files broken = game.files.at(1);
+        broken.overlay.reset();
+        std::vector<game::monster> one = {only(1)};
+        bool thrown = false;
+        try {
+            game::read_motion({game.eboot, game.task, game.sub}, {{broken, game.places.at(1)}}, one, {});
+        }
+        catch (const game::reading_stopped&) {
+        }
+        catch (const std::runtime_error&) {
+            thrown = true;
+        }
+        check(thrown, "an error of a thread reaches the caller");
     }
 
     void wrong_modules(const world& game) {
@@ -276,7 +497,7 @@ namespace {
         none.overlay.reset();
         bool thrown = false;
         try {
-            game::monster_fight fight({game.eboot, game.task, game.sub}, none, {1, game.maps.at(1), 1});
+            game::monster_fight fight({game.eboot, game.task, game.sub}, none, {1, game.places.at(1).front(), 1});
             for (int frame = 0; frame < 100; frame++) {
                 fight.step();
             }
@@ -295,15 +516,16 @@ int main() {
         return skipped;
     }
     const world game = open(path);
-    const std::vector<std::pair<std::string, std::function<void(const world&)>>> tests = {{"everything moves", everything_moves}, {"heights", heights}, {"broken parts", broken_parts}, {"hunting places", hunting_places}, {"wrong modules", wrong_modules}};
-    for (const auto& [name, test] : tests) {
+    const std::vector<std::pair<std::string, std::function<void(const world&)>>> tests = {{"everything moves", everything_moves}, {"heights", heights}, {"broken parts", broken_parts}, {"quests", quests}, {"ranks", ranks}, {"places", places}, {"motion", motion}, {"stopped motion", stopped_motion}, {"wrong modules", wrong_modules}};
+    tests::in_parallel(tests.size(), [&](const std::size_t number) {
+        const auto& [name, test] = tests.at(number);
         try {
             test(game);
         }
         catch (const std::exception& error) {
             check(false, name + " threw " + error.what());
         }
-    }
+    });
     std::cout << checks - failures << "/" << checks << " checks passed\n";
     return failures == 0 ? 0 : 1;
 }

@@ -12,6 +12,7 @@
 
 #include "../allegrex/machine.h"
 #include "monster_files.h"
+#include "monster_quests.h"
 #include "move_reader.h"
 
 namespace game {
@@ -32,8 +33,9 @@ namespace game {
 
     struct fight_setup {
         int kind;
-        int map;
+        monster_place place;
         std::uint32_t seed;
+        bool hard = false; // the quest makes some monsters fight in another way, all of G rank do
     };
 
     // Frames in full before a pose is the one the game shows. Only Vespoid Queen is up to four units off then, the others are exact.
@@ -57,6 +59,10 @@ namespace game {
 
         // the group and the number of the action, group * 256 + number
         [[nodiscard]] int get_action() const;
+
+        [[nodiscard]] bool is_fighting() const;
+        // whether the monster has asked so far in the fight if the quest is hard
+        [[nodiscard]] bool minds_the_quest() const;
 
         // Empties the health of a part in the next frame. The monster only notices it on the ground and between reactions.
         void break_part(int part);
@@ -85,6 +91,8 @@ namespace game {
         int since_gap = 0; // frames in full without one between them
         bool had_gap = false;
         bool struck = false;
+        bool hard;
+        bool asked_for_hard = false;
         bool skeleton_on = false; // its functions are replaced at first
     };
 }

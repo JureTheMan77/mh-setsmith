@@ -1,0 +1,299 @@
+#include "monster_motion.h"
+
+#include <algorithm>
+#include <cmath>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <format>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <stop_token>
+#include <thread>
+#include <utility>
+
+#include "monster_fight.h"
+
+namespace {
+    constexpr int parts = 7;
+
+    // a usual fight: twenty minutes of game time in four pieces, because one fight goes differently from the next
+    constexpr int pieces = 4;
+    constexpr int looks = 40; // in a piece
+    constexpr int between_looks = 60;
+    constexpr int longest_wait = 3000;
+
+    // a reaction: the second and the third one of a part
+    constexpr int reactions = 3;
+    constexpr int warm_up = 400; // some start with a roar that nothing stops
+    constexpr int tries = 3;
+    constexpr int between_reaction_looks = 10;
+    constexpr int longest_reaction = 600;
+
+    constexpr std::uint32_t health_table = 0x09BB3DD4;
+    constexpr std::uint32_t kind_record = 0x1D0;
+
+    void add_to(std::vector<game::body_stance>& stances, const game::body_stance& now) {
+        const auto same = std::ranges::find_if(stances, [&](const game::body_stance& one) { return one.near == now.near && one.low == now.low; });
+        if (same == stances.end()) {
+            stances.push_back(now);
+        }
+        else {
+            same->frames += now.frames;
+        }
+    }
+
+    void add_to(std::vector<game::body_stance>& stances, const game::monster_pose& pose, const int frames) {
+        game::body_stance now{frames, pose.near, {}};
+        for (std::size_t part = 0; part < parts; part++) {
+            const std::optional<game::part_height>& there = pose.parts.at(part);
+            now.low.at(part) = there && there->high > 0 ? static_cast<int>(std::lround(there->low)) : game::out_of_reach;
+        }
+        add_to(stances, now);
+    }
+
+    // one piece of work, it gives up when it is asked to stop
+    class watcher {
+    public:
+        // the fight takes the place with the number, or the next one where the monster cares for the hunter
+        watcher(const game::code_modules& modules, const game::monster_source& source, const int kind, const std::uint32_t number, const bool hard, const std::stop_token& stop) : modules(modules), source(source), kind(kind), number(number), hard(hard), stop(stop) {
+            start_fight();
+        }
+
+        // whether the monster has asked if the quest is hard
+        [[nodiscard]] bool minds_the_quest() const {
+            return minds;
+        }
+
+        [[nodiscard]] std::vector<game::body_stance> usual() {
+            std::vector<game::body_stance> out;
+            int waited = 0;
+            for (int seen = 0; seen < looks; ) {
+                check_stop();
+                if (fight->is_fighting()) {
+                    add_to(out, fight->look_after(between_looks), between_looks);
+                    seen++;
+                    waited = 0;
+                }
+                else if (++waited > longest_wait) {
+                    start_fight();
+                    waited = 0;
+                }
+                else {
+                    fight->step();
+                }
+            }
+            minds |= fight->minds_the_quest();
+            return out;
+        }
+
+        [[nodiscard]] std::optional<game::part_break> broken(const int part, const int health) {
+            if (part >= fight->get_part_count() || health <= 0) {
+                return std::nullopt;
+            }
+            for (int frame = 0; frame < warm_up; frame++) {
+                fight->step();
+            }
+            game::part_break out{part, health, 0, {}};
+            for (int reaction = 0; reaction < reactions; reaction++) {
+                if (!start_reaction(part)) {
+                    return std::nullopt;
+                }
+                int length = 0;
+                for (; fight->is_reacting() && length < longest_reaction; length++) {
+                    check_stop();
+                    if (reaction > 0 && length % between_reaction_looks == 0) {
+                        add_to(out.stances, fight->pose(), between_reaction_looks);
+                    }
+                    fight->step_in_full();
+                }
+                out.frames += reaction > 0 ? length : 0;
+            }
+            out.frames /= reactions - 1;
+            return out;
+        }
+
+    private:
+        void check_stop() const {
+            if (stop.stop_requested()) {
+                throw game::reading_stopped();
+            }
+        }
+
+        void start_fight() {
+            for (; tried < 2 * source.places.size(); tried++) {
+                minds |= fight && fight->minds_the_quest();
+                // no other piece may get the same seed, it would see the same fight
+                const auto seed = static_cast<std::uint32_t>(1 + number + pieces * tried);
+                fight = std::make_unique<game::monster_fight>(modules, source.files, game::fight_setup{kind, source.places.at((number + tried) % source.places.size()), seed, hard});
+                for (int waited = 0; waited < longest_wait; waited++) {
+                    check_stop();
+                    if (fight->is_fighting()) {
+                        tried++;
+                        return;
+                    }
+                    fight->step();
+                }
+            }
+            throw std::runtime_error(std::format("Monster {} does not fight the hunter", kind));
+        }
+
+        // The skeleton has to move for a while before the first pose of the reaction, so the hit comes after that.
+        [[nodiscard]] bool start_reaction(const int part) {
+            for (int attempt = 0; attempt < tries; attempt++) {
+                int settled = 0;
+                for (int waited = 0; settled <= game::frames_to_settle || !fight->can_be_broken(); waited++) {
+                    check_stop();
+                    if (waited > longest_wait) {
+                        return false;
+                    }
+                    const bool ready = fight->can_be_broken();
+                    settled = ready ? settled + 1 : 0;
+                    ready ? fight->step_in_full() : fight->step();
+                }
+                fight->break_part(part);
+                fight->step_in_full();
+                if (fight->is_reacting()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        const game::code_modules& modules;
+        const game::monster_source& source;
+        int kind;
+        std::uint32_t number;
+        bool hard;
+        const std::stop_token& stop;
+        std::unique_ptr<game::monster_fight> fight;
+        std::size_t tried = 0;
+        bool minds = false;
+    };
+
+    // where a piece of work goes
+    struct job {
+        std::size_t monster;
+        int part; // -1 for a usual fight
+        std::uint32_t number; // of the piece
+        std::vector<game::body_stance> stances{};
+        std::vector<game::body_stance> hard_stances{}; // the same ones when the monster does not mind the quest
+        std::optional<game::part_break> reaction{};
+    };
+
+    // the threads take the jobs in turn, the caller waits and reports
+    void work_off(std::vector<job>& jobs, const game::motion_watch& watch, const std::function<void(job&, const std::stop_token&)>& work) {
+        std::mutex guard;
+        std::condition_variable changed;
+        std::size_t next = 0;
+        std::size_t done = 0;
+        std::size_t running = 0;
+        std::exception_ptr error;
+        std::stop_source stop;
+        const std::stop_callback pass_on(watch.stop, [&stop] { stop.request_stop(); });
+
+        const auto run = [&] {
+            const std::stop_token token = stop.get_token();
+            while (true) {
+                job* mine;
+                {
+                    const std::scoped_lock lock(guard);
+                    if (next == jobs.size() || token.stop_requested()) {
+                        running--;
+                        changed.notify_all();
+                        return;
+                    }
+                    mine = &jobs.at(next++);
+                }
+                try {
+                    work(*mine, token);
+                }
+                catch (...) {
+                    const std::scoped_lock lock(guard);
+                    // the others stop because of the first one, theirs is no news
+                    if (!stop.stop_requested()) {
+                        error = std::current_exception();
+                        stop.request_stop();
+                    }
+                    continue;
+                }
+                const std::scoped_lock lock(guard);
+                done++;
+                changed.notify_all();
+            }
+        };
+
+        const std::size_t wanted = watch.threads > 0 ? watch.threads : std::max(1U, std::thread::hardware_concurrency());
+        std::vector<std::jthread> workers;
+        running = std::min(wanted, jobs.size());
+        for (std::size_t number = running; number > 0; number--) {
+            workers.emplace_back(run);
+        }
+        std::unique_lock lock(guard);
+        for (std::size_t reported = 0; running > 0 || reported != done; ) {
+            changed.wait(lock, [&] { return running == 0 || done != reported; });
+            if (done != reported) {
+                reported = done;
+                if (watch.progress) {
+                    lock.unlock();
+                    watch.progress(static_cast<int>(reported), static_cast<int>(jobs.size()));
+                    lock.lock();
+                }
+            }
+        }
+        if (error) {
+            std::rethrow_exception(error);
+        }
+        if (stop.stop_requested()) {
+            throw game::reading_stopped();
+        }
+    }
+}
+
+void game::read_motion(const code_modules& modules, const std::vector<monster_source>& sources, std::vector<monster>& monsters, const motion_watch& watch) {
+    std::vector<job> jobs;
+    for (std::size_t number = 0; number < monsters.size(); number++) {
+        for (std::uint32_t piece = 0; piece < pieces; piece++) {
+            jobs.push_back({number, -1, piece});
+        }
+        for (int part = 0; part < parts; part++) {
+            jobs.push_back({number, part, 0});
+        }
+    }
+    work_off(jobs, watch, [&](job& mine, const std::stop_token& stop) {
+        const int kind = monsters.at(mine.monster).kind;
+        watcher one(modules, sources.at(mine.monster), kind, mine.number, false, stop);
+        if (mine.part < 0) {
+            mine.stances = one.usual();
+            mine.hard_stances = one.minds_the_quest() ?watcher(modules, sources.at(mine.monster), kind, mine.number, true, stop).usual() : mine.stances;
+        }
+        else {
+            mine.reaction = one.broken(mine.part, part_health(modules.task, kind, mine.part));
+        }
+    });
+    for (job& one : jobs) {
+        monster& to = monsters.at(one.monster);
+        for (const body_stance& stance : one.stances) {
+            add_to(to.stances, stance);
+        }
+        for (const body_stance& stance : one.hard_stances) {
+            add_to(to.hard_stances, stance);
+        }
+        if (one.reaction) {
+            to.breaks.push_back(std::move(*one.reaction));
+        }
+    }
+    for (monster& one : monsters) {
+        if (one.hard_stances == one.stances) {
+            one.hard_stances.clear();
+        }
+    }
+}
+
+int game::part_health(const loaded_module& task, const int kind, const int part) {
+    return task.s16(task.u32(health_table + kind_record * static_cast<std::uint32_t>(kind)) + 2 * static_cast<std::uint32_t>(part));
+}

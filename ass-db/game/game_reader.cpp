@@ -3,9 +3,12 @@
 #include "combination_reader.h"
 #include "description_reader.h"
 #include "loaded_module.h"
+#include "monster_motion.h"
+#include "monster_quests.h"
 #include "monster_reader.h"
 #include "move_list.h"
 #include "move_reader.h"
+#include "quest_content.h"
 #include "shot_reader.h"
 #include "song_reader.h"
 #include "weapon_properties.h"
@@ -540,6 +543,18 @@ namespace {
         }
     }
 
+    // the file of every quest, the list repeats some of them
+    std::vector<game::quest_content> read_contents(const iso::iso_image& image, const game::loaded_module& eboot, const std::vector<game::quest>& quests) {
+        std::set<int> ids;
+        std::vector<game::quest_content> out;
+        for (const game::quest& quest : quests) {
+            if (ids.insert(quest.id).second) {
+                out.push_back(game::read_quest(eboot, quest.id, iso::data_bin::subfile(image, game::quest_subfile_of(eboot, quest.id))));
+            }
+        }
+        return out;
+    }
+
     // what the smithy draws and what the Felyne sells
     void read_lobby(const iso::iso_image& image, game::data& out) {
         const std::string module = iso::data_bin::subfile(image, lobby_subfile);
@@ -616,7 +631,7 @@ bool game::is_ticket(const std::string& item_name) {
     return item_name.ends_with("Ticket") || item_name.ends_with("Tcket") || item_name.ends_with("Ticket+");
 }
 
-game::data game::read(const iso::iso_image& image) {
+game::data game::read(const iso::iso_image& image, const motion_watch& watch) {
     if (!image.has(eboot_path)) {
         throw iso::iso_error(iso::iso_error::reason::not_fucomplete, "The ISO image holds no " + eboot_path + ", it is not a FUComplete ISO");
     }
@@ -647,8 +662,12 @@ game::data game::read(const iso::iso_image& image) {
     read_quests(image, out);
     const loaded_module task = loaded_module::overlay(iso::data_bin::subfile(image, task_subfile), task_name, task_load_address);
     out.monsters = read_monsters(eboot, task, monster_names(archive.strings(monster_name_section)));
+    const std::vector<quest_content> quests = read_contents(image, eboot, out.quests);
+    std::vector<monster_source> sources;
     for (monster& one : out.monsters) {
-        one.body = read_body(task, read_monster_files([&image](const size_t number) { return iso::data_bin::subfile(image, number); }, one.kind), one.kind);
+        sources.push_back({read_monster_files([&image](const size_t number) { return iso::data_bin::subfile(image, number); }, one.kind), places_of(quests, one.kind)});
+        one.ranks = ranks_of(task, quests, one.kind);
+        one.body = read_body(task, sources.back().files, one.kind);
     }
     out.note_colours = read_note_colours(eboot);
     out.songs = read_songs(eboot, task, iso::text_archive::from_iso(image, quest_text_subfile).strings(quest_text_section));
@@ -657,6 +676,7 @@ game::data game::read(const iso::iso_image& image) {
         out.animations.emplace(weapon_class, read_animation_lengths(iso::data_bin::subfile(image, first_animation_subfile + static_cast<size_t>(weapon_class)), first_class_animation));
     }
     const loaded_module sub = loaded_module::overlay(iso::data_bin::subfile(image, sub_subfile), sub_name, sub_load_address);
+    read_motion({eboot, task, sub}, sources, out.monsters, watch);
     out.moves = read_moves({eboot, task, sub}, out.animations, move_sources());
     out.code_values = read_code_values({eboot, task, sub}, code_value_sources());
     out.class_factors = read_class_factors(task);

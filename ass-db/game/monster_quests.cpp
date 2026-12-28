@@ -1,0 +1,78 @@
+#include "monster_quests.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <map>
+#include <utility>
+
+namespace {
+    // the strength: a table for every class of monsters, in it one for every stage, in it rows of health, attack, damage and health of the parts
+    constexpr std::uint32_t strength_tables = 0x09BC30F0;
+    constexpr std::uint32_t row_length = 16;
+    constexpr std::uint32_t damage_at = 8;
+    constexpr std::uint32_t part_health_at = 12;
+
+    constexpr std::uint32_t monster_class = 0x09BB3D6F;
+    constexpr std::uint32_t kind_record = 0x1D0;
+
+    constexpr int ranks = 3;
+
+    double median(std::vector<double> values) {
+        std::ranges::sort(values);
+        return values.at((values.size() - 1) / 2);
+    }
+}
+
+std::vector<game::monster_place> game::places_of(const std::vector<quest_content>& quests, const int kind) {
+    std::map<std::pair<int, int>, std::pair<int, std::string>> found;
+    for (const quest_content& quest : quests) {
+        if (quest.rank == no_rank) {
+            continue;
+        }
+        for (const placed_monster& one : quest.monsters) {
+            if (one.kind == kind) {
+                auto& [count, record] = found[{quest.map, one.area}];
+                record = count++ == 0 ? one.record : record;
+            }
+        }
+    }
+    std::vector<std::pair<int, monster_place>> order;
+    for (const auto& [place, seen] : found) {
+        order.emplace_back(seen.first, monster_place{place.first, place.second, seen.second});
+    }
+    std::ranges::stable_sort(order, std::ranges::greater{}, &std::pair<int, monster_place>::first);
+    std::vector<monster_place> out;
+    for (std::size_t number = 0; number < std::min(order.size(), most_places); number++) {
+        out.push_back(std::move(order.at(number).second));
+    }
+    return out;
+}
+
+std::vector<game::monster_rank> game::ranks_of(const loaded_module& task, const std::vector<quest_content>& quests, const int kind) {
+    const auto of_class = static_cast<std::uint32_t>(task.u8(monster_class + kind_record * static_cast<std::uint32_t>(kind)));
+    const std::uint32_t stages = task.u32(strength_tables + 4 * of_class);
+    std::vector<monster_rank> out;
+    for (int rank = 1; rank <= ranks; rank++) {
+        std::vector<double> damages;
+        std::vector<double> part_healths;
+        std::size_t hard = 0;
+        for (const quest_content& quest : quests) {
+            if (quest.rank != rank) {
+                continue;
+            }
+            for (const placed_monster& one : quest.monsters) {
+                if (one.kind != kind) {
+                    continue;
+                }
+                const std::uint32_t row = task.u32(stages + 4 * static_cast<std::uint32_t>(quest.stage)) + row_length * static_cast<std::uint32_t>(one.row);
+                damages.push_back(task.f32(row + damage_at));
+                part_healths.push_back(task.f32(row + part_health_at) / damages.back());
+                hard += quest.hard ? 1 : 0;
+            }
+        }
+        if (!damages.empty()) {
+            out.push_back({rank, median(damages), median(part_healths), 2 * hard >= damages.size()});
+        }
+    }
+    return out;
+}

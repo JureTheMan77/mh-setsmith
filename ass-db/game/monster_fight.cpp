@@ -47,7 +47,7 @@ namespace {
     constexpr std::uint32_t used = 0x4;
     constexpr std::uint32_t position = 0x200;
     constexpr std::uint32_t middle = 0x260;
-    constexpr std::uint32_t is_there = 0x292;
+    constexpr std::uint32_t section = 0x292; // of the area, 0 is outside
     constexpr std::uint32_t area = 0x29A;
     constexpr std::uint32_t health = 0x2E4;
     constexpr std::uint32_t full_health = 0x41E;
@@ -60,6 +60,7 @@ namespace {
     constexpr std::uint32_t damage_factor = 0x384;
     constexpr std::uint32_t part_damage = 0x3B8; // s16 for every part
     constexpr std::uint32_t whole_damage = 0x3CA;
+    constexpr std::uint32_t ground_flags = 0x410;
     constexpr std::uint32_t mood = 0x4B9;
     constexpr std::uint32_t part_count = 0x4C2;
     constexpr std::uint32_t sees_hunter = 0x513;
@@ -67,10 +68,14 @@ namespace {
     constexpr std::uint32_t part_health_length = 8;
 
     // fields of the description of a monster in a quest
-    constexpr std::uint32_t description_area = 0x8;
+    constexpr std::uint32_t description_height = 0x24;
     constexpr std::uint32_t description_size = 0x30;
     constexpr std::uint32_t description_growth = 0x32;
 
+    constexpr std::uint32_t kinds_of_ground = 0x60; // soft and under water
+    constexpr std::uint32_t soft_ground = 0x40;
+
+    constexpr std::uint16_t main_section = 1;
     constexpr int on_the_ground = 0;
     constexpr int fights = 1;
     constexpr int calm_groups = 4; // the ones below are its own will
@@ -110,7 +115,7 @@ namespace {
     }
 }
 
-game::monster_fight::monster_fight(const code_modules& modules, const monster_files& files, const fight_setup& setup) : spheres(read_sphere_records(modules.task, files, setup.kind)), free_memory(heap), random(setup.seed) {
+game::monster_fight::monster_fight(const code_modules& modules, const monster_files& files, const fight_setup& setup) : spheres(read_sphere_records(modules.task, files, setup.kind)), free_memory(heap), random(setup.seed), hard(setup.hard) {
     load_eboot(machine, modules.eboot.get_bytes());
     load_overlay(machine, modules.task);
     load_overlay(machine, modules.sub);
@@ -125,19 +130,20 @@ game::monster_fight::monster_fight(const code_modules& modules, const monster_fi
     replace_functions();
 
     machine.reg(29) = stack;
+    const auto here = static_cast<std::uint16_t>(setup.place.area);
     machine.write<std::uint32_t>(save_data_pointer, save_data);
     machine.write<std::uint32_t>(drawing_pointer, nothing_there);
-    machine.write<std::uint16_t>(save_data + save_area, 1);
-    machine.write<std::uint8_t>(save_data + save_map, static_cast<std::uint8_t>(setup.map));
+    machine.write<std::uint16_t>(save_data + save_area, here);
+    machine.write<std::uint8_t>(save_data + save_map, static_cast<std::uint8_t>(setup.place.map));
 
     machine.write<std::uint32_t>(hunter + used, 1);
-    machine.write<std::uint16_t>(hunter + is_there, 1);
-    machine.write<std::uint16_t>(hunter + area, 1);
+    machine.write<std::uint16_t>(hunter + section, main_section);
+    machine.write<std::uint16_t>(hunter + area, here);
     machine.write<std::uint16_t>(hunter + health, 100);
     machine.write<std::uint16_t>(hunter + full_health, 100);
 
-    machine.write<std::uint16_t>(description, static_cast<std::uint16_t>(setup.kind));
-    machine.write<std::uint16_t>(description + description_area, 1);
+    machine.load(description, setup.place.record);
+    machine.write<float>(description + description_height, 0);
     machine.write<std::uint16_t>(description + description_size, 100);
     machine.write<std::uint16_t>(description + description_growth, 0xFFFF);
     monster = machine.call(make_monster, {manager, description}, most_steps_to_make);
@@ -166,10 +172,16 @@ void game::monster_fight::replace_functions() {
     machine.hook(0x088DF804, [](allegrex::machine& game) { game.reg(2) = game.reg(5) == 0 ? hunter : 0; }); // a hunter by the number
     machine.hook(0x0884FA7C, gives(1)); // a flag of the quest: its opening scene is over
     machine.hook(0x09AD57A0, gives(1)); // may it look for hunters here
+    machine.hook(0x09AD3600, [this](allegrex::machine& game) { // a flag of the quest: the monsters fight harder
+        asked_for_hard |= is_fighting(); // nearly all ask before
+        game.reg(2) = hard ? 1 : 0;
+    });
     machine.hook(0x09AC4E88, [](allegrex::machine& game) { game.write<std::uint8_t>(game.reg(4) + sees_hunter, 1); });
-    machine.hook(0x09C39D88, [](allegrex::machine& game) { // the ground: flat, dry and all one area
+    machine.hook(0x09C39D88, [](allegrex::machine& game) { // the ground: flat, dry, all one area and soft, or the monsters of the desert could not dig themselves in
+        const std::uint32_t flags = game.reg(5) + ground_flags;
+        game.write<std::uint32_t>(flags, (game.read<std::uint32_t>(flags) & ~kinds_of_ground) | soft_ground);
         game.write<std::uint16_t>(game.reg(7), 0);
-        game.write<std::uint16_t>(game.reg(7) + 2, 1);
+        game.write<std::uint16_t>(game.reg(7) + 2, main_section);
         game.write<float>(game.reg(8), 0);
         game.write<float>(game.reg(9), 0);
         game.reg(2) = 1;
@@ -247,7 +259,7 @@ game::monster_pose game::monster_fight::pose() {
     if (since_gap == 0 || (had_gap && since_gap <= frames_to_settle)) {
         throw std::runtime_error("The pose of the monster is not settled yet");
     }
-    monster_pose out{field<std::uint8_t>(action_group), field<std::uint8_t>(action_number), field<std::uint8_t>(state), field<std::uint8_t>(mood) == fights, false, {}};
+    monster_pose out{field<std::uint8_t>(action_group), field<std::uint8_t>(action_number), field<std::uint8_t>(state), is_fighting(), false, {}};
     for (const auto& [address, part] : spheres) {
         (void)machine.call(place_sphere, {monster, address, sphere_place}, most_steps_of_frame);
         // a sphere from one point to another, or only one with its radius where the other point would be
@@ -280,6 +292,14 @@ int game::monster_fight::get_action() const {
     return field<std::uint8_t>(action_group) * 256 + field<std::uint8_t>(action_number);
 }
 
+bool game::monster_fight::is_fighting() const {
+    return field<std::uint8_t>(mood) == fights;
+}
+
+bool game::monster_fight::minds_the_quest() const {
+    return asked_for_hard;
+}
+
 void game::monster_fight::break_part(const int part) {
     if (part < 0 || part >= get_part_count()) {
         throw std::runtime_error(std::format("The monster has no part {}", part));
@@ -294,7 +314,7 @@ void game::monster_fight::break_part(const int part) {
 }
 
 bool game::monster_fight::can_be_broken() const {
-    return field<std::uint8_t>(mood) == fights && field<std::uint8_t>(state) == on_the_ground && field<std::uint8_t>(action_group) < calm_groups && in_action >= settled;
+    return is_fighting() && field<std::uint8_t>(state) == on_the_ground && field<std::uint8_t>(action_group) < calm_groups && in_action >= settled;
 }
 
 bool game::monster_fight::is_reacting() const {

@@ -28,6 +28,7 @@ namespace {
 
     // fields of the header, which is the record the list of quests has too
     constexpr std::uint32_t hard_quest = 0x20000000;
+    constexpr std::size_t frames_at = 0x10;
     constexpr std::size_t id_at = 0x18;
     constexpr std::size_t map_at = 0x1C;
 
@@ -91,7 +92,7 @@ namespace {
         if (bytes::u16(file, header + id_at) != id) {
             throw std::runtime_error("the file is of another one");
         }
-        return {id, rank_of(bytes::u8(file, rank_at)), bytes::u8(file, stage_at), (bytes::u32(file, header) & hard_quest) != 0, bytes::u8(file, header + map_at), monsters_in(file)};
+        return {id, rank_of(bytes::u8(file, rank_at)), bytes::u8(file, stage_at), (bytes::u32(file, header) & hard_quest) != 0, bytes::u8(file, header + map_at), static_cast<int>(bytes::u32(file, header + frames_at)), monsters_in(file)};
     }
 
     // the sorts of quests by their numbers: five of the village, two and three of the guild and the ones after them

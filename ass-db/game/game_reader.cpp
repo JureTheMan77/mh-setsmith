@@ -662,6 +662,9 @@ game::data game::read(const iso::iso_image& image, const motion_watch& watch) {
     std::vector<monster_source> sources;
     for (monster& one : out.monsters) {
         sources.push_back({read_monster_files(subfile, one.kind), places_of(quests, one.kind)});
+        if (can_be_followed(one.kind)) {
+            lay_grounds(sources.back(), subfile);
+        }
         one.ranks = ranks_of(task, quests, one.kind);
         one.body = read_body(task, sources.back().files, one.kind);
     }

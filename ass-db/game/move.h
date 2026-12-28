@@ -20,6 +20,7 @@ namespace game {
         int spirit; // what it adds to the gauge of a long sword
         int factor; // of the sharpness, in percent, above 100 for a charged slash
         bool well_timed; // whether the swing has a good part, 0x09C3E970 picks the row of 0x09CF4638 by it
+        int stun{}; // before the part of the monster
         std::optional<int> top{}; // how high above the ground the blade gets, only for one
     };
 

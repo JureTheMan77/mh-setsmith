@@ -279,7 +279,9 @@ namespace {
             {"hit.bounce", 0.25}, {"hit.good", 0.45}, {"power_coating.power", 1.5}, {"shot.skill.0", 1.1}, {"shot.skill.1", 1.3}, {"shot.skill.2", 1.1}, {"shot.element_up", 1.2}, {"shot.status_up", 1.125}, {"shell.low_sharpness", 0.75}, {"artillery.shell", 1.1}, {"artillery_god.shell", 1.2}, {"artillery.crag", 1.5}, {"artillery_god.crag", 2.0},
             {"sharpness.badly_timed.0", 0.5}, {"sharpness.badly_timed.1", 0.5}, {"sharpness.badly_timed.2", 0.5}, {"sharpness.badly_timed.3", 1}, {"sharpness.badly_timed.4", 1}, {"sharpness.badly_timed.5", 1}, {"sharpness.badly_timed.6", 1},
             {"sharpness.hit", -1}, {"sharpness.bounce", -2}, {"shell.loaded.0", 5}, {"shell.loaded.1", 2}, {"shell.loaded.2", 3}, {"shell.sharpness.0", -3}, {"shell.sharpness.1", -7}, {"shell.sharpness.2", -4},
-            {"wyvern_fire.sharpness", -20}, {"spirit.gain_weak", 0.75}, {"spirit.gain", 1.0}, {"spirit.gain_good", 1.1}, {"bow.poison.0", 0.5}, {"bow.poison.3", 1.5}, {"poison_coating.improved", 1.5},
+            {"wyvern_fire.sharpness", -20}, {"spirit.gain_weak", 0.75}, {"spirit.gain", 1.0}, {"spirit.gain_good", 1.1}, {"bow.poison.0", 0.5}, {"bow.poison.3", 1.5}, {"poison_coating.improved", 1.5}, {"bow.paralysis.0", 0.5}, {"bow.paralysis.1", 1}, {"bow.paralysis.2", 1.3}, {"bow.paralysis.3", 1.3}, {"bow.sleep.0", 0.5}, {"bow.sleep.1", 1}, {"bow.sleep.2", 1.3}, {"bow.sleep.3", 1.3},
+            {"paralysis_coating.improved", 1.5}, {"sleep_coating.improved", 1.5}, {"paralysis_coating.carried", 20}, {"sleep_coating.carried", 20}, {"close_range_coating.carried", 20},
+            {"status.growths", 4}, {"status.growths_hard", 6}, {"status.raised", 1.1}, {"status.asleep", 3}, {"status.sleep_wait", 30},
             {"song.first_note", 40}, {"song.next_note", 60}, {"song.length.0", 5400}, {"song.more.0", 2700}, {"song.length_expert.0", 7200}, {"song.more_expert.0", 3600}, {"song.length.1", 3600}, {"song.more.1", 2700},
             {"song.length_expert.1", 4500}, {"song.more_expert.1", 3600}, {"song.length.2", 2700}, {"song.more.2", 1800}, {"song.length_expert.2", 3600}, {"song.more_expert.2", 2700}, {"song.length.30", 2700}, {"song.more.30", 1800},
             {"song.length_expert.30", 3600}, {"song.more_expert.30", 2700}, {"song.power.1", 1.15}, {"song.power.2", 1.2}, {"song.power.30", 1.2},
@@ -311,15 +313,20 @@ namespace {
     }
 
     void fights_of_the_game(const common::sqlite_database& database) {
-        check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_STANCE s where s.MONSTER_ID = m.ID and s.HARD = 0 and s.BROKEN = -1)") == 0, "every monster was seen in a usual fight");
-        const int hard = number(database, "select count(distinct MONSTER_ID) from MONSTER_STANCE where HARD = 1");
+        check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_STANCE s where s.MONSTER_ID = m.ID and s.HARD = 0 and s.PHASE = 0)") == 0, "every monster was seen in a usual fight");
+        const int hard = number(database, "select count(distinct MONSTER_ID) from MONSTER_STANCE where HARD = 1 and PHASE = 0");
         check(hard == 31, std::format("{} monsters fight in another way in the hard quests", hard));
-        check(number(database, "select count(*) from MONSTER_STANCE where HARD = 1 and BROKEN <> -1") == 0, "a broken part is the same in every quest");
+        check(number(database, "select count(*) from MONSTER_STANCE where HARD = 1 and PHASE > 1") == 0, "a monster that lies does the same in every quest");
         check(number(database, "select count(*) from MONSTER_BREAK b where not exists (select 1 from MONSTER_STANCE s where s.MONSTER_ID = b.MONSTER_ID and s.BROKEN = b.PART)") == 0, "every reaction was seen");
         check(number(database, "select count(*) from MONSTER_STANCE s where s.BROKEN <> -1 and not exists (select 1 from MONSTER_BREAK b where b.MONSTER_ID = s.MONSTER_ID and b.PART = s.BROKEN)") == 0, "no reaction of a part that has none");
         check(number(database, "select count(*) from (select b.FRAMES as ALL_OF_IT, sum(s.FRAMES) as SEEN from MONSTER_BREAK b join MONSTER_STANCE s on s.MONSTER_ID = b.MONSTER_ID and s.BROKEN = b.PART group by b.MONSTER_ID, b.PART) where ALL_OF_IT < 1 or abs(SEEN - 2 * ALL_OF_IT) > 20") == 0,
               "every reaction was seen twice, every ten frames");
+        check(number(database, "select count(*) from MONSTER_STANCE where (PHASE = 2) <> (BROKEN <> -1)") == 0, "only the reactions are of a part");
         check(number(database, "select count(*) from MONSTER_STANCE where FRAMES < 1") == 0, "every stance lasts");
+        const std::string phase = "case STATUS when 'paralysis' then 3 when 'stun' then 4 else 5 end";
+        check(number(database, "select count(*) from MONSTER_STATUS a where not exists (select 1 from MONSTER_STANCE s where s.MONSTER_ID = a.MONSTER_ID and s.PHASE = " + phase + ")") == 0, "every status was seen");
+        check(number(database, "select count(*) from MONSTER_STANCE s where PHASE > 2 and not exists (select 1 from MONSTER_STATUS a where s.MONSTER_ID = a.MONSTER_ID and s.PHASE = " + phase + ")") == 0, "no status of a monster that has none");
+        check(rows(database, "select STATUS, LENGTH, RAISED from MONSTER_STATUS a join MONSTER m on m.ID = a.MONSTER_ID where m.NAME = 'Rathian' order by STATUS", 3) == std::vector<std::string>{"paralysis 299 1.0", "sleep 1015 0.0", "stun 411 0.0"}, "how long Rathian lies");
         const std::string low = "coalesce(LOW_0, LOW_1, LOW_2, LOW_3, LOW_4, LOW_5, LOW_6)";
         check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_STANCE s where s.MONSTER_ID = m.ID and NEAR = 1 and " + low + " is not null)") == 0, "every monster can be hit at times");
         check(number(database, "select count(*) from MONSTER_STANCE where max(ifnull(LOW_0, 0), ifnull(LOW_1, 0), ifnull(LOW_2, 0), ifnull(LOW_3, 0), ifnull(LOW_4, 0), ifnull(LOW_5, 0), ifnull(LOW_6, 0)) = 9999") == 0,
@@ -344,6 +351,48 @@ namespace {
         };
         check(top(0, "slash_0", 0) == 377 && top(0, "side", 0) == 227 && top(9, "slam", 0) == 417, std::format("the tops {}, {} and {}", top(0, "slash_0", 0), top(0, "side", 0), top(9, "slam", 0)));
         check(number(database, "select count(*) from MOVE_HIT where (KIND = 'blade') <> (TOP is not null)") == 0, "only a blade has a top");
+    }
+
+    void statuses_of_the_game(const common::sqlite_database& database) {
+        const auto statuses = [&](const std::string& name) {
+            return rows(database, "select STATUS, THRESHOLD, DRAIN_FRAMES, DRAIN, GROWTH from MONSTER_STATUS s join MONSTER m on m.ID = s.MONSTER_ID where m.NAME = '" + name + "' order by STATUS", 5);
+        };
+        check(statuses("Rathian") == std::vector<std::string>{"paralysis 110 300 5 75", "sleep 150 300 5 50", "stun 120 300 5 75"}, "what stops Rathian");
+        check(statuses("Diablos") == std::vector<std::string>{"paralysis 200 450 5 75", "sleep 150 300 5 25", "stun 150 450 5 50"}, "what stops Diablos");
+        check(statuses("Fatalis").size() == 2 && statuses("Fatalis").back().starts_with("sleep"), "nothing stuns Fatalis");
+        check(statuses("Lao-Shan Lung").empty(), "nothing stops Lao-Shan Lung");
+        check(number(database, "select count(*) from MONSTER_STATUS where THRESHOLD < 1 or DRAIN_FRAMES < 1 or DRAIN < 1 or GROWTH < 0") == 0, "a status that never comes is not there");
+
+        const auto rage = [&](const std::string& name) {
+            return rows(database, "select THRESHOLD, LENGTH, round(DEFENCE, 2), FACTOR_0, FACTOR_6, FACTOR_7, FACTOR_8, FACTOR_10 from MONSTER_RAGE r join MONSTER m on m.ID = r.MONSTER_ID where m.NAME = '" + name + "'", 8);
+        };
+        check(rage("Rathian") == std::vector<std::string>{"600 1800 1.0 1.0 1.0 3.0 0.25 0.25"}, "the rage of Rathian: " + (rage("Rathian").empty() ? "" : rage("Rathian").front()));
+        check(rage("Rathalos").size() == 1 && rage("Rathalos").front().starts_with("600 3600 0.9 "), "Rathalos is harder in rage");
+        check(rage("Fatalis").size() == 1 && rage("Fatalis").front().starts_with("32000 1800 0.75 "), "Fatalis would need more damage than it has health");
+
+        const auto health = [&](const std::string& name) { return rows(database, "select RANK, HEALTH from MONSTER_RANK r join MONSTER m on m.ID = r.MONSTER_ID where m.NAME = '" + name + "' order by RANK", 2); };
+        check(health("Rathian") == std::vector<std::string>{"1 2800", "2 3000", "3 4200"}, "the health of Rathian");
+        check(health("Fatalis") == std::vector<std::string>{"2 26666", "3 26666"}, "the health of Fatalis");
+        check(number(database, "select count(*) from MONSTER_RANK where HEALTH < 400") == 0, "nothing large dies at once");
+        // fifty minutes, some quests give less
+        check(number(database, "select max(QUEST_FRAMES) from MONSTER_RANK") == 90000, "no quest is longer than fifty minutes");
+        check(number(database, "select count(*) from MONSTER_RANK where QUEST_FRAMES < 36000 or QUEST_FRAMES % 1800 <> 0") == 0, "a quest takes whole minutes, at least twenty");
+
+        const auto stun = [&](const std::string& name) {
+            const std::vector<std::string> found = rows(database, "select group_concat(STUN, ' ') from (select STUN from MONSTER_PART p join MONSTER m on m.ID = p.MONSTER_ID where m.NAME = '" + name + "' order by POSITION)", 1);
+            return found.empty() ? "" : found.front();
+        };
+        check(stun("Rathian").starts_with("100 0") && stun("Rajang").starts_with("50 0") && stun("Cephadrome").starts_with("80 0") && stun("Nargacuga").starts_with("100 0 0 30"), "the head takes the stun: " + stun("Nargacuga"));
+
+        const auto hit = [&](const int weapon_class, const std::string& name) {
+            const std::vector<std::string> found = rows(database, std::format("select group_concat(STUN, ' ') from (select STUN from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where m.CLASS = {} and m.NAME = '{}' order by h.POSITION)", weapon_class, name), 1);
+            return found.empty() ? "" : found.front();
+        };
+        check(hit(2, "golf_swing") == "45", "the stun of a golf swing: " + hit(2, "golf_swing"));
+        check(hit(8, "pound") == "5 10", "the stun of a pound with a horn: " + hit(8, "pound"));
+        check(rows(database, "select distinct CLASS from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where STUN > 0 order by CLASS", 1) == std::vector<std::string>{"2", "8"}, "only Hammer and Hunting Horn stun");
+        check(rows(database, "select NAME, BLAST_STUN from AMMO where BLASTS > 0 order by ID", 2)
+                  == std::vector<std::string>{"Crag S Lv1 20", "Crag S Lv2 27", "Crag S Lv3 34", "Clust S Lv1 0", "Clust S Lv2 0", "Clust S Lv3 0"}, "the stun of explosions");
     }
 
     void words_and_combinations_of_the_game(const common::sqlite_database& database) {
@@ -466,6 +515,7 @@ int main() {
             monsters_of_the_game(database);
             fights_of_the_game(database);
             words_and_combinations_of_the_game(database);
+            statuses_of_the_game(database);
             songs_of_the_game(database);
             moves_of_the_game(database);
             shots_of_the_game(database);

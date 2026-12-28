@@ -161,7 +161,7 @@ namespace user_data {
             constexpr int most_parts = 7;
             stance_groups out;
             common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, HARD, BROKEN, NEAR, FRAMES, sum(FRAMES) OVER (PARTITION BY MONSTER_ID, HARD, BROKEN), LOW_0, LOW_1, LOW_2, LOW_3, LOW_4, LOW_5, LOW_6"
-                                                             " FROM MONSTER_STANCE ORDER BY MONSTER_ID, HARD, BROKEN, POSITION");
+                                                             " FROM MONSTER_STANCE WHERE PHASE IN (0, 2) ORDER BY MONSTER_ID, HARD, BROKEN, POSITION");
             while (rows.step()) {
                 std::vector<std::optional<int>> low;
                 for (int part = 0; part < most_parts; part++) {

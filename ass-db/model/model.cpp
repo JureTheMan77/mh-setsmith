@@ -595,7 +595,7 @@ namespace {
 
     void build_monsters(context& state) {
         model::table monsters = new_table("MONSTER", {"ID", "NAME", "ICON"});
-        model::table parts = new_table("MONSTER_PART", {"MONSTER_ID", "POSITION", "CUT", "IMPACT", "SHOT", "FIRE", "WATER", "ICE", "THUNDER", "DRAGON"});
+        model::table parts = new_table("MONSTER_PART", {"MONSTER_ID", "POSITION", "CUT", "IMPACT", "SHOT", "FIRE", "WATER", "ICE", "THUNDER", "DRAGON", "STUN"});
         model::table body = new_table("MONSTER_BODY", {"MONSTER_ID", "POSITION", "PART", "RADIUS", "FROM_X", "FROM_Y", "FROM_Z", "TO_X", "TO_Y", "TO_Z"});
         model::table poison = new_table("MONSTER_POISON", {"MONSTER_ID", "THRESHOLD", "DRAIN_FRAMES", "DRAIN", "TICK_DAMAGE", "LENGTH", "TICK_FRAMES", "GROWTH"});
         for (const game::monster& monster : state.game.monsters) {
@@ -604,7 +604,7 @@ namespace {
             for (size_t position = 0; position < monster.parts.size(); position++) {
                 const game::monster_part& part = monster.parts.at(position);
                 parts.rows.push_back({id, value::number(static_cast<long long>(position)), value::number(part.cut), value::number(part.impact), value::number(part.shot),
-                                      value::number(part.fire), value::number(part.water), value::number(part.ice), value::number(part.thunder), value::number(part.dragon)});
+                                      value::number(part.fire), value::number(part.water), value::number(part.ice), value::number(part.thunder), value::number(part.dragon), value::number(part.stun)});
             }
             for (size_t position = 0; position < monster.body.size(); position++) {
                 const game::body_sphere& sphere = monster.body.at(position);
@@ -625,29 +625,76 @@ namespace {
         keep(state, std::move(poison));
     }
 
-    void add_stances(model::table& out, const int monster, const bool hard, const int broken, const std::vector<game::body_stance>& stances) {
+    std::string status_name(const game::status kind) {
+        switch (kind) {
+            case game::status::paralysis: return "paralysis";
+            case game::status::stun: return "stun";
+            case game::status::sleep: return "sleep";
+        }
+        throw std::runtime_error("A monster stops in no way of the game");
+    }
+
+    void build_states(context& state) {
+        model::table statuses = new_table("MONSTER_STATUS", {"MONSTER_ID", "STATUS", "THRESHOLD", "DRAIN_FRAMES", "DRAIN", "GROWTH", "LENGTH", "RAISED"});
+        model::table rages = new_table("MONSTER_RAGE", {"MONSTER_ID", "THRESHOLD", "LENGTH", "DEFENCE", "FACTOR_0", "FACTOR_1", "FACTOR_2", "FACTOR_3", "FACTOR_4", "FACTOR_5", "FACTOR_6", "FACTOR_7", "FACTOR_8",
+                                                        "FACTOR_9", "FACTOR_10"});
+        for (const game::monster& monster : state.game.monsters) {
+            const value id = value::number(monster.kind);
+            for (const game::monster_status& one : monster.statuses) {
+                statuses.rows.push_back({id, value::text(status_name(one.kind)), value::number(one.threshold), value::number(one.drain_frames), value::number(one.drain), value::number(one.growth),
+                                         value::number(one.length), value::real(one.raised)});
+            }
+            if (monster.rage) {
+                std::vector<value> row = {id, value::number(monster.rage->threshold), value::number(monster.rage->length), value::real(monster.rage->defence)};
+                std::ranges::transform(monster.rage->factors, std::back_inserter(row), value::real);
+                rages.rows.push_back(std::move(row));
+            }
+        }
+        keep(state, std::move(statuses));
+        keep(state, std::move(rages));
+    }
+
+    // MONSTER_STANCE.PHASE
+    enum class phase { calm, rage, reaction, paralysed, stunned, asleep };
+
+    phase phase_of(const game::status kind) {
+        switch (kind) {
+            case game::status::paralysis: return phase::paralysed;
+            case game::status::stun: return phase::stunned;
+            case game::status::sleep: return phase::asleep;
+        }
+        throw std::runtime_error("A monster stops in no way of the game");
+    }
+
+    constexpr int nothing_broken = -1;
+
+    void add_stances(model::table& out, const int monster, const bool hard, const phase when, const int broken, const std::vector<game::body_stance>& stances) {
         for (size_t position = 0; position < stances.size(); position++) {
             const game::body_stance& one = stances.at(position);
-            std::vector<value> row = {value::number(monster), value::flag(hard), value::number(broken), value::number(static_cast<long long>(position)), value::number(one.frames), value::flag(one.near)};
+            std::vector<value> row = {value::number(monster), value::flag(hard), value::number(std::to_underlying(when)), value::number(broken), value::number(static_cast<long long>(position)), value::number(one.frames), value::flag(one.near)};
             std::ranges::transform(one.low, std::back_inserter(row), [](const int low) { return low == game::out_of_reach ? value::null() : value::number(low); });
             out.rows.push_back(std::move(row));
         }
     }
 
     void build_fights(context& state) {
-        constexpr int nothing_broken = -1;
-        model::table stances = new_table("MONSTER_STANCE", {"MONSTER_ID", "HARD", "BROKEN", "POSITION", "FRAMES", "NEAR", "LOW_0", "LOW_1", "LOW_2", "LOW_3", "LOW_4", "LOW_5", "LOW_6"});
+        model::table stances = new_table("MONSTER_STANCE", {"MONSTER_ID", "HARD", "PHASE", "BROKEN", "POSITION", "FRAMES", "NEAR", "LOW_0", "LOW_1", "LOW_2", "LOW_3", "LOW_4", "LOW_5", "LOW_6"});
         model::table breaks = new_table("MONSTER_BREAK", {"MONSTER_ID", "PART", "HEALTH", "FRAMES"});
-        model::table ranks = new_table("MONSTER_RANK", {"MONSTER_ID", "RANK", "DAMAGE", "PART_HEALTH", "HARD"});
+        model::table ranks = new_table("MONSTER_RANK", {"MONSTER_ID", "RANK", "DAMAGE", "PART_HEALTH", "HEALTH", "QUEST_FRAMES", "HARD"});
         for (const game::monster& monster : state.game.monsters) {
-            add_stances(stances, monster.kind, false, nothing_broken, monster.stances);
-            add_stances(stances, monster.kind, true, nothing_broken, monster.hard_stances);
+            add_stances(stances, monster.kind, false, phase::calm, nothing_broken, monster.stances);
+            add_stances(stances, monster.kind, true, phase::calm, nothing_broken, monster.hard_stances);
+            add_stances(stances, monster.kind, false, phase::rage, nothing_broken, monster.angry_stances);
+            add_stances(stances, monster.kind, true, phase::rage, nothing_broken, monster.hard_angry_stances);
+            for (const game::monster_status& one : monster.statuses) {
+                add_stances(stances, monster.kind, false, phase_of(one.kind), nothing_broken, one.stances);
+            }
             for (const game::part_break& one : monster.breaks) {
                 breaks.rows.push_back({value::number(monster.kind), value::number(one.part), value::number(one.health), value::number(one.frames)});
-                add_stances(stances, monster.kind, false, one.part, one.stances);
+                add_stances(stances, monster.kind, false, phase::reaction, one.part, one.stances);
             }
             for (const game::monster_rank& one : monster.ranks) {
-                ranks.rows.push_back({value::number(monster.kind), value::number(one.rank), value::real(one.damage), value::real(one.part_health), value::flag(one.hard)});
+                ranks.rows.push_back({value::number(monster.kind), value::number(one.rank), value::real(one.damage), value::real(one.part_health), value::number(one.health), value::number(one.quest_frames), value::flag(one.hard)});
             }
         }
         note(state, std::format("stances {}", stances.rows.size()));
@@ -705,7 +752,7 @@ namespace {
             ids.emplace(std::pair(move.weapon_class, move.name), static_cast<long long>(ids.size()) + 1);
         }
         model::table moves = new_table("MOVE", {"ID", "CLASS", "NAME", "LABEL", "LENGTH", "SPIRIT", "BOUNCES"});
-        model::table hits = new_table("MOVE_HIT", {"MOVE_ID", "POSITION", "KIND", "AT", "POWER", "FREEZE", "SPIRIT", "FACTOR", "WELL_TIMED", "TOP"});
+        model::table hits = new_table("MOVE_HIT", {"MOVE_ID", "POSITION", "KIND", "AT", "POWER", "FREEZE", "SPIRIT", "FACTOR", "WELL_TIMED", "STUN", "TOP"});
         model::table next = new_table("MOVE_NEXT", {"MOVE_ID", "NEXT_ID", "AT", "CHARGE", "SPIRIT_FROM", "SPIRIT_TO"});
         for (const game::move& move : state.game.moves) {
             const value id = value::number(ids.at({move.weapon_class, move.name}));
@@ -713,7 +760,7 @@ namespace {
             for (size_t position = 0; position < move.hits.size(); position++) {
                 const game::move_hit& hit = move.hits.at(position);
                 hits.rows.push_back({id, value::number(static_cast<long long>(position)), value::text(std::string(kind_name(hit.kind))), value::number(hit.at), value::number(hit.power), value::number(hit.freeze),
-                                     value::number(hit.spirit), value::number(hit.factor), value::flag(hit.well_timed), hit.top ? value::number(*hit.top) : value::null()});
+                                     value::number(hit.spirit), value::number(hit.factor), value::flag(hit.well_timed), value::number(hit.stun), hit.top ? value::number(*hit.top) : value::null()});
             }
             for (const game::move_next& one : move.next) {
                 next.rows.push_back({id, value::number(ids.at({move.weapon_class, one.name})), value::number(one.at), value::number(one.charge), value::number(one.spirit_from), value::number(one.spirit_to)});
@@ -773,12 +820,12 @@ namespace {
             }
             return out;
         };
-        model::table ammo = new_table("AMMO", {"ID", "NAME", "POWER", "KIND", "VALUE", "BY_ATTACK", "CARRIED", "RECOIL", "RELOAD", "BLAST_POWER", "BLAST_FIRE", "BLASTS", "BLAST_RADIUS",
+        model::table ammo = new_table("AMMO", {"ID", "NAME", "POWER", "KIND", "VALUE", "BY_ATTACK", "CARRIED", "RECOIL", "RELOAD", "BLAST_POWER", "BLAST_FIRE", "BLASTS", "BLAST_RADIUS", "BLAST_STUN",
                                                 "MOST_HITS", "FLIGHT", "SPEED", "SLOWED", "RANGE_1", "RANGE_2", "RANGE_3", "RANGE_4", "RANGE_5"});
         for (const game::ammo& one : state.game.ammo_kinds) {
             std::vector<value> row = {value::number(one.id), value::text(trimmed(one.name)), value::number(one.power), one.kind ? value::text(attribute_text(*one.kind)) : value::null(), value::number(one.value),
                                       value::flag(one.by_attack), one.carried ? value::number(*one.carried) : value::null(), value::number(one.recoil), value::number(one.reload),
-                                      value::number(one.blast_power), value::number(one.blast_fire), value::number(one.blasts), value::real(one.blast_radius)};
+                                      value::number(one.blast_power), value::number(one.blast_fire), value::number(one.blasts), value::real(one.blast_radius), value::number(one.blast_stun)};
             add_flight(row, one.way);
             ammo.rows.push_back(std::move(row));
         }
@@ -923,7 +970,7 @@ const model::table& model::database::find(const std::string& name) const {
 const std::vector<std::string>& model::table_names() {
     static const std::vector<std::string> names = {
         "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "ITEM", "COMBINATION", "DECORATIONS", "DECORATION_SKILLS",
-        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_BODY", "MONSTER_POISON", "MONSTER_STANCE", "MONSTER_BREAK", "MONSTER_RANK", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
+        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_BODY", "MONSTER_POISON", "MONSTER_STATUS", "MONSTER_RAGE", "MONSTER_STANCE", "MONSTER_BREAK", "MONSTER_RANK", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
         "SAVE_KEYS", "SAVE_CIPHER",
     };
     return names;
@@ -947,6 +994,7 @@ model::database model::build(const game::data& from_game) {
     build_felyne(state);
     build_quests(state);
     build_monsters(state);
+    build_states(state);
     build_fights(state);
     build_songs(state);
     build_moves(state);

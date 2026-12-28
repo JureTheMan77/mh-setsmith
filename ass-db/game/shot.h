@@ -57,6 +57,7 @@ namespace game {
         int blast_fire;
         int blasts;
         double blast_radius;
+        int blast_stun; // of one explosion, before the part of the monster
     };
 
     // one of the arrows a shot is made of

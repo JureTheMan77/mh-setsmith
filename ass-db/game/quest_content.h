@@ -28,6 +28,7 @@ namespace game {
         int stage; // of the table with the strength of the monsters
         bool hard; // some monsters fight in another way
         int map;
+        int frames; // until it is lost
         std::vector<placed_monster> monsters;
     };
 

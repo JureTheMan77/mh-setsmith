@@ -643,11 +643,29 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"bow.poison.1", {0x09C012A4, place_kind::real}},
         {"bow.poison.2", {0x09C012A8, place_kind::real}},
         {"bow.poison.3", {0x09C012AC, place_kind::real}},
+        {"bow.paralysis.0", {0x09C01280, place_kind::real}},
+        {"bow.paralysis.1", {0x09C01284, place_kind::real}},
+        {"bow.paralysis.2", {0x09C01288, place_kind::real}},
+        {"bow.paralysis.3", {0x09C0128C, place_kind::real}},
+        {"bow.sleep.0", {0x09C01290, place_kind::real}},
+        {"bow.sleep.1", {0x09C01294, place_kind::real}},
+        {"bow.sleep.2", {0x09C01298, place_kind::real}},
+        {"bow.sleep.3", {0x09C0129C, place_kind::real}},
         {"power_coating.power", 0x09B89730},
         {"poison_coating.improved", 0x09B89624},
+        {"paralysis_coating.improved", 0x09B895BC},
+        {"sleep_coating.improved", 0x09B895F8},
         {"whetstone.carried", {0x0899B093, place_kind::byte}},
         {"power_coating.carried", {0x0899AE6B, place_kind::byte}}, // the most a hunter takes along
         {"poison_coating.carried", {0x0899AE83, place_kind::byte}},
+        {"paralysis_coating.carried", {0x0899AE9B, place_kind::byte}},
+        {"sleep_coating.carried", {0x0899AEB3, place_kind::byte}},
+        {"close_range_coating.carried", {0x0899AECB, place_kind::byte}},
+        {"status.growths", 0x09AC7B30}, // how many times the threshold of a status grows, the second one in the quests of MONSTER_RANK.HARD
+        {"status.growths_hard", 0x09AC7B08},
+        {"status.raised", 0x09C3F978}, // of the raw damage while the monster is paralysed
+        {"status.asleep", 0x09C3F968}, // and of the first hit on a sleeping one
+        {"status.sleep_wait", 0x09AC772C}, // frames it takes to count as asleep
         {"shot.distance.0", {0x09C01330, place_kind::real}}, // the power by the range a shot is in
         {"shot.distance.1", {0x09C01334, place_kind::real}},
         {"shot.distance.2", {0x09C01338, place_kind::real}},

@@ -29,8 +29,9 @@
 -- version 8 KEY_MATERIAL and RULE of the three tables of materials, version 11 what the damage against a monster needs,
 -- version 12 the note and the monsters in ICONS, MONSTER.ICON, WEAPON_AMMO.FROM_SKILL and
 -- the names of the rare species, the descriptions, COMBINATION and DECORATIONS.ITEM_ID, version 13 MONSTER_BODY and
--- how arrows and ammo fly, version 14 MONSTER_STANCE, MONSTER_BREAK, MONSTER_RANK and MOVE_HIT.TOP.
-PRAGMA user_version = 14;
+-- how arrows and ammo fly, version 14 MONSTER_STANCE, MONSTER_BREAK, MONSTER_RANK and MOVE_HIT.TOP,
+-- version 15 MONSTER_STATUS, MONSTER_RAGE, MONSTER_RANK.HEALTH, QUEST_FRAMES and the three columns STUN.
+PRAGMA user_version = 15;
 
 
 -- Armor piece types.
@@ -436,6 +437,7 @@ CREATE TABLE IF NOT EXISTS MONSTER_PART
     ICE        INTEGER NOT NULL,
     THUNDER    INTEGER NOT NULL,
     DRAGON     INTEGER NOT NULL,
+    STUN       INTEGER NOT NULL,
     PRIMARY KEY (MONSTER_ID, POSITION),
     CONSTRAINT XFK_MONSTER_PART_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
 );
@@ -476,12 +478,53 @@ CREATE TABLE IF NOT EXISTS MONSTER_POISON
 );
 
 
+-- What stops a monster for a while and how it builds up. Times are frames, LENGTH and RAISED are measured. A status without a row never comes.
+-- The threshold grows CODE_VALUE status.growths times, status.growths_hard times in the quests of MONSTER_RANK.HARD.
+CREATE TABLE IF NOT EXISTS MONSTER_STATUS
+(
+    MONSTER_ID   INTEGER NOT NULL,
+    STATUS       TEXT    NOT NULL CHECK (STATUS IN ('paralysis', 'stun', 'sleep')),
+    THRESHOLD    INTEGER NOT NULL,
+    DRAIN_FRAMES INTEGER NOT NULL, -- What built up falls by DRAIN this often.
+    DRAIN        INTEGER NOT NULL,
+    GROWTH       INTEGER NOT NULL, -- Of the threshold after each time.
+    LENGTH       INTEGER NOT NULL, -- A sleeping monster wakes at the first hit.
+    RAISED       REAL    NOT NULL, -- The part of LENGTH when raw damage counts CODE_VALUE status.raised times.
+    PRIMARY KEY (MONSTER_ID, STATUS),
+    CONSTRAINT XFK_MONSTER_STATUS_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
+);
+
+
+-- How the damage makes a monster angry. A monster without a row never is.
+CREATE TABLE IF NOT EXISTS MONSTER_RAGE
+(
+    MONSTER_ID INTEGER NOT NULL,
+    THRESHOLD  INTEGER NOT NULL,
+    LENGTH     INTEGER NOT NULL, -- frames.
+    DEFENCE    REAL    NOT NULL, -- the part of every hit that counts then, times MONSTER_RANK.DAMAGE.
+    FACTOR_0   REAL    NOT NULL, -- of the damage that counts towards THRESHOLD, at full health.
+    FACTOR_1   REAL    NOT NULL, -- above 90 percent of it, and so on in tens.
+    FACTOR_2   REAL    NOT NULL,
+    FACTOR_3   REAL    NOT NULL,
+    FACTOR_4   REAL    NOT NULL,
+    FACTOR_5   REAL    NOT NULL,
+    FACTOR_6   REAL    NOT NULL,
+    FACTOR_7   REAL    NOT NULL,
+    FACTOR_8   REAL    NOT NULL,
+    FACTOR_9   REAL    NOT NULL,
+    FACTOR_10  REAL    NOT NULL,
+    PRIMARY KEY (MONSTER_ID),
+    CONSTRAINT XFK_MONSTER_RAGE_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
+);
+
+
 -- Where the parts of a monster are in a fight and for how long. Heights are above the ground, NULL for a part that is not there or under the ground.
 CREATE TABLE IF NOT EXISTS MONSTER_STANCE
 (
     MONSTER_ID INTEGER NOT NULL,
     HARD       INTEGER NOT NULL CHECK (HARD IN (0, 1)), -- 1 for the quests that make it fight harder, without rows the fight is the usual one.
-    BROKEN     INTEGER NOT NULL, -- the part whose health just ran out, -1 in the rest of the fight.
+    PHASE      INTEGER NOT NULL CHECK (PHASE BETWEEN 0 AND 5), -- the usual fight, rage, a reaction, paralysed, stunned, asleep. No rows of rage for a monster that dies before.
+    BROKEN     INTEGER NOT NULL, -- the part whose health just ran out in a reaction, -1 in the rest of the fight.
     POSITION   INTEGER NOT NULL,
     FRAMES     INTEGER NOT NULL,
     NEAR       INTEGER NOT NULL CHECK (NEAR IN (0, 1)), -- 1 when a hunter that runs after it can touch it.
@@ -492,7 +535,7 @@ CREATE TABLE IF NOT EXISTS MONSTER_STANCE
     LOW_4      INTEGER,
     LOW_5      INTEGER,
     LOW_6      INTEGER,
-    PRIMARY KEY (MONSTER_ID, HARD, BROKEN, POSITION),
+    PRIMARY KEY (MONSTER_ID, HARD, PHASE, BROKEN, POSITION),
     CONSTRAINT XFK_MONSTER_STANCE_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
 ) WITHOUT ROWID;
 
@@ -516,6 +559,8 @@ CREATE TABLE IF NOT EXISTS MONSTER_RANK
     RANK        INTEGER NOT NULL CHECK (RANK BETWEEN 1 AND 3), -- low, high, G.
     DAMAGE      REAL    NOT NULL, -- the part of every hit that counts.
     PART_HEALTH REAL    NOT NULL, -- times MONSTER_BREAK.HEALTH.
+    HEALTH      INTEGER NOT NULL,
+    QUEST_FRAMES INTEGER NOT NULL, -- until the quest is lost.
     HARD        INTEGER NOT NULL CHECK (HARD IN (0, 1)), -- which rows of MONSTER_STANCE.
     PRIMARY KEY (MONSTER_ID, RANK),
     CONSTRAINT XFK_MONSTER_RANK_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
@@ -604,6 +649,7 @@ CREATE TABLE IF NOT EXISTS MOVE_HIT
     SPIRIT   INTEGER NOT NULL, -- what it adds to the gauge.
     FACTOR   INTEGER NOT NULL, -- of the sharpness, in percent, above 100 for a charged slash.
     WELL_TIMED INTEGER NOT NULL CHECK (WELL_TIMED IN (0, 1)), -- 0 when the swing has no good part, a blunt blade does less then.
+    STUN     INTEGER NOT NULL, -- before MONSTER_PART.STUN.
     TOP      INTEGER, -- how high above the ground it reaches, NULL for all but the blade.
     PRIMARY KEY (MOVE_ID, POSITION),
     CONSTRAINT XFK_MOVE_HIT_MOVE__MOVE FOREIGN KEY (MOVE_ID) REFERENCES MOVE (ID)
@@ -689,6 +735,7 @@ CREATE TABLE IF NOT EXISTS AMMO
     BLAST_FIRE  INTEGER NOT NULL,
     BLASTS      INTEGER NOT NULL,
     BLAST_RADIUS REAL   NOT NULL,
+    BLAST_STUN  INTEGER NOT NULL, -- of one explosion, before MONSTER_PART.STUN.
     PRIMARY KEY (ID)
 );
 

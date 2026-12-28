@@ -6,6 +6,7 @@
 #define MHFU_ASS_DB_MONSTER_H
 
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,6 +23,7 @@ namespace game {
         int ice;
         int thunder;
         int dragon;
+        int stun;
 
         bool operator==(const monster_part&) const = default;
     };
@@ -37,6 +39,16 @@ namespace game {
         int growth; // of the threshold after each poisoning
 
         bool operator==(const monster_poison&) const = default;
+    };
+
+    // what the damage builds up, times in frames
+    struct monster_rage {
+        int threshold;
+        int length;
+        double defence; // the part of every hit that counts then
+        std::array<double, 11> factors; // of the damage that counts towards the threshold, at full health, above 90 percent, above 80 and so on
+
+        bool operator==(const monster_rage&) const = default;
     };
 
     // a sphere from one point to another, the same one twice when it does not stretch
@@ -61,6 +73,22 @@ namespace game {
         bool operator==(const body_stance&) const = default;
     };
 
+    enum class status { paralysis, stun, sleep };
+
+    // what builds up until the monster stops, times in frames
+    struct monster_status {
+        status kind;
+        int threshold;
+        int drain_frames;
+        int drain;
+        int growth; // of the threshold after each time
+        int length{}; // measured, the record of the game says less for many
+        double raised{}; // the part of the length when raw damage counts more
+        std::vector<body_stance> stances{};
+
+        bool operator==(const monster_status&) const = default;
+    };
+
     // what a monster does when the health of a part runs out, not the first time, which is only a flinch for many
     struct part_break {
         int part;
@@ -75,6 +103,8 @@ namespace game {
         int rank; // 1 low, 2 high, 3 G
         double damage; // the part of every hit that counts
         double part_health; // times the health of a part, in damage before that part of it is taken
+        int health;
+        int quest_frames; // most of its quests give so much time
         bool hard; // most of its quests make it fight in another way
 
         bool operator==(const monster_rank&) const = default;
@@ -89,8 +119,12 @@ namespace game {
         std::vector<body_sphere> body{}; // in the order the game tries them
         std::vector<body_stance> stances{}; // of a usual fight
         std::vector<body_stance> hard_stances{}; // in the quests that make it fight harder, all of G rank, empty for the ones that do not care
+        std::vector<body_stance> angry_stances{}; // empty for a monster that dies before it gets angry
+        std::vector<body_stance> hard_angry_stances{};
         std::vector<monster_rank> ranks{}; // the ones it is hunted in
         std::vector<part_break> breaks{}; // only the parts that make it react
+        std::vector<monster_status> statuses{};
+        std::optional<monster_rage> rage{};
 
         bool operator==(const monster&) const = default;
     };

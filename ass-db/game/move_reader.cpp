@@ -238,7 +238,7 @@ namespace {
         }
         const int unit = std::max(trigger, modules.task.u8(record));
         return {game::hit_kind::blade, time_in(one, unit, source.record.address), power, modules.task.u8(record + 16), modules.task.u8(record + 17),
-                source.factor.given() ? code.whole(source.factor) : 100, modules.task.u8(record + 21) != never && modules.task.u8(record + 22) > 0,
+                source.factor.given() ? code.whole(source.factor) : 100, modules.task.u8(record + 21) != never && modules.task.u8(record + 22) > 0, modules.task.u8(record + 20),
                 poses != nullptr ? std::optional(game::hit_top(modules.task, *poses, number, one.animation, unit)) : std::nullopt};
     }
 

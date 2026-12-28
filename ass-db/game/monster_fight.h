@@ -11,12 +11,14 @@
 #include <vector>
 
 #include "../allegrex/machine.h"
+#include "area_ground.h"
+#include "monster.h"
 #include "monster_files.h"
 #include "monster_quests.h"
 #include "move_reader.h"
 
 namespace game {
-    // above the ground, in units of the game
+    // above the feet of the hunter, in units of the game
     struct part_height {
         double low;
         double high;
@@ -25,7 +27,7 @@ namespace game {
     struct monster_pose {
         int group; // of the action, 4 is a reaction to a hit
         int action;
-        int state; // 2 in the air
+        int state; // 2 in the air, 4 in the water
         bool fighting; // it has noticed the hunter
         bool near; // the hunter can touch it without a step
         std::array<std::optional<part_height>, 7> parts;
@@ -36,6 +38,7 @@ namespace game {
         monster_place place;
         std::uint32_t seed;
         bool hard = false; // the quest makes some monsters fight in another way, all of G rank do
+        const area_ground* ground = nullptr; // flat, dry and soft without it
     };
 
     // Frames in full before a pose is the one the game shows. Only Vespoid Queen is up to four units off then, the others are exact.
@@ -72,9 +75,30 @@ namespace game {
         [[nodiscard]] bool is_reacting() const;
         [[nodiscard]] int get_part_count() const;
 
+        // gives a whole threshold of it in the next frame, a monster in the air falls first
+        void give_status(status which);
+        // from the moment it lies until it goes on
+        [[nodiscard]] bool is_in_status(status which) const;
+        // whether raw damage counts more now, a sleeping monster is another matter
+        [[nodiscard]] bool is_raised() const;
+
+        // it gets angry as soon as it can and stays so for its usual time
+        void enrage();
+        [[nodiscard]] bool is_angry() const;
+
     private:
         void replace_functions();
-        void move_hunter();
+        void lay_ground(const area_ground& ground);
+        // puts the hunter on the dry land nearest to the monster
+        [[nodiscard]] bool land_hunter();
+        void run_after_monster();
+        // A hunter that only runs straight does not get to every ledge the monster jumps down from or digs out on. One with no way for long enough went round.
+        void go_round(double moved, double distance);
+        // the hunter walks along the walls, they leave only shallow water open, and never into an abyss
+        void keep_on_land(double old_x, double old_z);
+        // whether the hunter could stand there, its height comes with it
+        [[nodiscard]] bool stands_at(double x, double y, double z);
+        void place_hunter();
         void run_frame(bool in_full);
         void set_skeleton(bool on);
         template <class T>
@@ -89,6 +113,7 @@ namespace game {
         std::uint32_t random;
         std::uint16_t first_area;
         double hunter_x = 0;
+        double hunter_y = 0;
         double hunter_z = 0;
         int in_action = 0; // frames since the action changed
         int since_gap = 0; // frames in full without one between them
@@ -96,6 +121,8 @@ namespace game {
         bool struck = false;
         bool hard;
         bool asked_for_hard = false;
+        bool real_ground = false;
+        int no_way = 0; // for so many frames
         bool skeleton_on = false; // its functions are replaced at first
     };
 }

@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "icon_sheet.h"
+#include "monster_state_reader.h"
 
 namespace {
     constexpr int kinds = 90;
@@ -59,7 +60,7 @@ namespace {
                 }
                 return value;
             };
-            const game::monster_part part = {percent(1), percent(2), percent(3), percent(4), percent(5), percent(6), percent(7), percent(8)};
+            const game::monster_part part = {percent(1), percent(2), percent(3), percent(4), percent(5), percent(6), percent(7), percent(8), percent(9)};
             if (!is_unused(part)) {
                 out.push_back(part);
             }
@@ -142,6 +143,8 @@ std::vector<game::monster> game::read_monsters(const loaded_module& eboot, const
                        icon_of(kind, names, listed)};
         const bool known = std::ranges::any_of(out, [&](const monster& other) { return other.name == one.name && other.parts == one.parts && other.poison == one.poison; });
         if (!known) {
+            one.statuses = statuses_of(task, kind);
+            one.rage = rage_of(task, kind);
             out.push_back(std::move(one));
         }
     }

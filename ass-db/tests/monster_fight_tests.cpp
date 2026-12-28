@@ -77,6 +77,7 @@ namespace {
         std::vector<std::pair<int, int>> reports; // done and all of the watching
         std::vector<game::quest_content> quests;
         std::string quest_file; // of quest 10101
+        std::map<int, game::monster_source> grounded; // all but the giants
 
         // Vespoid Queen only fights in the last of its places
         [[nodiscard]] game::monster_fight fight(const int kind, const std::uint32_t seed = 1) const {
@@ -89,7 +90,7 @@ namespace {
         std::vector<std::pair<int, int>> reports;
         const game::data data = game::read(image, {[&reports](const int done, const int all) { reports.emplace_back(done, all); }});
         const game::subfile_reader subfile = [&image](const std::size_t number) { return iso::data_bin::subfile(image, number); };
-        world out{game::loaded_module::eboot(image.file("/PSP_GAME/SYSDIR/EBOOT.BIN")), game::loaded_module::overlay(subfile(50), "game_task.ovl", 0x09A5A580), game::loaded_module::overlay(subfile(55), "game_sub.ovl", 0x09C14280), {}, {}, {}, data.monsters, reports, {}, {}};
+        world out{game::loaded_module::eboot(image.file("/PSP_GAME/SYSDIR/EBOOT.BIN")), game::loaded_module::overlay(subfile(50), "game_task.ovl", 0x09A5A580), game::loaded_module::overlay(subfile(55), "game_sub.ovl", 0x09C14280), {}, {}, {}, data.monsters, reports, {}, {}, {}};
         std::set<int> ids;
         for (const game::quest& one : data.quests) {
             if (ids.insert(one.id).second) {
@@ -101,6 +102,11 @@ namespace {
             out.kinds.push_back(one.kind);
             out.places.emplace(one.kind, game::places_of(out.quests, one.kind));
             out.files.emplace(one.kind, game::read_monster_files(subfile, one.kind));
+            if (game::can_be_followed(one.kind)) {
+                game::monster_source source = {out.files.at(one.kind), out.places.at(one.kind)};
+                game::lay_grounds(source, subfile);
+                out.grounded.emplace(one.kind, std::move(source));
+            }
         }
         return out;
     }
@@ -369,12 +375,19 @@ namespace {
     // a monster with nothing but its number
     // before the fights
     game::monster only(const world& game, const int kind) {
-        return {kind, "", std::ranges::find(game.monsters, kind, &game::monster::kind)->parts, {}, 0};
+        const game::monster& all = *std::ranges::find(game.monsters, kind, &game::monster::kind);
+        game::monster out = {kind, "", all.parts, {}, 0};
+        out.ranks = all.ranks;
+        out.rage = all.rage;
+        for (const game::monster_status& one : all.statuses) {
+            out.statuses.push_back({one.kind, one.threshold, one.drain_frames, one.drain, one.growth});
+        }
+        return out;
     }
 
-    game::monster watched(const world& game, const int kind, const unsigned int threads) {
+    game::monster watched(const world& game, const int kind, const game::monster_source& source, const unsigned int threads) {
         std::vector<game::monster> one = {only(game, kind)};
-        game::read_motion({game.eboot, game.task, game.sub}, {{game.files.at(kind), game.places.at(kind)}}, one, {{}, {}, threads});
+        game::read_motion({game.eboot, game.task, game.sub}, {source}, one, {{}, {}, threads});
         return one.front();
     }
 
@@ -448,19 +461,141 @@ namespace {
         // the ones of the sieges just walk on
         check(by_kind.at(7).breaks.empty(), "Lao-Shan Lung does not react");
 
-        const game::monster alone = watched(game, 1, 1);
-        check(alone.stances == by_kind.at(1).stances && alone.hard_stances == by_kind.at(1).hard_stances && alone.breaks == by_kind.at(1).breaks, "one thread finds the same as many");
+        const game::monster alone = watched(game, 1, game.grounded.at(1), 1);
+        check(alone.stances == by_kind.at(1).stances && alone.hard_stances == by_kind.at(1).hard_stances && alone.breaks == by_kind.at(1).breaks && alone.angry_stances == by_kind.at(1).angry_stances && alone.hard_angry_stances == by_kind.at(1).hard_angry_stances && alone.statuses == by_kind.at(1).statuses,
+              "one thread finds the same as many");
+    }
+
+    const game::monster& monster_of(const world& game, const int kind) {
+        return *std::ranges::find(game.monsters, kind, &game::monster::kind);
+    }
+
+    void statuses(const world& game) {
+        for (const game::monster& one : game.monsters) {
+            for (const game::monster_status& status : one.statuses) {
+                const std::string what = std::format("status {} of monster {}", static_cast<int>(status.kind), one.kind);
+                check(status.length >= 140 && status.length < 6000, std::format("{} lasts {} frames", what, status.length));
+                check(std::abs(frames_of(status.stances) - 2 * status.length) <= 120, std::format("{}: stances for {} frames, twice {}", what, frames_of(status.stances), status.length));
+                check(std::ranges::any_of(status.stances, [](const game::body_stance& stance) { return std::ranges::any_of(stance.low, [](const int low) { return low < upright_swing; }); }), what + " leaves something in reach");
+                check(status.raised >= 0 && status.raised <= 1 && (status.kind == game::status::paralysis || status.raised == 0), std::format("{} raises the damage for {:.2f} of it", what, status.raised));
+            }
+        }
+        const auto of = [&](const int kind, const game::status status) { return *std::ranges::find(monster_of(game, kind).statuses, status, &game::monster_status::kind); };
+        const auto lasts = [&](const int kind, const game::status status, const int frames) {
+            check(std::abs(of(kind, status).length - frames) <= 5, std::format("status {} of monster {} lasts {} frames, not {}", static_cast<int>(status), kind, of(kind, status).length, frames));
+        };
+        lasts(1, game::status::paralysis, 299);
+        lasts(1, game::status::stun, 411);
+        lasts(1, game::status::sleep, 1015);
+        lasts(14, game::status::paralysis, 449);
+        lasts(43, game::status::sleep, 1615);
+        lasts(52, game::status::paralysis, 299);
+        lasts(75, game::status::sleep, 5509);
+        lasts(80, game::status::sleep, 1199);
+        check(of(1, game::status::paralysis).raised == 1 && of(14, game::status::paralysis).raised == 0, "a paralysed Rathian is hurt more, Diablos not");
+        check(of(79, game::status::paralysis).raised > 0.6 && of(79, game::status::paralysis).raised < 0.95, std::format("King Shakalaka is hurt more for {:.2f} of it", of(79, game::status::paralysis).raised));
+    }
+
+    void rage(const world& game) {
+        const auto near = [](const std::vector<game::body_stance>& stances) { return share_of(stances, [](const game::body_stance& stance) { return stance.near; }); };
+        const auto of = [](const game::monster& one) { return one.hard_angry_stances.empty() ? one.angry_stances : one.hard_angry_stances; };
+        const auto calm = [](const game::monster& one) { return one.hard_stances.empty() ? one.stances : one.hard_stances; };
+        int angry = 0;
+        for (const game::monster& one : game.monsters) {
+            angry += one.angry_stances.empty() ? 0 : 1;
+            check(one.angry_stances.empty() || frames_of(one.angry_stances) == frames_of(one.stances), std::format("monster {} is watched in rage for {} frames", one.kind, frames_of(one.angry_stances)));
+            check(one.hard_angry_stances != one.angry_stances || one.angry_stances.empty(), std::format("monster {} has the same rage twice", one.kind));
+        }
+        check(monster_of(game, 2).angry_stances.empty(), "Fatalis dies before it gets angry");
+        check(angry >= 55, std::format("{} monsters get angry", angry));
+        const game::monster& rathalos = monster_of(game, 11);
+        check(near(of(rathalos)) < near(calm(rathalos)) - 0.05, std::format("Rathalos is near for {:.2f}, in rage for {:.2f}", near(calm(rathalos)), near(of(rathalos))));
+        const game::monster& plesioth = monster_of(game, 21);
+        check(near(of(plesioth)) > near(calm(plesioth)) + 0.05, std::format("Plesioth is near for {:.2f}, in rage for {:.2f}", near(calm(plesioth)), near(of(plesioth))));
+
+        // it ends by itself and goes on while the monster lies
+        game::monster_fight fight = game.fight(1);
+        while (!fight.can_be_broken()) {
+            fight.step();
+        }
+        fight.enrage();
+        for (int waited = 0; !fight.is_angry() && waited < 300; waited++) {
+            fight.step();
+        }
+        int length = 0;
+        while (fight.is_angry() && length < 5000) {
+            if (length == 600) {
+                fight.give_status(game::status::sleep);
+            }
+            fight.step();
+            length++;
+        }
+        check(std::abs(length - 1800) <= 2, std::format("Rathian is angry for {} frames, asleep for some of them", length));
+        check(fight.is_in_status(game::status::sleep) || length > 1615, "the sleep began");
+    }
+
+    void grounds(const world& game) {
+        check(game.grounded.size() == game.monsters.size() - 4, std::format("{} monsters fight on the ground of the game", game.grounded.size()));
+        const auto near = [](const game::body_stance& stance) { return stance.near; };
+        // Plesioth in the water, a hunter that never goes there
+        const game::monster_source& of_plesioth = game.grounded.at(21);
+        int swims = 0;
+        int seen = 0;
+        for (const game::monster_place& place : of_plesioth.places) {
+            for (std::uint32_t seed = 1; seed <= 2; seed++) {
+                game::monster_fight fight({game.eboot, game.task, game.sub}, of_plesioth.files, {21, place, seed, false, &of_plesioth.grounds.at(place.area)});
+                for (int look = 0; look < 100 && fight.is_here(); look++) {
+                    const game::monster_pose pose = fight.look_after(60);
+                    seen++;
+                    swims += pose.state == 4 ? 1 : 0;
+                    check(std::ranges::all_of(pose.parts, [](const auto& part) { return !part || (part->low > -5000 && part->high < 20000); }), "the heights of Plesioth are above the hunter");
+                }
+            }
+        }
+        const double share = static_cast<double>(swims) / seen;
+        check(share > 0.2 && share < 0.4, std::format("Plesioth swims for {:.2f}", share));
+
+        tests::in_parallel(2, [&](const std::size_t number) {
+            const int kind = number == 0 ? 49 : 15;
+            const game::monster flat = watched(game, kind, {game.files.at(kind), game.places.at(kind)}, 0);
+            const game::monster& real = monster_of(game, kind);
+            const auto out = [](const game::body_stance& stance) { return !stance.near || stance.low.at(0) > upright_swing; };
+            if (kind == 49) {
+                check(share_of(real.stances, near) > share_of(flat.stances, near) + 0.05, std::format("walls keep Azure Rathalos near for {:.2f}, on flat ground it is for {:.2f}", share_of(real.stances, near), share_of(flat.stances, near)));
+            }
+            else {
+                check(share_of(real.stances, out) > share_of(flat.stances, out) + 0.1, std::format("the head of Khezu is out of reach for {:.2f}, on flat ground for {:.2f}", share_of(real.stances, out), share_of(flat.stances, out)));
+            }
+        });
+        // Diablos digs itself out on a floor above the one it begins on, Red Khezu jumps down from a ledge
+        tests::in_parallel(2, [&](const std::size_t number) {
+            const auto [kind, area] = std::array{std::pair{14, 219}, std::pair{45, 232}}.at(number);
+            const game::monster_source& source = game.grounded.at(kind);
+            const auto place = std::ranges::find(source.places, area, &game::monster_place::area);
+            if (place == source.places.end()) {
+                check(false, std::format("monster {} is not in area {}", kind, area));
+                return;
+            }
+            game::monster_fight fight({game.eboot, game.task, game.sub}, source.files, {kind, *place, 1, false, &source.grounds.at(area)});
+            int together = 0;
+            for (int look = 0; look < 100; look++) {
+                together += fight.look_after(60).near ? 1 : 0;
+            }
+            check(together > 60, std::format("the hunter goes round to monster {} in area {}, near for {} of 100", kind, area, together));
+        });
+        check(error_of([] { (void)game::read_ground([](const std::size_t) { return std::string(64, '\0'); }, 7); }).contains("area 7"), "a file without ground");
     }
 
     // Basarios goes to another area in the first piece already, the look that finds it there is none of the fight
     void leaving(const world& game) {
         constexpr int basarios = 22;
-        const std::vector<game::monster_place>& places = game.places.at(basarios);
+        const game::monster_source& source = game.grounded.at(basarios);
         std::set<std::pair<bool, std::array<int, 7>>> here;
         int left = 0;
         // the fights of the four pieces, and the ones after them when the monster leaves
         for (std::uint32_t number = 0; number < 8; number++) {
-            game::monster_fight fight({game.eboot, game.task, game.sub}, game.files.at(basarios), {basarios, places.at((number % 4 + number / 4) % places.size()), number + 1});
+            const game::monster_place& place = source.places.at((number % 4 + number / 4) % source.places.size());
+            game::monster_fight fight({game.eboot, game.task, game.sub}, source.files, {basarios, place, number + 1, false, &source.grounds.at(place.area)});
             check(fight.is_here(), "a fight begins where the monster is");
             while (!fight.is_fighting()) {
                 fight.step();
@@ -552,7 +687,7 @@ int main() {
         return skipped;
     }
     const world game = open(path);
-    const std::vector<std::pair<std::string, std::function<void(const world&)>>> tests = {{"everything moves", everything_moves}, {"heights", heights}, {"broken parts", broken_parts}, {"quests", quests}, {"ranks", ranks}, {"places", places}, {"motion", motion}, {"leaving", leaving}, {"stopped motion", stopped_motion}, {"wrong modules", wrong_modules}};
+    const std::vector<std::pair<std::string, std::function<void(const world&)>>> tests = {{"everything moves", everything_moves}, {"heights", heights}, {"broken parts", broken_parts}, {"quests", quests}, {"ranks", ranks}, {"places", places}, {"motion", motion}, {"statuses", statuses}, {"rage", rage}, {"grounds", grounds}, {"leaving", leaving}, {"stopped motion", stopped_motion}, {"wrong modules", wrong_modules}};
     tests::in_parallel(tests.size(), [&](const std::size_t number) {
         const auto& [name, test] = tests.at(number);
         try {

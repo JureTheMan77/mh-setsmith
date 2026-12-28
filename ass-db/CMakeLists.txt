@@ -41,11 +41,13 @@ add_library(mhfu_ass_db_model STATIC
         game/hit_reach.cpp
         game/hunter_moves.cpp
         game/loaded_module.cpp
+        game/area_ground.cpp
         game/monster_fight.cpp
         game/monster_files.cpp
         game/monster_motion.cpp
         game/monster_quests.cpp
         game/monster_reader.cpp
+        game/monster_state_reader.cpp
         game/pose_reader.cpp
         game/quest_content.cpp
         game/quest_file.cpp

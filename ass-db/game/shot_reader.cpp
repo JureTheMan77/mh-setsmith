@@ -143,6 +143,7 @@ namespace {
         const std::uint32_t blast = blast_table + blast_record * static_cast<std::uint32_t>(behaviour == bombs ? bomb_blast : crag->second);
         ammo.blast_power = task.u8(blast + 2);
         ammo.blast_fire = task.u16(blast + 12) == 0x10 ? task.u16(blast + 14) & 0xFF : 0;
+        ammo.blast_stun = task.u8(blast + 20);
         ammo.blast_radius = task.f32(task.u32(blast_shape_pointers + 4 * static_cast<std::uint32_t>(task.u8(blast + 10))) + 12);
         ammo.blasts = behaviour == bombs ? task.u16(bomb_table + 4 * static_cast<std::uint32_t>(task.u8(record + 0x23)) + 2) : 1;
         if (ammo.blast_power == 0 || ammo.blasts < 1 || ammo.blasts > 10 || !(ammo.blast_radius >= 50 && ammo.blast_radius <= 1000)) {
@@ -209,7 +210,7 @@ std::vector<game::ammo> game::read_ammo(const loaded_module& eboot, const loaded
         const int carried = eboot.u8(of_item + 3);
         const std::optional<attribute_kind> kind = kind_of(task.u16(shot + 12), number);
         ammo one{number, item_names.at(static_cast<std::size_t>(item)), task.u8(shot + 2), kind, kind ? task.u16(shot + 14) & 0xFF : 0, number >= first_by_attack && number <= last_by_attack,
-                 ammo_flight(task, number), carried == carry_any ? std::nullopt : std::optional(carried), eboot.u8(recoil), eboot.u8(recoil + 1), 0, 0, 0, 0};
+                 ammo_flight(task, number), carried == carry_any ? std::nullopt : std::optional(carried), eboot.u8(recoil), eboot.u8(recoil + 1), 0, 0, 0, 0, 0};
         add_blast(task, one);
         if (one.power > 100 || one.recoil < 1 || one.recoil > 20 || one.reload < 1 || one.reload > 20 || carried < 1) {
             throw std::runtime_error(std::format("The ammo {} is none of the game", one.name));

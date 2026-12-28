@@ -5,10 +5,13 @@
 #include <map>
 #include <utility>
 
+#include "monster_state_reader.h"
+
 namespace {
     // the strength: a table for every class of monsters, in it one for every stage, in it rows of health, attack, damage and health of the parts
     constexpr std::uint32_t strength_tables = 0x09BC30F0;
     constexpr std::uint32_t row_length = 16;
+    constexpr std::uint32_t health_at = 0;
     constexpr std::uint32_t damage_at = 8;
     constexpr std::uint32_t part_health_at = 12;
 
@@ -53,8 +56,10 @@ std::vector<game::monster_rank> game::ranks_of(const loaded_module& task, const 
     const std::uint32_t stages = task.u32(strength_tables + 4 * of_class);
     std::vector<monster_rank> out;
     for (int rank = 1; rank <= ranks; rank++) {
+        std::vector<double> healths;
         std::vector<double> damages;
         std::vector<double> part_healths;
+        std::vector<double> frames;
         std::size_t hard = 0;
         for (const quest_content& quest : quests) {
             if (quest.rank != rank) {
@@ -65,13 +70,15 @@ std::vector<game::monster_rank> game::ranks_of(const loaded_module& task, const 
                     continue;
                 }
                 const std::uint32_t row = task.u32(stages + 4 * static_cast<std::uint32_t>(quest.stage)) + row_length * static_cast<std::uint32_t>(one.row);
+                healths.push_back(task.f32(row + health_at) * static_cast<float>(health_of(task, kind)));
                 damages.push_back(task.f32(row + damage_at));
                 part_healths.push_back(task.f32(row + part_health_at) / damages.back());
+                frames.push_back(quest.frames);
                 hard += quest.hard ? 1 : 0;
             }
         }
         if (!damages.empty()) {
-            out.push_back({rank, median(damages), median(part_healths), 2 * hard >= damages.size()});
+            out.push_back({rank, median(damages), median(part_healths), static_cast<int>(median(healths)), static_cast<int>(median(frames)), 2 * hard >= damages.size()});
         }
     }
     return out;

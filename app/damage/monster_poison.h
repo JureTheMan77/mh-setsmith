@@ -16,6 +16,7 @@ namespace user_data {
         int length;
         int tick_frames;
         int growth;
+        int most_growths = 0;
         ////
 
     public:
@@ -27,6 +28,13 @@ namespace user_data {
         [[nodiscard]] monster_poison stronger(const double times) const {
             monster_poison out = *this;
             out.tick_damage *= times;
+            return out;
+        }
+
+        // the threshold grows at most so many times
+        [[nodiscard]] monster_poison with_growths(const int most) const {
+            monster_poison out = *this;
+            out.most_growths = most;
             return out;
         }
 
@@ -58,6 +66,10 @@ namespace user_data {
         // of the threshold after each poisoning
         [[nodiscard]] int get_growth() const {
             return growth;
+        }
+
+        [[nodiscard]] int get_most_growths() const {
+            return most_growths;
         }
     };
 } // user_data

@@ -11,11 +11,10 @@ namespace user_data {
 
     // what built up drains, but not while the monster is poisoned; 0x09ACD860
     void poison_state::advance(const int frame) {
-        constexpr int most_growths = 4;
         if (until && *until <= frame) {
             drain_at = *until + 1;
             until.reset();
-            if (growths < most_growths) {
+            if (growths < poison.get_most_growths()) {
                 growths++;
                 threshold += poison.get_growth();
             }

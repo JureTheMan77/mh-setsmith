@@ -53,6 +53,11 @@ add_library(mhfu_app STATIC
         damage/damage_split.h
         damage/dual_blades_plan.cpp
         damage/dual_blades_plan.h
+        damage/course_result.h
+        damage/dose_rate.h
+        damage/fight_course.cpp
+        damage/fight_course.h
+        damage/fight_phase.h
         damage/fight_plan.h
         damage/fight_rows.cpp
         damage/fight_rows.h
@@ -76,6 +81,12 @@ add_library(mhfu_app STATIC
         damage/mixed_fight.cpp
         damage/mixed_fight.h
         damage/monster_poison.h
+        damage/monster_rage.h
+        damage/monster_status.h
+        damage/option_rates.h
+        damage/status_counter.cpp
+        damage/status_counter.h
+        damage/status_kind.h
         damage/move_book.cpp
         damage/move_book.h
         damage/move_edge.h

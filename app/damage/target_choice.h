@@ -5,11 +5,13 @@
 #ifndef MHFU_APP_TARGET_CHOICE_H
 #define MHFU_APP_TARGET_CHOICE_H
 
+#include <array>
 #include <cstddef>
 #include <span>
 #include <vector>
 
 #include "chosen_shares.h"
+#include "fight_phase.h"
 #include "target.h"
 
 namespace user_data {
@@ -43,12 +45,12 @@ namespace user_data {
 
         //// these fields cannot be changed
         std::vector<aim_option> options;
-        std::vector<moment> moments;
-        std::vector<reaction> reactions; // by part
+        std::array<std::vector<moment>, fight_phase_count> moments; // by phase
+        std::vector<reaction> reactions; // by part, a monster that lies has none
         ////
 
         [[nodiscard]] double worth_of(std::size_t option, std::span<const double> rates, std::span<const double> to_parts, const outcome& known) const;
-        [[nodiscard]] outcome solved(std::span<const double> rates, std::span<const double> to_parts) const;
+        [[nodiscard]] outcome solved(fight_phase phase, std::span<const double> rates, std::span<const double> to_parts) const;
 
     public:
         // reaches are how high the attacks of the weapon get, a blade has to be near the monster
@@ -59,7 +61,11 @@ namespace user_data {
         }
 
         // rates is the damage in a frame of every option before the rank takes its part, to_parts what of it counts against the health of the part
-        [[nodiscard]] chosen_shares best(std::span<const double> rates, std::span<const double> to_parts) const;
+        [[nodiscard]] chosen_shares best(fight_phase phase, std::span<const double> rates, std::span<const double> to_parts) const;
+
+        [[nodiscard]] chosen_shares best(const std::span<const double> rates, const std::span<const double> to_parts) const {
+            return best(fight_phase::calm, rates, to_parts);
+        }
 
         // all of it counts
         [[nodiscard]] chosen_shares best(const std::span<const double> rates) const {

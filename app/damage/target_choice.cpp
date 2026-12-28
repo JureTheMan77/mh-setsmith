@@ -36,10 +36,12 @@ namespace user_data {
         };
         const body_motion& motion = monster.get_motion();
         if (motion.empty()) {
-            moments.push_back(moment_of(1, [&](const std::size_t part) { return std::optional(monster.get_parts().at(part).get_low()); }));
+            moments.fill({moment_of(1, [&](const std::size_t part) { return std::optional(monster.get_parts().at(part).get_low()); })});
             return;
         }
-        moments = moments_of(motion.get_stances());
+        for (std::size_t phase = 0; phase < fight_phase_count; phase++) {
+            moments.at(phase) = moments_of(motion.get_stances(static_cast<fight_phase>(phase)));
+        }
         for (const part_break& one : motion.get_breaks()) {
             reactions.at(one.get_part()) = {one.get_frames() * monster.get_rank().get_damage() / (one.get_health() * monster.get_rank().get_part_health()), moments_of(one.get_stances())};
         }
@@ -52,7 +54,7 @@ namespace user_data {
     }
 
     // Howard's algorithm for a renewal process: the best targets for a known rate, then the rate of these targets, until it stays.
-    target_choice::outcome target_choice::solved(const std::span<const double> rates, const std::span<const double> to_parts) const {
+    target_choice::outcome target_choice::solved(const fight_phase phase, const std::span<const double> rates, const std::span<const double> to_parts) const {
         constexpr double same = 1e-12;
         outcome out;
         for (const reaction& one : reactions) {
@@ -69,7 +71,7 @@ namespace user_data {
         while (true) {
             double damage = 0;
             double frames = 1;
-            for (const moment& now : moments) {
+            for (const moment& now : moments.at(static_cast<std::size_t>(phase))) {
                 double most = 0;
                 std::optional<std::size_t> best;
                 for (const std::size_t option : now.open) {
@@ -93,8 +95,8 @@ namespace user_data {
         }
     }
 
-    chosen_shares target_choice::best(const std::span<const double> rates, const std::span<const double> to_parts) const {
-        const outcome known = solved(rates, to_parts);
+    chosen_shares target_choice::best(const fight_phase phase, const std::span<const double> rates, const std::span<const double> to_parts) const {
+        const outcome known = solved(phase, rates, to_parts);
         std::vector<double> shares(options.size());
         std::vector<double> lying(reactions.size());
         const auto best_in = [&](const moment& now, const auto& worth) {
@@ -107,7 +109,7 @@ namespace user_data {
             return out;
         };
         double frames = 1;
-        for (const moment& now : moments) {
+        for (const moment& now : moments.at(static_cast<std::size_t>(phase))) {
             if (const auto option = best_in(now, [&](const std::size_t one) { return worth_of(one, rates, to_parts, known); })) {
                 const std::size_t part = options.at(*option).part;
                 const double more = now.share * to_parts[*option] * reactions.at(part).frames;

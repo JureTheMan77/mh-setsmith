@@ -1,12 +1,14 @@
 #include "fight_rows.h"
 
 #include <cstddef>
+#include <format>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "common/sqlite_statement.h"
@@ -153,45 +155,107 @@ namespace user_data {
     }
 
     namespace {
-        // of a monster and either way to fight, by the part that ran out, -1 for none
-        using stance_groups = std::map<std::pair<int, bool>, std::map<int, std::vector<body_stance>>>;
+        constexpr int nothing_broken = -1;
+
+        // MONSTER_STANCE.PHASE
+        enum class stance_phase { calm, rage, reaction, paralysed, stunned, asleep };
+
+        // of a monster and either way to fight, by the phase and the part that ran out
+        using stance_groups = std::map<std::pair<int, bool>, std::map<std::pair<stance_phase, int>, std::vector<body_stance>>>;
 
         stance_groups read_stances(const common::sqlite_database& database) {
-            constexpr int first_low = 6;
+            constexpr int first_low = 7;
             constexpr int most_parts = 7;
             stance_groups out;
-            common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, HARD, BROKEN, NEAR, FRAMES, sum(FRAMES) OVER (PARTITION BY MONSTER_ID, HARD, BROKEN), LOW_0, LOW_1, LOW_2, LOW_3, LOW_4, LOW_5, LOW_6"
-                                                             " FROM MONSTER_STANCE WHERE PHASE IN (0, 2) ORDER BY MONSTER_ID, HARD, BROKEN, POSITION");
+            common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, HARD, PHASE, BROKEN, NEAR, FRAMES, sum(FRAMES) OVER (PARTITION BY MONSTER_ID, HARD, PHASE, BROKEN), LOW_0, LOW_1, LOW_2, LOW_3, LOW_4, LOW_5, LOW_6"
+                                                             " FROM MONSTER_STANCE ORDER BY MONSTER_ID, HARD, PHASE, BROKEN, POSITION");
             while (rows.step()) {
                 std::vector<std::optional<int>> low;
                 for (int part = 0; part < most_parts; part++) {
                     low.push_back(rows.column_is_null(first_low + part) ? std::nullopt : std::optional(rows.column_int(first_low + part)));
                 }
-                out[{rows.column_int(0), rows.column_int(1) != 0}][rows.column_int(2)].emplace_back(rows.column_double(4) / rows.column_double(5), rows.column_int(3) != 0, std::move(low));
+                out[{rows.column_int(0), rows.column_int(1) != 0}][{static_cast<stance_phase>(rows.column_int(2)), rows.column_int(3)}].emplace_back(rows.column_double(5) / rows.column_double(6), rows.column_int(4) != 0, std::move(low));
             }
             return out;
         }
 
-        std::map<int, std::vector<rank_effect>> read_ranks(const common::sqlite_database& database) {
-            constexpr int nothing = -1;
+        std::map<int, std::vector<rank_effect>> read_ranks(const common::sqlite_database& database, const code_values& values) {
             const stance_groups stances = read_stances(database);
             std::map<int, std::vector<part_break>> breaks;
             common::sqlite_statement break_rows = database.prepare("SELECT MONSTER_ID, PART, HEALTH, FRAMES FROM MONSTER_BREAK ORDER BY MONSTER_ID, PART");
             while (break_rows.step()) {
                 const int part = break_rows.column_int(1);
-                breaks[break_rows.column_int(0)].emplace_back(static_cast<std::size_t>(part), break_rows.column_int(2), break_rows.column_int(3), stances.at({break_rows.column_int(0), false}).at(part));
+                breaks[break_rows.column_int(0)].emplace_back(static_cast<std::size_t>(part), break_rows.column_int(2), break_rows.column_int(3), stances.at({break_rows.column_int(0), false}).at({stance_phase::reaction, part}));
             }
             std::map<std::pair<int, bool>, std::shared_ptr<const body_motion>> motions;
             for (const auto& [key, groups] : stances) {
-                motions.emplace(key, std::make_shared<const body_motion>(groups.at(nothing), breaks[key.first]));
+                // some monsters fight the same way in the hard quests, all of them lie the same way
+                const int monster = key.first;
+                const auto stances_of = [&](const stance_phase phase) -> const std::vector<body_stance>* {
+                    for (const auto* from : {&groups, &stances.at({monster, false})}) {
+                        if (const auto found = from->find({phase, nothing_broken}); found != from->end()) {
+                            return &found->second;
+                        }
+                    }
+                    return nullptr;
+                };
+                std::map<fight_phase, std::vector<body_stance>> others;
+                for (const auto& [from, to] : {std::pair(stance_phase::rage, fight_phase::rage), std::pair(stance_phase::paralysed, fight_phase::paralysed), std::pair(stance_phase::stunned, fight_phase::stunned), std::pair(stance_phase::asleep, fight_phase::asleep)}) {
+                    if (const std::vector<body_stance>* found = stances_of(from)) {
+                        others.emplace(to, *found);
+                    }
+                }
+                const std::vector<body_stance>* calm = stances_of(stance_phase::calm);
+                if (calm == nullptr) {
+                    throw std::runtime_error(std::format("Monster {} never fights", monster));
+                }
+                motions.emplace(key, std::make_shared<const body_motion>(*calm, breaks[monster], std::move(others)));
             }
             std::map<int, std::vector<rank_effect>> out;
-            common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, RANK, DAMAGE, PART_HEALTH, HARD FROM MONSTER_RANK ORDER BY MONSTER_ID, RANK");
+            common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, RANK, DAMAGE, PART_HEALTH, HARD, HEALTH, QUEST_FRAMES FROM MONSTER_RANK ORDER BY MONSTER_ID, RANK");
             while (rows.step()) {
                 const int monster = rows.column_int(0);
                 // some fight the same way in the hard quests
                 const auto hard = motions.find({monster, rows.column_int(4) != 0});
                 out[monster].emplace_back(static_cast<hunt_rank>(rows.column_int(1)), rows.column_double(2), rows.column_double(3), hard != motions.end() ? hard->second : motions.at({monster, false}));
+                const int growths = static_cast<int>(values.at(rows.column_int(4) != 0 ? "status.growths_hard" : "status.growths"));
+                out[monster].back() = out[monster].back().with_health(rows.column_int(5), rows.column_int(6), growths);
+            }
+            return out;
+        }
+
+        status_kind status_named(const std::string_view name) {
+            if (name == "paralysis") {
+                return status_kind::paralysis;
+            }
+            if (name == "stun") {
+                return status_kind::stun;
+            }
+            if (name == "sleep") {
+                return status_kind::sleep;
+            }
+            throw std::runtime_error(std::format("MONSTER_STATUS has an unknown status {}", name));
+        }
+
+        std::map<int, std::vector<monster_status>> read_statuses(const common::sqlite_database& database) {
+            std::map<int, std::vector<monster_status>> out;
+            common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, STATUS, THRESHOLD, DRAIN_FRAMES, DRAIN, GROWTH, LENGTH, RAISED FROM MONSTER_STATUS ORDER BY MONSTER_ID, STATUS");
+            while (rows.step()) {
+                out[rows.column_int(0)].emplace_back(status_named(rows.column_text(1)), rows.column_int(2), rows.column_int(3), rows.column_int(4), rows.column_int(5), rows.column_double(6), rows.column_double(7));
+            }
+            return out;
+        }
+
+        std::map<int, monster_rage> read_rages(const common::sqlite_database& database) {
+            constexpr int first_factor = 4;
+            std::map<int, monster_rage> out;
+            common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, THRESHOLD, LENGTH, DEFENCE, FACTOR_0, FACTOR_1, FACTOR_2, FACTOR_3, FACTOR_4, FACTOR_5, FACTOR_6, FACTOR_7, FACTOR_8, FACTOR_9, FACTOR_10 FROM MONSTER_RAGE");
+            while (rows.step()) {
+                monster_rage::factor_list factors{};
+                for (std::size_t step = 0; step < factors.size(); step++) {
+                    factors.at(step) = rows.column_double(first_factor + static_cast<int>(step));
+                }
+                out.emplace(rows.column_int(0), monster_rage(rows.column_int(1), rows.column_int(2), rows.column_double(3), factors));
             }
             return out;
         }
@@ -217,13 +281,17 @@ namespace user_data {
             const auto point_from = [&](const int column) { return point{body_rows.column_double(column), body_rows.column_double(column + 1), body_rows.column_double(column + 2)}; };
             bodies[body_rows.column_int(0)].emplace_back(body_rows.column_int(1), body_rows.column_double(2), point_from(3), point_from(6));
         }
-        std::map<int, std::vector<rank_effect>> ranks = read_ranks(database);
+        std::map<int, std::vector<rank_effect>> ranks = read_ranks(database, read_values(database));
+        std::map<int, std::vector<monster_status>> statuses = read_statuses(database);
+        const std::map<int, monster_rage> rages = read_rages(database);
         std::vector<target> out;
         common::sqlite_statement rows = database.prepare("SELECT ID, NAME, ICON FROM MONSTER ORDER BY NAME");
         while (rows.step()) {
             const auto poison = poisons.find(rows.column_int(0));
             out.emplace_back(rows.column_text(1), std::move(parts[rows.column_int(0)]), poison != poisons.end() ? std::optional(poison->second) : std::nullopt,
                              rows.column_int(2), std::move(bodies[rows.column_int(0)]), std::move(ranks[rows.column_int(0)]));
+            const auto rage = rages.find(rows.column_int(0));
+            out.back() = out.back().with_statuses(std::move(statuses[rows.column_int(0)]), rage != rages.end() ? std::optional(rage->second) : std::nullopt);
         }
         return out;
     }

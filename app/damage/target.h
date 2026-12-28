@@ -15,6 +15,8 @@
 #include "aim_book.h"
 #include "body_sphere.h"
 #include "monster_poison.h"
+#include "monster_rage.h"
+#include "monster_status.h"
 #include "rank_effect.h"
 #include "target_part.h"
 
@@ -29,6 +31,8 @@ namespace user_data {
         std::shared_ptr<const aim_book> aims; // the copies share it
         std::vector<rank_effect> ranks;
         rank_effect chosen;
+        std::vector<monster_status> statuses{};
+        std::optional<monster_rage> rage{};
         ////
 
     public:
@@ -58,7 +62,25 @@ namespace user_data {
 
         // The rank takes its part of the hits, not of the poison. Among damage that waits for the rank a tick is worth more.
         [[nodiscard]] std::optional<monster_poison> get_poison_before_rank() const {
-            return poison.transform([&](const monster_poison& one) { return one.stronger(1 / chosen.get_damage()); });
+            return poison.transform([&](const monster_poison& one) { return one.stronger(1 / chosen.get_damage()).with_growths(chosen.get_growths()); });
+        }
+
+        // the same monster that something can stop and that may get angry
+        [[nodiscard]] target with_statuses(std::vector<monster_status> its_statuses, const std::optional<monster_rage>& its_rage) const {
+            target out = *this;
+            out.statuses = std::move(its_statuses);
+            out.rage = its_rage;
+            return out;
+        }
+
+        // without the ones it is immune to
+        [[nodiscard]] const std::vector<monster_status>& get_statuses() const {
+            return statuses;
+        }
+
+        // none for a monster that never gets angry
+        [[nodiscard]] const std::optional<monster_rage>& get_rage() const {
+            return rage;
         }
 
         // MONSTER.ICON

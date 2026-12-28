@@ -2,6 +2,7 @@
 #include "body_reader.h"
 #include "combination_reader.h"
 #include "description_reader.h"
+#include "hunter_moves.h"
 #include "loaded_module.h"
 #include "monster_motion.h"
 #include "monster_quests.h"
@@ -130,12 +131,6 @@ namespace {
     constexpr int hunting_horn_class = 8;
     constexpr int gunlance_class = 9;
     constexpr int bow_class = 10;
-
-    // the animations of the hunter, one pack for all classes and one for each
-    constexpr size_t shared_animation_subfile = 60;
-    constexpr size_t first_animation_subfile = 3376;
-    constexpr int weapon_classes = 11;
-    constexpr int first_class_animation = 1000;
 
     constexpr size_t upgrade_record = 28;
     constexpr size_t melee_upgrades = 1356916;
@@ -663,21 +658,20 @@ game::data game::read(const iso::iso_image& image, const motion_watch& watch) {
     const loaded_module task = loaded_module::overlay(iso::data_bin::subfile(image, task_subfile), task_name, task_load_address);
     out.monsters = read_monsters(eboot, task, monster_names(archive.strings(monster_name_section)));
     const std::vector<quest_content> quests = read_contents(image, eboot, out.quests);
+    const subfile_reader subfile = [&image](const size_t number) { return iso::data_bin::subfile(image, number); };
     std::vector<monster_source> sources;
     for (monster& one : out.monsters) {
-        sources.push_back({read_monster_files([&image](const size_t number) { return iso::data_bin::subfile(image, number); }, one.kind), places_of(quests, one.kind)});
+        sources.push_back({read_monster_files(subfile, one.kind), places_of(quests, one.kind)});
         one.ranks = ranks_of(task, quests, one.kind);
         one.body = read_body(task, sources.back().files, one.kind);
     }
     out.note_colours = read_note_colours(eboot);
     out.songs = read_songs(eboot, task, iso::text_archive::from_iso(image, quest_text_subfile).strings(quest_text_section));
-    out.animations.emplace(shared_animations, read_animation_lengths(iso::data_bin::subfile(image, shared_animation_subfile), 0));
-    for (int weapon_class = 0; weapon_class < weapon_classes; weapon_class++) {
-        out.animations.emplace(weapon_class, read_animation_lengths(iso::data_bin::subfile(image, first_animation_subfile + static_cast<size_t>(weapon_class)), first_class_animation));
-    }
     const loaded_module sub = loaded_module::overlay(iso::data_bin::subfile(image, sub_subfile), sub_name, sub_load_address);
     read_motion({eboot, task, sub}, sources, out.monsters, watch);
-    out.moves = read_moves({eboot, task, sub}, out.animations, move_sources());
+    hunter_moves hunter = read_hunter_moves({eboot, task, sub}, subfile);
+    out.animations = std::move(hunter.animations);
+    out.moves = std::move(hunter.moves);
     out.code_values = read_code_values({eboot, task, sub}, code_value_sources());
     out.class_factors = read_class_factors(task);
     out.shells = read_shells(task);

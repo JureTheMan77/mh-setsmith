@@ -18,11 +18,6 @@ namespace {
     constexpr std::uint32_t bone_record = 268;
     constexpr std::uint32_t longest_record = 1000;
 
-    struct bone {
-        int parent; // -1 for the root
-        game::bone_place in_parent;
-    };
-
     // a package begins with how many files it holds, then the offset and the size of each
     std::size_t bones_in(const std::string& package) {
         const std::uint32_t files = bytes::u32(package, 0);
@@ -32,7 +27,7 @@ namespace {
                 return offset;
             }
         }
-        throw std::runtime_error("The model of a monster holds no bones");
+        throw std::runtime_error("A model holds no bones");
     }
 
     game::point point_at(const std::string& package, const std::size_t offset) {
@@ -75,41 +70,52 @@ game::point game::bone_place::apply(const point& inside) const {
     return {origin.at(0) + moved.at(0), origin.at(1) + moved.at(1), origin.at(2) + moved.at(2)};
 }
 
-std::map<int, game::bone_place> game::read_skeleton(const std::string& package) {
+game::bone_place game::bone_place::around(const bone_place& inside) const {
+    return {product(turn, inside.turn), apply(inside.origin)};
+}
+
+game::bone_place game::place_of(const point& angles, const point& origin) {
+    return {turn_by(angles), origin};
+}
+
+std::vector<game::bone> game::read_bones(const std::string& package) {
     std::size_t at = bones_in(package);
     const std::uint32_t count = bytes::u32(package, at + 4);
     if (count < 1 || count > most_bones) {
-        throw std::runtime_error(std::format("The model of a monster has {} bones", count));
+        throw std::runtime_error(std::format("A model has {} bones", count));
     }
     at += 12;
-    std::map<int, bone> bones;
+    std::vector<bone> out;
     for (std::uint32_t number = 0; number < count; number++, at += bytes::u32(package, at + 8)) {
         const bool is_bone = bytes::u32(package, at) == bone_mark;
         if (const std::uint32_t size = bytes::u32(package, at + 8); size == 0 || size > longest_record || (is_bone && size != bone_record)) {
-            throw std::runtime_error(std::format("The bone {} of a monster is not one the game has", number));
-        }
-        if (!is_bone) {
-            continue;
+            throw std::runtime_error(std::format("The bone {} of a model is not one the game has", number));
         }
         // the scale before the angles is 1 in every model
-        bones.emplace(static_cast<int>(bytes::u32(package, at + 12)), bone{static_cast<int>(bytes::u32(package, at + 16)), {turn_by(point_at(package, at + 44)), point_at(package, at + 60)}});
+        if (is_bone) {
+            out.push_back({static_cast<int>(bytes::u32(package, at + 12)), static_cast<int>(bytes::u32(package, at + 16)), point_at(package, at + 44), point_at(package, at + 60)});
+        }
+    }
+    return out;
+}
+
+std::map<int, game::bone_place> game::read_skeleton(const std::string& package) {
+    std::map<int, bone> bones;
+    for (const bone& one : read_bones(package)) {
+        bones.emplace(one.id, one);
     }
     std::map<int, bone_place> out;
-    const std::function<const bone_place&(int, std::uint32_t)> place = [&](const int id, const std::uint32_t depth) -> const bone_place& {
+    const std::function<const bone_place&(int, std::size_t)> place = [&](const int id, const std::size_t depth) -> const bone_place& {
         const auto done = out.find(id);
         if (done != out.end()) {
             return done->second;
         }
         const auto found = bones.find(id);
-        if (found == bones.end() || depth > count) {
-            throw std::runtime_error(std::format("The bone {} of a monster hangs on nothing", id));
+        if (found == bones.end() || depth > bones.size()) {
+            throw std::runtime_error(std::format("The bone {} of a model hangs on nothing", id));
         }
-        bone_place own = found->second.in_parent;
-        if (found->second.parent >= 0) {
-            const bone_place& parent = place(found->second.parent, depth + 1);
-            own = {product(parent.turn, own.turn), parent.apply(own.origin)};
-        }
-        return out.emplace(id, own).first->second;
+        const bone_place own = place_of(found->second.angles, found->second.origin);
+        return out.emplace(id, found->second.parent < 0 ? own : place(found->second.parent, depth + 1).around(own)).first->second;
     };
     for (const auto& [id, one] : bones) {
         (void) place(id, 0);

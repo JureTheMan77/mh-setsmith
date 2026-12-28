@@ -10,6 +10,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "hit_reach.h"
+
 namespace {
     constexpr std::uint32_t task_start = 0x09A5A580;
     constexpr std::uint32_t sub_start = 0x09C14280;
@@ -155,6 +157,7 @@ namespace {
     };
 
     struct piece {
+        int animation;
         int offset; // where it starts in the move
         int blend; // the animation stands that long first
         int start;
@@ -173,8 +176,7 @@ namespace {
     };
 
     int length_of(const game::animation_packs& animations, const int weapon_class, const int number) {
-        // the packs of the classes start at 1000
-        const auto pack = animations.find(number < 1000 ? game::shared_animations : weapon_class);
+        const auto pack = animations.find(number < game::first_class_animation ? game::shared_animations : weapon_class);
         if (pack == animations.end() || !pack->second.contains(number)) {
             throw std::runtime_error(std::format("There is no animation {}", number));
         }
@@ -184,8 +186,9 @@ namespace {
     piece read_piece(const code_reader& code, const game::animation_packs& animations, const int weapon_class, const game::piece_source& source, const int offset) {
         code.expect_call(source.call, play_function);
         const auto argument = [&](const game::place& given, const unsigned target) { return given.given() ? code.whole(given) : code.argument(source.call, target); };
-        const int length = length_of(animations, weapon_class, argument(source.animation, a1));
-        piece out{offset, std::abs(argument(source.blend, a2)), argument(source.start, a3), length, false, true};
+        const int animation = argument(source.animation, a1);
+        const int length = length_of(animations, weapon_class, animation);
+        piece out{animation, offset, std::abs(argument(source.blend, a2)), argument(source.start, a3), length, false, true};
         if (source.frames.given()) {
             out.end = out.start + units_in_frame * code.whole(source.frames);
             out.looped = true;
@@ -208,7 +211,8 @@ namespace {
         return one.time_of(unit);
     }
 
-    game::move_hit read_hit(const code_reader& code, const game::code_modules& modules, const std::vector<piece>& pieces, const game::hit_source& source) {
+    // poses is null for a class without them
+    game::move_hit read_hit(const code_reader& code, const game::code_modules& modules, const game::hunter_poses* poses, const std::vector<piece>& pieces, const game::hit_source& source) {
         const piece& one = pieces.at(source.piece);
         const int trigger = source.at.given() ? code.whole(source.at) : one.start;
         if (source.kind != game::hit_kind::blade) {
@@ -232,8 +236,10 @@ namespace {
         if (power == 0) {
             throw std::runtime_error(std::format("The hit {} at {:#x} has no power", number, source.record.address));
         }
-        return {game::hit_kind::blade, time_in(one, std::max(trigger, modules.task.u8(record)), source.record.address), power, modules.task.u8(record + 16), modules.task.u8(record + 17),
-                source.factor.given() ? code.whole(source.factor) : 100, modules.task.u8(record + 21) != never && modules.task.u8(record + 22) > 0};
+        const int unit = std::max(trigger, modules.task.u8(record));
+        return {game::hit_kind::blade, time_in(one, unit, source.record.address), power, modules.task.u8(record + 16), modules.task.u8(record + 17),
+                source.factor.given() ? code.whole(source.factor) : 100, modules.task.u8(record + 21) != never && modules.task.u8(record + 22) > 0,
+                poses != nullptr ? std::optional(game::hit_top(modules.task, *poses, number, one.animation, unit)) : std::nullopt};
     }
 
     game::move_next read_next(const code_reader& code, const std::vector<piece>& pieces, const game::next_source& source) {
@@ -265,7 +271,9 @@ namespace {
         return out;
     }
 
-    game::move read_move(const code_reader& code, const game::code_modules& modules, const game::animation_packs& animations, const game::move_source& source) {
+    game::move read_move(const code_reader& code, const game::code_modules& modules, const game::animation_packs& animations, const game::pose_packs& poses, const game::move_source& source) {
+        const auto of_class = poses.find(source.weapon_class);
+        const game::hunter_poses* const own = of_class == poses.end() ? nullptr : &of_class->second;
         std::vector<piece> pieces;
         int length = 0;
         for (const game::piece_source& one : source.pieces) {
@@ -274,7 +282,7 @@ namespace {
         }
         game::move out{source.weapon_class, source.name, source.label, length, source.spirit.given() ? -code.whole(source.spirit) : 0, source.bounces, {}, {}};
         for (const game::hit_source& one : source.hits) {
-            out.hits.push_back(read_hit(code, modules, pieces, one));
+            out.hits.push_back(read_hit(code, modules, own, pieces, one));
         }
         for (const game::next_source& one : source.next) {
             out.next.push_back(read_next(code, pieces, one));
@@ -285,7 +293,7 @@ namespace {
     }
 }
 
-std::vector<game::move> game::read_moves(const code_modules& modules, const animation_packs& animations, const std::vector<move_source>& sources) {
+std::vector<game::move> game::read_moves(const code_modules& modules, const animation_packs& animations, const pose_packs& poses, const std::vector<move_source>& sources) {
     const code_reader code(modules);
     std::vector<move> out;
     std::set<std::pair<int, std::string>> names;
@@ -294,7 +302,7 @@ std::vector<game::move> game::read_moves(const code_modules& modules, const anim
             if (!names.emplace(source.weapon_class, source.name).second) {
                 throw std::runtime_error("The name is there twice");
             }
-            out.push_back(read_move(code, modules, animations, source));
+            out.push_back(read_move(code, modules, animations, poses, source));
         }
         catch (const std::exception& error) {
             throw std::runtime_error(std::format("The move {} of class {}: {}", source.name, source.weapon_class, error.what()));

@@ -1,7 +1,6 @@
 #include "animation_reader.h"
 
 #include <algorithm>
-#include <cstdint>
 #include <format>
 #include <stdexcept>
 
@@ -9,27 +8,18 @@
 
 namespace {
     constexpr std::uint32_t none = 0xFFFFFFFF; // ends the list of hundreds, in a hundred there is no such animation
+    constexpr std::size_t animation_header = 20;
+    constexpr std::size_t header = 12; // of a bone and of a track
     constexpr std::size_t key_size = 8;
+    constexpr std::uint32_t channels = 0x1FF;
 
-    // the time of the last key of all tracks
-    int length_at(const std::string& pack, const std::size_t animation) {
-        int out = 0;
-        std::size_t group = animation + 20;
-        for (std::uint32_t groups = bytes::u32(pack, animation + 4); groups > 0; groups--) {
-            std::size_t track = group + 12;
-            for (std::uint32_t tracks = bytes::u32(pack, group + 4); tracks > 0; tracks--) {
-                const std::size_t keys = bytes::u32(pack, track + 4);
-                out = std::max(out, static_cast<int>(static_cast<std::int16_t>(bytes::u16(pack, track + keys * key_size + 6))));
-                track += bytes::u32(pack, track + 8);
-            }
-            group += bytes::u32(pack, group + 8);
-        }
-        return out;
+    int s16(const std::string& pack, const std::size_t offset) {
+        return static_cast<std::int16_t>(bytes::u16(pack, offset));
     }
 }
 
-game::animation_lengths game::read_animation_lengths(const std::string& pack, const int first) {
-    animation_lengths out;
+std::map<int, std::size_t> game::find_animations(const std::string& pack, const int first) {
+    std::map<int, std::size_t> out;
     for (std::size_t hundred = 0; bytes::u32(pack, 8 * hundred) != none; hundred++) {
         const std::uint32_t count = bytes::u32(pack, 8 * hundred);
         const std::size_t row = bytes::u32(pack, 8 * hundred + 4);
@@ -37,11 +27,44 @@ game::animation_lengths game::read_animation_lengths(const std::string& pack, co
             throw std::runtime_error(std::format("An animation pack holds {} animations in a hundred", count));
         }
         for (std::size_t index = 0; index < count; index++) {
-            const std::uint32_t animation = bytes::u32(pack, row + 4 * index);
-            if (animation != none) {
-                out.emplace(first + static_cast<int>(100 * hundred + index), length_at(pack, animation));
+            const std::uint32_t start = bytes::u32(pack, row + 4 * index);
+            if (start != none) {
+                out.emplace(first + static_cast<int>(100 * hundred + index), start);
             }
         }
+    }
+    return out;
+}
+
+game::animation game::read_animation(const std::string& pack, const std::size_t start) {
+    animation out;
+    std::size_t bone = start + animation_header;
+    for (std::uint32_t bones = bytes::u32(pack, start + 4); bones > 0; bones--) {
+        std::vector<animation_track>& tracks = out.emplace_back();
+        std::size_t track = bone + header;
+        for (std::uint32_t left = bytes::u32(pack, bone + 4); left > 0; left--) {
+            std::vector<animation_key> keys;
+            for (std::size_t key = bytes::u32(pack, track + 4), at = track + header; key > 0; key--, at += key_size) {
+                keys.push_back({s16(pack, at), s16(pack, at + 2), s16(pack, at + 4), s16(pack, at + 6)});
+            }
+            tracks.push_back({bytes::u32(pack, track) & channels, std::move(keys)});
+            track += bytes::u32(pack, track + 8);
+        }
+        bone += bytes::u32(pack, bone + 8);
+    }
+    return out;
+}
+
+game::animation_lengths game::read_animation_lengths(const std::string& pack, const int first) {
+    animation_lengths out;
+    for (const auto& [number, start] : find_animations(pack, first)) {
+        int length = 0;
+        for (const std::vector<animation_track>& tracks : read_animation(pack, start)) {
+            for (const animation_track& track : tracks) {
+                length = std::max(length, track.keys.empty() ? 0 : track.keys.back().unit);
+            }
+        }
+        out.emplace(number, length);
     }
     return out;
 }

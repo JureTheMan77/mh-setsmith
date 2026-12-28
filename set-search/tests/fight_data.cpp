@@ -113,7 +113,7 @@ namespace {
         const game::loaded_module task = game::loaded_module::overlay(module_with_a_move(), "game_task.ovl", 0x09A5A580);
         const game::loaded_module eboot = game::loaded_module::eboot(std::string(64, '\0'));
         const game::move_source source = {.weapon_class = 0, .name = "swing", .label = "Swing", .pieces = {{.call = play}}, .hits = {{.record = hit}}, .next = {{.name = "swing", .from = window}}};
-        return game::read_moves({eboot, task, eboot}, {{0, {{1401, 100}}}}, {source});
+        return game::read_moves({eboot, task, eboot}, {{0, {{1401, 100}}}}, {}, {source});
     }
 
     void moves_come_out_of_the_code() {

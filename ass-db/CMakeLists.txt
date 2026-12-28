@@ -38,12 +38,15 @@ add_library(mhfu_ass_db_model STATIC
         game/combination_reader.cpp
         game/description_reader.cpp
         game/felyne_shop.cpp
+        game/hit_reach.cpp
+        game/hunter_moves.cpp
         game/loaded_module.cpp
         game/monster_fight.cpp
         game/monster_files.cpp
         game/monster_motion.cpp
         game/monster_quests.cpp
         game/monster_reader.cpp
+        game/pose_reader.cpp
         game/quest_content.cpp
         game/quest_file.cpp
         game/shot_reader.cpp
@@ -70,6 +73,12 @@ target_compile_options(mhfu_monster_fight_tests PRIVATE -Wall -Wextra)
 target_link_libraries(mhfu_monster_fight_tests PRIVATE mhfu_ass_db_model Threads::Threads)
 add_test(NAME mhfu_monster_fight_tests COMMAND mhfu_monster_fight_tests)
 set_tests_properties(mhfu_monster_fight_tests PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(mhfu_hit_reach_tests tests/hit_reach_tests.cpp)
+target_compile_options(mhfu_hit_reach_tests PRIVATE -Wall -Wextra)
+target_link_libraries(mhfu_hit_reach_tests PRIVATE mhfu_ass_db_model)
+add_test(NAME mhfu_hit_reach_tests COMMAND mhfu_hit_reach_tests)
+set_tests_properties(mhfu_hit_reach_tests PROPERTIES SKIP_RETURN_CODE 77)
 
 # reading the game and writing the database in one call, with the schema built in, for both programs
 add_library(mhfu_import STATIC

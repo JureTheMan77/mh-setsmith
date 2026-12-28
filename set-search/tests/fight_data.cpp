@@ -310,6 +310,42 @@ namespace {
         check(throws([&] { (void) game::monster_names(texts); }), "names that do not line up are refused");
     }
 
+    void fights_of_the_game(const common::sqlite_database& database) {
+        check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_STANCE s where s.MONSTER_ID = m.ID and s.HARD = 0 and s.BROKEN = -1)") == 0, "every monster was seen in a usual fight");
+        const int hard = number(database, "select count(distinct MONSTER_ID) from MONSTER_STANCE where HARD = 1");
+        check(hard == 31, std::format("{} monsters fight in another way in the hard quests", hard));
+        check(number(database, "select count(*) from MONSTER_STANCE where HARD = 1 and BROKEN <> -1") == 0, "a broken part is the same in every quest");
+        check(number(database, "select count(*) from MONSTER_BREAK b where not exists (select 1 from MONSTER_STANCE s where s.MONSTER_ID = b.MONSTER_ID and s.BROKEN = b.PART)") == 0, "every reaction was seen");
+        check(number(database, "select count(*) from MONSTER_STANCE s where s.BROKEN <> -1 and not exists (select 1 from MONSTER_BREAK b where b.MONSTER_ID = s.MONSTER_ID and b.PART = s.BROKEN)") == 0, "no reaction of a part that has none");
+        check(number(database, "select count(*) from (select b.FRAMES as ALL_OF_IT, sum(s.FRAMES) as SEEN from MONSTER_BREAK b join MONSTER_STANCE s on s.MONSTER_ID = b.MONSTER_ID and s.BROKEN = b.PART group by b.MONSTER_ID, b.PART) where ALL_OF_IT < 1 or abs(SEEN - 2 * ALL_OF_IT) > 20") == 0,
+              "every reaction was seen twice, every ten frames");
+        check(number(database, "select count(*) from MONSTER_STANCE where FRAMES < 1") == 0, "every stance lasts");
+        const std::string low = "coalesce(LOW_0, LOW_1, LOW_2, LOW_3, LOW_4, LOW_5, LOW_6)";
+        check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_STANCE s where s.MONSTER_ID = m.ID and NEAR = 1 and " + low + " is not null)") == 0, "every monster can be hit at times");
+        check(number(database, "select count(*) from MONSTER_STANCE where max(ifnull(LOW_0, 0), ifnull(LOW_1, 0), ifnull(LOW_2, 0), ifnull(LOW_3, 0), ifnull(LOW_4, 0), ifnull(LOW_5, 0), ifnull(LOW_6, 0)) = 9999") == 0,
+              "a part out of reach has no height");
+        // one that flies, one that digs, one whose leap leaves the picture
+        check(number(database, "select count(*) from MONSTER_STANCE s join MONSTER m on m.ID = s.MONSTER_ID where m.NAME = 'Rathalos' and s.LOW_0 > 400") > 0, "Rathalos flies");
+        check(number(database, "select count(*) from MONSTER_STANCE s join MONSTER m on m.ID = s.MONSTER_ID where m.NAME = 'Diablos' and " + low + " is null") > 0, "Diablos digs");
+        check(number(database, "select count(*) from MONSTER_STANCE s join MONSTER m on m.ID = s.MONSTER_ID where m.NAME = 'Congalala' and s.LOW_0 > 10000 and s.NEAR = 0 and s.HARD = 1") > 0, "Congalala leaps");
+        const int stances = number(database, "select count(*) from MONSTER_STANCE");
+        check(stances > 5000 && stances < 40000, std::format("{} stances", stances));
+
+        check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_RANK r where r.MONSTER_ID = m.ID)") == 0, "every monster is hunted in a rank");
+        check(number(database, "select count(*) from MONSTER_RANK where DAMAGE < 0.6 or DAMAGE > 1 or PART_HEALTH < 1") == 0, "a rank only makes a monster stronger");
+        const auto ranks = [&](const std::string& name) { return rows(database, "select RANK, round(DAMAGE, 2), round(PART_HEALTH, 2), HARD from MONSTER_RANK r join MONSTER m on m.ID = r.MONSTER_ID where m.NAME = '" + name + "' order by RANK", 4); };
+        const std::vector<std::string> rathian = ranks("Rathian");
+        check(rathian == std::vector<std::string>{"1 0.95 1.05 0", "2 0.8 1.62 0", "3 0.7 3.29 1"}, "the ranks of Rathian: " + (rathian.size() == 3 ? rathian.at(0) + ", " + rathian.at(1) + ", " + rathian.at(2) : ""));
+        check(ranks("Lao-Shan Lung").size() == 1 && ranks("Lao-Shan Lung").front().starts_with("1 "), "Lao-Shan Lung comes in low rank only");
+        check(ranks("White Fatalis").size() == 2 && ranks("White Fatalis").front().starts_with("2 "), "White Fatalis comes in high and G rank");
+
+        const auto top = [&](const int weapon_class, const std::string& name, const int position) {
+            return number(database, std::format("select TOP from MOVE_HIT h join MOVE m on m.ID = h.MOVE_ID where m.CLASS = {} and m.NAME = '{}' and h.POSITION = {}", weapon_class, name, position));
+        };
+        check(top(0, "slash_0", 0) == 377 && top(0, "side", 0) == 227 && top(9, "slam", 0) == 417, std::format("the tops {}, {} and {}", top(0, "slash_0", 0), top(0, "side", 0), top(9, "slam", 0)));
+        check(number(database, "select count(*) from MOVE_HIT where (KIND = 'blade') <> (TOP is not null)") == 0, "only a blade has a top");
+    }
+
     void words_and_combinations_of_the_game(const common::sqlite_database& database) {
         const auto text = [&database](const std::string& table, const std::string& name) {
             const std::vector<std::string> found = rows(database, "select DESCRIPTION from " + table + " where NAME = '" + name + "'", 1);
@@ -428,6 +464,7 @@ int main() {
         try {
             const common::sqlite_database database = common::sqlite_database::open_read_only(file);
             monsters_of_the_game(database);
+            fights_of_the_game(database);
             words_and_combinations_of_the_game(database);
             songs_of_the_game(database);
             moves_of_the_game(database);

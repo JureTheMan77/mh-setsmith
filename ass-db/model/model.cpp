@@ -625,6 +625,37 @@ namespace {
         keep(state, std::move(poison));
     }
 
+    void add_stances(model::table& out, const int monster, const bool hard, const int broken, const std::vector<game::body_stance>& stances) {
+        for (size_t position = 0; position < stances.size(); position++) {
+            const game::body_stance& one = stances.at(position);
+            std::vector<value> row = {value::number(monster), value::flag(hard), value::number(broken), value::number(static_cast<long long>(position)), value::number(one.frames), value::flag(one.near)};
+            std::ranges::transform(one.low, std::back_inserter(row), [](const int low) { return low == game::out_of_reach ? value::null() : value::number(low); });
+            out.rows.push_back(std::move(row));
+        }
+    }
+
+    void build_fights(context& state) {
+        constexpr int nothing_broken = -1;
+        model::table stances = new_table("MONSTER_STANCE", {"MONSTER_ID", "HARD", "BROKEN", "POSITION", "FRAMES", "NEAR", "LOW_0", "LOW_1", "LOW_2", "LOW_3", "LOW_4", "LOW_5", "LOW_6"});
+        model::table breaks = new_table("MONSTER_BREAK", {"MONSTER_ID", "PART", "HEALTH", "FRAMES"});
+        model::table ranks = new_table("MONSTER_RANK", {"MONSTER_ID", "RANK", "DAMAGE", "PART_HEALTH", "HARD"});
+        for (const game::monster& monster : state.game.monsters) {
+            add_stances(stances, monster.kind, false, nothing_broken, monster.stances);
+            add_stances(stances, monster.kind, true, nothing_broken, monster.hard_stances);
+            for (const game::part_break& one : monster.breaks) {
+                breaks.rows.push_back({value::number(monster.kind), value::number(one.part), value::number(one.health), value::number(one.frames)});
+                add_stances(stances, monster.kind, false, one.part, one.stances);
+            }
+            for (const game::monster_rank& one : monster.ranks) {
+                ranks.rows.push_back({value::number(monster.kind), value::number(one.rank), value::real(one.damage), value::real(one.part_health), value::flag(one.hard)});
+            }
+        }
+        note(state, std::format("stances {}", stances.rows.size()));
+        keep(state, std::move(stances));
+        keep(state, std::move(breaks));
+        keep(state, std::move(ranks));
+    }
+
     void build_songs(context& state) {
         model::table colours = new_table("NOTE", {"ID", "COLOUR"});
         for (size_t index = 0; index < state.game.note_colours.size(); index++) {
@@ -674,7 +705,7 @@ namespace {
             ids.emplace(std::pair(move.weapon_class, move.name), static_cast<long long>(ids.size()) + 1);
         }
         model::table moves = new_table("MOVE", {"ID", "CLASS", "NAME", "LABEL", "LENGTH", "SPIRIT", "BOUNCES"});
-        model::table hits = new_table("MOVE_HIT", {"MOVE_ID", "POSITION", "KIND", "AT", "POWER", "FREEZE", "SPIRIT", "FACTOR", "WELL_TIMED"});
+        model::table hits = new_table("MOVE_HIT", {"MOVE_ID", "POSITION", "KIND", "AT", "POWER", "FREEZE", "SPIRIT", "FACTOR", "WELL_TIMED", "TOP"});
         model::table next = new_table("MOVE_NEXT", {"MOVE_ID", "NEXT_ID", "AT", "CHARGE", "SPIRIT_FROM", "SPIRIT_TO"});
         for (const game::move& move : state.game.moves) {
             const value id = value::number(ids.at({move.weapon_class, move.name}));
@@ -682,7 +713,7 @@ namespace {
             for (size_t position = 0; position < move.hits.size(); position++) {
                 const game::move_hit& hit = move.hits.at(position);
                 hits.rows.push_back({id, value::number(static_cast<long long>(position)), value::text(std::string(kind_name(hit.kind))), value::number(hit.at), value::number(hit.power), value::number(hit.freeze),
-                                     value::number(hit.spirit), value::number(hit.factor), value::flag(hit.well_timed)});
+                                     value::number(hit.spirit), value::number(hit.factor), value::flag(hit.well_timed), hit.top ? value::number(*hit.top) : value::null()});
             }
             for (const game::move_next& one : move.next) {
                 next.rows.push_back({id, value::number(ids.at({move.weapon_class, one.name})), value::number(one.at), value::number(one.charge), value::number(one.spirit_from), value::number(one.spirit_to)});
@@ -892,7 +923,7 @@ const model::table& model::database::find(const std::string& name) const {
 const std::vector<std::string>& model::table_names() {
     static const std::vector<std::string> names = {
         "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "ITEM", "COMBINATION", "DECORATIONS", "DECORATION_SKILLS",
-        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_BODY", "MONSTER_POISON", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
+        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_BODY", "MONSTER_POISON", "MONSTER_STANCE", "MONSTER_BREAK", "MONSTER_RANK", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
         "SAVE_KEYS", "SAVE_CIPHER",
     };
     return names;
@@ -916,6 +947,7 @@ model::database model::build(const game::data& from_game) {
     build_felyne(state);
     build_quests(state);
     build_monsters(state);
+    build_fights(state);
     build_songs(state);
     build_moves(state);
     build_shots(state);

@@ -29,8 +29,8 @@
 -- version 8 KEY_MATERIAL and RULE of the three tables of materials, version 11 what the damage against a monster needs,
 -- version 12 the note and the monsters in ICONS, MONSTER.ICON, WEAPON_AMMO.FROM_SKILL and
 -- the names of the rare species, the descriptions, COMBINATION and DECORATIONS.ITEM_ID, version 13 MONSTER_BODY and
--- how arrows and ammo fly.
-PRAGMA user_version = 13;
+-- how arrows and ammo fly, version 14 MONSTER_STANCE, MONSTER_BREAK, MONSTER_RANK and MOVE_HIT.TOP.
+PRAGMA user_version = 14;
 
 
 -- Armor piece types.
@@ -476,6 +476,52 @@ CREATE TABLE IF NOT EXISTS MONSTER_POISON
 );
 
 
+-- Where the parts of a monster are in a fight and for how long. Heights are above the ground, NULL for a part that is not there or under the ground.
+CREATE TABLE IF NOT EXISTS MONSTER_STANCE
+(
+    MONSTER_ID INTEGER NOT NULL,
+    HARD       INTEGER NOT NULL CHECK (HARD IN (0, 1)), -- 1 for the quests that make it fight harder, without rows the fight is the usual one.
+    BROKEN     INTEGER NOT NULL, -- the part whose health just ran out, -1 in the rest of the fight.
+    POSITION   INTEGER NOT NULL,
+    FRAMES     INTEGER NOT NULL,
+    NEAR       INTEGER NOT NULL CHECK (NEAR IN (0, 1)), -- 1 when a hunter that runs after it can touch it.
+    LOW_0      INTEGER, -- the lowest point of MONSTER_PART.POSITION 0 and so on.
+    LOW_1      INTEGER,
+    LOW_2      INTEGER,
+    LOW_3      INTEGER,
+    LOW_4      INTEGER,
+    LOW_5      INTEGER,
+    LOW_6      INTEGER,
+    PRIMARY KEY (MONSTER_ID, HARD, BROKEN, POSITION),
+    CONSTRAINT XFK_MONSTER_STANCE_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
+) WITHOUT ROWID;
+
+
+-- The parts that make a monster react when their health runs out.
+CREATE TABLE IF NOT EXISTS MONSTER_BREAK
+(
+    MONSTER_ID INTEGER NOT NULL,
+    PART       INTEGER NOT NULL, -- MONSTER_PART.POSITION.
+    HEALTH     INTEGER NOT NULL, -- before the rank.
+    FRAMES     INTEGER NOT NULL, -- until it goes on.
+    PRIMARY KEY (MONSTER_ID, PART),
+    CONSTRAINT XFK_MONSTER_BREAK_PART__MONSTER_PART FOREIGN KEY (MONSTER_ID, PART) REFERENCES MONSTER_PART (MONSTER_ID, POSITION)
+);
+
+
+-- The ranks a monster is hunted in, with the median of the quests.
+CREATE TABLE IF NOT EXISTS MONSTER_RANK
+(
+    MONSTER_ID  INTEGER NOT NULL,
+    RANK        INTEGER NOT NULL CHECK (RANK BETWEEN 1 AND 3), -- low, high, G.
+    DAMAGE      REAL    NOT NULL, -- the part of every hit that counts.
+    PART_HEALTH REAL    NOT NULL, -- times MONSTER_BREAK.HEALTH.
+    HARD        INTEGER NOT NULL CHECK (HARD IN (0, 1)), -- which rows of MONSTER_STANCE.
+    PRIMARY KEY (MONSTER_ID, RANK),
+    CONSTRAINT XFK_MONSTER_RANK_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
+);
+
+
 -- The notes of the hunting horns by the number the game gives them.
 CREATE TABLE IF NOT EXISTS NOTE
 (
@@ -558,6 +604,7 @@ CREATE TABLE IF NOT EXISTS MOVE_HIT
     SPIRIT   INTEGER NOT NULL, -- what it adds to the gauge.
     FACTOR   INTEGER NOT NULL, -- of the sharpness, in percent, above 100 for a charged slash.
     WELL_TIMED INTEGER NOT NULL CHECK (WELL_TIMED IN (0, 1)), -- 0 when the swing has no good part, a blunt blade does less then.
+    TOP      INTEGER, -- how high above the ground it reaches, NULL for all but the blade.
     PRIMARY KEY (MOVE_ID, POSITION),
     CONSTRAINT XFK_MOVE_HIT_MOVE__MOVE FOREIGN KEY (MOVE_ID) REFERENCES MOVE (ID)
 );

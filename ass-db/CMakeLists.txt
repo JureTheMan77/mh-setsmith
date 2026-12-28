@@ -7,6 +7,23 @@ target_compile_options(mhfu_ass_db_output PRIVATE -Wall -Wextra)
 target_link_libraries(mhfu_ass_db_output PUBLIC mhfu_common)
 target_compile_features(mhfu_ass_db_output PUBLIC cxx_std_26)
 
+# runs code of the game, the results must be the same on every system
+add_library(mhfu_allegrex STATIC
+        allegrex/exact_math.cpp
+        allegrex/exact_math.h
+        allegrex/machine.cpp
+        allegrex/machine.h
+        allegrex/vector_unit.cpp
+        allegrex/vector_unit.h)
+target_include_directories(mhfu_allegrex PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(mhfu_allegrex PRIVATE -Wall -Wextra -ffp-contract=off)
+target_compile_features(mhfu_allegrex PUBLIC cxx_std_26)
+
+add_executable(mhfu_allegrex_tests tests/allegrex_tests.cpp)
+target_compile_options(mhfu_allegrex_tests PRIVATE -Wall -Wextra)
+target_link_libraries(mhfu_allegrex_tests PRIVATE mhfu_allegrex)
+add_test(NAME mhfu_allegrex_tests COMMAND mhfu_allegrex_tests)
+
 # reading the game and building the model, apart so that the tests can build a model from made up game data
 add_library(mhfu_ass_db_model STATIC
         util/bytes.cpp

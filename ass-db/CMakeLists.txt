@@ -1,3 +1,5 @@
+find_package(Threads REQUIRED)
+
 # writing the database file, apart so that the tests can link it
 add_library(mhfu_ass_db_output STATIC
         sql/database.cpp
@@ -37,6 +39,8 @@ add_library(mhfu_ass_db_model STATIC
         game/description_reader.cpp
         game/felyne_shop.cpp
         game/loaded_module.cpp
+        game/monster_fight.cpp
+        game/monster_files.cpp
         game/monster_reader.cpp
         game/quest_file.cpp
         game/shot_reader.cpp
@@ -52,9 +56,17 @@ add_library(mhfu_ass_db_model STATIC
         game/game_reader.cpp
         model/model.cpp)
 target_include_directories(mhfu_ass_db_model PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_options(mhfu_ass_db_model PRIVATE -Wall -Wextra)
-target_link_libraries(mhfu_ass_db_model PUBLIC mhfu_common)
+target_compile_options(mhfu_ass_db_model PRIVATE -Wall -Wextra -ffp-contract=off)
+target_link_libraries(mhfu_ass_db_model PUBLIC mhfu_common mhfu_allegrex)
 target_compile_features(mhfu_ass_db_model PUBLIC cxx_std_26)
+
+# the game's own code moves the monsters, so this one needs the ISO, it skips itself when SETSMITH_ISO names no file
+add_executable(mhfu_monster_fight_tests tests/monster_fight_tests.cpp)
+target_include_directories(mhfu_monster_fight_tests PRIVATE ${PROJECT_SOURCE_DIR}/set-search/tests)
+target_compile_options(mhfu_monster_fight_tests PRIVATE -Wall -Wextra)
+target_link_libraries(mhfu_monster_fight_tests PRIVATE mhfu_ass_db_model Threads::Threads)
+add_test(NAME mhfu_monster_fight_tests COMMAND mhfu_monster_fight_tests)
+set_tests_properties(mhfu_monster_fight_tests PROPERTIES SKIP_RETURN_CODE 77)
 
 # reading the game and writing the database in one call, with the schema built in, for both programs
 add_library(mhfu_import STATIC

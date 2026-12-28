@@ -12,7 +12,7 @@ namespace allegrex {
     class vector_unit {
     public:
         // false for an instruction the unit does not know, nothing changes then
-        [[nodiscard]] bool run(std::uint32_t instruction);
+        [[nodiscard, gnu::noinline]] bool run(std::uint32_t instruction);
 
         // one element, or one of the four of a quad, by the register number of an instruction
         [[nodiscard]] float& element(std::uint32_t number);
@@ -29,12 +29,14 @@ namespace allegrex {
         using vector = std::array<float, 4>;
         using matrix = std::array<vector, 4>;
 
-        [[nodiscard]] vector get(std::uint32_t number, int size) const;
-        [[nodiscard]] vector first_operand(std::uint32_t instruction, int size) const;
-        [[nodiscard]] vector second_operand(std::uint32_t instruction, int size) const;
+        // these run several times in every instruction
+        [[nodiscard, gnu::always_inline]] inline vector get(std::uint32_t number, int size) const;
+        [[nodiscard, gnu::always_inline]] inline vector first_operand(std::uint32_t instruction, int size) const;
+        [[nodiscard, gnu::always_inline]] inline vector second_operand(std::uint32_t instruction, int size) const;
         [[nodiscard]] matrix get_matrix(std::uint32_t number, int size) const;
         // both use the prefixes up
-        void put(std::uint32_t number, int size, const vector& value);
+        [[gnu::always_inline]] inline void put(std::uint32_t number, int size, const vector& value);
+        [[gnu::noinline]] void put_with_prefix(std::uint32_t number, int size, const vector& value);
         void put_matrix(std::uint32_t number, int size, const matrix& value);
         void drop_prefixes();
 

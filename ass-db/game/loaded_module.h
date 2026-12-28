@@ -27,6 +27,9 @@ namespace game {
         // runtime_error when the bytes are not the overlay of this name and address
         [[nodiscard]] static loaded_module overlay(std::string bytes, const std::string& name, std::uint32_t load_address);
 
+        [[nodiscard]] const std::string& get_bytes() const { return bytes; }
+        [[nodiscard]] std::uint32_t get_address() const { return load_address; }
+
         // every reader throws runtime_error outside the module
         [[nodiscard]] int u8(std::uint32_t address) const;
         [[nodiscard]] int s16(std::uint32_t address) const;

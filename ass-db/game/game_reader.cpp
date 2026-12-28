@@ -648,7 +648,7 @@ game::data game::read(const iso::iso_image& image) {
     const loaded_module task = loaded_module::overlay(iso::data_bin::subfile(image, task_subfile), task_name, task_load_address);
     out.monsters = read_monsters(eboot, task, monster_names(archive.strings(monster_name_section)));
     for (monster& one : out.monsters) {
-        one.body = read_body(task, [&image](const size_t number) { return iso::data_bin::subfile(image, number); }, one.kind);
+        one.body = read_body(task, read_monster_files([&image](const size_t number) { return iso::data_bin::subfile(image, number); }, one.kind), one.kind);
     }
     out.note_colours = read_note_colours(eboot);
     out.songs = read_songs(eboot, task, iso::text_archive::from_iso(image, quest_text_subfile).strings(quest_text_section));

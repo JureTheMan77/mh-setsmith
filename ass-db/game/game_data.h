@@ -233,7 +233,12 @@ namespace game {
     struct quest {
         int id;
         std::string name;
+        int map = 0;
+        std::vector<int> hunted{}; // the kinds it asks for
     };
+
+    // the least map a quest hunts the kind on, 0 when none does
+    [[nodiscard]] int first_map_of(const std::vector<quest>& quests, int kind);
 
     // the quests of one subfile of DATA.BIN, runtime_error on a broken record
     std::vector<quest> quests_in(const std::string& subfile);

@@ -46,16 +46,16 @@ namespace {
 }
 
 enum class allegrex::machine::operation : std::uint8_t {
-    not_decoded, unknown, hooked, nothing,
+    not_decoded, page_end, way_out, hooked,
     // the ones that change the place, up to jump_last
     jump, jump_and_link, jump_register, jump_register_and_link, branch_equal, branch_equal_likely, branch_not_equal, branch_not_equal_likely, branch_not_above, branch_not_above_likely, branch_above, branch_above_likely,
     branch_by_sign, branch_by_float, branch_by_vector, jump_last = branch_by_vector,
-    shift_left, shift_right, shift_right_signed, rotate, shift_left_by, shift_right_by, shift_right_signed_by, rotate_by, move_if_zero, move_if_not_zero, from_high, to_high, from_low, to_low, leading_zeros, leading_ones,
+    unknown, nothing, shift_left, shift_right, shift_right_signed, rotate, shift_left_by, shift_right_by, shift_right_signed_by, rotate_by, move_if_zero, move_if_not_zero, from_high, to_high, from_low, to_low, leading_zeros, leading_ones,
     multiply, multiply_unsigned, divide, divide_unsigned, multiply_add, multiply_add_unsigned, multiply_subtract, multiply_subtract_unsigned, add, subtract, bits_and, bits_or, bits_xor, bits_nor, less, less_unsigned, larger_of,
     smaller_of, add_constant, less_constant, less_constant_unsigned, and_constant, or_constant, xor_constant, load_upper, extract, insert, swap_in_halves, swap_all, extend_byte, extend_half, reverse_bits,
     load_byte, load_byte_unsigned, load_half, load_half_unsigned, load_word, load_left, load_right, store_byte, store_half, store_word, store_left, store_right,
     load_float, store_float, load_element, store_element, load_quad, store_quad, load_part_of_quad, store_part_of_quad,
-    vector_to_general, general_to_vector, vector, float_arithmetic, float_from_whole, float_to_general, control_to_general, general_to_float, general_to_control
+    vector_to_general, general_to_vector, vector, float_add, float_subtract, float_multiply, float_move, float_arithmetic, float_from_whole, float_to_general, control_to_general, general_to_float, general_to_control
 };
 
 allegrex::machine::machine() : memory(static_cast<std::uint8_t*>(std::calloc(memory_size, 1))), decoded(memory_size / page_size) {
@@ -73,19 +73,19 @@ void allegrex::machine::load(const std::uint32_t address, const std::string_view
         fail_outside(address);
     }
     const auto length = static_cast<std::uint32_t>(bytes.size());
-    const std::uint32_t offset = offset_of(address, length);
+    const std::uint32_t offset = checked_offset(address, length);
     std::ranges::copy(bytes, reinterpret_cast<char*>(memory.get() + offset));
     forget(offset, length);
 }
 
 void allegrex::machine::hook(const std::uint32_t address, hook_function work) {
     hooks.insert_or_assign(address, switchable_hook{std::move(work), true});
-    forget(offset_of(address, 4), 4);
+    forget(checked_offset(address, 4), 4);
 }
 
 void allegrex::machine::set_hook(const std::uint32_t address, const bool on) {
     hooks.at(address).on = on;
-    forget(offset_of(address, 4), 4);
+    forget(checked_offset(address, 4), 4);
 }
 
 std::uint32_t allegrex::machine::call(const std::uint32_t address, const std::initializer_list<std::uint32_t> arguments, const std::uint64_t most_steps) {
@@ -117,6 +117,32 @@ void allegrex::machine::fail_outside(const std::uint32_t address) const {
     throw std::runtime_error(std::format("The address {:#x} is outside the memory of the console, the code is at {:#x}", address, place));
 }
 
+void allegrex::machine::fail_unknown(const std::uint32_t word) const {
+    throw std::runtime_error(std::format("Unknown instruction {:#010x} at {:#x}", word, place));
+}
+
+void allegrex::machine::fail_endless() const {
+    throw std::runtime_error(std::format("The function of the game does not end, the code is at {:#x}", place));
+}
+
+void allegrex::machine::fail_two_jumps(const std::uint32_t from) const {
+    throw std::runtime_error(std::format("A jump follows a jump at {:#x}", from));
+}
+
+void allegrex::machine::check_empty(const std::uint32_t address, const std::uint32_t length) const {
+    if (length > empty || address > empty - length) {
+        fail_outside(address);
+    }
+}
+
+std::uint32_t allegrex::machine::checked_offset(const std::uint32_t address, const std::uint32_t length) const {
+    const std::uint32_t offset = offset_of(address);
+    if (!is_inside(offset, length)) {
+        fail_outside(address);
+    }
+    return offset;
+}
+
 void allegrex::machine::forget(const std::uint32_t offset, const std::uint32_t length) {
     for (std::uint32_t at = offset / 4; at <= (offset + length - 1) / 4; at++) {
         if (const auto& there = decoded[at / (page_size / 4)]) {
@@ -125,23 +151,44 @@ void allegrex::machine::forget(const std::uint32_t offset, const std::uint32_t l
     }
 }
 
-const allegrex::machine::instruction& allegrex::machine::fetch(const std::uint32_t address) {
-    const std::uint32_t offset = offset_of(address, 4);
-    std::unique_ptr<page>& there = decoded[offset / page_size];
-    if (!there) [[unlikely]] {
-        there = std::make_unique<page>();
+allegrex::machine::instruction* allegrex::machine::fetch(const std::uint32_t address) {
+    const std::uint32_t offset = offset_of(address);
+    if (!is_inside(offset, 4)) [[unlikely]] {
+        fail_outside(address);
     }
-    instruction& out = (*there)[offset % page_size / 4];
-    if (out.kind == operation::not_decoded) [[unlikely]] {
-        const auto found = hooks.find(address);
-        out = found != hooks.end() && found->second.on ? instruction{operation::hooked, 0, 0, 0, 0, 0} : decode(read<std::uint32_t>(address));
-    }
-    return out;
+    const std::unique_ptr<page>& there = decoded[offset / page_size];
+    return (there ? *there : make_page(offset)).data() + offset % page_size / 4;
 }
 
-allegrex::machine::instruction allegrex::machine::decode(const std::uint32_t word) {
+allegrex::machine::page& allegrex::machine::make_page(const std::uint32_t offset) {
+    std::unique_ptr<page>& there = decoded[offset / page_size];
+    there = std::make_unique<page>();
+    std::uint32_t address = memory_start + offset / page_size * page_size;
+    for (instruction& one : *there) {
+        one.address = address;
+        address += 4;
+    }
+    there->back().kind = operation::page_end;
+    return *there;
+}
+
+void allegrex::machine::decode_at(instruction& there) const {
+    const std::uint32_t address = there.address;
+    const auto found = hooks.find(address);
+    if (address == way_out) {
+        there.kind = operation::way_out;
+    }
+    else if (found != hooks.end() && found->second.on) {
+        there.kind = operation::hooked;
+    }
+    else {
+        there = decode(read<std::uint32_t>(address), address);
+    }
+}
+
+allegrex::machine::instruction allegrex::machine::decode(const std::uint32_t word, const std::uint32_t address) {
     const operation kind = operation_of(word);
-    instruction out{kind, static_cast<std::uint8_t>(word >> 21 & 31), static_cast<std::uint8_t>(word >> 16 & 31), static_cast<std::uint8_t>(word >> 11 & 31), static_cast<std::uint8_t>(word >> 6 & 31), extended(word)};
+    instruction out{kind, static_cast<std::uint8_t>(word >> 21 & 31), static_cast<std::uint8_t>(word >> 16 & 31), static_cast<std::uint8_t>(word >> 11 & 31), static_cast<std::uint8_t>(word >> 6 & 31), extended(word), address};
     switch (kind) {
         case operation::unknown:
         case operation::jump:
@@ -309,45 +356,159 @@ allegrex::machine::operation allegrex::machine::float_operation_of(const std::ui
         case 4: return general_to_float;
         case 6: return general_to_control;
         case 8: return branch_by_float;
-        case 16: return function <= 7 || (function >= 12 && function <= 15) || function == 36 || function >= 48 ? float_arithmetic : unknown;
+        case 16:
+            switch (function) {
+                case 0: return float_add;
+                case 1: return float_subtract;
+                case 2: return float_multiply;
+                case 6: return float_move;
+                default: break;
+            }
+            return function <= 7 || (function >= 12 && function <= 15) || function == 36 || function >= 48 ? float_arithmetic : unknown;
         case 20: return function == 32 ? float_from_whole : unknown;
         default: return unknown;
     }
 }
 
+// what the game does all the time
+void allegrex::machine::execute(const instruction& now) {
+    using enum operation;
+    const std::uint32_t s = registers[now.s];
+    const std::uint32_t t = registers[now.t];
+    const std::uint32_t address = s + now.value;
+    std::uint32_t& to_d = registers[now.d];
+    std::uint32_t& to_t = registers[now.t];
+    switch (now.kind) {
+        case nothing: break;
+        case shift_left: to_d = t << now.shift; break;
+        case shift_right: to_d = t >> now.shift; break;
+        case shift_right_signed: to_d = static_cast<std::uint32_t>(with_sign(t) >> now.shift); break;
+        case shift_left_by: to_d = t << (s & 31); break;
+        case shift_right_by: to_d = t >> (s & 31); break;
+        case move_if_zero: to_d = t == 0 ? s : to_d; break;
+        case move_if_not_zero: to_d = t != 0 ? s : to_d; break;
+        case from_low: to_d = low; break;
+        case add: to_d = s + t; break;
+        case subtract: to_d = s - t; break;
+        case bits_and: to_d = s & t; break;
+        case bits_or: to_d = s | t; break;
+        case bits_xor: to_d = s ^ t; break;
+        case less: to_d = with_sign(s) < with_sign(t) ? 1 : 0; break;
+        case less_unsigned: to_d = s < t ? 1 : 0; break;
+        case add_constant: to_t = address; break;
+        case less_constant: to_t = with_sign(s) < with_sign(now.value) ? 1 : 0; break;
+        case less_constant_unsigned: to_t = s < now.value ? 1 : 0; break;
+        case and_constant: to_t = s & now.value; break;
+        case or_constant: to_t = s | now.value; break;
+        case load_upper: to_t = now.value; break;
+        case extract: to_t = s >> now.shift & low_bits(now.d + 1U); break;
+        case extend_byte: to_d = static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int8_t>(t))); break;
+        case extend_half: to_d = extended(t); break;
+        case load_byte: to_t = static_cast<std::uint32_t>(static_cast<std::int32_t>(read<std::int8_t>(address))); break;
+        case load_byte_unsigned: to_t = read<std::uint8_t>(address); break;
+        case load_half: to_t = static_cast<std::uint32_t>(static_cast<std::int32_t>(read<std::int16_t>(address))); break;
+        case load_half_unsigned: to_t = read<std::uint16_t>(address); break;
+        case load_word: to_t = read<std::uint32_t>(address); break;
+        case store_byte: write<std::uint8_t>(address, static_cast<std::uint8_t>(t)); break;
+        case store_half: write<std::uint16_t>(address, static_cast<std::uint16_t>(t)); break;
+        case store_word: write<std::uint32_t>(address, t); break;
+        case load_float: floats[now.t] = read<float>(address); break;
+        case store_float: write<float>(address, floats[now.t]); break;
+        case load_element: vectors.element(now.t) = read<float>(address); break;
+        case store_element: write<float>(address, vectors.element(now.t)); break;
+        case load_quad:
+            for (int number = 0; number < 4; number++) {
+                vectors.of_quad(now.t, number) = read<float>(address + 4 * static_cast<std::uint32_t>(number));
+            }
+            break;
+        case store_quad:
+            for (int number = 0; number < 4; number++) {
+                write<float>(address + 4 * static_cast<std::uint32_t>(number), vectors.of_quad(now.t, number));
+            }
+            break;
+        case vector_to_general: to_t = vectors.get_word(now.value & 0xFF); break;
+        case general_to_vector: vectors.set_word(now.value & 0xFF, t); break;
+        case vector:
+            if (!vectors.run(now.value)) [[unlikely]] {
+                fail_unknown(now.value);
+            }
+            break;
+        case float_from_whole: floats[now.shift] = static_cast<float>(std::bit_cast<std::int32_t>(floats[now.d])); break;
+        case float_to_general: to_t = std::bit_cast<std::uint32_t>(floats[now.d]); break;
+        case general_to_float: floats[now.d] = std::bit_cast<float>(t); break;
+        case float_add: floats[now.shift] = floats[now.d] + floats[now.t]; break;
+        case float_subtract: floats[now.shift] = floats[now.d] - floats[now.t]; break;
+        case float_multiply: floats[now.shift] = floats[now.d] * floats[now.t]; break;
+        case float_move: floats[now.shift] = floats[now.d]; break;
+        default: execute_rare(now); break;
+    }
+}
+
 void allegrex::machine::run(const std::uint64_t most_steps) {
-    const std::uint64_t end = steps + most_steps;
-    while (place != way_out) {
-        if (steps++ >= end) {
-            throw std::runtime_error(std::format("The function of the game does not end, the code is at {:#x}", place));
+    // the next one is somewhere else only while the slot after a jump runs
+    instruction* now = fetch(place);
+    instruction* next = now + 1;
+    for (std::uint64_t left = most_steps; left > 0; left--) {
+        place = now->address;
+        if (now->kind > operation::jump_last) [[likely]] {
+            execute(*now);
+            registers[0] = 0;
+            now = next;
+            next = now + 1;
         }
-        const instruction& now = fetch(place);
-        if (now.kind == operation::hooked) {
+        else if (now->kind >= operation::jump) {
+            if (next != now + 1) [[unlikely]] {
+                fail_two_jumps(place);
+            }
+            const branch decision = decide(*now);
+            registers[0] = 0;
+            if (decision.taken) {
+                now = next;
+                next = fetch(decision.to);
+            }
+            else if (decision.likely) {
+                now = fetch(place + 8);
+                next = now + 1;
+            }
+            else {
+                now = next;
+                next = now + 1;
+            }
+        }
+        else if (now->kind == operation::not_decoded) {
+            decode_at(*now);
+        }
+        else if (now->kind == operation::page_end) {
+            const bool straight = next == now + 1;
+            now = fetch(place);
+            next = straight ? now + 1 : next;
+        }
+        else if (now->kind == operation::hooked) {
+            if (next != now + 1) [[unlikely]] {
+                fail_two_jumps(place);
+            }
             const std::uint32_t back = registers[return_address];
             // a copy, because the work may set another hook
             const hook_function work = hooks.at(place).work;
             work(*this);
-            place = back;
-        }
-        else if (now.kind >= operation::jump && now.kind <= operation::jump_last) {
-            jump(now);
+            now = fetch(back);
+            next = now + 1;
         }
         else {
-            execute(now);
-            place += 4;
+            return;
         }
-        registers[0] = 0;
     }
+    fail_endless();
 }
 
-void allegrex::machine::jump(const instruction& now) {
+allegrex::machine::branch allegrex::machine::decide(const instruction& now) {
     using enum operation;
-    const std::uint32_t from = place;
+    const std::uint32_t from = now.address;
     const std::uint32_t s = registers[now.s];
     const std::uint32_t t = registers[now.t];
     std::uint32_t to = from + 4 + (now.value << 2);
     bool taken = true;
-    bool likely = false; // the next instruction runs only when the branch is taken
+    bool likely = false;
     switch (now.kind) {
         case jump_and_link:
             registers[return_address] = from + 8;
@@ -402,19 +563,10 @@ void allegrex::machine::jump(const instruction& now) {
             likely = (now.t & 2) != 0;
             break;
     }
-    registers[0] = 0;
-    if (taken || !likely) {
-        place = from + 4;
-        const instruction& slot = fetch(place);
-        if (slot.kind >= operation::hooked && slot.kind <= operation::jump_last && slot.kind != operation::nothing) {
-            throw std::runtime_error(std::format("A jump follows a jump at {:#x}", from));
-        }
-        execute(slot);
-    }
-    place = taken ? to : from + 8;
+    return {taken, likely, to};
 }
 
-void allegrex::machine::execute(const instruction& now) {
+void allegrex::machine::execute_rare(const instruction& now) {
     using enum operation;
     const std::uint32_t s = registers[now.s];
     const std::uint32_t t = registers[now.t];
@@ -425,33 +577,24 @@ void allegrex::machine::execute(const instruction& now) {
         low = static_cast<std::uint32_t>(product);
         high = static_cast<std::uint32_t>(product >> 32);
     };
-    const std::uint64_t accumulated = static_cast<std::uint64_t>(high) << 32 | low;
+    const auto accumulated = [this] { return static_cast<std::uint64_t>(high) << 32 | low; };
     const auto signed_product = [&] { return static_cast<std::uint64_t>(static_cast<std::int64_t>(with_sign(s)) * with_sign(t)); };
     const auto unsigned_product = [&] { return static_cast<std::uint64_t>(s) * t; };
     switch (now.kind) {
-        case nothing: break;
-        case shift_left: to_d = t << now.shift; break;
-        case shift_right: to_d = t >> now.shift; break;
-        case shift_right_signed: to_d = static_cast<std::uint32_t>(with_sign(t) >> now.shift); break;
         case rotate: to_d = std::rotr(t, now.shift); break;
-        case shift_left_by: to_d = t << (s & 31); break;
-        case shift_right_by: to_d = t >> (s & 31); break;
         case shift_right_signed_by: to_d = static_cast<std::uint32_t>(with_sign(t) >> (s & 31)); break;
         case rotate_by: to_d = std::rotr(t, static_cast<int>(s & 31)); break;
-        case move_if_zero: to_d = t == 0 ? s : to_d; break;
-        case move_if_not_zero: to_d = t != 0 ? s : to_d; break;
         case from_high: to_d = high; break;
         case to_high: high = s; break;
-        case from_low: to_d = low; break;
         case to_low: low = s; break;
         case leading_zeros: to_d = static_cast<std::uint32_t>(std::countl_zero(s)); break;
         case leading_ones: to_d = static_cast<std::uint32_t>(std::countl_one(s)); break;
         case multiply: put_product(signed_product()); break;
         case multiply_unsigned: put_product(unsigned_product()); break;
-        case multiply_add: put_product(accumulated + signed_product()); break;
-        case multiply_add_unsigned: put_product(accumulated + unsigned_product()); break;
-        case multiply_subtract: put_product(accumulated - signed_product()); break;
-        case multiply_subtract_unsigned: put_product(accumulated - unsigned_product()); break;
+        case multiply_add: put_product(accumulated() + signed_product()); break;
+        case multiply_add_unsigned: put_product(accumulated() + unsigned_product()); break;
+        case multiply_subtract: put_product(accumulated() - signed_product()); break;
+        case multiply_subtract_unsigned: put_product(accumulated() - unsigned_product()); break;
         case divide:
             if (t == 0) {
                 low = with_sign(s) < 0 ? 1 : ~0U;
@@ -470,24 +613,10 @@ void allegrex::machine::execute(const instruction& now) {
             low = t == 0 ? ~0U : s / t;
             high = t == 0 ? s : s % t;
             break;
-        case add: to_d = s + t; break;
-        case subtract: to_d = s - t; break;
-        case bits_and: to_d = s & t; break;
-        case bits_or: to_d = s | t; break;
-        case bits_xor: to_d = s ^ t; break;
         case bits_nor: to_d = ~(s | t); break;
-        case less: to_d = with_sign(s) < with_sign(t) ? 1 : 0; break;
-        case less_unsigned: to_d = s < t ? 1 : 0; break;
         case larger_of: to_d = with_sign(s) > with_sign(t) ? s : t; break;
         case smaller_of: to_d = with_sign(s) < with_sign(t) ? s : t; break;
-        case add_constant: to_t = address; break;
-        case less_constant: to_t = with_sign(s) < with_sign(now.value) ? 1 : 0; break;
-        case less_constant_unsigned: to_t = s < now.value ? 1 : 0; break;
-        case and_constant: to_t = s & now.value; break;
-        case or_constant: to_t = s | now.value; break;
         case xor_constant: to_t = s ^ now.value; break;
-        case load_upper: to_t = now.value; break;
-        case extract: to_t = s >> now.shift & low_bits(now.d + 1U); break;
         case insert: {
             const std::uint32_t bits = low_bits(now.d + 1U - now.shift) << now.shift;
             to_t = (t & ~bits) | (s << now.shift & bits);
@@ -495,14 +624,7 @@ void allegrex::machine::execute(const instruction& now) {
         }
         case swap_in_halves: to_d = (t & 0xFF00FF00) >> 8 | (t & 0x00FF00FF) << 8; break;
         case swap_all: to_d = std::byteswap(t); break;
-        case extend_byte: to_d = static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int8_t>(t))); break;
-        case extend_half: to_d = extended(t); break;
         case reverse_bits: to_d = turned_around(t); break;
-        case load_byte: to_t = static_cast<std::uint32_t>(static_cast<std::int32_t>(read<std::int8_t>(address))); break;
-        case load_byte_unsigned: to_t = read<std::uint8_t>(address); break;
-        case load_half: to_t = static_cast<std::uint32_t>(static_cast<std::int32_t>(read<std::int16_t>(address))); break;
-        case load_half_unsigned: to_t = read<std::uint16_t>(address); break;
-        case load_word: to_t = read<std::uint32_t>(address); break;
         case load_left: {
             const std::uint32_t bits = (address & 3) * 8;
             to_t = (t & 0x00FFFFFFU >> bits) | read<std::uint32_t>(address & ~3U) << (24 - bits);
@@ -513,9 +635,6 @@ void allegrex::machine::execute(const instruction& now) {
             to_t = (t & 0xFFFFFF00U << (24 - bits)) | read<std::uint32_t>(address & ~3U) >> bits;
             break;
         }
-        case store_byte: write<std::uint8_t>(address, static_cast<std::uint8_t>(t)); break;
-        case store_half: write<std::uint16_t>(address, static_cast<std::uint16_t>(t)); break;
-        case store_word: write<std::uint32_t>(address, t); break;
         case store_left: {
             const std::uint32_t bits = (address & 3) * 8;
             write<std::uint32_t>(address & ~3U, t >> (24 - bits) | (read<std::uint32_t>(address & ~3U) & 0xFFFFFF00U << bits));
@@ -526,39 +645,15 @@ void allegrex::machine::execute(const instruction& now) {
             write<std::uint32_t>(address & ~3U, t << bits | (read<std::uint32_t>(address & ~3U) & 0x00FFFFFFU >> (24 - bits)));
             break;
         }
-        case load_float: floats[now.t] = read<float>(address); break;
-        case store_float: write<float>(address, floats[now.t]); break;
-        case load_element: vectors.element(now.t) = read<float>(address); break;
-        case store_element: write<float>(address, vectors.element(now.t)); break;
-        case load_quad:
-            for (int number = 0; number < 4; number++) {
-                vectors.of_quad(now.t, number) = read<float>(address + 4 * static_cast<std::uint32_t>(number));
-            }
-            break;
-        case store_quad:
-            for (int number = 0; number < 4; number++) {
-                write<float>(address + 4 * static_cast<std::uint32_t>(number), vectors.of_quad(now.t, number));
-            }
-            break;
         case load_part_of_quad: move_part_of_quad(now, false); break;
         case store_part_of_quad: move_part_of_quad(now, true); break;
-        case vector_to_general: to_t = vectors.get_word(now.value & 0xFF); break;
-        case general_to_vector: vectors.set_word(now.value & 0xFF, t); break;
-        case vector:
-            if (!vectors.run(now.value)) {
-                throw std::runtime_error(std::format("Unknown vector instruction {:#010x} at {:#x}", now.value, place));
-            }
-            break;
         case float_arithmetic: execute_float(now); break;
-        case float_from_whole: floats[now.shift] = static_cast<float>(std::bit_cast<std::int32_t>(floats[now.d])); break;
-        case float_to_general: to_t = std::bit_cast<std::uint32_t>(floats[now.d]); break;
-        case general_to_float: floats[now.d] = std::bit_cast<float>(t); break;
         case control_to_general: to_t = (float_control & ~condition_bit) | (float_condition ? condition_bit : 0); break;
         case general_to_control:
             float_control = t;
             float_condition = (t & condition_bit) != 0;
             break;
-        default: throw std::runtime_error(std::format("Unknown instruction {:#010x} at {:#x}", now.value, place));
+        default: fail_unknown(now.value);
     }
 }
 
@@ -574,13 +669,9 @@ void allegrex::machine::execute_float(const instruction& now) {
     }
     // round, truncate, up and down, cvt.w takes the way from the control register
     switch (function == 36 ? 12 + (float_control & 3) : function) {
-        case 0: out = a + b; break;
-        case 1: out = a - b; break;
-        case 2: out = a * b; break;
         case 3: out = a / b; break;
         case 4: out = std::sqrt(a); break;
         case 5: out = std::fabs(a); break;
-        case 6: out = a; break;
         case 7: out = -a; break;
         case 12: out = whole(std::nearbyint(static_cast<double>(a))); break;
         case 13: out = whole(std::trunc(static_cast<double>(a))); break;

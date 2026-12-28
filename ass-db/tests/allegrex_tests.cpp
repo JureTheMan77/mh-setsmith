@@ -126,6 +126,15 @@ namespace {
         same(run({immediate(9, 0, v0, 0), immediate(4, a0, 0, 2), immediate(9, 0, a0, 9), immediate(9, 0, v0, 7)}, {0}), 0u, "a branch reads its registers before the slot");
         // 5 + 4 + 3 + 2 + 1
         same(run({special(0, 0, v0, 0, 33), special(v0, a0, v0, 0, 33), immediate(9, a0, a0, 0xFFFF), immediate(7, a0, 0, 0xFFFD), nop}, {5}), 15u, "a loop");
+        // the same from every place around the end of a page of decoded code: a loop, a branch over its slot and one into it
+        const std::vector<word> program = {immediate(9, 0, v0, 0), special(v0, a0, v0, 0, 33), immediate(9, a0, a0, 0xFFFF), immediate(7, a0, 0, 0xFFFD), immediate(9, v0, v0, 100), immediate(20, v0, 0, 2), immediate(9, v0, v0, 1000), immediate(20, 0, 0, 1), immediate(9, v0, v0, 1),
+                                           back, nop};
+        for (word start = code + 0x1000 - 48; start <= code + 0x1000; start += 4) {
+            machine around;
+            around.load(start, bytes_of(program));
+            around.reg(29) = stack;
+            same(around.call(start, {5}, plenty), 516u, std::format("a loop at {:#x}", start));
+        }
         // what every kind of branch makes of -1, 0 and 1, 1 when it is taken
         const auto taken = [](const word branch, const word value) { return run({immediate(9, 0, v0, 1), branch | 2, nop, immediate(9, 0, v0, 0)}, {value}); };
         const std::vector<std::tuple<std::string, word, std::array<word, 3>>> kinds = {{"blez", immediate(6, a0, 0, 0), {1, 1, 0}}, {"bgtz", immediate(7, a0, 0, 0), {0, 0, 1}}, {"blezl", immediate(22, a0, 0, 0), {1, 1, 0}},
@@ -348,6 +357,13 @@ namespace {
         check(error_of([] { (void)run({immediate(43, a0, a0, 0)}, {0x0C000000}); }).contains("0xc000000"), "a write past the end says to where");
         check(!error_of([] { (void)run({immediate(4, 0, 0, 0xFFFF), nop}, {}); }).empty(), "a loop without an end is stopped");
         check(error_of([] { (void)run({special(t0, 0, 0, 0, 8), nop}, {}); }).contains("0x0"), "a jump to nowhere");
+        // through a pointer to nothing
+        machine empty = loaded({immediate(43, a0, a1, 0), immediate(35, a0, v0, 0)});
+        empty.set_empty(0x1000);
+        same(empty.call(code, {0xFFC, 7}, plenty), 0u, "nothing stays in the empty memory");
+        check(!error_of([&] { (void)empty.call(code, {0xFFD, 7}, plenty); }).empty(), "past the empty memory");
+        check(!error_of([&] { (void)empty.call(0x100, {}, plenty); }).empty(), "no code runs in the empty memory");
+        check(error_of([] { (void)run({immediate(4, 0, 0, 2), immediate(4, 0, 0, 1), nop}, {}); }).contains("0x8804004"), "a branch in a slot");
         machine one = loaded({0xFFFFFFFF});
         check(!error_of([&] { (void)one.call(code, {}, plenty); }).empty() && one.reg(29) == stack, "an error leaves the stack as it was");
     }

@@ -32,20 +32,33 @@ namespace allegrex {
         template <class T>
             requires std::is_arithmetic_v<T>
         [[nodiscard]] T read(const std::uint32_t address) const {
-            T value;
-            std::memcpy(&value, memory.get() + offset_of(address, sizeof(T)), sizeof(T));
+            T value{};
+            const std::uint32_t offset = offset_of(address);
+            if (is_inside(offset, sizeof(T))) [[likely]] {
+                std::memcpy(&value, memory.get() + offset, sizeof(T));
+            }
+            else {
+                check_empty(address, sizeof(T));
+            }
             return value;
         }
 
         template <class T>
             requires std::is_arithmetic_v<T>
         void write(const std::uint32_t address, const T value) {
-            const std::uint32_t offset = offset_of(address, sizeof(T));
+            const std::uint32_t offset = offset_of(address);
+            if (!is_inside(offset, sizeof(T))) [[unlikely]] {
+                check_empty(address, sizeof(T));
+                return;
+            }
             std::memcpy(memory.get() + offset, &value, sizeof(T));
             if (decoded[offset / page_size]) [[unlikely]] {
                 forget(offset, sizeof(T));
             }
         }
+
+        // The addresses below the length hold nothing: reads give 0 and writes are lost. Without it they are an error like all outside the memory.
+        void set_empty(const std::uint32_t length) { empty = length; }
 
         // a general register
         [[nodiscard]] std::uint32_t& reg(const int number) { return registers.at(static_cast<std::size_t>(number)); }
@@ -58,9 +71,6 @@ namespace allegrex {
         // Runs a function to its end and gives its result, a hook may do it too. Throws when it takes more steps than the most.
         std::uint32_t call(std::uint32_t address, std::initializer_list<std::uint32_t> arguments, std::uint64_t most_steps);
 
-        // instructions run so far
-        [[nodiscard]] std::uint64_t get_steps() const { return steps; }
-
     private:
         enum class operation : std::uint8_t;
 
@@ -71,6 +81,7 @@ namespace allegrex {
             std::uint8_t d;
             std::uint8_t shift;
             std::uint32_t value; // the constant, or the whole word where the fields do not suffice
+            std::uint32_t address;
         };
 
         struct switchable_hook {
@@ -85,31 +96,42 @@ namespace allegrex {
         static constexpr std::uint32_t memory_start = 0x08000000;
         static constexpr std::uint32_t memory_size = 0x04000000;
         static constexpr std::uint32_t page_size = 0x1000;
-        using page = std::array<instruction, page_size / 4>;
+        // the last one leads to the next page
+        using page = std::array<instruction, page_size / 4 + 1>;
 
-        [[noreturn]] void fail_outside(std::uint32_t address) const;
+        // the same memory without the cache starts at 0x40000000
+        [[nodiscard]] static std::uint32_t offset_of(const std::uint32_t address) { return (address & 0x3FFFFFFF) - memory_start; }
+        [[nodiscard]] static bool is_inside(const std::uint32_t offset, const std::uint32_t length) { return offset <= memory_size - length; }
 
-        [[nodiscard]] std::uint32_t offset_of(const std::uint32_t address, const std::uint32_t length) const {
-            // the same memory without the cache starts at 0x40000000
-            const std::uint32_t offset = (address & 0x3FFFFFFF) - memory_start;
-            if (offset > memory_size - length) [[unlikely]] {
-                fail_outside(address);
-            }
-            return offset;
-        }
+        // apart from the code that runs all the time, which has to stay short
+        [[noreturn, gnu::cold]] void fail_outside(std::uint32_t address) const;
+        [[noreturn, gnu::cold]] void fail_unknown(std::uint32_t word) const;
+        [[noreturn, gnu::cold]] void fail_endless() const;
+        [[noreturn, gnu::cold]] void fail_two_jumps(std::uint32_t from) const;
+        [[gnu::noinline]] void check_empty(std::uint32_t address, std::uint32_t length) const;
+        // of something that has to be inside
+        [[nodiscard]] std::uint32_t checked_offset(std::uint32_t address, std::uint32_t length) const;
 
-        void forget(std::uint32_t offset, std::uint32_t length);
-        [[nodiscard]] const instruction& fetch(std::uint32_t address);
+        [[gnu::noinline]] void forget(std::uint32_t offset, std::uint32_t length);
+        [[nodiscard]] instruction* fetch(std::uint32_t address);
+        [[gnu::noinline]] page& make_page(std::uint32_t offset);
+        [[gnu::noinline]] void decode_at(instruction& there) const;
         [[nodiscard]] static operation operation_of(std::uint32_t word);
         [[nodiscard]] static operation special_operation_of(std::uint32_t word);
         [[nodiscard]] static operation float_operation_of(std::uint32_t word);
-        [[nodiscard]] static instruction decode(std::uint32_t word);
+        [[nodiscard]] static instruction decode(std::uint32_t word, std::uint32_t address);
 
         void run(std::uint64_t most_steps);
-        void jump(const instruction& now);
-        void execute(const instruction& now);
-        void execute_float(const instruction& now);
-        void move_part_of_quad(const instruction& now, bool to_memory);
+        struct branch {
+            bool taken;
+            bool likely; // the next instruction runs only when the branch is taken
+            std::uint32_t to;
+        };
+        [[nodiscard]] branch decide(const instruction& now);
+        [[gnu::always_inline]] inline void execute(const instruction& now);
+        [[gnu::noinline]] void execute_rare(const instruction& now);
+        [[gnu::noinline]] void execute_float(const instruction& now);
+        [[gnu::noinline]] void move_part_of_quad(const instruction& now, bool to_memory);
 
         std::unique_ptr<std::uint8_t, releaser> memory;
         std::vector<std::unique_ptr<page>> decoded;
@@ -123,7 +145,7 @@ namespace allegrex {
         std::uint32_t float_control = 0;
         bool float_condition = false;
         std::uint32_t place = 0;
-        std::uint64_t steps = 0;
+        std::uint32_t empty = 0;
     };
 } // allegrex
 

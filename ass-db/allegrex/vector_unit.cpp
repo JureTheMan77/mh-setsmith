@@ -118,6 +118,40 @@ namespace {
     }
 }
 
+void allegrex::vector_unit::drop_prefixes() {
+    control[0] = no_prefix;
+    control[1] = no_prefix;
+    control[2] = 0;
+}
+
+allegrex::vector_unit::vector allegrex::vector_unit::get(const std::uint32_t number, const int size) const {
+    const auto& from = places[static_cast<std::size_t>(size)][number];
+    return {elements[from[0]], size > 1 ? elements[from[1]] : 0, size > 2 ? elements[from[2]] : 0, size > 3 ? elements[from[3]] : 0};
+}
+
+allegrex::vector_unit::vector allegrex::vector_unit::first_operand(const std::uint32_t instruction, const int size) const {
+    const vector value = get(first(instruction), size);
+    return control[0] == no_prefix ? value : prefixed(value, control[0]);
+}
+
+allegrex::vector_unit::vector allegrex::vector_unit::second_operand(const std::uint32_t instruction, const int size) const {
+    const vector value = get(second(instruction), size);
+    return control[1] == no_prefix ? value : prefixed(value, control[1]);
+}
+
+void allegrex::vector_unit::put(const std::uint32_t number, const int size, const vector& value) {
+    if (control[2] != 0) [[unlikely]] {
+        put_with_prefix(number, size, value);
+    }
+    else {
+        const auto& to = places[static_cast<std::size_t>(size)][number];
+        for (std::size_t place = 0; place < static_cast<std::size_t>(size); place++) {
+            elements[to[place]] = value[place];
+        }
+    }
+    drop_prefixes();
+}
+
 bool allegrex::vector_unit::run(const std::uint32_t instruction) {
     switch (instruction >> 26) {
         case 24: return add(instruction);
@@ -155,25 +189,6 @@ bool allegrex::vector_unit::get_condition(const std::uint32_t number) const {
     return (control[3] >> number & 1) != 0;
 }
 
-allegrex::vector_unit::vector allegrex::vector_unit::get(const std::uint32_t number, const int size) const {
-    vector out{};
-    const auto& from = places[static_cast<std::size_t>(size)][number];
-    for (std::size_t place = 0; place < static_cast<std::size_t>(size); place++) {
-        out[place] = elements[from[place]];
-    }
-    return out;
-}
-
-allegrex::vector_unit::vector allegrex::vector_unit::first_operand(const std::uint32_t instruction, const int size) const {
-    const vector value = get(first(instruction), size);
-    return control[0] == no_prefix ? value : prefixed(value, control[0]);
-}
-
-allegrex::vector_unit::vector allegrex::vector_unit::second_operand(const std::uint32_t instruction, const int size) const {
-    const vector value = get(second(instruction), size);
-    return control[1] == no_prefix ? value : prefixed(value, control[1]);
-}
-
 allegrex::vector_unit::matrix allegrex::vector_unit::get_matrix(const std::uint32_t number, const int size) const {
     matrix out{};
     const auto count = static_cast<std::uint32_t>(size);
@@ -185,7 +200,7 @@ allegrex::vector_unit::matrix allegrex::vector_unit::get_matrix(const std::uint3
     return out;
 }
 
-void allegrex::vector_unit::put(const std::uint32_t number, const int size, const vector& value) {
+void allegrex::vector_unit::put_with_prefix(const std::uint32_t number, const int size, const vector& value) {
     const auto& to = places[static_cast<std::size_t>(size)][number];
     for (std::size_t place = 0; place < static_cast<std::size_t>(size); place++) {
         // the prefix of the result can keep an element as it was or cut it to 0..1 or -1..1
@@ -194,7 +209,6 @@ void allegrex::vector_unit::put(const std::uint32_t number, const int size, cons
             elements[to[place]] = cut == 1 ? clamped(value[place], 0) : cut == 3 ? clamped(value[place], -1) : value[place];
         }
     }
-    drop_prefixes();
 }
 
 void allegrex::vector_unit::put_matrix(const std::uint32_t number, const int size, const matrix& value) {
@@ -205,12 +219,6 @@ void allegrex::vector_unit::put_matrix(const std::uint32_t number, const int siz
         }
     }
     drop_prefixes();
-}
-
-void allegrex::vector_unit::drop_prefixes() {
-    control[0] = no_prefix;
-    control[1] = no_prefix;
-    control[2] = 0;
 }
 
 // vadd, vsub, vdiv

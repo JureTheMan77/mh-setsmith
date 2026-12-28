@@ -14,8 +14,8 @@
 #include "target.h"
 
 namespace user_data {
-    // nothing when no shot can hit the part first
-    [[nodiscard]] std::optional<damage_result> bowgun_shots(const attacker& weapon, const target& monster, std::size_t part, const move_book& book);
+    // nothing when no shot can hit the part first or gets as high as it begins
+    [[nodiscard]] std::optional<damage_result> bowgun_shots(const attacker& weapon, const target& monster, std::size_t part, const move_book& book, int low = 0);
 } // user_data
 
 #endif //MHFU_APP_BOWGUN_SHOTS_H

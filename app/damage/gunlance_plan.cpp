@@ -43,14 +43,16 @@ namespace user_data {
         }
 
         // the same moves for every number of shells left, a place is the move and as many times all the moves as there are shells
-        std::vector<move_edge> loaded_steps(const attacker& weapon, const target_part& part, const int colour, const move_book& book) {
-            const std::vector<weapon_move>& moves = book.moves_of(weapon.get_class());
+        std::vector<move_edge> loaded_steps(const step_book& known, const int colour) {
+            const attacker& weapon = known.get_weapon();
+            const move_book& book = known.get_book();
+            const std::vector<weapon_move>& moves = known.get_moves();
             const int kind = weapon.get_shells()->get_kind();
             const std::size_t most = static_cast<std::size_t>(book.get("shell.loaded", kind)) + (weapon.has(threshold_ids::capacity_up) ? 1 : 0);
             const double wear = worn(weapon, static_cast<int>(std::abs(book.get("shell.sharpness", kind))));
-            const int damage = shell_damage(weapon, part, colour, book);
+            const int damage = shell_damage(weapon, known.get_part(), colour, book);
             std::vector<move_edge> out;
-            for (const move_edge& step : blade_steps(weapon, part, colour, book)) {
+            for (const move_edge& step : known.of(colour)) {
                 const weapon_move& one = moves.at(step.get_from());
                 if (has_hit(one, hit_kind::wyvern) || has_hit(moves.at(step.get_to()), hit_kind::wyvern)) {
                     continue;
@@ -84,17 +86,18 @@ namespace user_data {
         }
     }
 
-    fight_plan gunlance_plan(const attacker& weapon, const target_part& part, const int colour, const move_book& book, const double frames_of_wear) {
+    fight_plan gunlance_plan(const step_book& known, const int colour, const double frames_of_wear) {
+        const attacker& weapon = known.get_weapon();
         if (!weapon.get_shells()) {
             throw std::invalid_argument("a gunlance without shells");
         }
-        const std::vector<move_edge> steps = loaded_steps(weapon, part, colour, book);
+        const std::vector<move_edge> steps = loaded_steps(known, colour);
         std::optional<std::vector<std::size_t>> circle = best_cycle(steps, frames_of_wear);
         if (!circle) {
             throw std::runtime_error("The game data has no chain of attacks for a gunlance");
         }
-        chain cycle = chain_of(std::move(*circle), steps, book.moves_of(weapon.get_class()));
-        chain fires = wyvern_fires(weapon, part, book);
+        chain cycle = chain_of(std::move(*circle), steps, known.get_moves());
+        chain fires = wyvern_fires(weapon, known.get_part(), known.get_book());
         const bool worth = fires.get_rate(frames_of_wear) > cycle.get_rate(frames_of_wear);
         return fight_plan(std::move(cycle), worth ? std::optional(std::move(fires)) : std::nullopt);
     }

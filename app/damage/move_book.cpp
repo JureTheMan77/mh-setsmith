@@ -1,8 +1,11 @@
 #include "move_book.h"
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <format>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -23,7 +26,15 @@ namespace user_data {
     }
 
     double move_book::get(const std::string_view name, const int number) const {
-        return get(std::format("{}.{}", name, number));
+        // std::format takes longer than all the rest of a fight
+        std::array<char, 64> full{};
+        if (name.size() + std::numeric_limits<int>::digits10 + 3 > full.size()) {
+            throw std::out_of_range(std::format("The game data has no value {}.{}", name, number));
+        }
+        char* end = std::ranges::copy(name, full.begin()).out;
+        *end++ = '.';
+        end = std::to_chars(end, full.end(), number).ptr;
+        return get(std::string_view(full.begin(), end));
     }
 
     const class_factor& move_book::factor_of(const weapon_class kind) const {
@@ -42,15 +53,15 @@ namespace user_data {
         return found->second;
     }
 
-    int move_book::reach_of(const weapon_class kind) const {
-        int out = 0;
+    std::vector<int> move_book::reaches_of(const weapon_class kind) const {
+        std::set<int> out;
         for (const weapon_move& one : moves_of(kind)) {
             for (const move_hit& hit : one.get_hits()) {
                 if (hit.get_kind() == hit_kind::blade) {
-                    out = std::max(out, hit.get_top().value_or(std::numeric_limits<int>::max()));
+                    out.insert(hit.get_top().value_or(std::numeric_limits<int>::max()));
                 }
             }
         }
-        return out;
+        return {out.begin(), out.end()};
     }
 } // user_data

@@ -104,17 +104,18 @@ namespace user_data {
         }
     }
 
-    whetstone_stop stop_for_whetstone(const attacker& weapon, const target_part& part, const int worn_colour, const int colour, const move_book& book, const double rate, const double frames_of_wear) {
-        const std::vector<weapon_move>& moves = book.moves_of(weapon.get_class());
+    whetstone_stop stop_for_whetstone(const step_book& known, const int worn_colour, const int colour, const double rate, const double frames_of_wear) {
+        const attacker& weapon = known.get_weapon();
+        const std::vector<weapon_move>& moves = known.get_moves();
         // the spirit slashes need a gauge
         const stance how = weapon.get_class() == data_structures::weapon_class::long_sword ? stance::filling : stance::plain;
-        const std::vector<move_edge> steps = blade_steps(weapon, part, colour, book, how);
+        const std::vector<move_edge>& steps = known.of(colour, how);
         const std::optional<std::vector<std::size_t>> circle = best_cycle(steps, frames_of_wear);
         if (!circle) {
             throw std::runtime_error("The game data has no chain of attacks for the weapon");
         }
         const prices price(moves, rate, frames_of_wear);
-        const ways out = ways_to(last_moves(moves, price), worn_colour == colour ? steps : blade_steps(weapon, part, worn_colour, book, how), price);
+        const ways out = ways_to(last_moves(moves, price), known.of(worn_colour, how), price);
         ways drawn(moves.size());
         for (const move_next& next : move_named(moves, "sharpen").get_next()) {
             drawn.at(next.get_to()) = way(chain({}, 0, {}, 0, 0, false), 0);
@@ -133,7 +134,7 @@ namespace user_data {
         if (!best) {
             throw std::runtime_error("The game data has no way to sharpen the weapon");
         }
-        const double skipped = weapon.has(threshold_ids::fast_sharpening) ? book.get("sharpen.skip_to") - book.get("sharpen.skip_from") : 0;
+        const double skipped = weapon.has(threshold_ids::fast_sharpening) ? known.get_book().get("sharpen.skip_to") - known.get_book().get("sharpen.skip_from") : 0;
         return {out.at(*best)->done, frames_between(moves, "sharpen", "draw") - skipped / units_in_frame, back.at(*best)->done};
     }
 } // user_data

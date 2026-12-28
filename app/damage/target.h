@@ -56,6 +56,11 @@ namespace user_data {
             return poison;
         }
 
+        // The rank takes its part of the hits, not of the poison. Among damage that waits for the rank a tick is worth more.
+        [[nodiscard]] std::optional<monster_poison> get_poison_before_rank() const {
+            return poison.transform([&](const monster_poison& one) { return one.stronger(1 / chosen.get_damage()); });
+        }
+
         // MONSTER.ICON
         [[nodiscard]] int get_icon() const {
             return icon;

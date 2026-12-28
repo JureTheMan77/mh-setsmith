@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <limits>
 #include <set>
 #include <utility>
 
@@ -16,8 +15,8 @@ namespace user_data {
         // spare the blade as if every unit of the bar had to be brought back, or not at all
         constexpr std::array thrifts = {1.0, 0.0};
 
-        target_part part_for(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book) {
-            const target_part& own = monster.get_parts().at(part);
+        target_part part_for(const attacker& weapon, const target& monster, const std::size_t part, const int low, const move_book& book) {
+            const target_part own = monster.get_parts().at(part).raised_to(low);
             return weapon.get_shells() ? own.with_shells(monster.get_aims().shell_fire_at(part, weapon.get_shells()->get_kind(), book), monster.get_aims().wyvern_fire_at(part, book)) : own;
         }
 
@@ -37,17 +36,17 @@ namespace user_data {
         }
     }
 
-    blade_search::blade_search(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book)
+    blade_search::blade_search(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book, const int low)
         : weapon(weapon), monster(monster), book(book), part(part), carried(static_cast<int>(book.get("whetstone.carried"))),
-          poisons(monster.get_poison() && std::ranges::contains(weapon.get_attributes(), weapon_attribute::poison, &attribute_value::get_kind)),
-          plans(weapon, part_for(weapon, monster, part, book), book) {
+          poison(std::ranges::contains(weapon.get_attributes(), weapon_attribute::poison, &attribute_value::get_kind) ? monster.get_poison_before_rank() : std::nullopt),
+          plans(weapon, part_for(weapon, monster, part, low, book), book) {
     }
 
     blade_search::outcome blade_search::fought(const song_plan& songs, const whetstone_use& use) {
         blade_fight one(plans, songs, use);
         one.run();
-        const double poison = poisons ? poison_damage(*monster.get_poison(), blade_doses(weapon, one.get_hits())) : 0;
-        return {std::move(one), poison};
+        const double of_poison = poison ? poison_damage(*poison, blade_doses(weapon, one.get_hits())) : 0;
+        return {std::move(one), of_poison};
     }
 
     // Where the bar can be when sharpening pays the most: just before the end of a colour, so that the last attacks still have it, or
@@ -129,7 +128,7 @@ namespace user_data {
     // The fight is not endless: sharpened a little earlier the last whetstone may still pay off. Around the best one so far, first in
     // large steps of the bar, then in smaller ones.
     void blade_search::refine() {
-        const int large = poisons ? 1 : 4; // a dose more or less can be a whole poisoning
+        const int large = poison ? 1 : 4; // a dose more or less can be a whole poisoning
         const int length = plans.get_bar().get_length();
         const auto attempt = [&](const int level, const double thrift) {
             if (level < 0 || level >= length) {
@@ -157,11 +156,8 @@ namespace user_data {
     }
 
     // The best chain with every song and never a whetstone. A worse colour can do more, a hit that is not good holds the animation for
-    // less. Poison depends on the hits, not on what the part takes.
+    // less. The poison can at most go on all the time.
     double blade_search::most() {
-        if (poisons) {
-            return std::numeric_limits<double>::infinity();
-        }
         const std::set<int> songs = song_effects(weapon, book);
         double rate = 0;
         double opening = 0;
@@ -170,7 +166,7 @@ namespace user_data {
             rate = std::max(rate, plan.get_cycle().get_rate());
             opening = std::max(opening, plan.get_opening() ? plan.get_opening()->get_damage().get_total() : 0);
         }
-        return rate * fight_frames + opening;
+        return rate * fight_frames + opening + (poison ? most_poison(*poison) : 0);
     }
 
     damage_result blade_search::found() {

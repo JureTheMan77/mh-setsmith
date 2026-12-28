@@ -15,6 +15,7 @@
 #include "named_moves.h"
 #include "poison_state.h"
 #include "shot_damage.h"
+#include "shot_reach.h"
 #include "threshold_ids.h"
 
 namespace user_data {
@@ -270,7 +271,7 @@ namespace user_data {
         }
     }
 
-    std::optional<damage_result> bowgun_shots(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book) {
+    std::optional<damage_result> bowgun_shots(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book, const int low) {
         if (!monster.get_aims().can_hit(part)) {
             return std::nullopt;
         }
@@ -281,7 +282,8 @@ namespace user_data {
                 continue;
             }
             // Sleep S does no damage at all
-            if (book.get_shots().ammo_of(loaded.get_ammo_id()).get_power() > 0) {
+            const user_data::ammo& kind = book.get_shots().ammo_of(loaded.get_ammo_id());
+            if (kind.get_power() > 0 && reach_of_ammo(weapon, kind) > low) {
                 if (std::optional<ready_ammo> one = ready(weapon, monster, part, loaded, book)) {
                     supplies.push_back(supply_of(*one));
                     ammo.push_back(std::move(*one));
@@ -290,10 +292,10 @@ namespace user_data {
         }
         std::ranges::stable_sort(supplies, std::greater{}, rate_of);
         damage_result best = shot_out({}, supplies, part);
-        if (monster.get_poison()) {
+        if (const std::optional<monster_poison> poison = monster.get_poison_before_rank()) {
             // the strongest first
             std::ranges::stable_sort(ammo, std::greater{}, &ready_ammo::doses);
-            for (const poisoned_part& one : poisoned_parts(ammo, *monster.get_poison())) {
+            for (const poisoned_part& one : poisoned_parts(ammo, *poison)) {
                 damage_result other = shot_out(one, supplies, part);
                 if (other.get_damage().get_total() > best.get_damage().get_total()) {
                     best = std::move(other);

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <tuple>
+#include <utility>
 
 #include "blade_wear.h"
 #include "class_plan.h"
@@ -22,15 +24,20 @@ namespace user_data {
         : weapon(weapon), part(part), book(book), bar(blade_of(weapon)), top(bar.top_colour()), restored(restored_by_whetstone(weapon, book)) {
     }
 
+    const step_book& blade_plans::steps_with(const std::set<int>& songs) {
+        const auto found = steps.find(songs);
+        return found != steps.end() ? found->second : steps.emplace(std::piecewise_construct, std::forward_as_tuple(songs), std::forward_as_tuple(with_songs(weapon, songs, book), part, book)).first->second;
+    }
+
     const fight_plan& blade_plans::plan_of(const int colour, const std::set<int>& songs, const double frames_of_wear) {
         const auto found = plans.find({colour, songs, frames_of_wear});
         if (found != plans.end()) {
             return found->second;
         }
-        const attacker boosted = with_songs(weapon, songs, book);
-        fight_plan plan = class_plan(boosted, part, colour, book, frames_of_wear);
+        const step_book& known = steps_with(songs);
+        fight_plan plan = class_plan(known, colour, frames_of_wear);
         if (!songs.empty()) {
-            const auto split = [&](const chain& one) { return one.with_damage(split_songs(one.get_damage(), weapon, boosted)); };
+            const auto split = [&](const chain& one) { return one.with_damage(split_songs(one.get_damage(), weapon, known.get_weapon())); };
             plan = fight_plan(split(plan.get_cycle()), plan.get_opening().transform(split));
         }
         return plans.emplace(std::tuple(colour, songs, frames_of_wear), std::move(plan)).first->second;
@@ -54,9 +61,9 @@ namespace user_data {
         if (found != stops.end()) {
             return found->second;
         }
-        const attacker boosted = with_songs(weapon, songs, book);
-        const whetstone_stop one = stop_for_whetstone(boosted, part, worn_colour, colour, book, plan_of(colour, songs, 0).get_cycle().get_rate());
-        const auto split = [&](const chain& half) { return half.with_damage(split_songs(half.get_damage(), weapon, boosted)); };
+        const step_book& known = steps_with(songs);
+        const whetstone_stop one = stop_for_whetstone(known, worn_colour, colour, plan_of(colour, songs, 0).get_cycle().get_rate());
+        const auto split = [&](const chain& half) { return half.with_damage(split_songs(half.get_damage(), weapon, known.get_weapon())); };
         return stops.emplace(std::tuple(worn_colour, colour, songs), whetstone_stop(split(one.get_before()), one.get_frames(), split(one.get_after()))).first->second;
     }
 
@@ -65,8 +72,8 @@ namespace user_data {
         if (found != recitals.end()) {
             return found->second;
         }
-        const attacker boosted = with_songs(weapon, songs, book);
-        const recital one = play_songs(boosted, part, colour, book, played);
-        return recitals.emplace(std::tuple(colour, songs, played), recital(one.get_chain().with_damage(split_songs(one.get_chain().get_damage(), weapon, boosted)), one.get_sounds())).first->second;
+        const step_book& known = steps_with(songs);
+        const recital one = play_songs(known, colour, played);
+        return recitals.emplace(std::tuple(colour, songs, played), recital(one.get_chain().with_damage(split_songs(one.get_chain().get_damage(), weapon, known.get_weapon())), one.get_sounds())).first->second;
     }
 } // user_data

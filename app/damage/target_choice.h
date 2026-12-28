@@ -1,0 +1,71 @@
+//
+// Which part of a moving monster to hit when. An attack on a part can bring the monster down, so the best target now is not always the one that takes the most.
+//
+
+#ifndef MHFU_APP_TARGET_CHOICE_H
+#define MHFU_APP_TARGET_CHOICE_H
+
+#include <cstddef>
+#include <span>
+#include <vector>
+
+#include "chosen_shares.h"
+#include "target.h"
+
+namespace user_data {
+    // a part at a height, all heights between two attacks are the same one
+    struct aim_option {
+        std::size_t part;
+        int low;
+
+        [[nodiscard]] bool operator==(const aim_option&) const = default;
+    };
+
+    class target_choice {
+    private:
+        // the options of some of the time, by their places
+        struct moment {
+            double share;
+            std::vector<std::size_t> open;
+        };
+
+        // of one part
+        struct reaction {
+            double frames = 0; // for every damage to the part, 0 when it does not react
+            std::vector<moment> moments{};
+        };
+
+        // the damage in a frame of every reaction and of the whole fight
+        struct outcome {
+            std::vector<double> of_reactions;
+            double rate = 0;
+        };
+
+        //// these fields cannot be changed
+        std::vector<aim_option> options;
+        std::vector<moment> moments;
+        std::vector<reaction> reactions; // by part
+        ////
+
+        [[nodiscard]] double worth_of(std::size_t option, std::span<const double> rates, std::span<const double> to_parts, const outcome& known) const;
+        [[nodiscard]] outcome solved(std::span<const double> rates, std::span<const double> to_parts) const;
+
+    public:
+        // reaches are how high the attacks of the weapon get, a blade has to be near the monster
+        target_choice(const target& monster, std::vector<int> reaches, bool is_blade);
+
+        [[nodiscard]] const std::vector<aim_option>& get_options() const {
+            return options;
+        }
+
+        // rates is the damage in a frame of every option before the rank takes its part, to_parts what of it counts against the health of the part
+        [[nodiscard]] chosen_shares best(std::span<const double> rates, std::span<const double> to_parts) const;
+
+        // all of it counts
+        [[nodiscard]] chosen_shares best(const std::span<const double> rates) const {
+            return best(rates, rates);
+        }
+    };
+} // user_data
+
+#endif //MHFU_APP_TARGET_CHOICE_H

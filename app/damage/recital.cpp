@@ -86,8 +86,7 @@ namespace user_data {
             }
 
         public:
-            stage(const attacker& weapon, const target_part& part, const int colour, const move_book& book)
-                : moves(book.moves_of(weapon.get_class())), steps(blade_steps(weapon, part, colour, book)), book(book) {
+            stage(const step_book& known, const int colour) : moves(known.get_moves()), steps(known.of(colour)), book(known.get_book()) {
             }
 
             [[nodiscard]] static chain pause(const double frames) {
@@ -134,9 +133,10 @@ namespace user_data {
         }
     }
 
-    recital play_songs(const attacker& weapon, const target_part& part, const int colour, const move_book& book, const std::set<int>& effects) {
+    recital play_songs(const step_book& known, const int colour, const std::set<int>& effects) {
+        const attacker& weapon = known.get_weapon();
         std::vector<const song*> songs;
-        for (const song& one : book.get_songs()) {
+        for (const song& one : known.get_book().get_songs()) {
             if (effects.contains(one.get_effect()) && can_play(weapon.get_notes(), one)) {
                 songs.push_back(&one);
             }
@@ -144,7 +144,7 @@ namespace user_data {
         if (songs.size() != effects.size()) {
             throw std::invalid_argument("the horn cannot play the songs");
         }
-        const stage place(weapon, part, colour, book);
+        const stage place(known, colour);
         std::optional<recital> best;
         std::ranges::sort(songs);
         do {

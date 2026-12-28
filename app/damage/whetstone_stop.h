@@ -7,10 +7,8 @@
 
 #include <utility>
 
-#include "attacker.h"
 #include "chain.h"
-#include "move_book.h"
-#include "target_part.h"
+#include "step_book.h"
 
 namespace user_data {
     class whetstone_stop {
@@ -55,7 +53,7 @@ namespace user_data {
 
     // The stop that costs the least of a fight with this rate, every unit of wear costs so many frames more.
     // The colour is the one after the whetstone. No spirit slashes, shells or demon mode in it.
-    [[nodiscard]] whetstone_stop stop_for_whetstone(const attacker& weapon, const target_part& part, int worn_colour, int colour, const move_book& book, double rate, double frames_of_wear = 0);
+    [[nodiscard]] whetstone_stop stop_for_whetstone(const step_book& known, int worn_colour, int colour, double rate, double frames_of_wear = 0);
 } // user_data
 
 #endif //MHFU_APP_WHETSTONE_STOP_H

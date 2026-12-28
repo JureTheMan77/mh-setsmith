@@ -12,15 +12,22 @@ namespace user_data {
         int threshold;
         int drain_frames;
         int drain;
-        int tick_damage;
+        double tick_damage;
         int length;
         int tick_frames;
         int growth;
         ////
 
     public:
-        monster_poison(const int threshold, const int drain_frames, const int drain, const int tick_damage, const int length, const int tick_frames, const int growth)
+        monster_poison(const int threshold, const int drain_frames, const int drain, const double tick_damage, const int length, const int tick_frames, const int growth)
             : threshold(threshold), drain_frames(drain_frames), drain(drain), tick_damage(tick_damage), length(length), tick_frames(tick_frames), growth(growth) {
+        }
+
+        // the same poison that takes so many times as much
+        [[nodiscard]] monster_poison stronger(const double times) const {
+            monster_poison out = *this;
+            out.tick_damage *= times;
+            return out;
         }
 
         [[nodiscard]] int get_threshold() const {
@@ -36,7 +43,7 @@ namespace user_data {
             return drain;
         }
 
-        [[nodiscard]] int get_tick_damage() const {
+        [[nodiscard]] double get_tick_damage() const {
             return tick_damage;
         }
 

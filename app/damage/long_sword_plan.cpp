@@ -39,12 +39,11 @@ namespace user_data {
     }
 
     // The attack a full gauge gives lasts long enough to fill it again, so it never ends while the gauge stays level.
-    fight_plan long_sword_plan(const attacker& weapon, const target_part& part, const int colour, const move_book& book, const double frames_of_wear) {
-        const std::vector<weapon_move>& moves = book.moves_of(weapon.get_class());
-        const attacker stronger = weapon.with_attack(weapon.get_attack() + static_cast<int>(book.get("spirit.attack")));
-        const std::vector<move_edge> steps = blade_steps(stronger, part, colour, book, stance::spirited);
+    fight_plan long_sword_plan(const step_book& known, const int colour, const double frames_of_wear) {
+        const std::vector<weapon_move>& moves = known.get_moves();
+        const std::vector<move_edge>& steps = known.of(colour, stance::spirited);
         const std::optional<gauge_mix> mix = best_mix(steps, frames_of_wear);
-        const std::vector<move_edge> first_steps = blade_steps(weapon, part, colour, book, stance::filling);
+        const std::vector<move_edge>& first_steps = known.of(colour, stance::filling);
         std::optional<chain> opening = mix ? first_filling(first_steps, moves, mix->get_price(), frames_of_wear) : std::nullopt;
         if (!opening) {
             return plan_without_gauge(first_steps, moves, frames_of_wear);

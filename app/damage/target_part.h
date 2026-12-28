@@ -46,6 +46,11 @@ namespace user_data {
             return out;
         }
 
+        // above the ground
+        [[nodiscard]] int get_low() const {
+            return low;
+        }
+
         // by a hit that gets as high as top, one without a top reaches everything
         [[nodiscard]] bool is_reached_by(const std::optional<int>& top) const {
             return !top || *top > low;

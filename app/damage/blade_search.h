@@ -14,6 +14,7 @@
 #include "blade_fight.h"
 #include "blade_plans.h"
 #include "damage_result.h"
+#include "monster_poison.h"
 #include "move_book.h"
 #include "song_plan.h"
 #include "target.h"
@@ -38,7 +39,7 @@ namespace user_data {
         const move_book& book;
         std::size_t part;
         int carried; // whetstones
-        bool poisons;
+        std::optional<monster_poison> poison; // when the weapon has some
         ////
         blade_plans plans;
         std::optional<outcome> best;
@@ -51,7 +52,8 @@ namespace user_data {
         void refine();
 
     public:
-        blade_search(const attacker& weapon, const target& monster, std::size_t part, const move_book& book);
+        // low is how high above the ground the part begins
+        blade_search(const attacker& weapon, const target& monster, std::size_t part, const move_book& book, int low = 0);
 
         // the fights point to the plans
         blade_search(const blade_search&) = delete;

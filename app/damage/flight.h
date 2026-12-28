@@ -6,6 +6,8 @@
 #define MHFU_APP_FLIGHT_H
 
 #include <algorithm>
+#include <cstddef>
+#include <numbers>
 #include <utility>
 #include <vector>
 
@@ -66,6 +68,12 @@ namespace user_data {
         // the range with the most power, the nearest of them
         [[nodiscard]] std::size_t best_range() const {
             return static_cast<std::size_t>(std::ranges::max_element(ranges, {}, &shot_range::get_power) - ranges.begin());
+        }
+
+        // how high it gets when shot from the ground as steep as a hunter aims
+        [[nodiscard]] int get_reach() const {
+            constexpr double steepest = std::numbers::sqrt2 / 2; // the sine of 45 degrees, the game bends the back of the hunter about that far
+            return static_cast<int>(speed * ranges.back().get_last_frame() * steepest);
         }
 
         // the speed times and plus something and the ranges times something

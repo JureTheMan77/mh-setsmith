@@ -9,10 +9,8 @@
 #include <set>
 #include <utility>
 
-#include "attacker.h"
 #include "chain.h"
-#include "move_book.h"
-#include "target_part.h"
+#include "step_book.h"
 
 namespace user_data {
     class recital {
@@ -38,7 +36,7 @@ namespace user_data {
     };
 
     // the quickest order of the songs with these effects, a swing that would bounce is made beside the monster
-    [[nodiscard]] recital play_songs(const attacker& weapon, const target_part& part, int colour, const move_book& book, const std::set<int>& effects);
+    [[nodiscard]] recital play_songs(const step_book& known, int colour, const std::set<int>& effects);
 } // user_data
 
 #endif //MHFU_APP_RECITAL_H

@@ -41,6 +41,7 @@ add_library(mhfu_app STATIC
         damage/bowgun_shots.cpp
         damage/bowgun_shots.h
         damage/chain.h
+        damage/chosen_shares.h
         damage/class_factor.h
         damage/class_plan.cpp
         damage/class_plan.h
@@ -72,6 +73,8 @@ add_library(mhfu_app STATIC
         damage/long_sword_plan.cpp
         damage/long_sword_plan.h
         damage/hit_run.h
+        damage/mixed_fight.cpp
+        damage/mixed_fight.h
         damage/monster_poison.h
         damage/move_book.cpp
         damage/move_book.h
@@ -99,6 +102,8 @@ add_library(mhfu_app STATIC
         damage/shot_damage.h
         damage/shot_hit.h
         damage/shot_range.h
+        damage/shot_reach.cpp
+        damage/shot_reach.h
         damage/song.h
         damage/song_effects.cpp
         damage/song_effects.h
@@ -107,8 +112,12 @@ add_library(mhfu_app STATIC
         damage/stamina.cpp
         damage/stamina.h
         damage/stance.h
+        damage/step_book.cpp
+        damage/step_book.h
         damage/swing.h
         damage/target.h
+        damage/target_choice.cpp
+        damage/target_choice.h
         damage/target_part.h
         damage/threshold_ids.h
         damage/weapon_move.h

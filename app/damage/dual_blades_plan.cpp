@@ -48,10 +48,11 @@ namespace user_data {
         }
     }
 
-    fight_plan dual_blades_plan(const attacker& weapon, const target_part& part, const int colour, const move_book& book, const double frames_of_wear) {
-        const std::vector<weapon_move>& moves = book.moves_of(weapon.get_class());
-        const std::vector<move_edge> normal = blade_steps(weapon, part, colour, book, stance::rested);
-        const std::vector<move_edge> demon = blade_steps(weapon, part, colour, book, stance::demon);
+    fight_plan dual_blades_plan(const step_book& known, const int colour, const double frames_of_wear) {
+        const move_book& book = known.get_book();
+        const std::vector<weapon_move>& moves = known.get_moves();
+        const std::vector<move_edge>& normal = known.of(colour, stance::rested);
+        const std::vector<move_edge>& demon = known.of(colour, stance::demon);
         const auto is_from = [&](const move_edge& step, const std::string_view name) { return moves.at(step.get_from()).get_name() == name; };
         const auto turning_on = std::ranges::find_if(demon, [&](const move_edge& step) { return is_from(step, "demon_mode"); });
         if (turning_on == demon.end()) {

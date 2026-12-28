@@ -15,6 +15,7 @@
 #include "fight_plan.h"
 #include "move_book.h"
 #include "recital.h"
+#include "step_book.h"
 #include "target_part.h"
 #include "whetstone_stop.h"
 #include "whetstone_use.h"
@@ -30,10 +31,13 @@ namespace user_data {
         int top;
         int restored;
         ////
+        std::map<std::set<int>, step_book> steps; // by the songs
         std::map<std::tuple<int, std::set<int>, double>, fight_plan> plans;
         std::map<std::tuple<int, std::set<int>, std::set<int>>, recital> recitals;
         std::map<std::tuple<int, int, std::set<int>>, whetstone_stop> stops;
         std::optional<double> lost; // frames by a stop
+
+        [[nodiscard]] const step_book& steps_with(const std::set<int>& songs);
 
     public:
         // invalid_argument without a blade

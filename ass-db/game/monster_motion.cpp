@@ -260,7 +260,8 @@ void game::read_motion(const code_modules& modules, const std::vector<monster_so
         for (std::uint32_t piece = 0; piece < pieces; piece++) {
             jobs.push_back({number, -1, piece});
         }
-        for (int part = 0; part < parts; part++) {
+        // nothing can hit a part that is not in the table
+        for (int part = 0; part < static_cast<int>(monsters.at(number).parts.size()); part++) {
             jobs.push_back({number, part, 0});
         }
     }
@@ -269,7 +270,7 @@ void game::read_motion(const code_modules& modules, const std::vector<monster_so
         watcher one(modules, sources.at(mine.monster), kind, mine.number, false, stop);
         if (mine.part < 0) {
             mine.stances = one.usual();
-            mine.hard_stances = one.minds_the_quest() ?watcher(modules, sources.at(mine.monster), kind, mine.number, true, stop).usual() : mine.stances;
+            mine.hard_stances = one.minds_the_quest() ? watcher(modules, sources.at(mine.monster), kind, mine.number, true, stop).usual() : mine.stances;
         }
         else {
             mine.reaction = one.broken(mine.part, part_health(modules.task, kind, mine.part));

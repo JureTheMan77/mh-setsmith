@@ -367,12 +367,13 @@ namespace {
     }
 
     // a monster with nothing but its number
-    game::monster only(const int kind) {
-        return {kind, "", {}, {}, 0};
+    // before the fights
+    game::monster only(const world& game, const int kind) {
+        return {kind, "", std::ranges::find(game.monsters, kind, &game::monster::kind)->parts, {}, 0};
     }
 
     game::monster watched(const world& game, const int kind, const unsigned int threads) {
-        std::vector<game::monster> one = {only(kind)};
+        std::vector<game::monster> one = {only(game, kind)};
         game::read_motion({game.eboot, game.task, game.sub}, {{game.files.at(kind), game.places.at(kind)}}, one, {{}, {}, threads});
         return one.front();
     }
@@ -389,6 +390,7 @@ namespace {
             check(frames_of(one.stances) == frames_of(all.front().stances), std::format("monster {} is watched for {} frames", one.kind, frames_of(one.stances)));
             check(std::ranges::all_of(one.stances, [](const game::body_stance& stance) { return stance.frames > 0; }), std::format("a stance of monster {} takes time", one.kind));
             for (const game::part_break& hit : one.breaks) {
+                check(hit.part < static_cast<int>(one.parts.size()), std::format("part {} of monster {} reacts and nothing can hit it", hit.part, one.kind));
                 rows += hit.stances.size();
                 // two reactions, each looked at every ten frames
                 check(std::abs(frames_of(hit.stances) - 2 * hit.frames) <= 20, std::format("part {} of monster {}: stances for {} frames, two reactions of {}", hit.part, one.kind, frames_of(hit.stances), hit.frames));
@@ -454,7 +456,7 @@ namespace {
         std::vector<game::monster> all;
         std::vector<game::monster_source> sources;
         for (const int kind : game.kinds) {
-            all.push_back(only(kind));
+            all.push_back(only(game, kind));
             sources.push_back({game.files.at(kind), game.places.at(kind)});
         }
         std::stop_source stop;
@@ -479,7 +481,7 @@ namespace {
         // what goes wrong in a thread comes out
         game::monster_files broken = game.files.at(1);
         broken.overlay.reset();
-        std::vector<game::monster> one = {only(1)};
+        std::vector<game::monster> one = {only(game, 1)};
         bool thrown = false;
         try {
             game::read_motion({game.eboot, game.task, game.sub}, {{broken, game.places.at(1)}}, one, {});

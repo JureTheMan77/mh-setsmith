@@ -75,9 +75,14 @@ namespace {
             for (int seen = 0; seen < looks; ) {
                 check_stop();
                 if (fight->is_fighting()) {
-                    add_to(out, fight->look_after(between_looks), between_looks);
-                    seen++;
+                    const game::monster_pose pose = fight->look_after(between_looks);
                     waited = 0;
+                    if (!fight->is_here()) {
+                        start_fight();
+                        continue;
+                    }
+                    add_to(out, pose, between_looks);
+                    seen++;
                 }
                 else if (++waited > longest_wait) {
                     start_fight();

@@ -61,6 +61,8 @@ namespace game {
         [[nodiscard]] int get_action() const;
 
         [[nodiscard]] bool is_fighting() const;
+        // whether it is in the area where the fight began, some leave after a few minutes and go on without the hunter
+        [[nodiscard]] bool is_here() const;
         // whether the monster has asked so far in the fight if the quest is hard
         [[nodiscard]] bool minds_the_quest() const;
 
@@ -85,6 +87,7 @@ namespace game {
         std::uint32_t monster = 0;
         std::uint32_t free_memory = 0;
         std::uint32_t random;
+        std::uint16_t first_area;
         double hunter_x = 0;
         double hunter_z = 0;
         int in_action = 0; // frames since the action changed

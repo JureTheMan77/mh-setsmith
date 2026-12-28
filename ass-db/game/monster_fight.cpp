@@ -115,7 +115,7 @@ namespace {
     }
 }
 
-game::monster_fight::monster_fight(const code_modules& modules, const monster_files& files, const fight_setup& setup) : spheres(read_sphere_records(modules.task, files, setup.kind)), free_memory(heap), random(setup.seed), hard(setup.hard) {
+game::monster_fight::monster_fight(const code_modules& modules, const monster_files& files, const fight_setup& setup) : spheres(read_sphere_records(modules.task, files, setup.kind)), free_memory(heap), random(setup.seed), first_area(static_cast<std::uint16_t>(setup.place.area)), hard(setup.hard) {
     load_eboot(machine, modules.eboot.get_bytes());
     load_overlay(machine, modules.task);
     load_overlay(machine, modules.sub);
@@ -130,15 +130,14 @@ game::monster_fight::monster_fight(const code_modules& modules, const monster_fi
     replace_functions();
 
     machine.reg(29) = stack;
-    const auto here = static_cast<std::uint16_t>(setup.place.area);
     machine.write<std::uint32_t>(save_data_pointer, save_data);
     machine.write<std::uint32_t>(drawing_pointer, nothing_there);
-    machine.write<std::uint16_t>(save_data + save_area, here);
+    machine.write<std::uint16_t>(save_data + save_area, first_area);
     machine.write<std::uint8_t>(save_data + save_map, static_cast<std::uint8_t>(setup.place.map));
 
     machine.write<std::uint32_t>(hunter + used, 1);
     machine.write<std::uint16_t>(hunter + section, main_section);
-    machine.write<std::uint16_t>(hunter + area, here);
+    machine.write<std::uint16_t>(hunter + area, first_area);
     machine.write<std::uint16_t>(hunter + health, 100);
     machine.write<std::uint16_t>(hunter + full_health, 100);
 
@@ -294,6 +293,10 @@ int game::monster_fight::get_action() const {
 
 bool game::monster_fight::is_fighting() const {
     return field<std::uint8_t>(mood) == fights;
+}
+
+bool game::monster_fight::is_here() const {
+    return field<std::uint16_t>(area) == first_area;
 }
 
 bool game::monster_fight::minds_the_quest() const {

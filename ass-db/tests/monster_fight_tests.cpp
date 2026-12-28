@@ -452,6 +452,40 @@ namespace {
         check(alone.stances == by_kind.at(1).stances && alone.hard_stances == by_kind.at(1).hard_stances && alone.breaks == by_kind.at(1).breaks, "one thread finds the same as many");
     }
 
+    // Basarios goes to another area in the first piece already, the look that finds it there is none of the fight
+    void leaving(const world& game) {
+        constexpr int basarios = 22;
+        const std::vector<game::monster_place>& places = game.places.at(basarios);
+        std::set<std::pair<bool, std::array<int, 7>>> here;
+        int left = 0;
+        // the fights of the four pieces, and the ones after them when the monster leaves
+        for (std::uint32_t number = 0; number < 8; number++) {
+            game::monster_fight fight({game.eboot, game.task, game.sub}, game.files.at(basarios), {basarios, places.at((number % 4 + number / 4) % places.size()), number + 1});
+            check(fight.is_here(), "a fight begins where the monster is");
+            while (!fight.is_fighting()) {
+                fight.step();
+            }
+            for (int look = 0; look < 40 && fight.is_here(); look++) {
+                const game::monster_pose pose = fight.look_after(60);
+                if (!fight.is_here()) {
+                    left++;
+                    break;
+                }
+                std::array<int, 7> low{};
+                for (std::size_t part = 0; part < low.size(); part++) {
+                    const auto& there = pose.parts.at(part);
+                    low.at(part) = there && there->high > 0 ? static_cast<int>(std::lround(there->low)) : game::out_of_reach;
+                }
+                here.emplace(pose.near, low);
+            }
+        }
+        check(left > 0, "Basarios leaves");
+        const auto watched_there = std::ranges::find(game.monsters, basarios, &game::monster::kind);
+        for (const game::body_stance& stance : watched_there->stances) {
+            check(here.contains({stance.near, stance.low}), "a stance of Basarios is of the fight");
+        }
+    }
+
     void stopped_motion(const world& game) {
         std::vector<game::monster> all;
         std::vector<game::monster_source> sources;
@@ -518,7 +552,7 @@ int main() {
         return skipped;
     }
     const world game = open(path);
-    const std::vector<std::pair<std::string, std::function<void(const world&)>>> tests = {{"everything moves", everything_moves}, {"heights", heights}, {"broken parts", broken_parts}, {"quests", quests}, {"ranks", ranks}, {"places", places}, {"motion", motion}, {"stopped motion", stopped_motion}, {"wrong modules", wrong_modules}};
+    const std::vector<std::pair<std::string, std::function<void(const world&)>>> tests = {{"everything moves", everything_moves}, {"heights", heights}, {"broken parts", broken_parts}, {"quests", quests}, {"ranks", ranks}, {"places", places}, {"motion", motion}, {"leaving", leaving}, {"stopped motion", stopped_motion}, {"wrong modules", wrong_modules}};
     tests::in_parallel(tests.size(), [&](const std::size_t number) {
         const auto& [name, test] = tests.at(number);
         try {

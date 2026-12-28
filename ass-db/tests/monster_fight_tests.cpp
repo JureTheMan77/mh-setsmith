@@ -303,9 +303,9 @@ namespace {
             hard[one.rank] += one.hard ? 1 : 0;
         }
         check(empty == 38, std::format("{} quests have no monsters", empty));
-        // a monster can be stronger than the quest says
-        const game::quest_content& first = *std::ranges::find(game.quests, 1, &game::quest_content::id);
-        check(first.monsters.front().kind == 77 && first.monsters.front().row == 4, std::format("monster {} of quest 1 has row {}", first.monsters.front().kind, first.monsters.front().row));
+        // the monsters of a quest are not all of the same strength
+        const auto mixed = std::ranges::count_if(game.quests, [](const game::quest_content& one) { return std::ranges::any_of(one.monsters, [&](const game::placed_monster& other) { return other.row != one.monsters.front().row; }); });
+        check(mixed == 27, std::format("{} quests with monsters of different strength", mixed));
         const auto of_rank = [&](const int rank) { return static_cast<int>(std::ranges::count_if(game.quests, [rank](const game::quest_content& one) { return one.rank == rank; })); };
         check(of_rank(1) == 154 && of_rank(2) == 135 && of_rank(3) == 86, std::format("{} quests of low rank, {} of high, {} of G", of_rank(1), of_rank(2), of_rank(3)));
         check(hard[1] == 0 && hard[2] == 58 && hard[3] == 86, std::format("{}, {} and {} hard ones", hard[1], hard[2], hard[3]));

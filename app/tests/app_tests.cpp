@@ -3034,16 +3034,14 @@ namespace {
         CHECK(!session.get_shown_conditions().has_value());
     }
 
-    void import_blocks_and_defers_close() {
+    void import_blocks_the_start() {
         user_data::search_session session;
         session.begin_import();
         CHECK(session.is_importing());
         CHECK(!session.can_start(true));
-        CHECK(!session.request_close());
-        CHECK(session.closes_after_import());
         session.finish_import();
         CHECK(session.idle());
-        CHECK(session.request_close());
+        CHECK(session.can_start(true));
     }
 
     void complete_search_can_be_saved_once() {
@@ -4729,7 +4727,7 @@ int main(const int argc, char** argv) {
     RUN(weapon_words_name_every_value);
     RUN(skills_change_only_their_weapons);
     RUN(session_starts_idle);
-    RUN(import_blocks_and_defers_close);
+    RUN(import_blocks_the_start);
     RUN(complete_search_can_be_saved_once);
     RUN(stopped_or_failed_search_cannot_be_saved);
     RUN(failed_search_keeps_live_sets);

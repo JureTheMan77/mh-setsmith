@@ -1,6 +1,7 @@
 #include "importer.h"
 
 #include <ostream>
+#include <utility>
 
 #include "common/string_tools.h"
 #include "iso/iso_image.h"
@@ -13,10 +14,22 @@ namespace {
     constexpr size_t rows_per_statement = 500;
 }
 
-game::data importer::read_game(const std::filesystem::path& iso, std::ostream& log) {
+game::data importer::read_game(const std::filesystem::path& iso, std::ostream& log, std::stop_token stop) {
     log << "reading " << util::string_tools::path_text(iso) << "\n";
     const iso::iso_image image(iso);
-    return game::read(image);
+    int told = 0; // tenths of the fights
+    const auto tell = [&](const int done, const int all) {
+        if (const int tenth = 10 * done / all; tenth > told) {
+            told = tenth;
+            log << "watching the monsters fight, " << done << " of " << all << "\n";
+        }
+    };
+    try {
+        return game::read(image, {.progress = tell, .stop = std::move(stop)});
+    }
+    catch (const game::reading_stopped&) {
+        throw import_stopped();
+    }
 }
 
 importer::statements importer::build_statements(const game::data& from_game) {
@@ -28,8 +41,12 @@ importer::statements importer::build_statements(const game::data& from_game) {
     return {std::move(structure), std::move(rows), built.notes};
 }
 
-void importer::import_game(const std::filesystem::path& iso, const std::filesystem::path& database, std::ostream& log) {
-    const statements built = build_statements(read_game(iso, log));
+void importer::import_game(const std::filesystem::path& iso, const std::filesystem::path& database, std::ostream& log, std::stop_token stop) {
+    const statements built = build_statements(read_game(iso, log, stop));
+    // the last chance, the writing is always finished
+    if (stop.stop_requested()) {
+        throw import_stopped();
+    }
     log << "writing to " << util::string_tools::path_text(database) << "\n";
     output::run(database, built.get_structure(), built.get_rows(), log);
     for (const std::string& line : built.get_notes()) {

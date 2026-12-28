@@ -13,15 +13,20 @@ import_runner::import_runner(QObject* parent) : QObject(parent) {
 }
 
 void import_runner::start(const std::filesystem::path& iso, const std::filesystem::path& database) {
-    running = QtConcurrent::run([this, iso, database] {
+    stopper = std::stop_source();
+    running = QtConcurrent::run([this, iso, database, stop = stopper.get_token()] {
         std::optional<notices::notice_text> error;
         try {
             importer::line_stream log([this](const std::string& line) {
                 const QString text = QString::fromStdString(line);
                 QMetaObject::invokeMethod(this, [this, text] { Q_EMIT progress(text); }, Qt::QueuedConnection);
             });
-            importer::import_game(iso, database, log);
+            importer::import_game(iso, database, log, stop);
             log.flush();
+        }
+        catch (const importer::import_stopped&) {
+            QMetaObject::invokeMethod(this, [this] { Q_EMIT stopped(); }, Qt::QueuedConnection);
+            return;
         }
         catch (const std::exception& exception) {
             error = notices::text_of(exception, notices::notice_subject::iso);
@@ -31,7 +36,12 @@ void import_runner::start(const std::filesystem::path& iso, const std::filesyste
 }
 
 import_runner::~import_runner() {
-    running.waitForFinished();
+    stop();
+    wait();
+}
+
+void import_runner::stop() {
+    stopper.request_stop();
 }
 
 bool import_runner::is_running() const {

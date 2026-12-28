@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QString>
 #include <optional>
+#include <stop_token>
 
 #include "notices/notice_text.h"
 
@@ -18,17 +19,21 @@ class import_runner : public QObject {
 
 private:
     QFuture<void> running;
+    // a new one for every import
+    std::stop_source stopper;
 
 public:
     explicit import_runner(QObject* parent = nullptr);
-    // the worker reports to this object, so it waits for the import before it goes
+    // the worker reports to this object, so it stops the import and waits for it before it goes
     ~import_runner() override;
 
     void start(const std::filesystem::path& iso, const std::filesystem::path& database);
 
+    // returns at once, an import that is writing already finishes
+    void stop();
+
     [[nodiscard]] bool is_running() const;
 
-    // the import cannot be stopped, this only waits for its end
     void wait();
 
 Q_SIGNALS:
@@ -36,6 +41,8 @@ Q_SIGNALS:
     void progress(const QString& line);
     // empty when the import succeeded
     void finished(const std::optional<notices::notice_text>& error);
+    // instead of finished, the game data is as before
+    void stopped();
 };
 
 #endif //SETSMITH_IMPORT_RUNNER_H

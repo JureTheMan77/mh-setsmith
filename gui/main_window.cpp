@@ -8,6 +8,7 @@
 #include <QIcon>
 #include <QAction>
 #include <QCloseEvent>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -105,12 +106,10 @@ main_window::main_window(app_files files, QSettings& settings, QWidget* parent) 
     tips->set_owned(owned_list);
     build_menus();
     connect(&runner, &import_runner::progress, this, [this](const QString& line) {
-        // the notice that the window closes stays in view
-        if (!session.closes_after_import()) {
-            import_message->setText(line);
-        }
+        import_message->setText(line);
     });
     connect(&runner, &import_runner::finished, this, &main_window::import_finished);
+    connect(&runner, &import_runner::stopped, this, &main_window::import_stopped);
     connect(&searcher, &search_runner::finished, this, &main_window::search_finished);
     connect(&extras, &extra_runner::finished, this, &main_window::extra_finished);
     check_user_data();
@@ -158,7 +157,7 @@ void main_window::build_pages() {
     importing_page = new QWidget(pages);
     auto* importing_layout = new QVBoxLayout(importing_page);
     auto* busy = new QProgressBar(importing_page);
-    // the importer does not know how far it is, the bar only shows that it works
+    // only the fights tell how far they are, in the line below; the bar only shows that the importer works
     busy->setRange(0, 0);
     import_message = named_label("import_message", importing_page);
     importing_layout->addWidget(new QLabel("Importing the game data…", importing_page));
@@ -553,6 +552,10 @@ void main_window::fill_current(const user_data::form_choices& choices) {
 }
 
 main_window::~main_window() {
+    // an import that was writing already has finished, its ISO is remembered although the event loop is over
+    runner.stop();
+    runner.wait();
+    QCoreApplication::sendPostedEvents(&runner, QEvent::MetaCall);
     write_waiting_change();
 }
 
@@ -615,10 +618,19 @@ void main_window::start_import(const QString& iso) {
     runner.start(to_path(iso), files.get_game_data());
 }
 
-void main_window::import_finished(const std::optional<notices::notice_text>& error) {
+void main_window::end_import() {
     session.finish_import();
     action_import_again->setEnabled(true);
     action_import_other->setEnabled(true);
+}
+
+void main_window::import_stopped() {
+    end_import();
+    show_state();
+}
+
+void main_window::import_finished(const std::optional<notices::notice_text>& error) {
+    end_import();
     import_problem = error;
     if (error) {
         // the earlier game data, if any, is still in place
@@ -629,9 +641,6 @@ void main_window::import_finished(const std::optional<notices::notice_text>& err
         settings.setValue(FINISHED_AT, QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
         settings.sync();
         show_state(true);
-    }
-    if (session.closes_after_import()) {
-        close();
     }
 }
 
@@ -982,13 +991,10 @@ void main_window::changeEvent(QEvent* event) {
 }
 
 void main_window::closeEvent(QCloseEvent* event) {
-    // the import cannot be stopped, so the window stays responsive and closes at its end
-    if (!session.request_close()) {
-        import_message->setText("The window will close when the import is over.");
-        event->ignore();
-        return;
+    // the window closes at once, Qt ends the program only for a visible window; the runners wait for the stopped worker when they go
+    if (session.is_importing()) {
+        runner.stop();
     }
-    // the window closes at once, Qt ends the program only for a visible window; the search runner waits for the stopped worker when it goes
     if (session.is_searching()) {
         searcher.stop();
     }

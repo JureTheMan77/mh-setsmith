@@ -1,5 +1,5 @@
 //
-// The rules of a search session: what may start, what can be saved, when a round of extra skills is done, when the window may close
+// The rules of a search session: what may start, what can be saved, when a round of extra skills is done
 //
 
 #ifndef MHFU_APP_SEARCH_SESSION_H
@@ -27,7 +27,6 @@ namespace user_data {
         bool extra_searching = false;
         // the running round of extra skills is the first one of its book
         bool extra_first_round = false;
-        bool close_when_imported = false;
         // the shown result is a finished search not saved yet
         bool saveable = false;
         std::size_t told_branches = 0;
@@ -46,11 +45,6 @@ namespace user_data {
         void begin_import();
 
         void finish_import();
-
-        // false while importing, the window then closes once the import is over
-        [[nodiscard]] bool request_close();
-
-        [[nodiscard]] bool closes_after_import() const;
 
         void begin_search(search_conditions conditions);
 

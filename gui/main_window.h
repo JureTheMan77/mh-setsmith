@@ -160,6 +160,9 @@ private:
     void write_waiting_change();
     void choose_and_import();
     void import_again();
+    void end_import();
+    // back to the page before the import, a stop is no error
+    void import_stopped();
     void import_finished(const std::optional<notices::notice_text>& error);
     void show_live_results();
     void search_finished(const std::shared_ptr<const search_logic::search_result>& result);
@@ -194,7 +197,7 @@ protected:
 
 public:
     main_window(app_files files, QSettings& settings, QWidget* parent = nullptr);
-    // writes a change of the form that is still waiting
+    // ends a running import and writes a change of the form that is still waiting
     ~main_window() override;
 
     // the version and what the program does, with game data also its counts, the ISO and the time of the import

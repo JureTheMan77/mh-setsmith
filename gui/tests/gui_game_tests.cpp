@@ -6107,31 +6107,126 @@ private Q_SLOTS:
         QCOMPARE(tabs->tabText(tabs->indexOf(child<QWidget>(window, "extra_skills_page"))), QString("Extra Skills"));
     }
 
-    void closing_during_import_remembers_the_iso() {
+    void closing_during_import_keeps_the_old_file() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        // another import of the same ISO would write the same bytes without it
+        common::sqlite_database::open_or_create(files.get_game_data()).execute("CREATE TABLE OLD_FILE (ID INTEGER)");
+        const QString game_data = to_qstring(files.get_game_data());
+        const QByteArray before = bytes_of(game_data);
+        auto window = std::make_unique<main_window>(files, settings);
+        window->show();
+        window->start_import(qEnvironmentVariable("SETSMITH_ISO"));
+        QTRY_VERIFY_WITH_TIMEOUT(label_text(*window, "import_message").startsWith("watching the monsters fight"), 60000);
+        window->close();
+        QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(), 1000);
+        // waits for the import
+        window.reset();
+        QVERIFY(bytes_of(game_data) == before);
+        QVERIFY(!QFile::exists(game_data + ".new"));
+        QVERIFY(!settings.contains("iso/path"));
+    }
+
+    void stopped_import_shows_no_error() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.show();
+        window.start_import(qEnvironmentVariable("SETSMITH_ISO"));
+        QTRY_VERIFY_WITH_TIMEOUT(label_text(window, "import_message").startsWith("watching the monsters fight"), 60000);
+        window.close();
+        // back on the old game data, far sooner than a whole import takes
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 5000);
+        QVERIFY(shown_notice(window, "game_notice") == nullptr);
+        QVERIFY(shown_notice(window, "data_notice") == nullptr);
+        QVERIFY(window.findChild<QAction*>("action_import_again")->isEnabled());
+        QVERIFY(!settings.contains("iso/path"));
+    }
+
+    // the writing is not stopped, so the window knows of the new game data also when it closed before the end
+    void closing_during_the_writing_remembers_the_iso() {
         const QString iso = qEnvironmentVariable("SETSMITH_ISO");
         QTemporaryDir directory;
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
-        main_window window(app_files::in(directory.filePath("data")), settings);
-        window.show();
-        window.start_import(iso);
-        // the window stays, says so and closes by itself once the import is over
-        window.close();
-        QVERIFY(window.isVisible());
-        QVERIFY(label_text(window, "import_message").contains("close"));
-        QTRY_VERIFY_WITH_TIMEOUT(!window.isVisible(), 300000);
+        const app_files files = app_files::in(directory.filePath("data"));
+        auto window = std::make_unique<main_window>(files, settings);
+        window->show();
+        window->start_import(iso);
+        const QString building = to_qstring(files.get_game_data()) + ".new";
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(building), 300000);
+        window->close();
+        QVERIFY(!window->isVisible());
+        window.reset();
+        QVERIFY(QFile::exists(to_qstring(files.get_game_data())));
+        QVERIFY(!QFile::exists(building));
         QCOMPARE(settings.value("iso/path").toString(), iso);
+        QVERIFY(!settings.value("import/finished_at").toString().isEmpty());
     }
 
-    void runner_waits_for_the_import_when_destroyed() {
-        const QString iso = qEnvironmentVariable("SETSMITH_ISO");
+    void import_tells_how_far_the_fights_are() {
+        static const QRegularExpression FORM("^watching the monsters fight, ([0-9]+) of ([0-9]+)$");
         QTemporaryDir directory;
-        const app_files files = app_files::in(directory.filePath("data"));
+        std::vector<std::pair<int, int>> told;
+        bool over = false;
+        bool failed = false;
+        import_runner runner;
+        QObject::connect(&runner, &import_runner::progress, &runner, [&](const QString& line) {
+            if (const QRegularExpressionMatch match = FORM.match(line); match.hasMatch()) {
+                told.emplace_back(match.captured(1).toInt(), match.captured(2).toInt());
+            }
+        });
+        QObject::connect(&runner, &import_runner::finished, &runner, [&](const std::optional<notices::notice_text>& error) {
+            over = true;
+            failed = error.has_value();
+        });
+        runner.start(to_path(qEnvironmentVariable("SETSMITH_ISO")), to_path(directory.filePath("game.sqlite3")));
+        QTRY_VERIFY_WITH_TIMEOUT(over, 300000);
+        QVERIFY(!failed);
+        QVERIFY(!told.empty());
+        int last_tenth = 0;
+        for (const auto& [done, all] : told) {
+            QCOMPARE(all, told.front().second);
+            // one line for a tenth of the work at most
+            const int tenth = 10 * done / all;
+            QVERIFY2(tenth > last_tenth, qPrintable(QString("%1 of %2 after tenth %3").arg(done).arg(all).arg(last_tenth)));
+            last_tenth = tenth;
+        }
+        QCOMPARE(told.back().first, told.back().second);
+    }
+
+    // the stop of one import does not reach the next one
+    void runner_starts_again_after_a_stop() {
+        const std::filesystem::path iso = to_path(qEnvironmentVariable("SETSMITH_ISO"));
+        QTemporaryDir directory;
+        const std::filesystem::path game_data = to_path(directory.filePath("game.sqlite3"));
+        int finished = 0;
+        int stopped = 0;
+        bool watching = false;
+        import_runner runner;
+        QObject::connect(&runner, &import_runner::finished, &runner, [&] { finished++; });
+        QObject::connect(&runner, &import_runner::stopped, &runner, [&] { stopped++; });
+        QObject::connect(&runner, &import_runner::progress, &runner, [&](const QString& line) { watching |= line.startsWith("watching the monsters fight"); });
+        runner.start(iso, game_data);
+        runner.stop();
+        QTRY_COMPARE_WITH_TIMEOUT(stopped, 1, 60000);
+        QVERIFY(!watching);
+        runner.start(iso, game_data);
+        QTRY_VERIFY_WITH_TIMEOUT(watching, 60000);
+        QCOMPARE(stopped, 1);
+        QCOMPARE(finished, 0);
+    }
+
+    void runner_stops_the_import_when_destroyed() {
+        QTemporaryDir directory;
+        const QString game_data = directory.filePath("game.sqlite3");
         {
             import_runner runner;
-            runner.start(to_path(iso), files.get_game_data());
+            runner.start(to_path(qEnvironmentVariable("SETSMITH_ISO")), to_path(game_data));
         }
-        // the worker reports to the runner, so the runner may only go once the import is over
-        QVERIFY(QFile::exists(to_qstring(files.get_game_data())));
+        // the runner waited for the worker, so nothing can come later
+        QVERIFY(!QFile::exists(game_data));
+        QVERIFY(!QFile::exists(game_data + ".new"));
     }
 
     void unwritable_folder_keeps_the_form() {

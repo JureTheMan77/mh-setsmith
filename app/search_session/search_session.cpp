@@ -25,18 +25,6 @@ namespace user_data {
         importing = false;
     }
 
-    bool search_session::request_close() {
-        if (importing) {
-            close_when_imported = true;
-            return false;
-        }
-        return true;
-    }
-
-    bool search_session::closes_after_import() const {
-        return close_when_imported;
-    }
-
     void search_session::begin_search(search_conditions conditions) {
         searching = true;
         shown_conditions = std::move(conditions);

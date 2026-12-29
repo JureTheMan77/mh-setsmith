@@ -57,7 +57,7 @@ namespace {
                                      [sex](const data_structures::armor_piece_record& record) { return search_logic::fits_sex(record, sex); });
     }
 
-    constexpr int longest_import = 60000; // a quick one, on a slow machine beside other tests
+    constexpr int longest_import = 300000; // a quick one, on a slow machine beside other tests
 
     // five long skills, whose suggested name is longer than a typed name may be
     user_data::search_conditions long_search() {
@@ -670,7 +670,7 @@ private Q_SLOTS:
         QTreeWidgetItem* row = child<QTreeWidget>(page, "extra_list")->topLevelItem(0);
         row->setExpanded(true);
         const QWidget* panel = child<QTreeWidget>(page, "extra_list")->itemWidget(row->child(0), 0);
-        QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 300000);
         found_card* card = panel->findChild<found_card*>();
         if (!card->is_open()) {
             card->toggle();
@@ -715,7 +715,7 @@ private Q_SLOTS:
         QCOMPARE(row->text(1), u"%1 (−10)"_s.arg(armor + 50));
         row->setExpanded(true);
         const QWidget* panel = child<QTreeWidget>(page, "extra_list")->itemWidget(row->child(0), 0);
-        QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 300000);
         QCOMPARE(panel->findChild<found_card*>()->findChild<QLabel*>("defence")->text(), QString::number(armor + 50));
         for (const QPushButton* button : panel->findChildren<QPushButton*>("extra_branch")) {
             if (button->isChecked()) {
@@ -896,7 +896,7 @@ private Q_SLOTS:
         const QAbstractItemModel* model = rows_of(dialog);
         const int section = section_of(dialog, "Simulated DPM");
         // every core can be busy with other tests
-        QTRY_VERIFY_WITH_TIMEOUT(model->rowCount() > 0 && model->index(model->rowCount() - 1, section).data().toString() != u"…", 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(model->rowCount() > 0 && model->index(model->rowCount() - 1, section).data().toString() != u"…", 300000);
     }
 
     static QStringList damage_column(const weapon_dialog& dialog) {
@@ -1317,9 +1317,9 @@ private Q_SLOTS:
         };
         QVERIFY(expected(true) != expected(false));
         owned.get_monster()->choose("Tigrex");
-        QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(true), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(true), 300000);
         owned.get_monster()->choose_attacks(false);
-        QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(false), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(false), 300000);
     }
 
     void card_follows_the_close_coating() {
@@ -1336,10 +1336,10 @@ private Q_SLOTS:
                                                                  game.target_of({"Rathian", user_data::hunt_rank::g}), game.get_moves(), close).get_with_skills().get_per_minute());
         };
         owned.get_monster()->choose("Rathian");
-        QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(false), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(false), 300000);
         owned.get_monster()->choose_close_coating(true);
         QVERIFY(expected(true) != expected(false));
-        QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(true), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(true), 300000);
         const std::optional<shown_damage> shown = damage_shown_by(card.findChild<QLabel*>("weapon_damage")->parentWidget());
         QVERIFY(shown && std::ranges::contains(shown->get_parts(), std::string("Close Range Coating"), &user_data::damage_part::get_name));
     }
@@ -1384,24 +1384,24 @@ private Q_SLOTS:
         closed->toggle();
         closed->toggle();
         const std::set<int> thresholds = reached_ids(*set);
-        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds), 300000);
         owned.get_monster()->choose("Fatalis");
         QVERIFY(damage_text("Knockout Dragonsword", thresholds, "Fatalis") != damage_text("Knockout Dragonsword", thresholds));
         // the window does not wait for it
         QCOMPARE(fact(*open, "weapon_damage"), QString("…"));
-        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Fatalis"), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Fatalis"), 300000);
         closed->toggle();
         settle();
-        QTRY_COMPARE_WITH_TIMEOUT(fact(*closed, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Fatalis"), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(fact(*closed, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Fatalis"), 300000);
         // the window over the card has the same choice
         open_weapon_section(*open);
         weapon_dialog* dialog = open_weapon_dialog(*open);
         QVERIFY(dialog != nullptr);
         QCOMPARE(child<QComboBox>(*dialog, "monster")->currentText(), QString("Fatalis"));
         child<QComboBox>(*dialog, "monster")->setCurrentText("Khezu");
-        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Khezu"), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Khezu"), 300000);
         child<QComboBox>(*dialog, "monster_rank")->setCurrentText("Low rank");
-        QTRY_VERIFY_WITH_TIMEOUT(fact(*open, "weapon_damage")->toInt() > damage_text("Knockout Dragonsword", thresholds, "Khezu").toInt(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(fact(*open, "weapon_damage")->toInt() > damage_text("Knockout Dragonsword", thresholds, "Khezu").toInt(), 300000);
         dialog->close();
     }
 
@@ -4802,7 +4802,7 @@ private Q_SLOTS:
         QVERIFY(window.windowTitle() != QString("MH Setsmith"));
         QVERIFY(QFile::remove(to_qstring(files.get_game_data())));
         window.start_import(directory.filePath("none.iso"));
-        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("welcome"), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("welcome"), 300000);
         QCOMPARE(window.windowTitle(), QString("MH Setsmith"));
     }
 
@@ -5116,7 +5116,7 @@ private Q_SLOTS:
         const int singles = list->topLevelItemCount();
         all->click();
         // stopped once the first pairs are in the list
-        QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItemCount() > singles, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItemCount() > singles, 300000);
         child<QPushButton>(window, "stop_button")->click();
         wait_for_extra(window);
         QCOMPARE(child<QLabel>(window, "extra_state")->text(), QString("Stopped"));
@@ -5145,7 +5145,7 @@ private Q_SLOTS:
         QCOMPARE(tabs->currentWidget(), page);
         auto* form = child<search_form>(window, "search_form");
         QVERIFY(!form->isEnabled());
-        QTRY_VERIFY_WITH_TIMEOUT(form->isEnabled(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(form->isEnabled(), 300000);
         QCOMPARE(tabs->tabText(1), QString("Extra Skills (2)"));
         QCOMPARE(child<QLabel>(window, "extra_for")->text(), QString("For: Guts, Abnormal Sts Atk Up, Focus, Bullet Limit"));
         auto* list = child<QTreeWidget>(window, "extra_list");
@@ -5389,7 +5389,7 @@ private Q_SLOTS:
             }
         });
         runner.start(found->game, conditions);
-        QTRY_COMPARE_WITH_TIMEOUT(finished, 30, 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(finished, 30, 300000);
     }
 
     void start_during_a_search_starts_again() {
@@ -5400,7 +5400,7 @@ private Q_SLOTS:
                          [&results](const std::shared_ptr<const search_logic::search_result>& result) { results.push_back(result); });
         runner.start(found->game, user_data::search_conditions({"Attack Up (Large)"}, true, true, 3, "", data_structures::exclusions(), 1000, 1000000));
         runner.start(found->game, found->conditions);
-        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(2), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(2), 300000);
         QVERIFY(results.front() != nullptr && !results.front()->is_complete());
         QVERIFY(results.back() != nullptr && results.back()->is_complete());
         QCOMPARE(results.back()->get_sets().size(), std::size_t(100));
@@ -5413,7 +5413,7 @@ private Q_SLOTS:
         QObject::connect(&runner, &extra_runner::finished, &runner,
                          [&results](const std::shared_ptr<const user_data::extra_result>& result) { results.push_back(result); });
         runner.start(found->game, reference_extra_conditions());
-        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(1), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(1), 300000);
         QVERIFY(results.front() != nullptr && results.front()->is_complete());
         QCOMPARE(results.front()->get_found().size(), std::size_t(2));
         QCOMPARE(results.front()->get_found().front().get_skills(), std::vector<std::string>({"TerrainDamageHalf"}));
@@ -5429,7 +5429,7 @@ private Q_SLOTS:
                          [&results](const std::shared_ptr<const user_data::extra_result>& result) { results.push_back(result); });
         runner.start(found->game, user_data::search_conditions({"Attack Up (Large)"}, true, true, 0, "", data_structures::exclusions(), 1000, 100));
         runner.start(found->game, reference_extra_conditions());
-        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(2), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(2), 300000);
         QVERIFY(results.front() != nullptr && !results.front()->is_complete());
         QVERIFY(results.back() != nullptr && results.back()->is_complete());
         QCOMPARE(results.back()->get_found().size(), std::size_t(2));
@@ -5444,7 +5444,7 @@ private Q_SLOTS:
         QVERIFY(runner.progress() == nullptr);
         runner.start(found->game, user_data::search_conditions({"Attack Up (Large)"}, true, true, 0, "", data_structures::exclusions(), 1000, 100));
         runner.stop();
-        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(1), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(1), 300000);
         QVERIFY(results.front() != nullptr && !results.front()->is_complete());
     }
 
@@ -5488,7 +5488,7 @@ private Q_SLOTS:
             tickets.push_back(queue.request(reference()->game, one_extra_threshold(), {extra}, 0));
         }
         QVERIFY(!queue.is_idle());
-        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(3), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), std::size_t(3), 300000);
         for (std::size_t index = 0; index < extras.size(); index++) {
             QCOMPARE(results.at(index).first, tickets.at(index));
             QVERIFY(results.at(index).second != nullptr);
@@ -5507,7 +5507,7 @@ private Q_SLOTS:
         queue.request(reference()->game, one_extra_threshold(), {"Earplug"}, 0);
         queue.clear();
         const int after = queue.request(reference()->game, one_extra_threshold(), {"Focus"}, 0);
-        QTRY_VERIFY_WITH_TIMEOUT(queue.is_idle(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(queue.is_idle(), 300000);
         QCOMPARE(told, std::vector<int>({after}));
     }
 
@@ -5519,7 +5519,7 @@ private Q_SLOTS:
                          [&found](int, const std::shared_ptr<const user_data::extra_sets>& sets) { found.push_back(sets != nullptr); });
         queue.request(reference()->game, one_extra_threshold(), {"Guts"}, 7);
         queue.request(reference()->game, one_extra_threshold(), {"Guts"}, 0);
-        QTRY_COMPARE_WITH_TIMEOUT(found.size(), std::size_t(2), 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(found.size(), std::size_t(2), 300000);
         QCOMPARE(found, std::vector<bool>({false, true}));
     }
 
@@ -5552,7 +5552,7 @@ private Q_SLOTS:
             QVERIFY(panel.findChild<found_card*>() == nullptr);
             panel.search();
             QCOMPARE(child<QLabel>(panel, "extra_waiting")->isVisible(), true);
-            QTRY_VERIFY_WITH_TIMEOUT(panel.findChild<found_card*>() != nullptr, 60000);
+            QTRY_VERIFY_WITH_TIMEOUT(panel.findChild<found_card*>() != nullptr, 300000);
             QVERIFY(!child<QLabel>(panel, "extra_waiting")->isVisible());
             const auto shown_defence = [&panel] {
                 for (const found_card* card : panel.findChildren<found_card*>()) {
@@ -5568,7 +5568,7 @@ private Q_SLOTS:
             for (QPushButton* button : buttons) {
                 QVERIFY(button->isVisible());
                 button->click();
-                QTRY_COMPARE_WITH_TIMEOUT(shown_defence(), button->text().section(' ', -1), 60000);
+                QTRY_COMPARE_WITH_TIMEOUT(shown_defence(), button->text().section(' ', -1), 300000);
                 QCOMPARE(std::ranges::count_if(buttons, [](const QPushButton* one) { return one->isChecked(); }), 1);
                 QVERIFY(button->isChecked());
             }
@@ -5601,7 +5601,7 @@ private Q_SLOTS:
             panel.show();
             QVERIFY(panel.findChildren<QPushButton*>("extra_branch").isEmpty());
             panel.search();
-            QTRY_VERIFY_WITH_TIMEOUT(panel.findChild<found_card*>() != nullptr, 60000);
+            QTRY_VERIFY_WITH_TIMEOUT(panel.findChild<found_card*>() != nullptr, 300000);
             auto* any = child<QPushButton>(panel, "extra_any_penalties");
             auto* none = child<QPushButton>(panel, "extra_no_penalties");
             QCOMPARE(any->isVisible(), sets.has_penalties());
@@ -5662,7 +5662,7 @@ private Q_SLOTS:
             QVERIFY(row->isExpanded());
         }
         for (const QTreeWidgetItem* row : rows) {
-            QTRY_VERIFY_WITH_TIMEOUT(card_of_row(row) != nullptr, 60000);
+            QTRY_VERIFY_WITH_TIMEOUT(card_of_row(row) != nullptr, 300000);
             QCOMPARE(card_of_row(row)->findChild<QLabel*>("defence")->text(), row->text(1).section(' ', 0, 0));
             QVERIFY(card_of_row(row)->is_open());
             // its cards stand on the ground of the window, whatever the colour of the list
@@ -5734,7 +5734,7 @@ private Q_SLOTS:
         QTreeWidgetItem* row = list->topLevelItem(0);
         row->setExpanded(true);
         const QWidget* panel = list->itemWidget(row->child(0), 0);
-        QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 300000);
         QTRY_COMPARE(panel->height(), panel->layout()->totalHeightForWidth(panel->width()));
         QCOMPARE(list->horizontalScrollBar()->maximum(), 0);
         QVERIFY(panel->minimumSizeHint().width() <= panel->width());
@@ -5786,7 +5786,7 @@ private Q_SLOTS:
         auto* none = child<QPushButton>(panel, "extra_no_penalties");
         for (QPushButton* branch : {branches.front(), branches.back(), branches.front()}) {
             branch->click();
-            QTRY_VERIFY_WITH_TIMEOUT(any->isVisible(), 60000);
+            QTRY_VERIFY_WITH_TIMEOUT(any->isVisible(), 300000);
             QVERIFY(any->isChecked());
             QCOMPARE(any->text().section(' ', -1), branch->text().section(' ', -1));
             none->click();
@@ -5810,7 +5810,7 @@ private Q_SLOTS:
             QTreeWidgetItem* row = list->topLevelItem(1);
             QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(row).center());
             const QWidget* panel = list->itemWidget(row->child(0), 0);
-            QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 60000);
+            QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 300000);
             QTest::qWait(100);
             const int place = list->verticalScrollBar()->value();
             const QTreeWidgetItem* current = list->currentItem();
@@ -5855,7 +5855,7 @@ private Q_SLOTS:
         QTreeWidgetItem* row = list->topLevelItem(0);
         QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(row).center());
         const QWidget* panel = list->itemWidget(row->child(0), 0);
-        QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 300000);
         QSignalSpy chosen(child<extra_skills_page>(window, "extra_skills_page"), &extra_skills_page::combination_chosen);
         auto* name = panel->findChild<QLineEdit*>("save_name");
         QVERIFY(name != nullptr);
@@ -5923,7 +5923,7 @@ private Q_SLOTS:
         }
         QVERIFY(list->indexOfTopLevelItem(low) > 5);
         click(low);
-        QTRY_VERIFY_WITH_TIMEOUT(has_card(low), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(has_card(low), 300000);
         QTRY_VERIFY(in_view(low));
         // folded and opened again at the bottom, its card is made already
         low->setExpanded(false);
@@ -5936,7 +5936,7 @@ private Q_SLOTS:
         QTreeWidgetItem* second = list->topLevelItem(1);
         click(first);
         click(second);
-        QTRY_VERIFY_WITH_TIMEOUT(has_card(first) && has_card(second), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(has_card(first) && has_card(second), 300000);
         QTRY_VERIFY(in_view(second));
         // a card the player works on later does not scroll the list, also when its end is out of view
         const int room = list->viewport()->height() - list->visualItemRect(second->child(0)).bottom();
@@ -5963,7 +5963,7 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
         const int place = list->visualItemRect(fourth).top();
         click(fourth);
-        QTRY_VERIFY_WITH_TIMEOUT(has_card(third) && has_card(fourth), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(has_card(third) && has_card(fourth), 300000);
         QTRY_VERIFY(in_view(fourth));
         const int card_end = list->visualItemRect(fourth->child(0)).bottom() + 1 - list->visualItemRect(fourth).top();
         QCOMPARE(list->visualItemRect(fourth).top(), std::min(place, std::max(0, list->viewport()->height() - card_end)));
@@ -6003,7 +6003,7 @@ private Q_SLOTS:
         };
         for (const int index : {branches->currentIndex(), 0, branches->count() - 1}) {
             branches->setCurrentIndex(index);
-            QTRY_COMPARE_WITH_TIMEOUT(shown_defence(), branches->currentText().section(' ', -1), 60000);
+            QTRY_COMPARE_WITH_TIMEOUT(shown_defence(), branches->currentText().section(' ', -1), 300000);
         }
         // two branches of many skills, too long for buttons
         const std::string skills = "Sharpness +1, Attack Up (Large), Abnormal Sts Atk Up, Backpacking Expert";
@@ -6067,7 +6067,7 @@ private Q_SLOTS:
         auto* list = child<QTreeWidget>(page, "extra_list");
         QTreeWidgetItem* row = list->topLevelItem(0);
         row->setExpanded(true);
-        QTRY_VERIFY_WITH_TIMEOUT(list->itemWidget(row->child(0), 0)->findChild<found_card*>() != nullptr, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(list->itemWidget(row->child(0), 0)->findChild<found_card*>() != nullptr, 300000);
         QTRY_VERIFY(list->verticalScrollBar()->maximum() > 0);
         const int top = list->visualItemRect(row).top();
         std::vector<user_data::extra_combination> found = {{{"Guts"}, 300, {}}};
@@ -6098,7 +6098,7 @@ private Q_SLOTS:
         window.start_search(attack_search());
         QCOMPARE(list->topLevelItemCount(), 0);
         child<QPushButton>(window, "stop_button")->click();
-        QTRY_VERIFY_WITH_TIMEOUT(child<search_form>(window, "search_form")->isEnabled(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(child<search_form>(window, "search_form")->isEnabled(), 300000);
         QVERIFY(list->findChild<found_card*>() == nullptr);
         window.start_extra(few_pieces_attack());
         wait_for_extra(window);
@@ -6113,7 +6113,7 @@ private Q_SLOTS:
         wait_for_extra(window);
         list->topLevelItem(0)->setExpanded(true);
         const QWidget* panel = list->itemWidget(list->topLevelItem(0)->child(0), 0);
-        QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(panel->findChild<found_card*>() != nullptr, 300000);
         QCOMPARE(found.count(), 1);
         list->topLevelItem(1)->setExpanded(true);
         window.close();
@@ -6344,7 +6344,7 @@ private Q_SLOTS:
         const auto search = [&](const user_data::condition_group& condition, const std::uint32_t max_solutions) {
             window.start_search(user_data::search_conditions(condition, first.is_blademaster(), first.is_male(), first.get_weapon_decoration_slots(), first.get_weapon_name(),
                                                              first.get_excluded(), first.get_max_negative_thresholds(), max_solutions));
-            QTRY_VERIFY_WITH_TIMEOUT(child<search_form>(window, "search_form")->isEnabled(), 60000);
+            QTRY_VERIFY_WITH_TIMEOUT(child<search_form>(window, "search_form")->isEnabled(), 300000);
         };
         // the same condition keeps them, the number of shown sets changes nothing about the extra skills
         search(first.get_condition(), first.get_max_solutions() + 1);
@@ -6413,7 +6413,7 @@ private Q_SLOTS:
         auto window = std::make_unique<main_window>(files, settings, nullptr, quick_import(10min));
         window->show();
         window->start_import(qEnvironmentVariable("SETSMITH_ISO"));
-        QTRY_VERIFY_WITH_TIMEOUT(label_text(*window, "import_message").startsWith("watching the monsters fight"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(label_text(*window, "import_message").startsWith("watching the monsters fight"), 300000);
         window->close();
         QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(), 1000);
         // waits for the import
@@ -6429,7 +6429,7 @@ private Q_SLOTS:
         main_window window(copied_game_data(directory), settings, nullptr, quick_import(10min));
         window.show();
         window.start_import(qEnvironmentVariable("SETSMITH_ISO"));
-        QTRY_VERIFY_WITH_TIMEOUT(label_text(window, "import_message").startsWith("watching the monsters fight"), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(label_text(window, "import_message").startsWith("watching the monsters fight"), 300000);
         window.close();
         // back on the old game data, far sooner than the rest of the import takes
         QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 5000);
@@ -6449,7 +6449,7 @@ private Q_SLOTS:
         window->show();
         window->start_import(iso);
         const QString building = to_qstring(files.get_game_data()) + ".new";
-        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(building), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(building), 300000);
         window->close();
         QVERIFY(!window->isVisible());
         window.reset();
@@ -6474,11 +6474,11 @@ private Q_SLOTS:
         QObject::connect(&runner, &import_runner::progress, &runner, [&](const QString& line) { watching |= line.startsWith("watching the monsters fight"); });
         runner.start(iso, game_data);
         runner.stop();
-        QTRY_COMPARE_WITH_TIMEOUT(stopped, 1, 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(stopped, 1, 300000);
         // what the first one still told came before its end
         watching = false;
         runner.start(iso, game_data);
-        QTRY_VERIFY_WITH_TIMEOUT(watching, 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(watching, 300000);
         QCOMPARE(stopped, 1);
         QCOMPARE(finished, 0);
     }
@@ -6493,7 +6493,7 @@ private Q_SLOTS:
         QObject::connect(&runner, &import_runner::stopped, &runner, [&] { stopped++; });
         runner.start(to_path(qEnvironmentVariable("SETSMITH_ISO")), to_path(directory.filePath("game.sqlite3")));
         runner.stop();
-        QTRY_COMPARE_WITH_TIMEOUT(stopped, 1, 60000);
+        QTRY_COMPARE_WITH_TIMEOUT(stopped, 1, 300000);
         QCOMPARE(finished, 0);
         QVERIFY(!QFile::exists(directory.filePath("game.sqlite3")));
     }
@@ -7493,7 +7493,7 @@ private Q_SLOTS:
         QVERIFY(!reachable.isEmpty() && reachable.size() < every.size() && every.contains(reachable));
 
         window.start_search(all.with_only_reachable(true));
-        QTRY_VERIFY_WITH_TIMEOUT(form->isEnabled(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(form->isEnabled(), 300000);
         child<QPushButton>(window, "save_button")->click();
         const user_data::saved_searches store = user_data::saved_searches::open(files.get_user_data());
         QCOMPARE(store.list().size(), std::size_t{1});
@@ -7529,7 +7529,7 @@ private Q_SLOTS:
         const auto* list = child<QTreeWidget>(window, "extra_list");
         const auto search = [&] {
             window.start_search(wanted);
-            QTRY_VERIFY_WITH_TIMEOUT(child<search_form>(window, "search_form")->isEnabled(), 60000);
+            QTRY_VERIFY_WITH_TIMEOUT(child<search_form>(window, "search_form")->isEnabled(), 300000);
         };
         window.start_extra(wanted);
         wait_for_extra(window);

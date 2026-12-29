@@ -264,6 +264,8 @@ try {
     # the only whole import, it takes minutes
     Complete-Tests @(Start-Test 'game_data' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$other", '-P', "$tests\import_game_data.cmake"))
     Copy-Item -LiteralPath $other -Destination $database
+    # to compare it with the one from Linux
+    Copy-Item -LiteralPath $other -Destination $results
     # the rest runs all at once, the databases are there
     $env:SETSMITH_DB = $other
     $running = @(Start-Test 'search_other_letters' $cmake @("-DPROGRAM=$release\setsmith-search.exe", '-P', "$tests\both_signs.cmake"))

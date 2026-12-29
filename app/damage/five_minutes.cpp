@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "attack_answer.h"
 #include "blade_minutes.h"
 #include "bow_shots.h"
 #include "bowgun_shots.h"
@@ -71,7 +72,7 @@ namespace user_data {
                 }
                 const course_result course = fight_course(monster, choice, rates, waking_shot(shots, choice, rates, book), rules_of(book), shots.stock);
                 // the limited shots last for less of a longer fight
-                double left = course.get_frames();
+                double left = course.get_frames() * (1 - course.get_lost());
                 const std::size_t before = gone.size();
                 for (const course_share& one : course.get_shares()) {
                     if (one.load) {
@@ -112,7 +113,7 @@ namespace user_data {
 
         // Strong shots look worth a load for their damage alone, which the usual shots then miss. So every load has to prove itself in the whole fight.
         damage_result shot_minutes(const attacker& weapon, const target& monster, const move_book& book) {
-            const target_choice choice(monster, shot_reaches(weapon, book), false);
+            const target_choice choice(monster, shot_reaches(weapon, book), false, lost_times(weapon, monster, book));
             const std::vector<aim_option>& options = choice.get_options();
             if (options.empty() && monster.get_motion().empty()) {
                 throw std::invalid_argument("a monster no shot hits");

@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "attack_answer.h"
 #include "blade_search.h"
 #include "class_plan.h"
 #include "fight_course.h"
@@ -138,7 +139,7 @@ namespace user_data {
         public:
             // the shells of a gunlance go no higher than the lance
             open_fights(const attacker& weapon, const target& monster, const move_book& book, const int carried)
-                : weapon(weapon), monster(monster), book(book), carried(carried), choice(monster, book.reaches_of(weapon.get_class()), true), fights(choice.get_options().size()), rates(fights.size()) {
+                : weapon(weapon), monster(monster), book(book), carried(carried), choice(monster, book.reaches_of(weapon.get_class()), true, lost_times(weapon, monster, book)), fights(choice.get_options().size()), rates(fights.size()) {
                 // a part hardly ever takes more when it is higher: only a swing that misses is not held up
                 const std::vector<aim_option>& options = choice.get_options();
                 for (std::size_t option = 0; option < options.size(); option++) {

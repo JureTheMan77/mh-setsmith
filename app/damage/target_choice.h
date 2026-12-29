@@ -12,6 +12,7 @@
 
 #include "chosen_shares.h"
 #include "fight_phase.h"
+#include "lost_time.h"
 #include "target.h"
 
 namespace user_data {
@@ -47,14 +48,17 @@ namespace user_data {
         std::vector<aim_option> options;
         std::array<std::vector<moment>, fight_phase_count> moments; // by phase
         std::vector<reaction> reactions; // by part, a monster that lies has none
+        lost_time lost;
         ////
 
+        // the part of the time that is left for the hunter while the monster stands
+        [[nodiscard]] double kept_at(fight_phase phase, std::size_t option) const;
         [[nodiscard]] double worth_of(std::size_t option, std::span<const double> rates, std::span<const double> to_parts, const outcome& known) const;
         [[nodiscard]] outcome solved(fight_phase phase, std::span<const double> rates, std::span<const double> to_parts) const;
 
     public:
         // reaches are how high the attacks of the weapon get, a blade has to be near the monster
-        target_choice(const target& monster, std::vector<int> reaches, bool is_blade);
+        target_choice(const target& monster, std::vector<int> reaches, bool is_blade, lost_time lost = {});
 
         [[nodiscard]] const std::vector<aim_option>& get_options() const {
             return options;

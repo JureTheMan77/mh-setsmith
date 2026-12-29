@@ -34,6 +34,7 @@ namespace user_data {
         bow_coatings coatings;
         std::optional<bowgun_stats> gun;
         bool silencer = false;
+        bool shield = false;
         bool close_coating = false;
         ////
 
@@ -104,6 +105,11 @@ namespace user_data {
             return silencer;
         }
 
+        // of a Heavy Bowgun, the other shields belong to their class
+        [[nodiscard]] bool has_shield() const {
+            return shield;
+        }
+
         // whether the hunter goes near enough for Close Range Coating
         [[nodiscard]] bool uses_close_coating() const {
             return close_coating;
@@ -128,10 +134,11 @@ namespace user_data {
             return out;
         }
 
-        [[nodiscard]] attacker with_gun(const bowgun_stats& its_gun, const bool its_silencer) const {
+        [[nodiscard]] attacker with_gun(const bowgun_stats& its_gun, const bool its_silencer, const bool its_shield = false) const {
             attacker out = *this;
             out.gun = its_gun;
             out.silencer = its_silencer;
+            out.shield = its_shield;
             return out;
         }
     };

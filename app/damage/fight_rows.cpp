@@ -179,8 +179,23 @@ namespace user_data {
             return out;
         }
 
+        // of a monster and either way to fight
+        using attack_groups = std::map<std::pair<int, bool>, attack_contacts>;
+
+        attack_groups read_attacks(const common::sqlite_database& database) {
+            attack_groups out;
+            common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, HARD, ENRAGED, FAR, PART, KIND, PUSH, NEEDS_GUARD_INC, FRAMES, AWAY, COUNT FROM MONSTER_ATTACK ORDER BY MONSTER_ID, HARD, ENRAGED, FAR, PART, POSITION");
+            while (rows.step()) {
+                const attack_place place(rows.column_int(2) != 0, rows.column_int(3) != 0, static_cast<std::size_t>(rows.column_int(4)));
+                out[{rows.column_int(0), rows.column_int(1) != 0}][place].emplace_back(rows.column_int(5), rows.column_int(6), rows.column_int(7) != 0, rows.column_double(8),
+                                                                                       rows.column_is_null(9) ? std::nullopt : std::optional(rows.column_double(9)), rows.column_double(10));
+            }
+            return out;
+        }
+
         std::map<int, std::vector<rank_effect>> read_ranks(const common::sqlite_database& database, const code_values& values) {
             const stance_groups stances = read_stances(database);
+            const attack_groups attacks = read_attacks(database);
             std::map<int, std::vector<part_break>> breaks;
             common::sqlite_statement break_rows = database.prepare("SELECT MONSTER_ID, PART, HEALTH, FRAMES FROM MONSTER_BREAK ORDER BY MONSTER_ID, PART");
             while (break_rows.step()) {
@@ -209,7 +224,21 @@ namespace user_data {
                 if (calm == nullptr) {
                     throw std::runtime_error(std::format("Monster {} never fights", monster));
                 }
-                motions.emplace(key, std::make_shared<const body_motion>(*calm, breaks[monster], std::move(others)));
+                // measured in the same fight as the stances
+                attack_contacts reaching;
+                for (const bool enraged : {false, true}) {
+                    const std::pair phase(enraged ? stance_phase::rage : stance_phase::calm, nothing_broken);
+                    const auto found = attacks.find({monster, key.second && groups.contains(phase)});
+                    if (found == attacks.end()) {
+                        continue;
+                    }
+                    for (const auto& [place, contacts] : found->second) {
+                        if (place.enraged == enraged) {
+                            reaching.emplace(place, contacts);
+                        }
+                    }
+                }
+                motions.emplace(key, std::make_shared<const body_motion>(body_motion(*calm, breaks[monster], std::move(others)).with_attacks(std::move(reaching))));
             }
             std::map<int, std::vector<rank_effect>> out;
             common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, RANK, DAMAGE, PART_HEALTH, HARD, HEALTH, QUEST_FRAMES FROM MONSTER_RANK ORDER BY MONSTER_ID, RANK");

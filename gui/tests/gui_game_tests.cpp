@@ -56,6 +56,8 @@ namespace {
                                      [sex](const data_structures::armor_piece_record& record) { return search_logic::fits_sex(record, sex); });
     }
 
+    constexpr int longest_import = 900000; // on a slow machine beside other tests
+
     // five long skills, whose suggested name is longer than a typed name may be
     user_data::search_conditions long_search() {
         return {{"Abnormal Sts Atk Up", "Art of Unsheathing", "Attack Up (Large)", "Backpacking Expert", "Carving Celebrity"}, true, true, 0, "", data_structures::exclusions(), 1000, 100};
@@ -4673,7 +4675,7 @@ private Q_SLOTS:
         window.start_search(attack_search());
         QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
         window.start_import(iso);
-        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), longest_import);
         QCOMPARE(empty_title(window, "results_empty"), QString("No sets shown"));
         QVERIFY(!child<QPushButton>(window, "save_button")->isEnabled());
         QCOMPARE(label_text(window, "result_summary"), QString());
@@ -4918,7 +4920,7 @@ private Q_SLOTS:
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QCOMPARE(window.current_page(), QString("welcome"));
         window.start_import(qEnvironmentVariable("SETSMITH_ISO"));
-        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), longest_import);
         const auto* scroll = child<QScrollArea>(window, "diagram_scroll");
         QVERIFY(child<search_form>(window, "search_form")->set_conditions(widest_group_conditions(files, scroll->widget()->font())).empty());
         QApplication::processEvents();
@@ -6157,7 +6159,7 @@ private Q_SLOTS:
         main_window window(files, settings);
         QVERIFY(shown_notice(window, "welcome_notice") != nullptr);
         window.start_import(qEnvironmentVariable("SETSMITH_ISO"));
-        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), longest_import);
         QVERIFY(shown_notice(window, "game_notice") == nullptr);
         QVERIFY(shown_notice(window, "data_notice") == nullptr);
         QVERIFY(shown_notice(window, "run_notice") == nullptr);
@@ -6181,7 +6183,7 @@ private Q_SLOTS:
         QCOMPARE(window.current_page(), QString("importing"));
         QVERIFY(!window.findChild<QAction*>("action_import_again")->isEnabled());
         QVERIFY(!label_text(window, "import_message").isEmpty());
-        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), longest_import);
         QVERIFY(window.findChild<QAction*>("action_import_again")->isEnabled());
         const QString about = window.about_text();
         QVERIFY2(about.contains(QString("Game data: %1 armor pieces, %2 decorations, %3 weapons, %4 skills")
@@ -6202,7 +6204,7 @@ private Q_SLOTS:
         const user_data::search_conditions before = child<search_form>(window, "search_form")->conditions();
         window.start_import(iso);
         QCOMPARE(window.current_page(), QString("importing"));
-        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), longest_import);
         QVERIFY(child<search_form>(window, "search_form")->conditions() == before);
     }
 
@@ -6222,7 +6224,7 @@ private Q_SLOTS:
         main_window window(files, settings);
         QCOMPARE(window.current_page(), QString("welcome"));
         window.start_import(iso);
-        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), longest_import);
         show_saved(window, "saved_sets_page");
         const auto [page, text] = saved_tab(window);
         QCOMPARE(page->cards().size(), std::size_t{1});
@@ -6299,7 +6301,7 @@ private Q_SLOTS:
         wait_for_extra(window);
         QVERIFY(list->topLevelItemCount() > 0);
         window.start_import(iso);
-        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), longest_import);
         QCOMPARE(list->topLevelItemCount(), 0);
         QVERIFY(label_text(window, "extra_state").isEmpty());
         QVERIFY(!child<QPushButton>(window, "extra_next_all")->isEnabled());

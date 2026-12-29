@@ -33,6 +33,7 @@ namespace user_data {
         rank_effect chosen;
         std::vector<monster_status> statuses{};
         std::optional<monster_rage> rage{};
+        bool attacks = true;
         ////
 
     public:
@@ -81,6 +82,17 @@ namespace user_data {
         // none for a monster that never gets angry
         [[nodiscard]] const std::optional<monster_rage>& get_rage() const {
             return rage;
+        }
+
+        // the same monster that lets the hunter stand anywhere
+        [[nodiscard]] target without_attacks() const {
+            target out = *this;
+            out.attacks = false;
+            return out;
+        }
+
+        [[nodiscard]] bool has_attacks() const {
+            return attacks;
         }
 
         // MONSTER.ICON

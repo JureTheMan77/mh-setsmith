@@ -2,9 +2,10 @@
 
 #include <algorithm>
 #include <optional>
+#include <utility>
 
 namespace user_data {
-    target_choice::target_choice(const target& monster, std::vector<int> reaches, const bool is_blade) : reactions(monster.get_parts().size()) {
+    target_choice::target_choice(const target& monster, std::vector<int> reaches, const bool is_blade, lost_time its_lost) : reactions(monster.get_parts().size()), lost(std::move(its_lost)) {
         std::ranges::sort(reaches);
         // every attack that reaches the part so high also reaches the option, and no other one
         const auto option_at = [&](const std::size_t part, const int low) {
@@ -47,6 +48,10 @@ namespace user_data {
         }
     }
 
+    double target_choice::kept_at(const fight_phase phase, const std::size_t option) const {
+        return 1 - lost.of(phase, options.at(option).part);
+    }
+
     // the damage of a frame with what the reaction it brings closer is worth more than the rest of the fight
     double target_choice::worth_of(const std::size_t option, const std::span<const double> rates, const std::span<const double> to_parts, const outcome& known) const {
         const std::size_t part = options.at(option).part;
@@ -85,15 +90,16 @@ namespace user_data {
                 double most = 0;
                 std::optional<std::size_t> best;
                 for (const std::size_t option : now.open) {
-                    if (const double worth = worth_of(option, rates, to_parts, out); worth > most) {
+                    if (const double worth = kept_at(phase, option) * worth_of(option, rates, to_parts, out); worth > most) {
                         most = worth;
                         best = option;
                     }
                 }
                 if (best) {
                     const std::size_t part = options.at(*best).part;
-                    const double lying = now.share * to_parts[*best] * reactions.at(part).frames;
-                    damage += now.share * rates[*best] + lying * out.of_reactions.at(part);
+                    const double share = now.share * kept_at(phase, *best);
+                    const double lying = share * to_parts[*best] * reactions.at(part).frames;
+                    damage += share * rates[*best] + lying * out.of_reactions.at(part);
                     frames += lying;
                 }
             }
@@ -119,11 +125,14 @@ namespace user_data {
             return out;
         };
         double frames = 1;
+        double answers = 0;
         for (const moment& now : moments.at(static_cast<std::size_t>(phase))) {
-            if (const auto option = best_in(now, [&](const std::size_t one) { return worth_of(one, rates, to_parts, known); })) {
+            if (const auto option = best_in(now, [&](const std::size_t one) { return kept_at(phase, one) * worth_of(one, rates, to_parts, known); })) {
                 const std::size_t part = options.at(*option).part;
-                const double more = now.share * to_parts[*option] * reactions.at(part).frames;
-                shares.at(*option) += now.share;
+                const double share = now.share * kept_at(phase, *option);
+                const double more = share * to_parts[*option] * reactions.at(part).frames;
+                shares.at(*option) += share;
+                answers += now.share - share;
                 lying.at(part) += more;
                 frames += more;
             }
@@ -138,6 +147,6 @@ namespace user_data {
         for (double& one : shares) {
             one /= frames;
         }
-        return {known.rate, std::move(shares)};
+        return {known.rate, std::move(shares), answers / frames};
     }
 } // user_data

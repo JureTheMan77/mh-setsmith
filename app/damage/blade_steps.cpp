@@ -61,20 +61,6 @@ namespace user_data {
             return scaled(scaled(spirit, landed), spirit_skill(weapon, book));
         }
 
-        int stamina_of_dodge(const attacker& weapon, const move_book& book) {
-            const int full = static_cast<int>(book.get("stamina.dodge"));
-            if (weapon.has(threshold_ids::constitution_2)) {
-                return full >> 1;
-            }
-            if (weapon.has(threshold_ids::constitution_1)) {
-                return full - (full >> 2);
-            }
-            if (weapon.has(threshold_ids::constitution_minus_1)) {
-                return scaled(full, book.get("stamina.constitution_1"));
-            }
-            return weapon.has(threshold_ids::constitution_minus_2) ? scaled(full, book.get("stamina.constitution_2")) : full;
-        }
-
         double gauge_of(const attacker& weapon, const weapon_move& one, const so_far& done, const double frames, const move_book& book, const stance how) {
             const bool dodge = one.get_name() == "dodge";
             switch (how) {

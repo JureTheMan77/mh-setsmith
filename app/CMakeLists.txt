@@ -11,6 +11,9 @@ add_library(mhfu_app STATIC
         damage/aimed_hits.h
         damage/ammo.h
         damage/arrow.h
+        damage/attack_answer.cpp
+        damage/attack_answer.h
+        damage/attack_contact.h
         damage/attacker.h
         damage/best_cycle.cpp
         damage/best_cycle.h
@@ -77,6 +80,7 @@ add_library(mhfu_app STATIC
         damage/hunt_rank.h
         damage/long_sword_plan.cpp
         damage/long_sword_plan.h
+        damage/lost_time.h
         damage/hit_run.h
         damage/mixed_fight.cpp
         damage/mixed_fight.h

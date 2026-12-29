@@ -30,13 +30,14 @@ namespace user_data {
             double poison = 0;
             double plain = 0; // in a frame before the rank takes its part, without what the doses are worth
             double working = 0; // the part of the time with something to hit
+            double lost = 0; // the part that goes to the attacks of the monster
         };
 
         // a status the hunter builds up on purpose
         struct loading {
             std::size_t load;
             double from; // after the setup
-            double dose; // in a frame, so that the last shot reaches the threshold
+            double dose; // in a frame of shooting, so that the last shot reaches the threshold
         };
 
         class course {
@@ -75,6 +76,7 @@ namespace user_data {
             double sleep_hits = 0;
             std::array<int, status_count> counts{};
             double enraged_frames = 0;
+            double lost_frames = 0;
             int slain = 0;
 
             static std::size_t place_of(const status_kind kind) {
@@ -162,7 +164,9 @@ namespace user_data {
                         }
                     }
                 }
-                out.shares = chosen(phase(), worth, rates).get_shares();
+                const chosen_shares best = chosen(phase(), worth, rates);
+                out.shares = best.get_shares();
+                out.lost = best.get_lost();
                 std::array<double, status_count + 1> values{};
                 std::array<double, status_count + 1> hits{};
                 for (std::size_t option = 0; option < rates.size(); option++) {
@@ -241,7 +245,7 @@ namespace user_data {
                     const double used = std::clamp((remaining - one.setup - frames) / length, 0.0, 1.0);
                     if (const double more = gain * used + frames * (how.damage - usual.damage) - one.setup * usual.damage; more > most) {
                         most = more;
-                        loaded = loading{load, now + one.setup, missing / frames};
+                        loaded = loading{load, now + one.setup, missing / (frames * how.working)};
                     }
                 }
             }
@@ -255,10 +259,10 @@ namespace user_data {
                 return rate > 0 ? std::max(amount, 0.0) / rate : never;
             }
 
-            // in a frame, a load has its own
+            // in a frame, a load has its own that grows with the shots
             [[nodiscard]] double dose_of(const pace& how, const std::optional<status_kind> kind) const {
                 if (loaded) {
-                    return stock.loads[loaded->load].kind == kind ? loaded->dose : 0;
+                    return stock.loads[loaded->load].kind == kind ? loaded->dose * how.working : 0;
                 }
                 return kind ? how.doses.at(place_of(*kind)) : how.poison;
             }
@@ -323,6 +327,7 @@ namespace user_data {
                             share.frames += how.shares.at(option) * frames;
                         }
                     }
+                    lost_frames += how.lost * frames;
                     strike(how.damage * frames);
                     const double poison = dose_of(how, std::nullopt) * frames;
                     is_poisoned() ? poison_counter.give_below(poison) : poison_counter.give(poison);
@@ -463,7 +468,7 @@ namespace user_data {
                 for (const auto& [key, share] : shares) {
                     out.push_back(share);
                 }
-                return {now, std::move(out), damage, of_poison, sleep_hits, counts, enraged_frames / now, slain + (health > 0 ? lost / health : 0)};
+                return {now, std::move(out), damage, of_poison, sleep_hits, counts, enraged_frames / now, slain + (health > 0 ? lost / health : 0), lost_frames / now};
             }
         };
     }

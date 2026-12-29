@@ -35,12 +35,13 @@ namespace user_data {
         std::array<int, status_count> counts;
         double enraged;
         double monsters;
+        double lost;
         ////
 
     public:
         course_result(const double frames, std::vector<course_share> shares, const double damage, const double poison, const double sleep_hits, const std::array<int, status_count>& counts,
-                      const double enraged, const double monsters)
-            : frames(frames), shares(std::move(shares)), damage(damage), poison(poison), sleep_hits(sleep_hits), counts(counts), enraged(enraged), monsters(monsters) {
+                      const double enraged, const double monsters, const double lost = 0)
+            : frames(frames), shares(std::move(shares)), damage(damage), poison(poison), sleep_hits(sleep_hits), counts(counts), enraged(enraged), monsters(monsters), lost(lost) {
         }
 
         // of the whole fight
@@ -78,6 +79,11 @@ namespace user_data {
         // slain, with the part of the health the last one lost
         [[nodiscard]] double get_monsters() const {
             return monsters;
+        }
+
+        // the part of the time the attacks of the monster took
+        [[nodiscard]] double get_lost() const {
+            return lost;
         }
     };
 } // user_data

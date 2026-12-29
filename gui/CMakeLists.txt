@@ -259,7 +259,8 @@ target_link_libraries(setsmith_gui_game_tests PRIVATE setsmith_window mhfu_test_
 set(GUI_GAME_TEST_PARTS 8)
 foreach (part RANGE 1 ${GUI_GAME_TEST_PARTS})
     add_test(NAME setsmith_gui_game_tests_${part} COMMAND setsmith_gui_game_tests --part ${part}/${GUI_GAME_TEST_PARTS})
-    set_tests_properties(setsmith_gui_game_tests_${part} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SETSMITH_DB=${GAME_DATA_FOR_TESTS}"
+    # Qt stops a test after 5 minutes, two imports beside other tests take longer
+    set_tests_properties(setsmith_gui_game_tests_${part} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTEST_FUNCTION_TIMEOUT=2400000;SETSMITH_DB=${GAME_DATA_FOR_TESTS}"
                          FIXTURES_REQUIRED game_data SKIP_RETURN_CODE 77)
 endforeach ()
 

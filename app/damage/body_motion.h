@@ -6,9 +6,11 @@
 #define MHFU_APP_BODY_MOTION_H
 
 #include <map>
+#include <span>
 #include <utility>
 #include <vector>
 
+#include "attack_contact.h"
 #include "body_stance.h"
 #include "fight_phase.h"
 #include "part_break.h"
@@ -20,6 +22,7 @@ namespace user_data {
         std::vector<body_stance> stances;
         std::vector<part_break> breaks;
         std::map<fight_phase, std::vector<body_stance>> others;
+        attack_contacts attacks{};
         ////
 
     public:
@@ -28,6 +31,18 @@ namespace user_data {
 
         // the others are of all but the calm phase
         body_motion(std::vector<body_stance> stances, std::vector<part_break> breaks, std::map<fight_phase, std::vector<body_stance>> others = {}) : stances(std::move(stances)), breaks(std::move(breaks)), others(std::move(others)) {
+        }
+
+        [[nodiscard]] body_motion with_attacks(attack_contacts its_attacks) const {
+            body_motion out = *this;
+            out.attacks = std::move(its_attacks);
+            return out;
+        }
+
+        // what reaches the hunter there
+        [[nodiscard]] std::span<const attack_contact> attacks_at(const attack_place& place) const {
+            const auto found = attacks.find(place);
+            return found != attacks.end() ? std::span<const attack_contact>(found->second) : std::span<const attack_contact>();
         }
 
         // while no part has run out, the calm ones for a phase nobody saw

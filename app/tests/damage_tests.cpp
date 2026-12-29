@@ -29,6 +29,8 @@
 #include "damage/blade_search.h"
 #include "damage/bow_shots.h"
 #include "damage/shell_search.h"
+#include "damage/attack_answer.h"
+#include "damage/attack_contact.h"
 #include "damage/attacker.h"
 #include "damage/best_cycle.h"
 #include "damage/best_shares.h"
@@ -1020,6 +1022,7 @@ namespace {
     }
 
     using lows = std::vector<std::optional<int>>;
+    using user_data::fight_phase;
 
     void targets_that_move() {
         using user_data::aim_option;
@@ -1150,6 +1153,156 @@ namespace {
         }
     }
 
+    // what the answers to an attack take in the game, the whetstone 90 frames for 150 units
+    move_book answer_book() {
+        std::map<std::string, double, std::less<>> values = {{"dodge.safe", 6}, {"dodge.safe_1", 4}, {"dodge.safe_2", 6}, {"dodge.frames", 29}, {"hop.frames", 22}, {"guard.less_1", -10}, {"guard.less_2", -20}, {"guard.more_1", 10}, {"guard.more_2", 20},
+                                                             {"guard.wear.0", -1}, {"guard.wear.1", -2}, {"guard.wear.2", -10}, {"hurt.light_push", 11}, {"hurt.1.light", 13}, {"hurt.1", 50}, {"hurt.2", 120}, {"hurt.5", 80}, {"hurt.6", 41}, {"hurt.7", 84},
+                                                             {"hurt.19", 80}, {"hurt.20", 40}, {"hurt.22", 103}, {"hurt.23", 148}, {"hurt.24", 193}, {"hurt.25", 238}, {"sharpen.restored", 150}, {"sharpen.skip_from", 98}, {"sharpen.skip_to", 238},
+                                                             {"stamina.dodge", -75}, {"stamina.back", 2}, {"stamina.constitution_1", 1.2}, {"stamina.constitution_2", 1.35}};
+        struct shield {
+            int kind;
+            int light;
+            int hard;
+            std::array<double, 3> frames;
+        };
+        for (const auto& [kind, light, hard, frames] : {shield{0, 15, 40, {10, 16, 52}}, shield{1, 15, 15, {33, 0, 66}}, shield{3, 40, 50, {10, 20, 44}}, shield{4, 21, 21, {20, 0, 67}}, shield{9, 40, 50, {10, 20, 44}}}) {
+            values.emplace(std::format("guard.light.{}", kind), light);
+            values.emplace(std::format("guard.hard.{}", kind), hard);
+            for (std::size_t far = 0; far < frames.size(); far++) {
+                if (frames.at(far) > 0) {
+                    values.emplace(std::format("guard.frames.{}.{}", kind, far), frames.at(far));
+                }
+            }
+        }
+        std::vector<user_data::weapon_move> moves;
+        moves.emplace_back("draw", "", 0, false, std::vector<user_data::move_hit>{}, std::vector<user_data::move_next>{});
+        moves.emplace_back("sharpen", "", 0, false, std::vector<user_data::move_hit>{}, std::vector<user_data::move_next>{{0, 180, 0, 0, 0}});
+        return {std::move(values), {}, {{weapon_class::great_sword, std::move(moves)}}};
+    }
+
+    void answers_to_an_attack() {
+        using user_data::attack_contact;
+        const move_book book = answer_book();
+        const auto hunter = [](const weapon_class kind, std::set<int> skills = {}) { return attacker(kind, 200, 0, {}, std::nullopt, std::move(skills)); };
+        const auto frames = [&](const attacker& one, const attack_contact& contact) { return user_data::cheapest_answer(one, contact, book).frames; };
+        const attacker hammer = hunter(weapon_class::hammer);
+        // it knocks the hunter over, so far from everywhere that nobody walks away
+        const auto blow = [](const double length, const int push = 30) { return attack_contact(2, push, false, length, std::nullopt, 1); };
+
+        near(frames(hammer, blow(6)), 29, 0, "a dodge through a short attack");
+        near(frames(hammer, blow(7)), 120, 0, "the dodge is over too soon");
+        near(frames(hunter(weapon_class::hammer, {ids::evade_1}), blow(10)), 29, 0, "Evade +1");
+        near(frames(hunter(weapon_class::hammer, {ids::evade_1}), blow(11)), 120, 0, "longer than Evade +1");
+        near(frames(hunter(weapon_class::hammer, {ids::evade_2}), blow(12)), 29, 0, "Evade +2");
+        near(frames(hunter(weapon_class::hammer, {ids::evade_2}), blow(13)), 120, 0, "longer than Evade +2");
+        near(frames(hunter(weapon_class::gunlance), {2, 90, true, 6, std::nullopt, 1}), 22, 0, "a hop is shorter");
+
+        const auto lance = [&](std::set<int> skills, const int push) { return frames(hunter(weapon_class::lance, std::move(skills)), blow(40, push)); };
+        near(lance({}, 39), 10, 0, "a lance holds a weak push");
+        near(lance({}, 40), 20, 0, "a lance against 40");
+        near(lance({}, 49), 20, 0, "a lance against 49");
+        near(lance({}, 50), 44, 0, "a lance against 50");
+        near(lance({ids::guard_1}, 40), 10, 0, "Guard +1");
+        near(lance({ids::guard_1}, 60), 44, 0, "Guard +1 takes 10");
+        near(lance({ids::guard_2}, 60), 20, 0, "Guard +2 takes 20");
+        near(lance({ids::guard_minus_1}, 30), 20, 0, "Guard -1");
+        near(lance({ids::guard_minus_2}, 30), 44, 0, "Guard -2");
+        near(frames(hunter(weapon_class::sword_and_shield), blow(40, 20)), 20, 0, "the shield of a sword");
+        near(frames(hunter(weapon_class::sword_and_shield), blow(40, 21)), 67, 0, "the shield of a sword moves far");
+        near(frames(hunter(weapon_class::long_sword), blow(40, 1)), 120, 0, "a Long Sword has no guard");
+
+        const attack_contact beam(2, 30, true, 40, std::nullopt, 1);
+        near(frames(hunter(weapon_class::lance), beam), 120, 0, "nothing holds it without Guard Inc");
+        near(frames(hunter(weapon_class::lance, {ids::guard_inc}), beam), 10, 0, "Guard Inc");
+
+        const user_data::answer heavy = user_data::cheapest_answer(hunter(weapon_class::great_sword), blow(40, 40), book);
+        check(heavy.frames == 52 && heavy.sharpness == 10, "a Great Sword loses its edge");
+        const user_data::answer lighter = user_data::cheapest_answer(hunter(weapon_class::great_sword, {ids::guard_1}), blow(40, 40), book);
+        check(lighter.frames == 16 && lighter.sharpness == 2, "less of it with Guard +1");
+        check(user_data::cheapest_answer(hunter(weapon_class::great_sword, {ids::sharp_sword}), blow(40, 40), book).sharpness == 5, "half of it with Sharp Sword");
+        check(user_data::cheapest_answer(hunter(weapon_class::great_sword), {22, 40, false, 40, std::nullopt, 1}, book).sharpness == 0, "a roar does not wear a blade");
+        // 16 frames and 2 units of 90 / 150 against 29 of the dodge
+        near(user_data::cheapest_answer(hunter(weapon_class::great_sword), blow(6, 39), book).frames, 16, 0, "the guard is shorter than the dodge");
+
+        const auto gun = [](const bool shield, std::set<int> skills = {}) { return attacker(weapon_class::heavy_bowgun, 200, 0, {}, std::nullopt, std::move(skills)).with_gun({0, 0, {}}, false, shield); };
+        near(frames(gun(false), blow(40, 10)), 120, 0, "a bowgun has no shield");
+        near(frames(gun(true), blow(40, 14)), 33, 0, "the shield of a bowgun");
+        near(frames(gun(true, {ids::guard_2}), blow(40, 15)), 66, 0, "Guard does nothing for a bowgun");
+
+        near(frames(hammer, {2, 30, false, 40, 184, 1}), 60, 1e-9, "away and back");
+        near(frames(hammer, {2, 30, false, 119, 184, 1}), 120, 0, "it takes longer than to get up");
+        near(frames(hammer, {1, 10, false, 40, std::nullopt, 1}), 13, 0, "a light blow");
+        near(frames(hammer, {1, 11, false, 40, std::nullopt, 1}), 50, 0, "a blow that pushes");
+        near(frames(hammer, {18, 10, false, 40, std::nullopt, 1}), 13, 0, "a blow the game treats like a light one");
+
+        struct shout {
+            int kind;
+            double without;
+            std::set<int> spared; // each skill is enough
+        };
+        const std::set<int> all = {ids::low_wind, ids::high_wind, ids::dragon_wind, ids::quake, ids::earplug, ids::high_grade_earplug};
+        for (const shout& one : std::vector<shout>{{5, 80, {ids::high_wind, ids::dragon_wind}}, {6, 41, {ids::low_wind, ids::high_wind, ids::dragon_wind}}, {7, 84, {ids::dragon_wind}}, {19, 80, {ids::quake}}, {20, 40, {ids::quake}},
+                                                {22, 103, {ids::earplug, ids::high_grade_earplug}}, {25, 238, {ids::earplug, ids::high_grade_earplug}}, {26, 103, {ids::high_grade_earplug}}, {27, 148, {ids::high_grade_earplug}},
+                                                {28, 193, {ids::high_grade_earplug}}, {29, 238, {ids::high_grade_earplug}}, {30, 238, {ids::high_grade_earplug}}}) {
+            const attack_contact contact(one.kind, 10, false, 300, std::nullopt, 1);
+            near(frames(hammer, contact), one.without, 0, std::format("kind {} without a skill", one.kind));
+            for (const int skill : all) {
+                near(frames(hunter(weapon_class::hammer, {skill}), contact), one.spared.contains(skill) ? 0 : one.without, 0, std::format("kind {} with {}", one.kind, skill));
+            }
+        }
+
+        // ten dodges and five falls in 9000 frames
+        const std::vector<attack_contact> fight = {{2, 30, false, 6, std::nullopt, 10}, {2, 30, false, 40, std::nullopt, 5}};
+        near(user_data::lost_share(hammer, fight, book), (10 * 29 + 5 * 120) / 9000.0, 1e-12, "the lost time");
+        near(user_data::lost_share(hammer, {}, book), 0, 0, "nothing attacks");
+        near(user_data::lost_share(hammer, std::vector<attack_contact>{{2, 30, false, 40, std::nullopt, 1000}}, book), 0.9, 0, "some time is always left");
+        // 10 units take 6 frames of a whetstone, 3 when it is twice as good
+        near(user_data::lost_share(hunter(weapon_class::great_sword), std::vector{blow(40, 40)}, book), (52 + 10 * 90 / 150.0) / 9000, 1e-12, "the whetstone for a guard");
+        // a bow waits until the stamina is back
+        near(user_data::lost_share(hunter(weapon_class::bow), std::vector{blow(6)}, book), (29 + 75 / 2.0) / 9000, 1e-12, "the stamina of an archer");
+        near(user_data::lost_share(hunter(weapon_class::bow, {ids::constitution_2}), std::vector{blow(6)}, book), (29 + 38 / 2.0) / 9000, 1e-12, "half of it with Constitution +2");
+    }
+
+    void attacks_take_time() {
+        // the first part takes twice as much as the other one, but attacks reach the hunter there
+        user_data::attack_contacts attacks;
+        attacks[{false, false, 0}] = {{2, 30, false, 40, std::nullopt, 45}}; // 45 falls of 120 frames, 0.6 of the time
+        attacks[{true, false, 0}] = {{2, 30, false, 40, std::nullopt, 15}};
+        attacks[{false, true, 0}] = {{2, 30, false, 40, std::nullopt, 30}};
+        const user_data::body_motion motion = user_data::body_motion({{1, true, lows{0, 0}}}, {{0, 100, 200, {{1, true, lows{0, 0}}}}}).with_attacks(attacks);
+        const user_data::target monster = moving(2, motion);
+        const move_book book = answer_book();
+        const attacker hammer(weapon_class::hammer, 200, 0, {}, std::nullopt, {});
+        const user_data::lost_time lost = user_data::lost_times(hammer, monster, book);
+        near(lost.of(fight_phase::calm, 0), 0.6, 1e-12, "the time the first part costs");
+        near(lost.of(fight_phase::rage, 0), 0.2, 1e-12, "it differs in rage");
+        check(lost.of(fight_phase::calm, 1) == 0 && lost.of(fight_phase::paralysed, 0) == 0 && lost.of(fight_phase::stunned, 0) == 0 && lost.of(fight_phase::asleep, 0) == 0, "nothing else costs any");
+        near(user_data::lost_times(attacker(weapon_class::light_bowgun, 200, 0, {}, std::nullopt, {}), monster, book).of(fight_phase::calm, 0), 0.4, 1e-12, "a shot from far away");
+        check(user_data::lost_times(hammer, monster.without_attacks(), book).of(fight_phase::calm, 0) == 0, "without the attacks");
+
+        const user_data::target_choice still(moving(2, user_data::body_motion({{1, true, lows{0, 0}}}, {}).with_attacks(attacks)), {100}, true, lost);
+        const user_data::chosen_shares other = still.best(std::vector{2.0, 1.0});
+        check(other.get_rate() == 1 && other.get_shares() == std::vector<double>{0, 1} && other.get_lost() == 0, "the other part is quieter");
+        const user_data::chosen_shares first = still.best(std::vector{4.0, 1.0});
+        near(first.get_rate(), 1.6, 1e-12, "what is left of the time");
+        near(first.get_shares().at(0), 0.4, 1e-12, "the share of the attacks");
+        near(first.get_lost(), 0.6, 1e-12, "the share of the answers");
+        near(still.best(fight_phase::rage, std::vector{2.0, 1.0}, std::vector{2.0, 1.0}).get_rate(), 1.6, 1e-12, "the first one in rage");
+        near(still.best(fight_phase::paralysed, std::vector{2.0, 1.0}, std::vector{2.0, 1.0}).get_rate(), 2, 1e-12, "nothing attacks while it is paralysed");
+
+        // 0.4 of the time 1 a frame, down for 200 frames after 100 damage: 250 frames for 100, then 200 for 200
+        const user_data::target_choice falls(moving(1, user_data::body_motion({{1, true, lows{0}}}, {{0, 100, 200, {{1, true, lows{0}}}}}).with_attacks(attacks)), {100}, true, lost);
+        const user_data::chosen_shares down = falls.best(std::vector{1.0});
+        near(down.get_rate(), 300 / 450.0, 1e-12, "nothing attacks while it lies");
+        near(down.get_shares().at(0), 300 / 450.0, 1e-12, "the attacks of both");
+        near(down.get_lost(), 150 / 450.0, 1e-12, "lost only while it stands");
+
+        // the whole fight says how long the hunter dodged
+        const user_data::course_result course = user_data::fight_course(monster, still, std::vector<user_data::option_rates>{{4, 0, 4}, {1, 0, 1}}, {}, {1.1, 3, 30});
+        near(course.get_lost(), 0.6, 1e-9, "the lost part of the fight");
+        near(course.get_damage(), 0.4 * 4 * 9000, 1e-6, "the damage of the rest");
+    }
+
     using user_data::course_result;
     using user_data::damage_result;
     using user_data::fight_phase;
@@ -1180,6 +1333,12 @@ namespace {
     option_rates dosing(const double raw, const double other, const status_kind kind, const double value, const double gap = 0) {
         option_rates out = {raw, other, raw + other};
         out.doses.at(static_cast<std::size_t>(kind)) = {value, gap};
+        return out;
+    }
+
+    user_data::monster_rage::factor_list factors_of(const double value) {
+        user_data::monster_rage::factor_list out{};
+        out.fill(value);
         return out;
     }
 
@@ -1313,6 +1472,16 @@ namespace {
             fired += one.load ? one.frames / 10 : 0;
         }
         near(fired, 10, 1e-6, "four shots and six");
+        // 6 of the 20 shots before the monster is angry, then its attacks take half of the time of the others
+        const user_data::target irritable = lying_monster(1, {of(status_kind::paralysis, 1)}, user_data::monster_rage(60, 100000, 1, factors_of(1)));
+        const user_data::target_choice attacked(irritable, {100}, true, user_data::lost_time({0}, {0.5}));
+        const course_result slower = user_data::fight_course(irritable, attacked, std::vector<option_rates>{{1, 0, 1}}, {}, {1.1, 3, 30}, loading(status_kind::paralysis, 5, 20, 1));
+        double needed = 0;
+        for (const user_data::course_share& one : slower.get_shares()) {
+            needed += one.load ? one.frames / 10 : 0;
+        }
+        check(slower.get_count(status_kind::paralysis) == 1, std::format("paralysed {} times by an angry monster", slower.get_count(status_kind::paralysis)));
+        near(needed, 20, 1e-6, "the same shots in more time");
         check(shot_at(1, loading(status_kind::paralysis, 25, 100)).get_count(status_kind::paralysis) == 0, "30 more are not worth 60 frames");
         check(shot_at(1, loading(status_kind::paralysis, 25, 100, 1)).get_count(status_kind::paralysis) > 0, "unless the shots do something");
         check(shot_at(0.5, loading(status_kind::paralysis, 25, 100), 50).get_count(status_kind::paralysis) == 0, "not when it is about to die");
@@ -2378,14 +2547,16 @@ namespace {
     void skills_change_their_weapons(const user_data::loaded_game& game, const weapon_class kind, const int quarter) {
         constexpr int thresholds = 256 / skill_quarters;
         std::vector<user_data::target> monsters;
-        for (const std::string_view name : {"Rathian", "Akantor", "Lunastra", "One-Eared Yian Garuga", "Azure Rathalos", "Gold Rathian", "Blangonga", "Basarios", "Khezu"}) {
+        for (const std::string_view name : {"Rathian", "Akantor", "Lunastra", "One-Eared Yian Garuga", "Azure Rathalos", "Gold Rathian", "Blangonga", "Basarios", "Khezu", "Lao-Shan Lung", "Kushala Daora", "Gypceros"}) {
             monsters.push_back(*std::ranges::find(game.get_monsters(), name, &user_data::target::get_name));
         }
         std::string wrong;
         const std::vector<user_data::weapon_stats> samples = samples_of(game, kind);
+        // Guard Inc needs a shield
+        const data_structures::bowgun_state state = kind == weapon_class::heavy_bowgun ? data_structures::bowgun_state(0, {data_structures::bowgun_attachment::shield}) : data_structures::bowgun_state();
         // not damage_with_skills, which asks changes_weapon itself
         const auto done = [&](const std::size_t sample, const std::size_t monster, const std::set<int>& reached) {
-            const double out = in_five_minutes(user_data::five_minutes(user_data::attacker_with(samples.at(sample), reached, {}), monsters.at(monster), game.get_moves()));
+            const double out = in_five_minutes(user_data::five_minutes(user_data::attacker_with(samples.at(sample), reached, state), monsters.at(monster), game.get_moves()));
             if (!std::isfinite(out) || out <= 0) {
                 wrong += std::format(" {} on {}", out, monsters.at(monster).get_name());
             }
@@ -2415,6 +2586,35 @@ namespace {
             }
         }
         check(wrong.empty(), std::format("the skills of {}:{}", user_data::class_name(kind), wrong));
+    }
+
+    // no skill against attacks costs time, and without the attacks nothing does
+    void skills_against_attacks(const user_data::loaded_game& game, const weapon_class kind) {
+        const move_book& book = game.get_moves();
+        const user_data::weapon_stats stats = samples_of(game, kind).front();
+        const auto with = [&](const std::set<int>& skills) {
+            const attacker weapon = user_data::attacker_with(stats, skills, {});
+            return kind == weapon_class::heavy_bowgun ? weapon.with_gun(*stats.get_bowgun(), false, true) : weapon;
+        };
+        const std::vector<std::pair<int, int>> better = {{0, ids::evade_1}, {ids::evade_1, ids::evade_2}, {0, ids::guard_1}, {ids::guard_1, ids::guard_2}, {ids::guard_minus_1, 0}, {ids::guard_minus_2, ids::guard_minus_1}, {0, ids::guard_inc},
+                                                         {0, ids::earplug}, {ids::earplug, ids::high_grade_earplug}, {0, ids::low_wind}, {ids::low_wind, ids::high_wind}, {ids::high_wind, ids::dragon_wind}, {0, ids::quake}};
+        const auto skills = [](const int one) { return one == 0 ? std::set<int>{} : std::set{one}; };
+        double most = 0;
+        for (const user_data::target& monster : game.get_monsters()) {
+            const user_data::lost_time none = user_data::lost_times(with({}), monster.without_attacks(), book);
+            for (std::size_t part = 0; part < monster.get_parts().size(); part++) {
+                for (const fight_phase phase : {fight_phase::calm, fight_phase::rage}) {
+                    const auto lost = [&](const int skill) { return user_data::lost_times(with(skills(skill)), monster, book).of(phase, part); };
+                    const std::string where = std::format("{} beside part {} of {} in {}", user_data::class_name(kind), part, monster.get_name(), std::to_underlying(phase));
+                    most = std::max(most, lost(0));
+                    check(lost(0) >= 0 && lost(0) < 0.9 && none.of(phase, part) == 0, std::format("{} loses {:.3f}", where, lost(0)));
+                    for (const auto& [worse, one] : better) {
+                        check(lost(one) <= lost(worse) + 1e-12, std::format("{}: {} loses {:.3f}, {} only {:.3f}", where, one, lost(one), worse, lost(worse)));
+                    }
+                }
+            }
+        }
+        check(most > 0.05, std::format("some monster attacks a {}: {:.3f}", user_data::class_name(kind), most));
     }
 
     // the same as an attacker made by hand, with the stage, the barrel and the skills of the attack
@@ -2496,6 +2696,7 @@ namespace {
             for (int quarter = 0; quarter < skill_quarters; quarter++) {
                 tests.emplace_back(std::format("skills of {} {}/{}", name, quarter + 1, skill_quarters), [&, kind, quarter] { skills_change_their_weapons(game, kind, quarter); });
             }
+            tests.emplace_back("attacks against " + name, [&, kind] { skills_against_attacks(game, kind); });
             tests.emplace_back("better " + name, [&, kind] { better_weapons_do_more(game, kind); });
             tests.emplace_back("parts of " + name, [&, kind] { parts_of_every_weapon(game, kind); });
             if (!is_shooter(kind)) {
@@ -2563,6 +2764,8 @@ int main(const int argc, char** argv) {
         parts_are_of_a_minute();
         parts_name_the_coatings();
         targets_that_move();
+        answers_to_an_attack();
+        attacks_take_time();
         fights_from_event_to_event();
         fights_are_mixed();
         return finish();

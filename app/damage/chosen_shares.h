@@ -14,10 +14,11 @@ namespace user_data {
         //// these fields cannot be changed
         double rate;
         std::vector<double> shares;
+        double lost;
         ////
 
     public:
-        chosen_shares(const double rate, std::vector<double> shares) : rate(rate), shares(std::move(shares)) {
+        chosen_shares(const double rate, std::vector<double> shares, const double lost = 0) : rate(rate), shares(std::move(shares)), lost(lost) {
         }
 
         // damage in a frame
@@ -28,6 +29,11 @@ namespace user_data {
         // by the place of the option, less than 1 together when the monster is out of reach at times
         [[nodiscard]] const std::vector<double>& get_shares() const {
             return shares;
+        }
+
+        // the part of the fight that goes to the attacks of the monster, it is in none of the shares
+        [[nodiscard]] double get_lost() const {
+            return lost;
         }
     };
 } // user_data

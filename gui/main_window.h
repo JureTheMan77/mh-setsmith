@@ -196,7 +196,7 @@ protected:
     bool event(QEvent* event) override;
 
 public:
-    main_window(app_files files, QSettings& settings, QWidget* parent = nullptr);
+    main_window(app_files files, QSettings& settings, QWidget* parent = nullptr, import_work work = import_runner::from_iso());
     // ends a running import and writes a change of the form that is still waiting
     ~main_window() override;
 

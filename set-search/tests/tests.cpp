@@ -4810,6 +4810,19 @@ namespace {
         CHECK(lines == expected);
     }
 
+    void test_import_tells_the_tenths_of_the_fights() {
+        std::ostringstream log;
+        const auto tell = importer::tell_fights(log);
+        for (int done = 1; done <= 25; done++) {
+            tell(done, 25);
+        }
+        std::string expected;
+        for (const int done : {3, 5, 8, 10, 13, 15, 18, 20, 23, 25}) {
+            expected += "watching the monsters fight, " + std::to_string(done) + " of 25\n";
+        }
+        CHECK(log.str() == expected);
+    }
+
     void test_failed_import_keeps_old_file() {
         const std::filesystem::path directory = fresh_directory("failed-import");
         const std::filesystem::path old_file = directory / "old.sqlite3";
@@ -5027,6 +5040,7 @@ int main() {
     RUN(test_load_felyne_quest);
     RUN(test_schema_is_built_in);
     RUN(test_line_stream_splits_lines);
+    RUN(test_import_tells_the_tenths_of_the_fights);
     RUN(test_failed_import_keeps_old_file);
 
     std::filesystem::remove_all(run_directory);

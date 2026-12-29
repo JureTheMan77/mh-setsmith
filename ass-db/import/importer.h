@@ -6,6 +6,7 @@
 #define MHFU_ASS_DB_IMPORTER_H
 
 #include <filesystem>
+#include <functional>
 #include <iosfwd>
 #include <stop_token>
 #include <string>
@@ -40,6 +41,9 @@ namespace importer {
             return notes;
         }
     };
+
+    // how far the fights of the monsters are, a line for a tenth of them at most
+    [[nodiscard]] std::function<void(int done, int all)> tell_fights(std::ostream& log);
 
     // writes "reading <iso>" and how far the fights are to the log and reads every value the database needs
     // throws import_stopped when it is asked to stop

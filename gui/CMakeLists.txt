@@ -252,15 +252,14 @@ add_test(NAME setsmith_gui_tests COMMAND setsmith_gui_tests)
 set_tests_properties(setsmith_gui_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen ENVIRONMENT_MODIFICATION SETSMITH_DB=unset:)
 
 # the window tests on the game data ctest builds from the ISO, skipped with 77 without it
-add_executable(setsmith_gui_game_tests tests/gui_game_tests.cpp tests/test_support.h)
+add_executable(setsmith_gui_game_tests tests/gui_game_tests.cpp tests/quick_import.h tests/test_support.h)
 target_compile_options(setsmith_gui_game_tests PRIVATE -Wall -Wextra ${TEST_OPTIMIZATION})
-target_link_libraries(setsmith_gui_game_tests PRIVATE setsmith_window mhfu_test_support Qt6::Test)
+target_link_libraries(setsmith_gui_game_tests PRIVATE setsmith_window mhfu_test_support mhfu_import Qt6::Test)
 # by far the longest test, so ctest -j runs its parts side by side
 set(GUI_GAME_TEST_PARTS 8)
 foreach (part RANGE 1 ${GUI_GAME_TEST_PARTS})
     add_test(NAME setsmith_gui_game_tests_${part} COMMAND setsmith_gui_game_tests --part ${part}/${GUI_GAME_TEST_PARTS})
-    # Qt stops a test after 5 minutes, two imports beside other tests take longer
-    set_tests_properties(setsmith_gui_game_tests_${part} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTEST_FUNCTION_TIMEOUT=2400000;SETSMITH_DB=${GAME_DATA_FOR_TESTS}"
+    set_tests_properties(setsmith_gui_game_tests_${part} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SETSMITH_DB=${GAME_DATA_FOR_TESTS}"
                          FIXTURES_REQUIRED game_data SKIP_RETURN_CODE 77)
 endforeach ()
 

@@ -14,18 +14,20 @@ namespace {
     constexpr size_t rows_per_statement = 500;
 }
 
-game::data importer::read_game(const std::filesystem::path& iso, std::ostream& log, std::stop_token stop) {
-    log << "reading " << util::string_tools::path_text(iso) << "\n";
-    const iso::iso_image image(iso);
-    int told = 0; // tenths of the fights
-    const auto tell = [&](const int done, const int all) {
+std::function<void(int, int)> importer::tell_fights(std::ostream& log) {
+    return [&log, told = 0](const int done, const int all) mutable {
         if (const int tenth = 10 * done / all; tenth > told) {
             told = tenth;
             log << "watching the monsters fight, " << done << " of " << all << "\n";
         }
     };
+}
+
+game::data importer::read_game(const std::filesystem::path& iso, std::ostream& log, std::stop_token stop) {
+    log << "reading " << util::string_tools::path_text(iso) << "\n";
+    const iso::iso_image image(iso);
     try {
-        return game::read(image, {.progress = tell, .stop = std::move(stop)});
+        return game::read(image, {.progress = tell_fights(log), .stop = std::move(stop)});
     }
     catch (const game::reading_stopped&) {
         throw import_stopped();

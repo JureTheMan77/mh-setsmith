@@ -98,7 +98,7 @@ namespace {
 
 }
 
-main_window::main_window(app_files files, QSettings& settings, QWidget* parent) : QMainWindow(parent), files(std::move(files)), settings(settings), icons(game_icons::none()) {
+main_window::main_window(app_files files, QSettings& settings, QWidget* parent, import_work work) : QMainWindow(parent), files(std::move(files)), settings(settings), runner(std::move(work)), icons(game_icons::none()) {
     setWindowTitle("MH Setsmith");
     resize(1280, 820);
     tips = new window_tips(this);

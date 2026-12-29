@@ -261,10 +261,9 @@ try {
     # the command line programs also with a path that the code page of Windows does not hold
     $other = Join-Path $work 'čšž\game.sqlite3'
     $null = New-Item -ItemType Directory -Path (Split-Path $other)
-    Complete-Tests @(
-        Start-Test 'game_data' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$database", '-P', "$tests\import_game_data.cmake")
-        Start-Test 'import_other_letters' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$other", '-P', "$tests\import_game_data.cmake")
-    )
+    # the only whole import, it takes minutes
+    Complete-Tests @(Start-Test 'game_data' $cmake @("-DPROGRAM=$release\setsmith-import.exe", "-DOUT=$other", '-P', "$tests\import_game_data.cmake"))
+    Copy-Item -LiteralPath $other -Destination $database
     # the rest runs all at once, the databases are there
     $env:SETSMITH_DB = $other
     $running = @(Start-Test 'search_other_letters' $cmake @("-DPROGRAM=$release\setsmith-search.exe", '-P', "$tests\both_signs.cmake"))

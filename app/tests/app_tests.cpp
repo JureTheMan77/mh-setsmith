@@ -832,7 +832,7 @@ namespace {
     }
 
     void made_up_game_loads() {
-        const std::filesystem::path file = fresh_directory("made-up-game") / "game.sqlite3";
+        const std::filesystem::path file = fresh_directory("made-up-game") / "game-č.sqlite3";
         test_support::write_made_up_game(file);
         const user_data::loaded_game game = user_data::loaded_game::load(file);
         CHECK(game.get_data().get_skills().size() == 11);

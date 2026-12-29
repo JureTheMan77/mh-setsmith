@@ -2,6 +2,7 @@
 
 #include <exception>
 #include <string>
+#include <utility>
 
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -9,7 +10,11 @@
 #include "import/line_stream.h"
 #include "notices/text_of.h"
 
-import_runner::import_runner(QObject* parent) : QObject(parent) {
+import_runner::import_runner(import_work work, QObject* parent) : QObject(parent), work(std::move(work)) {
+}
+
+import_work import_runner::from_iso() {
+    return importer::import_game;
 }
 
 void import_runner::start(const std::filesystem::path& iso, const std::filesystem::path& database) {
@@ -21,7 +26,7 @@ void import_runner::start(const std::filesystem::path& iso, const std::filesyste
                 const QString text = QString::fromStdString(line);
                 QMetaObject::invokeMethod(this, [this, text] { Q_EMIT progress(text); }, Qt::QueuedConnection);
             });
-            importer::import_game(iso, database, log, stop);
+            work(iso, database, log, stop);
             log.flush();
         }
         catch (const importer::import_stopped&) {

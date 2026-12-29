@@ -684,27 +684,32 @@ namespace {
     // Basarios goes to another area in the first piece already, the look that finds it there is none of the fight
     void leaving(const world& game) {
         constexpr int basarios = 22;
+        constexpr int longest_wait = 3000;
         const game::monster_source& source = game.grounded.at(basarios);
-        std::set<std::pair<bool, std::array<int, 7>>> here;
+        std::set<std::pair<bool, std::array<int, 7>>> here; // every frame of the fights, the import looks at some of them
         int left = 0;
-        // every piece goes on in another fight when the monster leaves
+        // every piece goes on in another fight when the monster leaves, with the seeds of the import
         for (std::uint32_t number = 0; number < 4; number++) {
             std::unique_ptr<game::monster_fight> fight;
             std::uint32_t tried = 0;
-            for (int seen = 0; seen < 40 * 60; ) {
-                if (!fight || !fight->is_here()) {
-                    left += fight ? 1 : 0;
+            int waited = 0;
+            for (int seen = 0; seen < 2 * 40 * 60; ) {
+                if (!fight || !fight->is_here() || waited > longest_wait) {
+                    left += fight && !fight->is_here() ? 1 : 0;
                     const game::monster_place& place = source.places.at((number + tried) % source.places.size());
-                    fight = std::make_unique<game::monster_fight>(game::code_modules{game.eboot, game.task, game.sub}, source.files, game::fight_setup{basarios, place, 1 + number + 4 * tried, false, &source.grounds.at(place.area)});
+                    fight = std::make_unique<game::monster_fight>(game::code_modules{game.eboot, game.task, game.sub}, source.files, game::fight_setup{basarios, place, 1 + number + 7 * tried, false, &source.grounds.at(place.area)});
                     check(fight->is_here(), "a fight begins where the monster is");
                     tried++;
-                }
-                if (!fight->is_fighting() || fight->is_angry()) {
-                    fight->step();
-                    continue;
+                    waited = 0;
                 }
                 fight->step_in_full();
-                if (!fight->is_settled() || ++seen % 60 != 0) {
+                if (!fight->is_here() || !fight->is_fighting() || fight->is_angry()) {
+                    waited++;
+                    continue;
+                }
+                waited = 0;
+                seen++;
+                if (!fight->is_settled()) {
                     continue;
                 }
                 const game::monster_pose pose = fight->pose();

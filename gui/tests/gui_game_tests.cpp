@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "test_support.h"
+#include "quick_import.h"
 
 #include "damage_tip.h"
 #include "damage_words.h"
@@ -56,7 +57,7 @@ namespace {
                                      [sex](const data_structures::armor_piece_record& record) { return search_logic::fits_sex(record, sex); });
     }
 
-    constexpr int longest_import = 900000; // on a slow machine beside other tests
+    constexpr int longest_import = 60000; // a quick one, on a slow machine beside other tests
 
     // five long skills, whose suggested name is longer than a typed name may be
     user_data::search_conditions long_search() {
@@ -4763,7 +4764,7 @@ private Q_SLOTS:
         const QString iso = qEnvironmentVariable("SETSMITH_ISO");
         QTemporaryDir directory;
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
-        main_window window(copied_game_data(directory), settings);
+        main_window window(copied_game_data(directory), settings, nullptr, quick_import());
         window.start_search(attack_search());
         QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
         window.start_import(iso);
@@ -5007,7 +5008,7 @@ private Q_SLOTS:
         QTemporaryDir directory;
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
         const app_files files = app_files::in(directory.filePath("data"));
-        main_window window(files, settings);
+        main_window window(files, settings, nullptr, quick_import());
         window.show();
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QCOMPARE(window.current_page(), QString("welcome"));
@@ -6248,7 +6249,7 @@ private Q_SLOTS:
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
         const app_files files = app_files::in(directory.filePath("data"));
         write_text(to_qstring(files.get_game_data()), "not a database");
-        main_window window(files, settings);
+        main_window window(files, settings, nullptr, quick_import());
         QVERIFY(shown_notice(window, "welcome_notice") != nullptr);
         window.start_import(qEnvironmentVariable("SETSMITH_ISO"));
         QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), longest_import);
@@ -6257,7 +6258,7 @@ private Q_SLOTS:
         QVERIFY(shown_notice(window, "run_notice") == nullptr);
     }
 
-    void real_import() {
+    void whole_import() {
         const QString database = qEnvironmentVariable("SETSMITH_DB");
         const QString iso = qEnvironmentVariable("SETSMITH_ISO");
         QTemporaryDir directory;
@@ -6269,7 +6270,7 @@ private Q_SLOTS:
             (void) saved.save("2026-11-09T16:00:00Z", "Guts", user_data::search_conditions({"Guts"}, true, true, 0, "", data_structures::exclusions(), 1000, 100), {});
         }
         const QByteArray user_before = bytes_of(to_qstring(files.get_user_data()));
-        main_window window(files, settings);
+        main_window window(files, settings, nullptr, quick_import());
         QCOMPARE(window.current_page(), QString("welcome"));
         window.start_import(iso);
         QCOMPARE(window.current_page(), QString("importing"));
@@ -6313,7 +6314,7 @@ private Q_SLOTS:
             QVERIFY(goals.add("First", user_data::goal_content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {})).has_value());
             settle();
         }
-        main_window window(files, settings);
+        main_window window(files, settings, nullptr, quick_import());
         QCOMPARE(window.current_page(), QString("welcome"));
         window.start_import(iso);
         QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), longest_import);
@@ -6387,7 +6388,7 @@ private Q_SLOTS:
         const QString iso = qEnvironmentVariable("SETSMITH_ISO");
         QTemporaryDir directory;
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
-        main_window window(copied_game_data(directory), settings);
+        main_window window(copied_game_data(directory), settings, nullptr, quick_import());
         auto* list = child<QTreeWidget>(window, "extra_list");
         window.start_extra(few_pieces_attack());
         wait_for_extra(window);
@@ -6409,7 +6410,7 @@ private Q_SLOTS:
         common::sqlite_database::open_or_create(files.get_game_data()).execute("CREATE TABLE OLD_FILE (ID INTEGER)");
         const QString game_data = to_qstring(files.get_game_data());
         const QByteArray before = bytes_of(game_data);
-        auto window = std::make_unique<main_window>(files, settings);
+        auto window = std::make_unique<main_window>(files, settings, nullptr, quick_import(10min));
         window->show();
         window->start_import(qEnvironmentVariable("SETSMITH_ISO"));
         QTRY_VERIFY_WITH_TIMEOUT(label_text(*window, "import_message").startsWith("watching the monsters fight"), 60000);
@@ -6425,12 +6426,12 @@ private Q_SLOTS:
     void stopped_import_shows_no_error() {
         QTemporaryDir directory;
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
-        main_window window(copied_game_data(directory), settings);
+        main_window window(copied_game_data(directory), settings, nullptr, quick_import(10min));
         window.show();
         window.start_import(qEnvironmentVariable("SETSMITH_ISO"));
         QTRY_VERIFY_WITH_TIMEOUT(label_text(window, "import_message").startsWith("watching the monsters fight"), 60000);
         window.close();
-        // back on the old game data, far sooner than a whole import takes
+        // back on the old game data, far sooner than the rest of the import takes
         QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 5000);
         QVERIFY(shown_notice(window, "game_notice") == nullptr);
         QVERIFY(shown_notice(window, "data_notice") == nullptr);
@@ -6444,11 +6445,11 @@ private Q_SLOTS:
         QTemporaryDir directory;
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
         const app_files files = app_files::in(directory.filePath("data"));
-        auto window = std::make_unique<main_window>(files, settings);
+        auto window = std::make_unique<main_window>(files, settings, nullptr, quick_import(50ms, 3s));
         window->show();
         window->start_import(iso);
         const QString building = to_qstring(files.get_game_data()) + ".new";
-        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(building), 300000);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(building), 60000);
         window->close();
         QVERIFY(!window->isVisible());
         window.reset();
@@ -6458,36 +6459,6 @@ private Q_SLOTS:
         QVERIFY(!settings.value("import/finished_at").toString().isEmpty());
     }
 
-    void import_tells_how_far_the_fights_are() {
-        static const QRegularExpression FORM("^watching the monsters fight, ([0-9]+) of ([0-9]+)$");
-        QTemporaryDir directory;
-        std::vector<std::pair<int, int>> told;
-        bool over = false;
-        bool failed = false;
-        import_runner runner;
-        QObject::connect(&runner, &import_runner::progress, &runner, [&](const QString& line) {
-            if (const QRegularExpressionMatch match = FORM.match(line); match.hasMatch()) {
-                told.emplace_back(match.captured(1).toInt(), match.captured(2).toInt());
-            }
-        });
-        QObject::connect(&runner, &import_runner::finished, &runner, [&](const std::optional<notices::notice_text>& error) {
-            over = true;
-            failed = error.has_value();
-        });
-        runner.start(to_path(qEnvironmentVariable("SETSMITH_ISO")), to_path(directory.filePath("game.sqlite3")));
-        QTRY_VERIFY_WITH_TIMEOUT(over, 300000);
-        QVERIFY(!failed);
-        QVERIFY(!told.empty());
-        int last_tenth = 0;
-        for (const auto& [done, all] : told) {
-            QCOMPARE(all, told.front().second);
-            // one line for a tenth of the work at most
-            const int tenth = 10 * done / all;
-            QVERIFY2(tenth > last_tenth, qPrintable(QString("%1 of %2 after tenth %3").arg(done).arg(all).arg(last_tenth)));
-            last_tenth = tenth;
-        }
-        QCOMPARE(told.back().first, told.back().second);
-    }
 
     // the stop of one import does not reach the next one
     void runner_starts_again_after_a_stop() {
@@ -6497,18 +6468,34 @@ private Q_SLOTS:
         int finished = 0;
         int stopped = 0;
         bool watching = false;
-        import_runner runner;
+        import_runner runner(quick_import(10min));
         QObject::connect(&runner, &import_runner::finished, &runner, [&] { finished++; });
         QObject::connect(&runner, &import_runner::stopped, &runner, [&] { stopped++; });
         QObject::connect(&runner, &import_runner::progress, &runner, [&](const QString& line) { watching |= line.startsWith("watching the monsters fight"); });
         runner.start(iso, game_data);
         runner.stop();
         QTRY_COMPARE_WITH_TIMEOUT(stopped, 1, 60000);
-        QVERIFY(!watching);
+        // what the first one still told came before its end
+        watching = false;
         runner.start(iso, game_data);
         QTRY_VERIFY_WITH_TIMEOUT(watching, 60000);
         QCOMPARE(stopped, 1);
         QCOMPARE(finished, 0);
+    }
+
+    // the importer itself says that it was stopped
+    void stopped_reading_of_the_iso_is_no_error() {
+        QTemporaryDir directory;
+        int finished = 0;
+        int stopped = 0;
+        import_runner runner;
+        QObject::connect(&runner, &import_runner::finished, &runner, [&] { finished++; });
+        QObject::connect(&runner, &import_runner::stopped, &runner, [&] { stopped++; });
+        runner.start(to_path(qEnvironmentVariable("SETSMITH_ISO")), to_path(directory.filePath("game.sqlite3")));
+        runner.stop();
+        QTRY_COMPARE_WITH_TIMEOUT(stopped, 1, 60000);
+        QCOMPARE(finished, 0);
+        QVERIFY(!QFile::exists(directory.filePath("game.sqlite3")));
     }
 
     void runner_stops_the_import_when_destroyed() {

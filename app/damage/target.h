@@ -6,6 +6,7 @@
 #define MHFU_APP_TARGET_H
 
 #include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
@@ -33,6 +34,7 @@ namespace user_data {
         rank_effect chosen;
         std::vector<monster_status> statuses{};
         std::optional<monster_rage> rage{};
+        std::vector<std::string> part_names{};
         bool attacks = true;
         ////
 
@@ -64,6 +66,18 @@ namespace user_data {
         // The rank takes its part of the hits, not of the poison. Among damage that waits for the rank a tick is worth more.
         [[nodiscard]] std::optional<monster_poison> get_poison_before_rank() const {
             return poison.transform([&](const monster_poison& one) { return one.stronger(1 / chosen.get_damage()).with_growths(chosen.get_growths()); });
+        }
+
+        // the same monster whose parts are called so
+        [[nodiscard]] target with_part_names(std::vector<std::string> names) const {
+            target out = *this;
+            out.part_names = std::move(names);
+            return out;
+        }
+
+        // empty when it has none
+        [[nodiscard]] std::string get_part_name(const std::size_t part) const {
+            return part < part_names.size() ? part_names.at(part) : std::string();
         }
 
         // the same monster that something can stop and that may get angry

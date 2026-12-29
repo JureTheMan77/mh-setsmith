@@ -7926,7 +7926,7 @@ private Q_SLOTS:
         const user_data::target& rathian = reference()->game->monster_named("Rathian");
         const damage_tip tip(damage_of(damage_in_set("Phantom Mirage", {}, "Rathian").get_with_skills(), rathian), nullptr, game_icons::none(), nullptr);
         QVERIFY2(is_fight(tip.text_lines().at(1), "G rank Rathian"), qPrintable(tip.text_lines().at(1)));
-        QVERIFY(tip.text_lines().at(2).startsWith("Part "));
+        QVERIFY2(QStringList({"Head", "Neck", "Back", "Belly", "Tail", "Wings", "Legs"}).contains(tip.text_lines().at(2)), qPrintable(tip.text_lines().at(2)));
         QVERIFY2(tip.text_lines().at(3).startsWith(u"Vertical\u00A0Slash → Spirit\u00A0Slash\u00A0I → Rising\u00A0Slash"), qPrintable(tip.text_lines().join('\n')));
         QVERIFY(tip.sizeHint().width() < 520);
         QVERIFY(tip.text_lines().filter("Sharpened").size() == 1);

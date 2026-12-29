@@ -1722,6 +1722,43 @@ namespace {
         near(damage(lance, game.monster_named("Lao-Shan Lung").in_rank(hunt_rank::low)), damage(lance, game.monster_named("Lao-Shan Lung").in_rank(hunt_rank::g)), 0, "Lao-Shan Lung is the same in every rank");
     }
 
+    void names_of_parts(const user_data::loaded_game& game) {
+        const auto is_one_of = [](const std::string& name, const std::vector<std::string>& words) { return std::ranges::any_of(words, [&](const std::string& word) { return name.contains(word); }); };
+        std::map<std::string, std::string> unnamed;
+        for (const user_data::target& monster : game.get_monsters()) {
+            const std::vector<user_data::body_sphere>& body = monster.get_aims().get_body();
+            const std::string& name = monster.get_name();
+            if (monster.get_parts().size() == 1) {
+                check(monster.get_part_name(0).empty(), name + " is one part");
+                continue;
+            }
+            std::set<std::string> known;
+            for (std::size_t part = 0; part < monster.get_parts().size(); part++) {
+                const std::string called = monster.get_part_name(part);
+                if (!monster.get_aims().can_hit(part)) {
+                    check(called.empty(), std::format("part {} of {} has no body", part, name));
+                }
+                else if (called.empty()) {
+                    unnamed[name] += std::to_string(part);
+                }
+                else {
+                    check(known.insert(called).second, std::format("{} has {} twice", name, called));
+                }
+            }
+            // where the names have to be on the body, it looks along z
+            const auto part_at = [&](const auto& place) { return monster.get_part_name(static_cast<std::size_t>(std::ranges::max_element(body, {}, place)->get_part())); };
+            const std::string front = part_at([](const user_data::body_sphere& one) { return std::max(one.get_from()[2], one.get_to()[2]) + one.get_radius(); });
+            const std::string rear = part_at([](const user_data::body_sphere& one) { return one.get_radius() - std::min(one.get_from()[2], one.get_to()[2]); });
+            const std::string lowest = part_at([](const user_data::body_sphere& one) { return one.get_radius() - std::min(one.get_from()[1], one.get_to()[1]); });
+            check(is_one_of(front, {"Head", "Horn", "Claws", "Front tentacles", "Front legs"}), std::format("{} has its {} in front", name, front));
+            // the plates of Basarios go to the end of its tail
+            check(!known.contains("Tail") || is_one_of(rear, {"Tail", "tail fin", "Blades"}) || (name == "Basarios" && rear == "Back"), std::format("{} has its {} behind", name, rear));
+            check(is_one_of(lowest, {"legs", "Legs", "Feet", "Body", "Claws", "tentacles"}), std::format("{} stands on its {}", name, lowest));
+        }
+        check(unnamed == std::map<std::string, std::string>{{"Ash Lao-Shan Lung", "2"}, {"Lao-Shan Lung", "2"}, {"Shen Gaoren", "6"}, {"Ukanlos", "5"}, {"Yama Tsukami", "0124"}}, "the parts that are no single place");
+        check(game.monster_named("Kirin").get_part_name(2) == "Horn" && game.monster_named("Tigrex").get_part_name(3) == "Back", "seen in the game");
+    }
+
     void close_parts_are_searched(const user_data::loaded_game& game) {
         const attacker weapon = user_data::attacker_with(game.weapon_stats_of(170), {}, {});
         const user_data::target monster = standing(game.monster_named("Lunastra"));
@@ -2919,7 +2956,7 @@ namespace {
             {"data", [&] { data_of_the_game(game); }}, {"attacks of the game", [&] { attacks_of_the_game(game); }}, {"hits below a part", [&] { hits_below_a_part(book); }}, {"two hits at once", [&] { two_hits_at_once(book); }}, {"parts in the air", [&] { parts_in_the_air(game); }}, {"targets of the game", [&] { targets_of_the_game(game); }}, {"courses of the game", [&] { courses_of_the_game(game); }}, {"statuses of blades", [&] { statuses_of_blades(game); }}, {"statuses of shots", [&] { statuses_of_shots(game); }}, {"close range coating", [&] { close_range_coating(game); }}, {"fights of monsters", [&] { fights_of_monsters(game); }}, {"chains", [&] { chains_of_the_game(book); }}, {"whetstone stops", [&] { whetstone_stops(book); }}, {"price of the bar", [&] { price_of_the_bar(book); }}, {"wear between whetstones", [&] { wear_between_whetstones(book); }}, {"gauges", [&] { gauges_of_the_game(book); }}, {"shells", [&] { shells_of_the_game(book); }},
             {"gauge kept level", [&] { gauge_kept_level(game); }}, {"whole fights", [&] { fights_take_five_minutes(game); }}, {"demon mode", [&] { demon_mode(book); }}, {"sharpening", [&] { sharpening(game); }}, {"drawn slashes", [&] { drawn_slashes(game); }}, {"drawn attacks", [&] { drawn_attacks(game); }}, {"effects of songs", [&] { effects_of_songs(book); }},
             {"recitals", [&] { recitals(book); }}, {"lengths of songs", [&] { lengths_of_songs(book); }}, {"songs in a fight", [&] { songs_in_a_fight(game); }}, {"bows", [&] { bows_of_the_game(game); }},
-            {"shots at monsters", [&] { shots_at_monsters(game); }}, {"close parts", [&] { close_parts_are_searched(game); }}, {"ammo", [&] { ammo_of_the_game(book); }}, {"bowguns", [&] { bowguns_of_the_game(game); }}, {"amounts of poison", [&] { amounts_of_poison(game); }}, {"damage in a set", [&] { damage_in_a_set(game); }},
+            {"shots at monsters", [&] { shots_at_monsters(game); }}, {"names of parts", [&] { names_of_parts(game); }}, {"close parts", [&] { close_parts_are_searched(game); }}, {"ammo", [&] { ammo_of_the_game(book); }}, {"bowguns", [&] { bowguns_of_the_game(game); }}, {"amounts of poison", [&] { amounts_of_poison(game); }}, {"damage in a set", [&] { damage_in_a_set(game); }},
             {"songs of every horn", [&] { songs_of_every_horn(game); }}, {"blunt blades", [&] { blunt_blades_are_sharpened(game); }}});
         for (std::size_t group = 0; group < monster_groups; group++) {
             tests.emplace_back(std::format("ammo at every monster {}/{}", group + 1, monster_groups), [&, group] { ammo_at_every_monster(game, group); });

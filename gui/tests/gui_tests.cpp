@@ -114,8 +114,8 @@ private Q_SLOTS:
     void damage_tip_tells_every_part() {
         const damage_tip plain(shown_damage(made_up_damage(), "About"), nullptr, game_icons::none(), nullptr);
         QCOMPARE(plain.text_lines(), QStringList({"Simulated DPM 3690", "About", "Attack | 1400", "Sharpness | +340", "Critical hits | −175", "Element | +2125"}));
-        const damage_tip whole(shown_damage({{user_data::damage_source::ammo, 300, "Pierce S Lv1", 60}}, "About", "Part 5", "Shot → Shot", {"Reloaded ×10", "Bounces off"}), nullptr, game_icons::none(), nullptr);
-        QCOMPARE(whole.text_lines(), QStringList({"Simulated DPM 300", "About", "Part 5", "Shot → Shot", "Pierce S Lv1 | ×60 | 300", "Reloaded ×10", "Bounces off"}));
+        const damage_tip whole(shown_damage({{user_data::damage_source::ammo, 300, "Pierce S Lv1", 60}}, "About", "Head", "Shot → Shot", {"Reloaded ×10", "Bounces off"}), nullptr, game_icons::none(), nullptr);
+        QCOMPARE(whole.text_lines(), QStringList({"Simulated DPM 300", "About", "Head", "Shot → Shot", "Pierce S Lv1 | ×60 | 300", "Reloaded ×10", "Bounces off"}));
         // what was shot only for its status has no number
         using enum user_data::damage_source;
         const damage_tip coated(shown_damage({{arrows, 200}, {coatings, 0, "Paralysis Coating", 12}, {coatings, 60, "Power Coating", 50}, {sleep, 9}}, "About"), nullptr, game_icons::none(), nullptr);
@@ -186,7 +186,10 @@ private Q_SLOTS:
         blade.add(user_data::damage_source::attack, 100);
         const shown_damage plain = told(blade, {"Pound"}, 0, false, 0);
         QCOMPARE(plain.get_about(), QString("5 min of attacks on Rathian"));
+        // the monster of the tests has no names for its parts
         QCOMPARE(plain.get_part(), QString("Part 2"));
+        const user_data::target named = user_data::target("Rathian", {{100, 100, 100, 0, 0, 0, 0, 0}, {50, 50, 50, 0, 0, 0, 0, 0}}, std::nullopt).with_part_names({"Head", "Front legs"});
+        QCOMPARE(damage_of({blade, {}, 1, 0, false}, named).get_part(), QString("Front legs"));
         QCOMPARE(plain.get_chain(), QString("Pound"));
         QVERIFY(plain.get_notes().isEmpty());
         QCOMPARE(told(blade, {"Pound"}, 3, true, 0).get_notes(), QStringList({"Sharpened ×3", "Bounces off"}));

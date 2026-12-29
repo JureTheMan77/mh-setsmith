@@ -128,10 +128,19 @@ QString chain_text(const std::vector<std::string>& moves) {
     return chain_text(std::span(moves));
 }
 
+// the part that takes the most
+static QString part_of(const user_data::damage_result& result, const user_data::target& monster) {
+    if (monster.get_parts().size() < 2) {
+        return {};
+    }
+    const std::string name = monster.get_part_name(static_cast<std::size_t>(result.get_part()));
+    return !name.empty() ? QString::fromStdString(name) : u"Part %1"_s.arg(result.get_part() + 1);
+}
+
 shown_damage damage_of(const user_data::damage_result& result, const user_data::target& monster, const bool low_health) {
     // a bow is never loaded
     const bool bowgun = result.get_reloads() > 0;
-    return shown_damage(user_data::parts_of(result), about(result, monster, low_health), monster.get_parts().size() > 1 ? u"Part %1"_s.arg(result.get_part() + 1) : QString(),
+    return shown_damage(user_data::parts_of(result), about(result, monster, low_health), part_of(result, monster),
                         !result.get_moves().empty() ? chain_text(result.get_moves()) : bowgun ? QString() : shots_text(result.get_shots()), notes_of(result));
 }
 

@@ -1,12 +1,11 @@
 //
-// Counts what reaches a hunter that stands beside a part of a monster and does not move until the monster does something else.
+// Counts what reaches the hunter a monster fights with.
 //
 
 #ifndef MHFU_ASS_DB_ATTACK_CONTACTS_H
 #define MHFU_ASS_DB_ATTACK_CONTACTS_H
 
 #include <array>
-#include <cstddef>
 #include <optional>
 #include <vector>
 
@@ -14,6 +13,12 @@
 #include "monster_attacks.h"
 
 namespace game {
+    struct hunter_spot {
+        double x;
+        double z;
+        double ground; // under the feet
+    };
+
     // seen from above
     struct part_place {
         double x;
@@ -30,10 +35,11 @@ namespace game {
         std::array<std::optional<part_place>, 7> parts;
     };
 
+    // Where a hunter attacks the part, so far from its edge: on its outer side, a part in the middle from where the hunter is. None without the part.
+    [[nodiscard]] std::optional<part_place> spot_beside(const body_places& body, int part, double distance);
+
     // Attacks that reach the hunter at the same time are one contact with the worst of each.
     struct counted_contact {
-        int part;
-        int place; // of the five in a half circle around the part
         int kind; // as of monster_attack
         int push;
         bool needs_guard_inc;
@@ -50,46 +56,30 @@ namespace game {
 
     class contact_counter {
     public:
-        // from the edge of the part to the middle of the hunter
-        explicit contact_counter(double distance);
-
-        // the hunter takes its places, when the monster begins an action
-        void stand(const body_places& body);
-        // a frame of the fight, needs places
-        void add(const std::vector<monster_attack>& now);
+        // a frame of the fight and where the hunter is in it
+        void add(const std::vector<monster_attack>& now, const hunter_spot& hunter);
         [[nodiscard]] counted_fight finish() const;
 
     private:
-        static constexpr std::size_t parts = 7;
-        static constexpr std::size_t places = 5;
-
-        struct spot {
-            double x;
-            double z;
-            double ground;
-        };
-
         struct touch {
             int first;
             int last;
-            spot where; // at the first one
+            hunter_spot where; // at the first one
         };
 
         struct seen_attack {
             monster_attack attack; // with all of its shapes from the first frame to the last
-            std::array<std::array<std::optional<touch>, places>, parts> touches{};
+            std::optional<touch> touched{};
         };
 
-        [[nodiscard]] static std::optional<int> way_out(const spot& from, const std::vector<const seen_attack*>& attacks);
+        [[nodiscard]] static std::optional<int> way_out(const hunter_spot& from, const std::vector<const seen_attack*>& attacks);
 
-        double distance;
         int frame = 0;
-        std::array<std::optional<std::array<spot, places>>, parts> spots{};
         std::vector<seen_attack> seen;
     };
 
-    // of all the fights together, at the place beside every part where the fewest reach the hunter
-    [[nodiscard]] std::vector<attack_contact> contacts_of(const std::vector<counted_fight>& fights);
+    // of all the fights at the part together
+    [[nodiscard]] std::vector<attack_contact> contacts_of(int part, const std::vector<counted_fight>& fights);
 }
 
 #endif //MHFU_ASS_DB_ATTACK_CONTACTS_H

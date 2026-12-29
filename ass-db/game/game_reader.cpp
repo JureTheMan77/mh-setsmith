@@ -1,5 +1,4 @@
 #include "game_data.h"
-#include "body_reader.h"
 #include "combination_reader.h"
 #include "description_reader.h"
 #include "hunter_moves.h"
@@ -666,7 +665,6 @@ game::data game::read(const iso::iso_image& image, const motion_watch& watch) {
             lay_grounds(sources.back(), subfile);
         }
         one.ranks = ranks_of(task, quests, one.kind);
-        one.body = read_body(task, sources.back().files, one.kind);
     }
     out.note_colours = read_note_colours(eboot);
     out.songs = read_songs(eboot, task, iso::text_archive::from_iso(image, quest_text_subfile).strings(quest_text_section));

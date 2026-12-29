@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "blast.h"
 #include "body_sphere.h"
 #include "flight.h"
 #include "shot_aim.h"
@@ -18,8 +19,8 @@ namespace user_data {
     using flying_piece = std::pair<flight, int>;
 
     // For every part the aims whose last piece hits it first, only those that do the most for some share of the raw damage and an element.
-    // Aimed from the ground all around the monster, the hits are averages over where between two frames the shot arrives. No radius without an explosion.
-    [[nodiscard]] std::vector<std::vector<shot_aim>> aims_at(const std::vector<body_sphere>& body, const std::vector<target_part>& parts, const std::vector<flying_piece>& shot, double blast_radius);
+    // Aimed from the ground all around the monster, the hits are averages over where between two frames the shot arrives.
+    [[nodiscard]] std::vector<std::vector<shot_aim>> aims_at(const std::vector<body_sphere>& body, const std::vector<target_part>& parts, const std::vector<flying_piece>& shot, const blast& explosion = blast());
 } // user_data
 
 #endif //MHFU_APP_AIM_SEARCH_H

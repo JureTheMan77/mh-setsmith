@@ -25,7 +25,7 @@ namespace game {
     // reads the ground of the places
     void lay_grounds(monster_source& source, const subfile_reader& files);
 
-    // Fills in the stances and the breaks of the monsters, the sources are in the same order. Throws reading_stopped when it was asked to stop, the monsters are as before then.
+    // Fills in the bodies, the stances and the breaks of the monsters, the sources are in the same order. Throws reading_stopped when it was asked to stop, the monsters are as before then.
     void read_motion(const code_modules& modules, const std::vector<monster_source>& sources, std::vector<monster>& monsters, const motion_watch& watch);
 
     // the health of a part before the rank of the quest

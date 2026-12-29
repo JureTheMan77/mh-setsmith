@@ -89,13 +89,15 @@ namespace user_data {
             }
             const blast& explosion = one.get_blast();
             if (explosion.get_count() > 0) {
-                // Artillery raises only an explosion with fire, the bombs of Clust S have none
-                const double artillery = explosion.get_fire() > 0 ? artillery_of(weapon, book) : 1;
+                // Artillery raises the explosion of Crag S, not the bombs of Clust S
+                const double artillery = explosion.get_count() == 1 ? artillery_of(weapon, book) : 1;
+                double reached = aim.get_from_ground();
                 double fire = 0;
                 for (const auto& [part, share] : aim.get_blast()) {
+                    reached += share;
                     fire += share * cut(cut(explosion.get_fire() * artillery) * (monster.get_parts().at(part).get_element(weapon_attribute::fire) / 100.0));
                 }
-                out.add(damage_source::ammo, explosion.get_count() * cut(explosion.get_power() * artillery));
+                out.add(damage_source::ammo, explosion.get_count() * reached * cut(explosion.get_power() * artillery));
                 out.add_other(damage_source::ammo, explosion.get_count() * fire);
             }
             return out;
@@ -105,7 +107,7 @@ namespace user_data {
         const shot_aim* best_aim(const attacker& weapon, const target& monster, const std::size_t part, const ammo& one, const double rapid, const move_book& book) {
             const shot_aim* out = nullptr;
             double most = 0;
-            for (const shot_aim& aim : monster.get_aims().ammo_at(part, one, weapon.get_gun()->get_shot_speed(), weapon.get_gun()->get_shot_reach())) {
+            for (const shot_aim& aim : monster.get_aims().ammo_at(part, one, *weapon.get_gun())) {
                 if (const double damage = damage_of(weapon, monster, aim, one, rapid, book).get_total(); out == nullptr || damage > most) {
                     out = &aim;
                     most = damage;

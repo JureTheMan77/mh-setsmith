@@ -1,17 +1,12 @@
 #include "aim_ways.h"
 
-#include <algorithm>
 #include <cmath>
 #include <numbers>
 
 namespace user_data {
     std::vector<way> ways_to(const std::vector<body_sphere>& body, const int around, const std::vector<double>& heights) {
-        constexpr double shoulder = 120;
+        constexpr double shoulder = 120; // above the ground, the body knows how high it is
         constexpr double beside = 600; // from the sphere, only for the slope
-        double ground = body.front().get_from()[1];
-        for (const body_sphere& one : body) {
-            ground = std::min(ground, std::min(one.get_from()[1], one.get_to()[1]) - one.get_radius());
-        }
         std::vector<way> out;
         for (const body_sphere& one : body) {
             std::vector<point> places = {one.get_from()};
@@ -24,7 +19,7 @@ namespace user_data {
                     for (int side = 0; side < around; side++) {
                         const double angle = 2 * std::numbers::pi * side / around;
                         const double distance = beside + one.get_radius();
-                        const point hunter = {at[0] + distance * std::cos(angle), ground + shoulder, at[2] + distance * std::sin(angle)};
+                        const point hunter = {at[0] + distance * std::cos(angle), shoulder, at[2] + distance * std::sin(angle)};
                         const point place = {at[0], at[1] + height * one.get_radius(), at[2]};
                         out.push_back({place, direction_of(between(hunter, place))});
                     }

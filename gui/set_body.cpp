@@ -16,6 +16,7 @@
 
 #include "card_parts.h"
 #include "cost_section.h"
+#include "damage_worker.h"
 #include "exclusion_list.h"
 #include "flow_layout.h"
 #include "icons.h"
@@ -174,6 +175,12 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
 
     // its two rows, filled by show_weapon
     weapon_values.emplace(this->icons, facts, 1, this);
+    worker = new damage_worker(this->game, reached(), this);
+    connect(worker, &damage_worker::counted, this, [this](const std::shared_ptr<const damage_worker::results>& damage) {
+        if (const std::optional<data_structures::weapon> chosen = chosen_weapon(); chosen && damage != nullptr && !damage->empty()) {
+            show_weapon_values(*chosen, &damage->front());
+        }
+    });
 
     defence = new QLabel(this);
     defence->setObjectName("defence_line");
@@ -308,8 +315,7 @@ void set_body::show_weapon() {
     }
     weapon_cells.clear();
     const data_structures::armor_set& set = content.get_set();
-    const std::optional<int> id = cost->get_weapon_id();
-    const std::optional<data_structures::weapon> chosen = id ? std::optional(user_data::weapon_by_id(game->get_weapons(), *id)) : std::nullopt;
+    const std::optional<data_structures::weapon> chosen = chosen_weapon();
     const QString name = chosen ? QString::fromStdString(chosen->get_name()) : no_weapon_name();
     // no weapon or none found by the name: the game's icon of no weapon
     const std::optional<data_structures::weapon_class> weapon_class = chosen ? std::optional(chosen->get_class()) : std::nullopt;
@@ -344,27 +350,45 @@ void set_body::show_weapon() {
     }
     free_label->setText(free.isEmpty() ? u"none"_s : free.join(" · "));
 
-    const int from_weapon = game->weapon_defence_of(id);
+    const int from_weapon = game->weapon_defence_of(chosen ? std::optional(chosen->get_id()) : std::nullopt);
     defence->setText(u"<b>%1</b> (base %2, pieces %3, skill %4%5)"_s.arg(get_defence())
                          .arg(user_data::loaded_game::HUNTER_DEFENCE)
                          .arg(set.get_sum_defence())
                          .arg(signed_number(set.get_defence_from_skills()), from_weapon != 0 ? u", weapon %1"_s.arg(from_weapon) : QString()));
     if (!chosen) {
+        worker->stop();
         weapon_values->clear();
         return;
     }
-    std::set<int> thresholds;
-    for (const data_structures::skill_threshold& threshold : set.get_reached_thresholds()) {
-        thresholds.insert(threshold.get_threshold_id());
+    show_weapon_values(*chosen, nullptr);
+    worker->start({{chosen->get_id(), state_of(*chosen)}}, hunted());
+}
+
+std::optional<data_structures::weapon> set_body::chosen_weapon() const {
+    const std::optional<int> id = cost->get_weapon_id();
+    return id ? std::optional(user_data::weapon_by_id(game->get_weapons(), *id)) : std::nullopt;
+}
+
+data_structures::bowgun_state set_body::state_of(const data_structures::weapon& chosen) const {
+    return user_data::bowgun_goal(chosen, owned != nullptr ? owned->get() : user_data::owned_list({}, {}, {}, {}), cost->get_choices());
+}
+
+user_data::hunted_monster set_body::hunted() const {
+    return owned != nullptr ? owned->get_monster()->get() : user_data::hunted_monster();
+}
+
+std::set<int> set_body::reached() const {
+    std::set<int> out;
+    for (const data_structures::skill_threshold& threshold : content.get_set().get_reached_thresholds()) {
+        out.insert(threshold.get_threshold_id());
     }
-    const user_data::owned_list nothing({}, {}, {}, {});
-    const data_structures::bowgun_state state = user_data::bowgun_goal(*chosen, owned != nullptr ? owned->get() : nothing, cost->get_choices());
-    const user_data::weapon_stats& stats = game->weapon_stats_of(chosen->get_id());
-    const user_data::hunted_monster hunted = owned != nullptr ? owned->get_monster()->get() : user_data::hunted_monster();
-    const user_data::target monster = game->target_of(hunted);
-    weapon_values->show(user_data::weapon_with_skills(stats, thresholds, state),
-                        user_data::damage_with_skills(stats, thresholds, state, monster, game->get_moves(), hunted.uses_close_coating()), monster,
-                        data_structures::is_bowgun(chosen->get_class()) ? std::optional(state.get_stage()) : std::nullopt, songs_of(*game, chosen->get_id()));
+    return out;
+}
+
+void set_body::show_weapon_values(const data_structures::weapon& chosen, const user_data::weapon_damage* damage) {
+    const data_structures::bowgun_state state = state_of(chosen);
+    weapon_values->show(user_data::weapon_with_skills(game->weapon_stats_of(chosen.get_id()), reached(), state), damage, game->target_of(hunted()),
+                        data_structures::is_bowgun(chosen.get_class()) ? std::optional(state.get_stage()) : std::nullopt, songs_of(*game, chosen.get_id()));
 }
 
 void set_body::keep_weapon() {

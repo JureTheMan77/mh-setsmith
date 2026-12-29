@@ -79,7 +79,7 @@ namespace {
         }
     }
 
-    QWidget* attack_row(const user_data::weapon_in_set& weapon, const user_data::weapon_damage& done, const user_data::target& monster, const std::optional<int> stage,
+    QWidget* attack_row(const user_data::weapon_in_set& weapon, const user_data::weapon_damage* done, const user_data::target& monster, const std::optional<int> stage,
                         const std::optional<shown_songs>& songs, const std::shared_ptr<const game_icons>& icons, QWidget* parent) {
         const user_data::weapon_values& plain = weapon.get_plain();
         const user_data::weapon_values& now = weapon.get_with_skills();
@@ -96,13 +96,17 @@ namespace {
         }
         const part damage(row);
         damage.name("Simulated DPM");
-        const int total = done.get_with_skills().get_per_minute();
-        const int without = done.get_plain().get_per_minute();
-        set_tone(damage.value("weapon_damage", QString::number(total)), total, without);
-        if (const int more = total - without; more != 0) {
-            damage.muted_value("weapon_damage_change", u"(%1)"_s.arg(signed_number(more)));
+        if (done == nullptr) {
+            damage.muted_value("weapon_damage", u"…"_s);
+        } else {
+            const int total = done->get_with_skills().get_per_minute();
+            const int without = done->get_plain().get_per_minute();
+            set_tone(damage.value("weapon_damage", QString::number(total)), total, without);
+            if (const int more = total - without; more != 0) {
+                damage.muted_value("weapon_damage_change", u"(%1)"_s.arg(signed_number(more)));
+            }
+            show_damage(damage.widget(), damage_of(*done, monster));
         }
-        show_damage(damage.widget(), damage_of(done, monster));
         if (songs) {
             const part notes(row);
             notes.name("Notes");
@@ -193,7 +197,7 @@ void weapon_facts::clear() {
     cells.clear();
 }
 
-void weapon_facts::show(const user_data::weapon_in_set& weapon, const user_data::weapon_damage& damage, const user_data::target& monster, const std::optional<int> stage,
+void weapon_facts::show(const user_data::weapon_in_set& weapon, const user_data::weapon_damage* damage, const user_data::target& monster, const std::optional<int> stage,
                         const std::optional<shown_songs>& songs) {
     clear();
     const user_data::weapon_values& now = weapon.get_with_skills();

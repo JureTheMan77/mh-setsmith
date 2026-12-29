@@ -23,7 +23,7 @@ namespace {
     constexpr std::uint32_t behaviour_table = 0x09BF9950;
     constexpr std::uint32_t behaviour_record = 36;
     constexpr std::uint32_t distance_pointers = 0x09BF9F60; // to s16, how far the ammo flies before its power changes
-    constexpr std::uint32_t bomb_table = 0x09BF9FB8; // pairs of u16, the second is how many
+    constexpr std::uint32_t bomb_table = 0x09BF9FB8; // pairs of u16, the number of the bomb as a shot and how many
     constexpr std::uint32_t blast_table = 0x09BFD950;
     constexpr std::uint32_t blast_record = 24;
     constexpr std::uint32_t arrow_pointers = 0x09C011A8; // by shot kind to five u8, the numbers of the arrows
@@ -81,7 +81,7 @@ namespace {
 
     void check_flight(const game::flight& one, const std::string& name) {
         const bool rising = std::ranges::adjacent_find(one.ranges, std::greater_equal{}) == one.ranges.end();
-        if (one.most_hits < 1 || one.most_hits > 5 || !(one.speed >= 50 && one.speed <= 300) || one.ranges.empty() || one.ranges.back() < 1 || !rising) {
+        if (one.most_hits < 1 || one.most_hits > 5 || !(one.speed >= 50 && one.speed <= 300) || !(one.speed_spread >= -50 && one.speed_spread <= 0) || one.ranges.empty() || one.ranges.back() < 1 || !rising) {
             throw std::runtime_error(std::format("{} does not fly as a shot of the game", name));
         }
     }
@@ -93,7 +93,7 @@ namespace {
         constexpr int dragon = 19;
         const std::uint32_t record = behaviour_table + behaviour_record * static_cast<std::uint32_t>(number);
         const auto kind = kinds.find(task.u8(record + 0x22));
-        game::flight out{kind == kinds.end() ? ends : kind->second, kind == kinds.end() ? 1 : task.u8(record + 0x23), task.f32(record + 8), number == dragon ? 0.4 : 0.7, {}};
+        game::flight out{kind == kinds.end() ? ends : kind->second, kind == kinds.end() ? 1 : task.u8(record + 0x23), task.f32(record + 8), task.f32(record + 12), number == dragon ? 0.4 : 0.7, {}};
         // 0x09B6D610 counts how far it is, a list that ends early keeps the power the same
         const std::uint32_t ranges = task.u32(distance_pointers + 4 * static_cast<std::uint32_t>(task.u16(record + 4)));
         for (std::uint32_t range = 0; range < range_count && task.s16(ranges + 2 * range) >= 0; range++) {
@@ -107,7 +107,7 @@ namespace {
         constexpr int goes_through = 2;
         const std::uint32_t record = arrow_behaviour_table + arrow_behaviour_record * static_cast<std::uint32_t>(number);
         const bool through = task.u8(record + 30) == goes_through;
-        game::flight out{through ? game::flight_kind::goes_through : game::flight_kind::ends, through ? task.u8(record + 31) : 1, task.f32(record + 4), 0.7, {}};
+        game::flight out{through ? game::flight_kind::goes_through : game::flight_kind::ends, through ? task.u8(record + 31) : 1, task.f32(record + 4), task.f32(record + 8), 0.7, {}};
         const std::uint32_t ranges = task.u32(arrow_range_pointers + 4 * static_cast<std::uint32_t>(task.u16(record + 2)));
         for (std::uint32_t range = 0; range < range_count; range++) {
             out.ranges.push_back(task.u8(ranges + range));
@@ -129,7 +129,13 @@ namespace {
         return task.s16(arrow_angle_table + 2 * static_cast<std::uint32_t>(row)) * side * 360 / turn;
     }
 
-    // the explosion of Crag S and the bombs of Clust S, 0x09B7C968 and 0x09B6D278
+    // of a shot or an explosion
+    int fire_of(const game::loaded_module& task, const std::uint32_t hit) {
+        constexpr int fire = 0x10;
+        return task.u16(hit + 12) == fire ? task.u8(hit + 14) : 0;
+    }
+
+    // the explosion of Crag S, 0x09B7C968, and the bombs of Clust S: one that touches the monster hits as a shot, one on the ground explodes, 0x09B6D1D0
     void add_blast(const game::loaded_module& task, game::ammo& ammo) {
         constexpr int bombs = 7;
         constexpr int bomb_blast = 8;
@@ -142,10 +148,19 @@ namespace {
         }
         const std::uint32_t blast = blast_table + blast_record * static_cast<std::uint32_t>(behaviour == bombs ? bomb_blast : crag->second);
         ammo.blast_power = task.u8(blast + 2);
-        ammo.blast_fire = task.u16(blast + 12) == 0x10 ? task.u16(blast + 14) & 0xFF : 0;
+        ammo.blast_fire = fire_of(task, blast);
         ammo.blast_stun = task.u8(blast + 20);
         ammo.blast_radius = task.f32(task.u32(blast_shape_pointers + 4 * static_cast<std::uint32_t>(task.u8(blast + 10))) + 12);
-        ammo.blasts = behaviour == bombs ? task.u16(bomb_table + 4 * static_cast<std::uint32_t>(task.u8(record + 0x23)) + 2) : 1;
+        ammo.blasts = 1;
+        if (behaviour == bombs) {
+            const std::uint32_t pair = bomb_table + 4 * static_cast<std::uint32_t>(task.u8(record + 0x23));
+            const std::uint32_t bomb = shot_table + shot_record * static_cast<std::uint32_t>(task.u16(pair) + 1);
+            if (task.u8(bomb + 2) != ammo.blast_power) {
+                throw std::runtime_error(std::format("A bomb of ammo {} hits with {} and explodes with {}", ammo.id, task.u8(bomb + 2), ammo.blast_power));
+            }
+            ammo.blast_fire = fire_of(task, bomb);
+            ammo.blasts = task.u16(pair + 2);
+        }
         if (ammo.blast_power == 0 || ammo.blasts < 1 || ammo.blasts > 10 || !(ammo.blast_radius >= 50 && ammo.blast_radius <= 1000)) {
             throw std::runtime_error(std::format("Ammo {} has an explosion the game does not have", ammo.id));
         }

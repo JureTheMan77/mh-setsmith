@@ -5,6 +5,10 @@
 #ifndef MHFU_APP_BLAST_H
 #define MHFU_APP_BLAST_H
 
+#include <optional>
+
+#include "bomb_flight.h"
+
 namespace user_data {
     class blast {
     private:
@@ -14,10 +18,16 @@ namespace user_data {
         int count;
         double radius;
         int stun;
+        std::optional<bomb_flight> bombs;
         ////
 
     public:
-        blast(const int power, const int fire, const int count, const double radius, const int stun = 0) : power(power), fire(fire), count(count), radius(radius), stun(stun) {
+        blast(const int power, const int fire, const int count, const double radius, const int stun = 0, const std::optional<bomb_flight>& bombs = std::nullopt)
+            : power(power), fire(fire), count(count), radius(radius), stun(stun), bombs(bombs) {
+        }
+
+        // of ammo that does not explode
+        blast() : blast(0, 0, 0, 0) {
         }
 
         // of one of them
@@ -41,6 +51,16 @@ namespace user_data {
 
         [[nodiscard]] double get_radius() const {
             return radius;
+        }
+
+        // how they fly off, empty when it explodes where the shot stops
+        [[nodiscard]] const std::optional<bomb_flight>& get_bombs() const {
+            return bombs;
+        }
+
+        // whether the best aims with both are the same
+        [[nodiscard]] bool reaches_like(const blast& other) const {
+            return (count > 0) == (other.count > 0) && radius == other.radius && bombs == other.bombs;
         }
     };
 } // user_data

@@ -5,6 +5,8 @@
 #ifndef MHFU_APP_BODY_SPHERE_H
 #define MHFU_APP_BODY_SPHERE_H
 
+#include <algorithm>
+
 #include "point.h"
 
 namespace user_data {
@@ -37,6 +39,15 @@ namespace user_data {
         // the same as the other end when it does not stretch
         [[nodiscard]] const point& get_to() const {
             return to;
+        }
+
+        // whether a ball around the point touches it
+        [[nodiscard]] bool is_within(const point& at, const double distance) const {
+            const point axis = between(from, to);
+            const double square = dot(axis, axis);
+            const double along = square > 0 ? std::clamp(dot(between(from, at), axis) / square, 0.0, 1.0) : 0;
+            const point away = between(moved(from, axis, along), at);
+            return dot(away, away) <= (radius + distance) * (radius + distance);
         }
     };
 } // user_data

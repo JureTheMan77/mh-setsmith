@@ -10,6 +10,8 @@
 #include "attacker.h"
 
 namespace user_data {
+    inline constexpr float low_health_attack = 1.3F; // a test holds it against the CODE_VALUE
+
     [[nodiscard]] bool fights_at_low_health(const std::set<int>& thresholds);
 
     // the attack as the skills raise it, after Attack Up, the spirit gauge and the songs

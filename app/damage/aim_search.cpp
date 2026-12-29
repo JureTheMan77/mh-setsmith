@@ -5,18 +5,19 @@
 #include <cmath>
 #include <cstddef>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <set>
 
 #include "aim_ways.h"
+#include "bomb_landing.h"
 #include "point.h"
+#include "shot_rules.h"
 #include "search_session/weapon_attribute.h"
 
 namespace user_data {
     namespace {
-        constexpr int swell_every = 4; // frames, 0x09B6BF50
-        constexpr double thrown_back = 1.2; // of the speed towards the sphere, 0x09B6C844 doubles 0.6
-        constexpr int quiet_after_bounce = 4; // frames in which it hits nothing, 0x09B699D8
+        using namespace shot_rules;
 
         // where a straight way enters a sphere of the body and leaves it
         struct crossing {
@@ -113,12 +114,11 @@ namespace user_data {
         }
 
         // the crossings are of the whole way, the shot starts somewhere on it; one set for each radius
-        flown fly_straight(const flight& one, const way& line, const std::vector<std::vector<crossing>>& crossings, const double start) {
+        flown fly_straight(const flight& one, const way& line, const std::vector<std::vector<crossing>>& crossings, const double start, double speed) {
             const bool bursts = one.get_kind() == flight_kind::bursts;
             const bool stops = one.get_kind() == flight_kind::ends;
             flown out;
             double at = start;
-            double speed = one.get_speed();
             for (int frame = 1; frame <= one.get_ranges().back().get_last_frame(); frame++) {
                 const double from = at;
                 at += speed;
@@ -152,9 +152,8 @@ namespace user_data {
         }
 
         // off the sphere like a ball, slower
-        flown fly_bouncing(const flight& one, const std::vector<body_sphere>& body, way line, const double start) {
+        flown fly_bouncing(const flight& one, const std::vector<body_sphere>& body, way line, const double start, double speed) {
             flown out;
-            double speed = one.get_speed();
             double at = start;
             int quiet = 0;
             std::vector<crossing> crossings = crossings_of(line, body, one.get_radii().front());
@@ -182,23 +181,18 @@ namespace user_data {
             return out;
         }
 
-        bool reaches(const point& from, const body_sphere& sphere, const double radius) {
-            const point axis = between(sphere.get_from(), sphere.get_to());
-            const double square = dot(axis, axis);
-            const double along = square > 0 ? std::clamp(dot(between(sphere.get_from(), from), axis) / square, 0.0, 1.0) : 0;
-            const point away = between(moved(sphere.get_from(), axis, along), from);
-            const double most = sphere.get_radius() + radius;
-            return dot(away, away) <= most * most;
-        }
-
-        // what makes one aim better than another: the raw damage, that of every element and the hits themselves
+        // what makes one aim better than another: the raw damage, that of every element, the explosions and the hits themselves
         constexpr std::array elements = {weapon_attribute::fire, weapon_attribute::water, weapon_attribute::ice, weapon_attribute::thunder, weapon_attribute::dragon};
-        using worth = std::array<double, 2 + elements.size()>;
+        using worth = std::array<double, 3 + elements.size()>;
 
         struct tried_aim {
             std::map<std::array<std::size_t, 2>, std::map<double, double>> hits; // arrow and part, by power
             std::map<std::size_t, double> blast;
+            double from_ground = 0;
             worth value{};
+            std::map<std::size_t, int> first; // the parts the last arrow hits first, how often
+            const way* line = nullptr;
+            int frame = 0;
         };
 
         // the corners of the best border between two of the worths
@@ -238,7 +232,28 @@ namespace user_data {
                     hits.emplace_back(place.at(0), place.at(1), power, count);
                 }
             }
-            return shot_aim(std::move(hits), one.blast);
+            return shot_aim(std::move(hits), one.blast, one.from_ground);
+        }
+
+        // every shot throws its bombs by another chance
+        void add_blast(tried_aim& aim, const blast& explosion, const std::vector<body_sphere>& body, const point& at, const double chance, const double part_of_all) {
+            double reached = 0;
+            const auto add = [&](const std::size_t part, const double share) {
+                aim.blast[part] += share * part_of_all;
+                reached += share;
+            };
+            if (explosion.get_bombs()) {
+                const bomb_share share = land_bombs(*explosion.get_bombs(), explosion.get_radius(), body, at, chance);
+                for (const auto& [part, touched] : share.touched) {
+                    add(part, touched);
+                }
+                aim.from_ground += share.from_ground * part_of_all;
+                reached += share.from_ground;
+            }
+            else if (const auto sphere = std::ranges::find_if(body, [&](const body_sphere& one) { return one.is_within(at, explosion.get_radius()); }); sphere != body.end()) {
+                add(static_cast<std::size_t>(sphere->get_part()), 1);
+            }
+            aim.value.at(aim.value.size() - 2) += reached * part_of_all;
         }
 
         // the frames in which the first hit is tried
@@ -265,65 +280,98 @@ namespace user_data {
             }
             return {out.begin(), out.end()};
         }
-    }
 
-    std::vector<std::vector<shot_aim>> aims_at(const std::vector<body_sphere>& body, const std::vector<target_part>& parts, const std::vector<flying_piece>& shot, const double blast_radius) {
-        const bool spreads = std::ranges::any_of(shot, [](const flying_piece& one) { return one.first.get_angle() != 0; });
-        const int phases = spreads ? 4 : 8;
-        const std::vector<way> ways = spreads ? ways_to(body, 8, {0.3}) : ways_to(body, 16, {0, 0.6});
-        const std::vector<int> frames = frames_to_try(shot);
-        const flight& leading = shot.back().first;
-        std::vector<std::vector<tried_aim>> tried(parts.size());
-        for (const way& line : ways) {
-            std::vector<std::vector<crossing>> straight;
-            for (const double radius : leading.get_radii()) {
-                straight.push_back(crossings_of(line, body, radius));
+        // one way of the shot at the body
+        class aimed_way {
+        private:
+            const std::vector<body_sphere>& body; // all of them outlive it
+            const std::vector<target_part>& parts;
+            const std::vector<flying_piece>& shot;
+            const blast& explosion;
+            const way& line;
+            std::vector<std::vector<crossing>> straight; // by radius
+            double entry = 0;
+            bool meets = false;
+
+        public:
+            aimed_way(const std::vector<body_sphere>& body, const std::vector<target_part>& parts, const std::vector<flying_piece>& shot, const blast& explosion, const way& line)
+                : body(body), parts(parts), shot(shot), explosion(explosion), line(line) {
+                const flight& leading = shot.back().first;
+                for (const double radius : leading.get_radii()) {
+                    straight.push_back(crossings_of(line, body, radius));
+                }
+                const std::vector<crossing> body_only = leading.get_kind() == flight_kind::bursts ? crossings_of(line, body, 0) : straight.front();
+                if (!body_only.empty()) {
+                    entry = std::ranges::min_element(body_only, {}, &crossing::enter)->enter;
+                    meets = true;
+                }
             }
-            const std::vector<crossing> body_only = leading.get_kind() == flight_kind::bursts ? crossings_of(line, body, 0) : straight.front();
-            if (body_only.empty()) {
-                continue;
+
+            [[nodiscard]] bool meets_body() const {
+                return meets;
             }
-            const double entry = std::ranges::min_element(body_only, {}, &crossing::enter)->enter;
-            for (const int frame : frames) {
+
+            // The first hit is in the frame. The place in it and the speeds are up to chance, so it is shot that many times.
+            [[nodiscard]] tried_aim shot_from(const int frame, const std::size_t times) const {
+                const flight& leading = shot.back().first;
+                const double part_of_all = 1.0 / static_cast<double>(times);
                 tried_aim aim;
-                std::map<std::size_t, int> first;
-                for (int phase = 0; phase < phases; phase++) {
-                    const double start = entry - (frame - 1 + (phase + 0.5) / phases) * leading.get_speed();
+                aim.frame = frame;
+                aim.line = &line;
+                for (std::size_t time = 0; time < times; time++) {
+                    const auto chance = [&](const std::size_t arrow) { return std::fmod((static_cast<double>(time) + 0.5) * std::numbers::phi + static_cast<double>(arrow) * part_of_all, 1.0); };
+                    const double late = (static_cast<double>(time) + 0.5) * part_of_all;
+                    const double start = entry - (frame - 1 + late) * leading.get_speed(chance(shot.size() - 1));
                     for (std::size_t arrow = 0; arrow < shot.size(); arrow++) {
                         const auto& [one, power] = shot.at(arrow);
+                        const double speed = one.get_speed(chance(arrow));
                         flown done;
                         if (one.get_kind() == flight_kind::bounces) {
-                            done = fly_bouncing(one, body, line, start);
+                            done = fly_bouncing(one, body, line, start, speed);
                         }
                         else if (one.get_angle() != 0) {
                             const way aside = {moved(line.from, line.direction, start), turned_aside(line.direction, one.get_angle())};
-                            done = fly_straight(one, aside, {crossings_of(aside, body, one.get_radii().front())}, 0);
+                            done = fly_straight(one, aside, {crossings_of(aside, body, one.get_radii().front())}, 0, speed);
                         }
                         else {
-                            done = fly_straight(one, line, straight, start);
+                            done = fly_straight(one, line, straight, start, speed);
                         }
                         if (arrow + 1 == shot.size() && !done.hits.empty()) {
-                            first[done.hits.front().part]++;
+                            aim.first[done.hits.front().part]++;
                         }
                         for (const landed& hit : done.hits) {
                             const target_part& part = parts.at(hit.part);
-                            aim.hits[{arrow, hit.part}][hit.power] += 1.0 / phases;
-                            aim.value.at(0) += hit.power * power * part.get_shot() / phases;
+                            aim.hits[{arrow, hit.part}][hit.power] += part_of_all;
+                            aim.value.at(0) += hit.power * power * part.get_shot() * part_of_all;
                             for (std::size_t element = 0; element < elements.size(); element++) {
-                                aim.value.at(1 + element) += static_cast<double>(part.get_element(elements.at(element))) / phases;
+                                aim.value.at(1 + element) += part.get_element(elements.at(element)) * part_of_all;
                             }
-                            aim.value.back() += 1.0 / phases;
+                            aim.value.back() += part_of_all;
                         }
-                        if (blast_radius > 0 && done.stopped) {
-                            const auto reached = std::ranges::find_if(body, [&](const body_sphere& sphere) { return reaches(*done.stopped, sphere, blast_radius); });
-                            if (reached != body.end()) {
-                                aim.blast[static_cast<std::size_t>(reached->get_part())] += 1.0 / phases;
-                            }
+                        if (explosion.get_count() > 0 && done.stopped) {
+                            add_blast(aim, explosion, body, *done.stopped, late, part_of_all);
                         }
                     }
                 }
-                if (!first.empty()) {
-                    tried.at(std::ranges::max_element(first, {}, &std::pair<const std::size_t, int>::second)->first).push_back(std::move(aim));
+                return aim;
+            }
+        };
+    }
+
+    std::vector<std::vector<shot_aim>> aims_at(const std::vector<body_sphere>& body, const std::vector<target_part>& parts, const std::vector<flying_piece>& shot, const blast& explosion) {
+        const bool spreads = std::ranges::any_of(shot, [](const flying_piece& one) { return one.first.get_angle() != 0; });
+        const std::size_t times = spreads ? 4 : 8;
+        const std::vector<way> ways = spreads ? ways_to(body, 8, {0.3}) : ways_to(body, 16, {0, 0.6});
+        const std::vector<int> frames = frames_to_try(shot);
+        std::vector<std::vector<tried_aim>> tried(parts.size());
+        for (const way& line : ways) {
+            const aimed_way aimed(body, parts, shot, explosion, line);
+            if (!aimed.meets_body()) {
+                continue;
+            }
+            for (const int frame : frames) {
+                if (tried_aim aim = aimed.shot_from(frame, times); !aim.first.empty()) {
+                    tried.at(std::ranges::max_element(aim.first, {}, &std::pair<const std::size_t, int>::second)->first).push_back(std::move(aim));
                 }
             }
         }
@@ -335,7 +383,8 @@ namespace user_data {
             }
             std::vector<shot_aim>& chosen = out.emplace_back();
             for (const std::size_t place : kept) {
-                chosen.push_back(aim_of(aims.at(place)));
+                // the best of thousands was lucky in its few shots
+                chosen.push_back(aim_of(aimed_way(body, parts, shot, explosion, *aims.at(place).line).shot_from(aims.at(place).frame, 8 * times)));
             }
         }
         return out;

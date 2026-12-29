@@ -219,7 +219,7 @@ private Q_SLOTS:
         // not a whole one, and too short to tell
         QCOMPARE(after_fight(300, {0, 1, 0}, 0.004, 0.99).get_notes(), QStringList({"Sharpened ×2", "Stunned ×1"}));
         QCOMPARE(after_fight(300, {}, 0.005, 1).get_notes(), QStringList({"Sharpened ×2", "Enraged 1% of the time", "Slain ×1"}));
-        QCOMPARE(after_fight(300, {}, 0.376, 1, 0.214).get_notes(), QStringList({"Sharpened ×2", "Enraged 38% of the time", "Dodging and blocking 21% of the time", "Slain ×1"}));
+        QCOMPARE(after_fight(300, {}, 0.376, 1, 0.214).get_notes(), QStringList({"Sharpened ×2", "Enraged 38% of the time", "Held up by attacks 21% of the time", "Slain ×1"}));
         QCOMPARE(after_fight(300, {}, 0, 0, 0.004).get_notes(), QStringList({"Sharpened ×2"}));
     }
 

@@ -227,8 +227,8 @@ namespace {
         const std::string ammo = "select POWER, ifnull(KIND, '-'), VALUE, BY_ATTACK, MOST_HITS, ifnull(CARRIED, '-'), RECOIL, RELOAD, BLAST_POWER, BLAST_FIRE, BLASTS from AMMO where NAME = '{}'";
         const std::map<std::string, std::string> expected = {
             {"Normal S Lv1", "6 - 0 0 1 - 8 5 0 0 0"}, {"Normal S Lv2", "12 - 0 0 1 99 9 6 0 0 0"}, {"Normal S Lv3", "10 - 0 0 4 99 9 7 0 0 0"},
-            {"Pierce S Lv3", "8 - 0 0 5 60 10 8 0 0 0"}, {"Pellet S Lv1", "5 water 5 0 3 60 10 5 0 0 0"}, {"Crag S Lv2", "3 - 0 0 1 9 12 8 30 45 1"}, {"Clust S Lv1", "6 - 0 0 1 3 13 8 32 0 3"},
-            {"Clust S Lv3", "6 - 0 0 1 3 14 10 32 0 5"}, {"Flaming S", "7 fire 45 1 1 60 9 6 0 0 0"}, {"Dragon S", "1 dragon 64 0 5 3 13 9 0 0 0"}, {"Poison S Lv2", "15 poison 50 0 1 8 14 9 0 0 0"}};
+            {"Pierce S Lv3", "8 - 0 0 5 60 10 8 0 0 0"}, {"Pellet S Lv1", "5 water 5 0 3 60 10 5 0 0 0"}, {"Crag S Lv2", "3 - 0 0 1 9 12 8 30 45 1"}, {"Clust S Lv1", "6 - 0 0 1 3 13 8 32 2 3"},
+            {"Clust S Lv3", "6 - 0 0 1 3 14 10 32 2 5"}, {"Flaming S", "7 fire 45 1 1 60 9 6 0 0 0"}, {"Dragon S", "1 dragon 64 0 5 3 13 9 0 0 0"}, {"Poison S Lv2", "15 poison 50 0 1 8 14 9 0 0 0"}};
         for (const auto& [name, row] : expected) {
             const std::string found = one_row(std::vformat(ammo, std::make_format_args(name)), 11);
             check(found == row, std::format("{}: {}, found {}", name, row, found));
@@ -244,6 +244,9 @@ namespace {
             const std::vector<std::string> found = rows(database, "select " + flight + " from AMMO where NAME = '" + name + "'", 1);
             check(found == std::vector{way}, std::format("{} flies {}, found {}", name, way, found.empty() ? "nothing" : found.front()));
         }
+        check(rows(database, "select SPEED_SPREAD, count(*) from AMMO group by SPEED_SPREAD order by SPEED_SPREAD", 2) == std::vector<std::string>{"-16.0 6", "-10.0 14", "-5.0 4", "-3.0 2"}, "what chance does to the speed of the ammo");
+        check(rows(database, "select distinct SPEED_SPREAD from ARROW order by SPEED_SPREAD", 1) == std::vector<std::string>{"-10.0", "-8.0", "-5.0"}, "and of the arrows");
+        check(rows(database, "select distinct round(SHOT_SPREAD, 2) from WEAPON_BOWGUNS order by 1", 1) == std::vector<std::string>{"1.0", "1.05", "1.1"}, "and the bowguns do to that");
         check(rows(database, "select FLIGHT, count(*) from AMMO group by FLIGHT order by FLIGHT", 2) == std::vector<std::string>{"bounces 1", "bursts 3", "ends 15", "goes_through 7"}, "how the ammo flies");
         check(rows(database, "select distinct BLAST_RADIUS from AMMO where BLASTS = 1", 1) == std::vector<std::string>{"100.0"}, "the explosion of Crag S");
         check(rows(database, "select distinct BLAST_RADIUS from AMMO where BLASTS > 1", 1) == std::vector<std::string>{"200.0"}, "the bombs of Clust S");
@@ -275,7 +278,7 @@ namespace {
             {"sharpness.attack.0", 0.5}, {"sharpness.attack.1", 0.75}, {"sharpness.attack.2", 1.0}, {"sharpness.attack.3", 1.125}, {"sharpness.attack.4", 1.25}, {"sharpness.attack.5", 1.3}, {"sharpness.attack.6", 1.5},
             {"sharpness.element.0", 0.25}, {"sharpness.element.1", 0.5}, {"sharpness.element.2", 0.75}, {"sharpness.element.3", 1.0}, {"sharpness.element.4", 1.0625}, {"sharpness.element.5", 1.125}, {"sharpness.element.6", 1.2},
             {"bow.attack.0", 0.4}, {"bow.attack.1", 1.0}, {"bow.attack.2", 1.5}, {"bow.attack.3", 1.7}, {"bow.element.0", 0.7}, {"bow.element.1", 0.85}, {"bow.element.2", 1.0}, {"bow.element.3", 1.125},
-            {"bowgun.damage", 1.15}, {"shot.distance.0", 1.0}, {"shot.distance.1", 1.5}, {"shot.distance.3", 0.8}, {"shot.distance.4", 0.5}, {"shot.radius", 30}, {"gunlance.thrust.radius", 40}, {"gunlance.thrust.from", 40}, {"gunlance.thrust.to", 220}, {"shell.near.0.radius", 120}, {"shell.near.1.to", 180}, {"shell.near.2.from", 150}, {"shell.near.2.to", 400}, {"shell.far.0.radius", 45}, {"shell.far.1.radius", 200}, {"shell.far.2.from", 300}, {"wyvern_fire.radius", 140}, {"wyvern_fire.from", 0}, {"wyvern_fire.to", 500}, {"wyvern_fire.again", 19}, {"pellet.radius.0", 300}, {"pellet.radius.4", 700}, {"bow.arrow_speed.0", -21}, {"bow.arrow_speed.2", -6}, {"bow.arrow_speed.3", 0}, {"critical.better", 1.25}, {"critical.worse", 0.75}, {"dual_blades.element", 0.7}, {"dual_blades.dance_element", 0.7},
+            {"bowgun.damage", 1.15}, {"shot.distance.0", 1.0}, {"shot.distance.1", 1.5}, {"shot.distance.3", 0.8}, {"shot.distance.4", 0.5}, {"shot.radius", 30}, {"bomb.speed", 8}, {"bomb.speed_spread", -6}, {"bomb.up", 2}, {"bomb.fall", 0.9}, {"bomb.fall_spread", 0.25}, {"bomb.waits", 30}, {"bomb.radius", 30}, {"gunlance.thrust.radius", 40}, {"gunlance.thrust.from", 40}, {"gunlance.thrust.to", 220}, {"shell.near.0.radius", 120}, {"shell.near.1.to", 180}, {"shell.near.2.from", 150}, {"shell.near.2.to", 400}, {"shell.far.0.radius", 45}, {"shell.far.1.radius", 200}, {"shell.far.2.from", 300}, {"wyvern_fire.radius", 140}, {"wyvern_fire.from", 0}, {"wyvern_fire.to", 500}, {"wyvern_fire.again", 19}, {"bowgun.barrel_speed", 0.05}, {"low_health.attack", 1.3}, {"shot.bounce", 0.6}, {"shot.quiet", 4}, {"pellet.every", 3}, {"pellet.radius.0", 300}, {"pellet.radius.4", 700}, {"bow.arrow_speed.0", -21}, {"bow.arrow_speed.2", -6}, {"bow.arrow_speed.3", 0}, {"bow.arrow_spread.0", 1}, {"bow.arrow_spread.1", 0.9}, {"bow.arrow_spread.3", 0.5}, {"critical.better", 1.25}, {"critical.worse", 0.75}, {"dual_blades.element", 0.7}, {"dual_blades.dance_element", 0.7},
             {"hit.bounce", 0.25}, {"hit.good", 0.45}, {"power_coating.power", 1.5}, {"shot.skill.0", 1.1}, {"shot.skill.1", 1.3}, {"shot.skill.2", 1.1}, {"shot.element_up", 1.2}, {"shot.status_up", 1.125}, {"shell.low_sharpness", 0.75}, {"artillery.shell", 1.1}, {"artillery_god.shell", 1.2}, {"artillery.crag", 1.5}, {"artillery_god.crag", 2.0},
             {"sharpness.badly_timed.0", 0.5}, {"sharpness.badly_timed.1", 0.5}, {"sharpness.badly_timed.2", 0.5}, {"sharpness.badly_timed.3", 1}, {"sharpness.badly_timed.4", 1}, {"sharpness.badly_timed.5", 1}, {"sharpness.badly_timed.6", 1},
             {"sharpness.hit", -1}, {"sharpness.bounce", -2}, {"shell.loaded.0", 5}, {"shell.loaded.1", 2}, {"shell.loaded.2", 3}, {"shell.sharpness.0", -3}, {"shell.sharpness.1", -7}, {"shell.sharpness.2", -4},
@@ -348,7 +351,7 @@ namespace {
         check(stances > 5000 && stances < 40000, std::format("{} stances", stances));
 
         const int attacks = number(database, "select count(*) from MONSTER_ATTACK");
-        check(attacks > 3000 && attacks < 20000, std::format("{} attacks", attacks));
+        check(attacks > 20000 && attacks < 60000, std::format("{} attacks", attacks));
         check(number(database, "select count(*) from MONSTER_ATTACK a where not exists (select 1 from MONSTER_STANCE s where s.MONSTER_ID = a.MONSTER_ID and s.HARD = a.HARD and s.PHASE = a.ENRAGED)") == 0, "an attack belongs to a fight that was seen");
         check(number(database, "select count(distinct a.MONSTER_ID) from MONSTER_ATTACK a where HARD = 1 and not exists (select 1 from MONSTER_ATTACK b where b.MONSTER_ID = a.MONSTER_ID and b.HARD = 0)") == 0, "a monster that attacks in the hard quests does so in the usual ones");
         check(number(database, "select count(distinct s.MONSTER_ID) from MONSTER_STANCE s where s.HARD = 1 and exists (select 1 from MONSTER_ATTACK b where b.MONSTER_ID = s.MONSTER_ID) and not exists (select 1 from MONSTER_ATTACK b where b.MONSTER_ID = s.MONSTER_ID and b.HARD = 1)") == 0, "and the other way round");
@@ -356,7 +359,8 @@ namespace {
         check(number(database, "select count(*) from MONSTER_ATTACK a join MONSTER m on m.ID = a.MONSTER_ID where m.NAME = 'Yama Tsukami'") == 0, "Yama Tsukami does not attack");
         const auto of_rathian = [&](const std::string& where) { return number(database, "select round(sum(COUNT)) from MONSTER_ATTACK a join MONSTER m on m.ID = a.MONSTER_ID where m.NAME = 'Rathian' and HARD = 0 and ENRAGED = 0 and " + where); };
         check(of_rathian("PART = 0 and FAR = 0") >= 5 && of_rathian("PART = 0 and FAR = 0") <= 85, std::format("Rathian attacks a hunter at its head {} times in five minutes", of_rathian("PART = 0 and FAR = 0")));
-        check(of_rathian("FAR = 0") > of_rathian("FAR = 1"), "and one far away less");
+        // the monsters aim at the hunter, also at one that shoots
+        check(rows(database, "select m.NAME, f.FAR from MONSTER m, (select 0 as FAR union select 1) f where m.NAME <> 'Yama Tsukami' and (select total(a.COUNT) from MONSTER_ATTACK a where a.MONSTER_ID = m.ID and a.FAR = f.FAR and a.PART = 0) < 5", 2).empty(), "every monster reaches a hunter in front of it and one far away");
 
         check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_RANK r where r.MONSTER_ID = m.ID)") == 0, "every monster is hunted in a rank");
         check(number(database, "select count(*) from MONSTER_RANK where DAMAGE < 0.6 or DAMAGE > 1 or PART_HEALTH < 1") == 0, "a rank only makes a monster stronger");
@@ -474,12 +478,16 @@ namespace {
         check(number(database, "select count(*) from MONSTER_PART p join MONSTER m on m.ID = p.MONSTER_ID where m.NAME = 'Kirin' and CUT = 100 and IMPACT = 100 and SHOT = 100") == 0,
               "the parts Kirin does not use are left out");
         check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_BODY b where b.MONSTER_ID = m.ID)") == 0, "every monster has a body");
-        check(rows(database, "select RADIUS, FROM_X = TO_X and FROM_Y = TO_Y and FROM_Z = TO_Z from MONSTER_BODY b join MONSTER m on m.ID = b.MONSTER_ID where m.NAME = 'Giadrome'", 2) == std::vector<std::string>{"90.0 1"},
-              "Giadrome is one ball");
-        // from the first sphere to the last, across and along
+        check(rows(database, "select RADIUS, FROM_X = TO_X and FROM_Y = TO_Y and FROM_Z = TO_Z from MONSTER_BODY b join MONSTER m on m.ID = b.MONSTER_ID where m.NAME = 'Giadrome'", 2) == std::vector<std::string>{"126.0 1"},
+              "Giadrome is one ball, 1.4 times as big as in its table");
+        // read from the memory of the running game
+        check(rows(database, "select RADIUS from MONSTER_BODY b join MONSTER m on m.ID = b.MONSTER_ID where m.NAME = 'Akantor' order by POSITION limit 6", 1)
+                  == std::vector<std::string>{"255.0", "172.5", "165.0", "112.5", "105.0", "144.0"}, "Akantor is half as big again as in its table");
+        check(number(database, "select count(*) from (select min(min(FROM_Y, TO_Y)) as LOW from MONSTER_BODY group by MONSTER_ID) where LOW < -150") == 0, "nobody usually stands in the ground");
+        // from the first sphere to the last, across and along, as they usually stand
         const std::string size = "select round(max(max(FROM_X, TO_X) + RADIUS) - min(min(FROM_X, TO_X) - RADIUS)), round(max(max(FROM_Z, TO_Z) + RADIUS) - min(min(FROM_Z, TO_Z) - RADIUS))"
                                  " from MONSTER_BODY b join MONSTER m on m.ID = b.MONSTER_ID where m.NAME = '";
-        const std::map<std::string, std::string> sizes = {{"Rathian", "1308.0 1517.0"}, {"Gold Rathian", "1308.0 1517.0"}, {"Tigrex", "1622.0 1827.0"}, {"Rajang", "259.0 684.0"}, {"Lao-Shan Lung", "1542.0 6582.0"}};
+        const std::map<std::string, std::string> sizes = {{"Rathian", "1015.0 1443.0"}, {"Gold Rathian", "1183.0 1449.0"}, {"Tigrex", "786.0 1485.0"}, {"Rajang", "495.0 769.0"}, {"Lao-Shan Lung", "1725.0 6338.0"}};
         for (const auto& [name, expected_size] : sizes) {
             const std::vector<std::string> found = rows(database, size + name + "'", 2);
             check(found == std::vector{expected_size}, std::format("{} is {} wide and long, found {}", name, expected_size, found.front()));

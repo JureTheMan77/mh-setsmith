@@ -7,13 +7,11 @@
 
 #include <vector>
 
-#include "loaded_module.h"
 #include "monster.h"
-#include "monster_files.h"
 
 namespace game {
-    // The spheres of one kind in the order the game tries them, only the ones a shot can hit. They stand where the bones have them before any animation.
-    [[nodiscard]] std::vector<body_sphere> read_body(const loaded_module& task, const monster_files& files, int kind);
+    // the body nearest to all the others, by how far their spheres are apart, runtime_error without one
+    [[nodiscard]] std::vector<body_sphere> most_usual(const std::vector<std::vector<body_sphere>>& seen);
 }
 
 #endif //MHFU_ASS_DB_BODY_READER_H

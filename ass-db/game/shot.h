@@ -38,6 +38,7 @@ namespace game {
         flight_kind kind;
         int most_hits;
         double speed;
+        double speed_spread; // times a number from 0 to 1 it is added, 0x09B6AD40
         double slowed; // the speed after a hit times this
         std::vector<int> ranges; // the last frame of each range, with one range the power never changes
     };

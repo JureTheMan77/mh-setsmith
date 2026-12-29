@@ -8,6 +8,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -18,12 +19,14 @@
 #include "exclusion_kind.h"
 #include "game_icons.h"
 #include "search_session/loaded_game.h"
+#include "search_session/weapon_damage.h"
 #include "weapon_facts.h"
 
 class QGridLayout;
 class QLabel;
 class QToolButton;
 class cost_section;
+class damage_worker;
 class exclusion_list;
 class owned_state;
 class weapon_section;
@@ -41,6 +44,7 @@ private:
     // nothing: the hunter has nothing
     owned_state* owned = nullptr;
     std::optional<weapon_facts> weapon_values;
+    damage_worker* worker = nullptr;
     QLabel* defence = nullptr;
     // the Owned list or the monster changed while the body was hidden
     bool stale = false;
@@ -69,6 +73,12 @@ private:
     void show_locks();
     // icon, name, slots and values of the weapon, the free slots it leaves and the defence with it
     void show_weapon();
+    // what the weapon does with the set, the damage is nothing while it is counted
+    void show_weapon_values(const data_structures::weapon& chosen, const user_data::weapon_damage* damage);
+    [[nodiscard]] std::optional<data_structures::weapon> chosen_weapon() const;
+    [[nodiscard]] data_structures::bowgun_state state_of(const data_structures::weapon& chosen) const;
+    [[nodiscard]] user_data::hunted_monster hunted() const;
+    [[nodiscard]] std::set<int> reached() const;
     // the name of the row without a weapon: the kind, or the name the data no longer has
     [[nodiscard]] QString no_weapon_name() const;
 

@@ -5,26 +5,36 @@
 #ifndef MHFU_APP_AIM_BOOK_H
 #define MHFU_APP_AIM_BOOK_H
 
-#include <array>
 #include <cstddef>
+#include <deque>
 #include <map>
 #include <mutex>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "aim_search.h"
 #include "ammo.h"
+#include "blast.h"
 #include "body_sphere.h"
 #include "move_book.h"
 #include "shell_shape.h"
+#include "search_session/bowgun_stats.h"
 #include "shot_aim.h"
 #include "target_part.h"
 
 namespace user_data {
     class aim_book {
     private:
-        // of an arrow the kind of the shot and the charge, of ammo its number and what the bowgun does to it
-        using shot_key = std::array<double, 4>;
+        // the kind of the shot, the charge and whether it is strong from near
+        using arrow_key = std::tuple<int, int, bool>;
+
+        // the levels of Clust S only differ in how many bombs there are
+        struct ammo_aims {
+            flying_piece shot;
+            blast explosion;
+            std::vector<std::vector<shot_aim>> found;
+        };
 
         //// these fields cannot be changed
         std::vector<body_sphere> body;
@@ -33,12 +43,13 @@ namespace user_data {
 
         // several threads ask one monster
         mutable std::mutex guard;
-        mutable std::map<shot_key, std::vector<std::vector<shot_aim>>> found;
+        mutable std::map<arrow_key, std::vector<std::vector<shot_aim>>> of_arrows;
+        mutable std::deque<ammo_aims> of_ammo; // what is given out stays where it is
         mutable std::map<int, std::vector<int>> shell_fires; // by the kind of the shells
 
         // every hit on the part itself, where one that bounces goes nobody knows
-        [[nodiscard]] std::vector<std::vector<shot_aim>> aims_without_body(const std::vector<flying_piece>& shot, double blast_radius) const;
-        [[nodiscard]] std::vector<std::vector<shot_aim>> aims(const std::vector<flying_piece>& shot, double blast_radius) const;
+        [[nodiscard]] std::vector<std::vector<shot_aim>> aims_without_body(const std::vector<flying_piece>& shot, const blast& explosion) const;
+        [[nodiscard]] std::vector<std::vector<shot_aim>> aims(const std::vector<flying_piece>& shot, const blast& explosion) const;
 
         [[nodiscard]] int fire_at(std::size_t part, int key, const std::vector<shell_shape>& shell, const move_book& book) const;
 
@@ -54,7 +65,7 @@ namespace user_data {
 
         // empty when this shot cannot hit the part first, with Close Range Coating it is strong from near
         [[nodiscard]] const std::vector<shot_aim>& arrows_at(std::size_t part, int shot_kind, int charge, const move_book& book, bool close_range = false) const;
-        [[nodiscard]] const std::vector<shot_aim>& ammo_at(std::size_t part, const ammo& one, double shot_speed, double shot_reach) const;
+        [[nodiscard]] const std::vector<shot_aim>& ammo_at(std::size_t part, const ammo& one, const bowgun_stats& gun) const;
 
         // the most fire let through where a shell or Wyvern's Fire can hit while the lance hits the part
         [[nodiscard]] int shell_fire_at(std::size_t part, int shell_kind, const move_book& book) const;

@@ -1,5 +1,5 @@
 //
-// Five minutes with a monster: the code of the game moves it, a hunter that only runs after it stands in for the player.
+// Five minutes with a monster: the code of the game moves it, a hunter that only runs stands in for the player.
 //
 
 #ifndef MHFU_ASS_DB_MONSTER_FIGHT_H
@@ -67,6 +67,11 @@ namespace game {
         [[nodiscard]] monster_pose pose();
         // a part stands for the sphere nearest to its middle
         [[nodiscard]] body_places places();
+        // The hunter runs there and waits, without a place after the monster until it is near enough.
+        void send_hunter(const std::optional<part_place>& there);
+        [[nodiscard]] hunter_spot get_hunter() const;
+        // in the order the game tries them, seen from the monster: it looks along z, the feet of the hunter are at a height of 0
+        [[nodiscard]] std::vector<body_sphere> body();
         // the pose so many frames later, by the shortest way
         [[nodiscard]] monster_pose look_after(int frames);
 
@@ -115,7 +120,7 @@ namespace game {
         [[nodiscard]] bool land_hunter();
         void run_after_monster();
         // A hunter that only runs straight does not get to every ledge the monster jumps down from or digs out on. One with no way for long enough went round.
-        void go_round(double moved, double apart);
+        void go_round(double moved, double to_go);
         // the hunter walks along the walls, they leave only shallow water open, and never into an abyss
         void keep_on_land(double old_x, double old_z);
         // whether the hunter could stand there, its height comes with it
@@ -136,6 +141,7 @@ namespace game {
         std::uint32_t random;
         std::uint16_t first_area;
         double distance; // the hunter keeps it
+        std::optional<part_place> goal; // of the hunter, the monster without one
         double hunter_x = 0;
         double hunter_y = 0;
         double hunter_z = 0;

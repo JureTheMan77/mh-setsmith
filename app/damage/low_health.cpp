@@ -9,7 +9,7 @@ namespace user_data {
 
     // 0x088DB81C, both together raise it once
     int raised_by_low_health(const int attack, const std::set<int>& thresholds) {
-        return fights_at_low_health(thresholds) ? static_cast<int>(static_cast<float>(attack) * 1.3F) : attack;
+        return fights_at_low_health(thresholds) ? static_cast<int>(static_cast<float>(attack) * low_health_attack) : attack;
     }
 
     int attack_in_fight(const attacker& weapon) {

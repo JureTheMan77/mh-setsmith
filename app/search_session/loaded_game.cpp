@@ -41,13 +41,13 @@ namespace user_data {
                                                            ammo_rows.column_int(6) != 0);
             }
             std::map<int, bowgun_stats> bowguns;
-            common::sqlite_statement bowgun_rows = database.prepare("SELECT WEAPON_ID, RELOAD, RECOIL, STAGE_1, STAGE_2, STAGE_3, STAGE_4, STAGE_5, SHOT_SPEED, SHOT_REACH FROM WEAPON_BOWGUNS");
+            common::sqlite_statement bowgun_rows = database.prepare("SELECT WEAPON_ID, RELOAD, RECOIL, STAGE_1, STAGE_2, STAGE_3, STAGE_4, STAGE_5, SHOT_SPEED, SHOT_REACH, SHOT_SPREAD FROM WEAPON_BOWGUNS");
             while (bowgun_rows.step()) {
                 std::array<int, 5> stages{};
                 for (std::size_t stage = 0; stage < stages.size(); stage++) {
                     stages.at(stage) = bowgun_rows.column_int(static_cast<int>(stage) + 3);
                 }
-                bowguns.emplace(bowgun_rows.column_int(0), bowgun_stats(bowgun_rows.column_int(1), bowgun_rows.column_int(2), stages, std::move(ammo[bowgun_rows.column_int(0)]), bowgun_rows.column_double(8), bowgun_rows.column_double(9)));
+                bowguns.emplace(bowgun_rows.column_int(0), bowgun_stats(bowgun_rows.column_int(1), bowgun_rows.column_int(2), stages, std::move(ammo[bowgun_rows.column_int(0)]), bowgun_rows.column_double(8), bowgun_rows.column_double(9), bowgun_rows.column_double(10)));
             }
             std::map<int, std::vector<bow_shot>> shots;
             common::sqlite_statement shot_rows = database.prepare("SELECT WEAPON_ID, KIND, EXTRA FROM WEAPON_SHOTS ORDER BY WEAPON_ID, LEVEL");

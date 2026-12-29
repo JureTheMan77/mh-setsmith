@@ -6,6 +6,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -43,7 +44,7 @@ namespace user_data {
         class course {
         private:
             // everything a pace depends on
-            using pace_key = std::tuple<bool, std::optional<status_kind>, std::optional<std::size_t>, std::array<int, status_count + 1>>;
+            using pace_key = std::tuple<bool, bool, std::optional<status_kind>, std::optional<std::size_t>, std::array<int, status_count + 1>>;
 
             const target& monster; // both outlive the course
             const target_choice& choice;
@@ -51,6 +52,8 @@ namespace user_data {
             strong_hit strongest;
             status_rules rules;
             const status_loads& stock;
+            int most_came; // what builds up a status is worth more than its damage until so many came
+            int came = 0; // the poison too
             std::vector<double> left; // of the supplies
             std::array<std::optional<monster_status>, status_count> statuses;
             std::array<status_counter, status_count> counters;
@@ -85,6 +88,10 @@ namespace user_data {
 
             [[nodiscard]] bool is_enraged() const {
                 return enraged_until > now;
+            }
+
+            [[nodiscard]] bool is_building() const {
+                return came < most_came;
             }
 
             [[nodiscard]] bool is_poisoned() const {
@@ -150,9 +157,9 @@ namespace user_data {
                 const double of_dose = poison_counter.is_immune() ? 0 : poison_rate * monster.get_poison()->get_length() / (out.taken * poison_counter.get_threshold());
                 for (const option_rates& one : rates) {
                     // it cannot be poisoned more than all the time
-                    worth.push_back(one.raw * out.raised + one.other + std::min(poison_counter.kept_of(one.poison) * of_dose, poison_rate / out.taken));
+                    worth.push_back(one.raw * out.raised + one.other + (is_building() ? std::min(poison_counter.kept_of(one.poison) * of_dose, poison_rate / out.taken) : 0));
                 }
-                if (!lying) {
+                if (!lying && is_building()) {
                     const double rate = plain ? *plain : chosen(phase(), worth, rates).get_rate();
                     for (std::size_t kind = 0; kind < status_count; kind++) {
                         if (!statuses.at(kind) || std::ranges::none_of(rates, [&](const option_rates& one) { return one.doses.at(kind).value > 0; })) {
@@ -190,11 +197,11 @@ namespace user_data {
             }
 
             [[nodiscard]] const pace& pace_with(const std::optional<std::size_t> load) {
-                pace_key key(is_enraged(), lying, load, {});
+                pace_key key(is_enraged(), is_building(), lying, load, {});
                 for (std::size_t kind = 0; kind < status_count; kind++) {
-                    std::get<3>(key).at(kind) = counters.at(kind).get_growths();
+                    std::get<4>(key).at(kind) = counters.at(kind).get_growths();
                 }
-                std::get<3>(key).at(status_count) = poison_counter.get_growths();
+                std::get<4>(key).at(status_count) = poison_counter.get_growths();
                 if (const auto found = paces.find(key); found != paces.end()) {
                     return found->second;
                 }
@@ -360,6 +367,7 @@ namespace user_data {
                 loaded.reset();
                 counters.at(place_of(kind)).empty();
                 counts.at(place_of(kind))++;
+                came++;
                 lying = kind;
                 if (kind != status_kind::sleep) {
                     lying_until = now + statuses.at(place_of(kind))->get_length();
@@ -424,6 +432,7 @@ namespace user_data {
                         loaded.reset();
                     }
                     poison_counter.empty();
+                    came++;
                     poisoned_until = now + monster.get_poison()->get_length();
                 }
                 waking_rate = rate;
@@ -439,8 +448,9 @@ namespace user_data {
             }
 
         public:
-            course(const target& monster, const target_choice& choice, const std::span<const option_rates> rates, const strong_hit& strongest, const status_rules& rules, const status_loads& stock)
-                : monster(monster), choice(choice), rates(rates), strongest(strongest), rules(rules), stock(stock), left(stock.supplies.begin(), stock.supplies.end()), health(monster.get_rank().get_health()) {
+            course(const target& monster, const target_choice& choice, const std::span<const option_rates> rates, const strong_hit& strongest, const status_rules& rules, const status_loads& stock,
+                   const int most_came)
+                : monster(monster), choice(choice), rates(rates), strongest(strongest), rules(rules), stock(stock), most_came(most_came), left(stock.supplies.begin(), stock.supplies.end()), health(monster.get_rank().get_health()) {
                 const int growths = monster.get_rank().get_growths();
                 for (const monster_status& one : monster.get_statuses()) {
                     statuses.at(place_of(one.get_kind())) = one;
@@ -451,6 +461,10 @@ namespace user_data {
                     poison_rate = poison->get_rate();
                 }
                 end = health > 0 ? std::max(static_cast<double>(monster.get_rank().get_quest_frames()), fight_frames) : fight_frames;
+            }
+
+            [[nodiscard]] int get_came() const {
+                return came;
             }
 
             [[nodiscard]] course_result run() {
@@ -482,6 +496,17 @@ namespace user_data {
         if (rates.size() != choice.get_options().size() || std::ranges::any_of(loads.loads, [&](const status_load& one) { return one.rates.size() != rates.size(); })) {
             throw std::invalid_argument("every option of the choice needs its rates");
         }
-        return course(monster, choice, rates, strongest, rules, loads).run();
+        const auto rate = [](const course_result& one) { return one.get_damage() / one.get_frames(); };
+        course all(monster, choice, rates, strongest, rules, loads, std::numeric_limits<int>::max());
+        course_result best = all.run();
+        // one that never comes, or once too often, was worth nothing
+        if (std::ranges::any_of(rates, [](const option_rates& one) { return one.poison.value > 0 || std::ranges::any_of(one.doses, [](const dose_rate& dose) { return dose.value > 0; }); })) {
+            for (const int most : std::set{0, all.get_came()}) {
+                if (course_result found = course(monster, choice, rates, strongest, rules, loads, most).run(); rate(found) > rate(best)) {
+                    best = std::move(found);
+                }
+            }
+        }
+        return best;
     }
 } // user_data

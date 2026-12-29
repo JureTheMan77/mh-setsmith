@@ -37,7 +37,8 @@ public:
 
     // a value better than without the skills is green, a worse one red
     // stage is of a bowgun, counted from 0, the songs are of a hunting horn
-    void show(const user_data::weapon_in_set& weapon, const user_data::weapon_damage& damage, const user_data::target& monster, std::optional<int> stage = std::nullopt,
+    // the damage is nothing while it is counted
+    void show(const user_data::weapon_in_set& weapon, const user_data::weapon_damage* damage, const user_data::target& monster, std::optional<int> stage = std::nullopt,
               const std::optional<shown_songs>& songs = std::nullopt);
     // no weapon, no rows
     void clear();

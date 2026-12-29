@@ -640,6 +640,10 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"bow.arrow_speed.1", {0x09C012C8, place_kind::real}},
         {"bow.arrow_speed.2", {0x09C012E0, place_kind::real}},
         {"bow.arrow_speed.3", {0x09C012F8, place_kind::real}},
+        {"bow.arrow_spread.0", {0x09C012B4, place_kind::real}}, // the spread of its speed times this
+        {"bow.arrow_spread.1", {0x09C012CC, place_kind::real}},
+        {"bow.arrow_spread.2", {0x09C012E4, place_kind::real}},
+        {"bow.arrow_spread.3", {0x09C012FC, place_kind::real}},
         {"bow.poison.0", {0x09C012A0, place_kind::real}},
         {"bow.poison.1", {0x09C012A4, place_kind::real}},
         {"bow.poison.2", {0x09C012A8, place_kind::real}},
@@ -673,6 +677,18 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"shot.distance.3", {0x09C0133C, place_kind::real}},
         {"shot.distance.4", {0x09C01340, place_kind::real}},
         {"shot.radius", {0x09BF93BC, place_kind::real}},
+        {"bomb.speed", {0x09BF9DD8, place_kind::real}}, // of Clust S along both sides, 0x09B6AE48
+        {"bomb.speed_spread", {0x09BF9DDC, place_kind::real}}, // times a chance from 0 to 1, the same one for all of it
+        {"bomb.up", 0x09B6AEA4}, // times the speed
+        {"bomb.fall", {0x09BF9DE0, place_kind::real}},
+        {"bomb.fall_spread", {0x09BF9DE4, place_kind::real}},
+        {"bomb.waits", {0x09BF9918, place_kind::byte}}, // in units of the clock, before it can hit
+        {"bomb.radius", {0x09BF93BC, place_kind::real}},
+        {"bowgun.barrel_speed", {0x08976970, place_kind::real}}, // 0x09B6ABC0 adds it to SHOT_SPEED with Long Barrel or Power Barrel
+        {"low_health.attack", 0x088DBB54}, // Adrenaline +2 and Emboldened, times the attack
+        {"shot.bounce", 0x09B6C844}, // half of the speed Normal S Lv3 loses towards the sphere
+        {"shot.quiet", 0x09B69FF4}, // the frames after a bounce without a hit
+        {"pellet.every", {0x09B6D014, place_kind::mask}}, // it swells when none of these bits of the frame is left
         {"pellet.radius.0", {0x09BF940C, place_kind::real}}, // Pellet S swells every four frames
         {"pellet.radius.1", {0x09BF945C, place_kind::real}},
         {"pellet.radius.2", {0x09BF94AC, place_kind::real}},

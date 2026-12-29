@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
-#include <functional>
 #include <stdexcept>
 
 #include "../util/bytes.h"
@@ -95,30 +94,6 @@ std::vector<game::bone> game::read_bones(const std::string& package) {
         if (is_bone) {
             out.push_back({static_cast<int>(bytes::u32(package, at + 12)), static_cast<int>(bytes::u32(package, at + 16)), point_at(package, at + 44), point_at(package, at + 60)});
         }
-    }
-    return out;
-}
-
-std::map<int, game::bone_place> game::read_skeleton(const std::string& package) {
-    std::map<int, bone> bones;
-    for (const bone& one : read_bones(package)) {
-        bones.emplace(one.id, one);
-    }
-    std::map<int, bone_place> out;
-    const std::function<const bone_place&(int, std::size_t)> place = [&](const int id, const std::size_t depth) -> const bone_place& {
-        const auto done = out.find(id);
-        if (done != out.end()) {
-            return done->second;
-        }
-        const auto found = bones.find(id);
-        if (found == bones.end() || depth > bones.size()) {
-            throw std::runtime_error(std::format("The bone {} of a model hangs on nothing", id));
-        }
-        const bone_place own = place_of(found->second.angles, found->second.origin);
-        return out.emplace(id, found->second.parent < 0 ? own : place(found->second.parent, depth + 1).around(own)).first->second;
-    };
-    for (const auto& [id, one] : bones) {
-        (void) place(id, 0);
     }
     return out;
 }

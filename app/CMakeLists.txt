@@ -8,6 +8,7 @@ add_library(mhfu_app STATIC
         damage/aim_search.h
         damage/aim_ways.cpp
         damage/aim_ways.h
+        damage/shot_rules.h
         damage/aimed_hits.h
         damage/ammo.h
         damage/arrow.h
@@ -36,6 +37,9 @@ add_library(mhfu_app STATIC
         damage/blade_wear.cpp
         damage/blade_wear.h
         damage/blast.h
+        damage/bomb_flight.h
+        damage/bomb_landing.cpp
+        damage/bomb_landing.h
         damage/body_motion.h
         damage/body_sphere.h
         damage/body_stance.h

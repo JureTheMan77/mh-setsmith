@@ -14,6 +14,15 @@ namespace {
     constexpr std::size_t key_size = 8;
     constexpr std::uint32_t channels = 0x1FF;
 
+    // of a bone or a track, the next one stands behind it
+    std::size_t length_of(const std::string& pack, const std::size_t start) {
+        const std::size_t out = bytes::u32(pack, start + 8);
+        if (out < header) {
+            throw std::runtime_error(std::format("The animation at {:#x} has a bone or a track of {} bytes", start, out));
+        }
+        return out;
+    }
+
     int s16(const std::string& pack, const std::size_t offset) {
         return static_cast<std::int16_t>(bytes::u16(pack, offset));
     }
@@ -49,9 +58,9 @@ game::animation game::read_animation(const std::string& pack, const std::size_t 
                 keys.push_back({s16(pack, at), s16(pack, at + 2), s16(pack, at + 4), s16(pack, at + 6)});
             }
             tracks.push_back({bytes::u32(pack, track) & channels, std::move(keys)});
-            track += bytes::u32(pack, track + 8);
+            track += length_of(pack, track);
         }
-        bone += bytes::u32(pack, bone + 8);
+        bone += length_of(pack, bone);
     }
     return out;
 }

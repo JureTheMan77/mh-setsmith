@@ -21,12 +21,15 @@ namespace user_data {
         std::vector<loaded_ammo> ammo;
         double shot_speed;
         double shot_reach;
+        double shot_spread;
         ////
 
     public:
+        static constexpr double barrel_speed = 0.05; // a test holds it against the CODE_VALUE
+
         bowgun_stats(const int reload, const int recoil, const std::array<int, 5>& stage_attack, std::vector<loaded_ammo> ammo = {}, const double shot_speed = 1,
-                     const double shot_reach = 1)
-            : reload(reload), recoil(recoil), stage_attack(stage_attack), ammo(std::move(ammo)), shot_speed(shot_speed), shot_reach(shot_reach) {
+                     const double shot_reach = 1, const double shot_spread = 1)
+            : reload(reload), recoil(recoil), stage_attack(stage_attack), ammo(std::move(ammo)), shot_speed(shot_speed), shot_reach(shot_reach), shot_spread(shot_spread) {
         }
 
         [[nodiscard]] int get_reload() const {
@@ -46,6 +49,13 @@ namespace user_data {
             return ammo;
         }
 
+        // Long Barrel and Power Barrel make the shots faster
+        [[nodiscard]] bowgun_stats with_barrel() const {
+            bowgun_stats out = *this;
+            out.shot_speed += barrel_speed;
+            return out;
+        }
+
         // the speed of the ammo times this, at the last stage
         [[nodiscard]] double get_shot_speed() const {
             return shot_speed;
@@ -54,6 +64,11 @@ namespace user_data {
         // its ranges times this
         [[nodiscard]] double get_shot_reach() const {
             return shot_reach;
+        }
+
+        // what chance does to the speed times this
+        [[nodiscard]] double get_shot_spread() const {
+            return shot_spread;
         }
     };
 } // user_data

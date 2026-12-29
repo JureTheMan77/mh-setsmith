@@ -18,19 +18,25 @@ namespace user_data {
         //// these fields cannot be changed
         std::vector<aimed_hits> hits;
         std::map<std::size_t, double> blast;
+        double from_ground;
         ////
 
     public:
-        explicit shot_aim(std::vector<aimed_hits> hits, std::map<std::size_t, double> blast = {}) : hits(std::move(hits)), blast(std::move(blast)) {
+        explicit shot_aim(std::vector<aimed_hits> hits, std::map<std::size_t, double> blast = {}, const double from_ground = 0) : hits(std::move(hits)), blast(std::move(blast)), from_ground(from_ground) {
         }
 
         [[nodiscard]] const std::vector<aimed_hits>& get_hits() const {
             return hits;
         }
 
-        // the parts an explosion where the shot stops reaches, by how often, empty when it does not explode
+        // the parts an explosion where the shot stops reaches or its bombs touch, by how often, empty when it does not explode
         [[nodiscard]] const std::map<std::size_t, double>& get_blast() const {
             return blast;
+        }
+
+        // the share of the bombs that reach the monster from the ground, without their fire
+        [[nodiscard]] double get_from_ground() const {
+            return from_ground;
         }
     };
 } // user_data

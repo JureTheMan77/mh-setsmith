@@ -25,8 +25,12 @@
 
 #include "damage/added_shots.h"
 #include "damage/aim_search.h"
+#include "damage/aim_ways.h"
+#include "damage/low_health.h"
+#include "damage/shot_rules.h"
 #include "damage/blade_rates.h"
 #include "damage/blade_search.h"
+#include "damage/bomb_landing.h"
 #include "damage/bow_shots.h"
 #include "damage/shell_search.h"
 #include "damage/attack_answer.h"
@@ -221,6 +225,17 @@ namespace {
     void data_of_the_game(const user_data::loaded_game& game) {
         const move_book& book = game.get_moves();
         near(book.get("sharpness.attack", white), 1.3F, 0, "a value of the game");
+        near(book.get("bowgun.barrel_speed"), user_data::bowgun_stats::barrel_speed, 1e-6, "Long Barrel and Power Barrel");
+        for (const auto& [kind, name, barrel] : {std::tuple(weapon_class::light_bowgun, std::string("light"), data_structures::bowgun_attachment::long_barrel), std::tuple(weapon_class::heavy_bowgun, std::string("heavy"), data_structures::bowgun_attachment::power_barrel)}) {
+            const user_data::weapon_stats& gun = game.weapon_stats_of(std::ranges::find(game.get_weapons().get_weapons(), kind, &data_structures::weapon::get_class)->get_id());
+            const auto speed = [&](const std::set<data_structures::bowgun_attachment>& attached) { return user_data::attacker_with(gun, {}, data_structures::bowgun_state(0, attached)).get_gun()->get_shot_speed(); };
+            near(speed({barrel}), gun.get_bowgun()->get_shot_speed() + user_data::bowgun_stats::barrel_speed, 1e-9, "a barrel makes the shots faster, " + name);
+            near(speed({kind == weapon_class::light_bowgun ? data_structures::bowgun_attachment::silencer : data_structures::bowgun_attachment::shield}), gun.get_bowgun()->get_shot_speed(), 1e-9, "the other attachment does not, " + name);
+        }
+        near(book.get("low_health.attack"), user_data::low_health_attack, 1e-6, "Adrenaline +2");
+        near(2 * book.get("shot.bounce"), user_data::shot_rules::thrown_back, 1e-6, "a bounce");
+        near(book.get("shot.quiet"), user_data::shot_rules::quiet_after_bounce, 0, "after a bounce");
+        near(book.get("pellet.every") + 1, user_data::shot_rules::swell_every, 0, "how often Pellet S swells");
         check(game.get_monsters().size() == 59, "the monsters");
         const std::vector<user_data::target>& monsters = game.get_monsters();
         const auto found = std::ranges::find(monsters, std::string("Rathian"), &user_data::target::get_name);
@@ -944,18 +959,24 @@ namespace {
         using user_data::aims_at;
         const target_part soft(0, 0, 100, 0, 0, 0, 0, 0);
         const target_part hard(0, 0, 10, 50, 0, 0, 0, 0);
-        const user_data::body_sphere ball(0, 90, {0, 0, 0}, {0, 0, 0});
-        const auto on_ball = [&](const flight& one) { return aims_at({ball}, {soft}, {{one, 10}}, 0).at(0); };
+        const user_data::body_sphere ball(0, 90, {0, 90, 0}, {0, 90, 0});
+        // the hunter stands on the ground, also when nothing of the monster does
+        const user_data::way up = user_data::ways_to({{0, 90, {0, 600, 0}, {0, 600, 0}}}, 4, {0}).front();
+        near(up.direction.at(1) / std::hypot(up.direction.at(0), up.direction.at(2)), (600 - 120) / 690.0, 1e-9, "a shot at a flying monster goes up");
+        const auto on_ball = [&](const flight& one) { return aims_at({ball}, {soft}, {{one, 10}}).at(0); };
         check(most_hits(on_ball(way_of(ends, 1, 190))) == 1, "one hit of a shot that ends");
-        // 240 through the middle of the ball: after the hit 130 and 91 without another one, one of eight times the ball is still there
-        near(most_hits(on_ball(way_of(goes_through, 5, 130))), 1 + 1 / 8.0, 1e-9, "a small monster does not take a whole Pierce");
+        // 240 through the middle of the ball: after the hit 130 and 91 without another one, one of seven times the ball is still there
+        near(most_hits(on_ball(way_of(goes_through, 5, 130))), 1 + 9 / 64.0, 1e-9, "a small monster does not take a whole Pierce");
         check(on_ball(way_of(goes_through, 5, 130)).front().get_hits().front().get_power() == 1.5, "from the critical distance");
+        // chance makes it 90 to 130 fast: so late in the frame and so slow that 2.7 of its ways end in the ball
+        const flight by_chance(goes_through, 5, 130, 0.7, 0, {{7, 1}, {15, 1.5}, {32, 1}}, {30}, -40);
+        near(most_hits(on_ball(by_chance)), 1 + 32 / 64.0, 1e-9, "a slower one hits more often");
         const double thrown = most_hits(on_ball(way_of(bounces, 4, 190)));
         check(thrown >= 1 && thrown <= 2, "a shot that ends deep in a ball hits it once more on its slow way out");
         near(most_hits(on_ball(way_of(bursts, 3, 80))), 3, 1e-9, "pellets spread around a small monster");
 
-        const user_data::body_sphere tail(1, 90, {0, 0, 200}, {0, 0, 1400});
-        const auto along = aims_at({ball, tail}, {soft, hard}, {{way_of(goes_through, 5, 130), 10}}, 0);
+        const user_data::body_sphere tail(1, 90, {0, 90, 200}, {0, 90, 1400});
+        const auto along = aims_at({ball, tail}, {soft, hard}, {{way_of(goes_through, 5, 130), 10}});
         near(most_hits(along.at(0)), 5, 1e-9, "all of it along a long one");
         check(!along.at(1).empty(), "from the other side the tail is first");
         double soft_hits = 0;
@@ -965,22 +986,22 @@ namespace {
         check(soft_hits < 3, "the rest of it lands on the tail");
 
         // the game takes the first in its list, not the nearest
-        const user_data::body_sphere inside(1, 60, {0, 0, 0}, {0, 0, 0});
-        check(aims_at({ball, inside}, {soft, hard}, {{way_of(ends, 1, 190), 10}}, 0).at(1).empty(), "the part below another one is out of reach");
-        check(!aims_at({inside, ball}, {hard, soft}, {{way_of(ends, 1, 190), 10}}, 0).at(1).empty(), "before it in the list it is not");
+        const user_data::body_sphere inside(1, 60, {0, 90, 0}, {0, 90, 0});
+        check(aims_at({ball, inside}, {soft, hard}, {{way_of(ends, 1, 190), 10}}).at(1).empty(), "the part below another one is out of reach");
+        check(!aims_at({inside, ball}, {hard, soft}, {{way_of(ends, 1, 190), 10}}).at(1).empty(), "before it in the list it is not");
 
         const std::vector<user_data::flying_piece> fan = {{way_of(ends, 1, 100, -16), 5}, {way_of(ends, 1, 100, 16), 5}, {way_of(ends, 1, 100), 6}};
         double critical = 0;
-        for (const user_data::shot_aim& aim : aims_at({ball}, {soft}, fan, 0).at(0)) {
+        for (const user_data::shot_aim& aim : aims_at({ball}, {soft}, fan).at(0)) {
             for (const user_data::aimed_hits& one : aim.get_hits()) {
                 critical += one.get_arrow() < 2 && one.get_power() > 1 ? one.get_count() : 0;
             }
         }
         check(critical == 0, "at the critical distance the arrows of Scatter pass by a small one");
-        const user_data::body_sphere wall(0, 90, {0, 0, -900}, {0, 0, 900});
-        near(most_hits(aims_at({wall}, {soft}, fan, 0).at(0)), 3, 1e-9, "a long one takes them all");
+        const user_data::body_sphere wall(0, 90, {0, 90, -900}, {0, 90, 900});
+        near(most_hits(aims_at({wall}, {soft}, fan).at(0)), 3, 1e-9, "a long one takes them all");
         bool all_critical = false;
-        for (const user_data::shot_aim& aim : aims_at({wall}, {soft}, fan, 0).at(0)) {
+        for (const user_data::shot_aim& aim : aims_at({wall}, {soft}, fan).at(0)) {
             double from_there = 0;
             for (const user_data::aimed_hits& one : aim.get_hits()) {
                 from_there += one.get_power() > 1 ? one.get_count() : 0;
@@ -989,21 +1010,56 @@ namespace {
         }
         check(all_critical, "also from the critical distance");
         // 930 along it: five hits take 221 + 155 + 108 + 76, slower only once it would be 221 + 3 * 273
-        const user_data::body_sphere trunk(0, 90, {0, 0, -345}, {0, 0, 345});
+        const user_data::body_sphere trunk(0, 90, {0, 90, -345}, {0, 90, 345});
         const flight slowed = way_of(goes_through, 5, 130);
         const flight steady(goes_through, 5, 130, 1, 0, slowed.get_ranges(), slowed.get_radii());
-        near(most_hits(aims_at({trunk}, {soft}, {{slowed, 10}}, 0).at(0)), 5, 1e-9, "slower after a hit it stays in longer");
-        near(most_hits(aims_at({trunk}, {soft}, {{steady, 10}}, 0).at(0)), 3, 0.5, "as fast as before it is through sooner");
+        near(most_hits(aims_at({trunk}, {soft}, {{slowed, 10}}).at(0)), 5, 1e-9, "slower after a hit it stays in longer");
+        near(most_hits(aims_at({trunk}, {soft}, {{steady, 10}}).at(0)), 3, 0.5, "as fast as before it is through sooner");
 
-        const std::vector<user_data::shot_aim> blasts = aims_at({ball, tail}, {soft, hard}, {{way_of(ends, 1, 150), 3}}, 100).at(1);
+        const std::vector<user_data::shot_aim> blasts = aims_at({ball, tail}, {soft, hard}, {{way_of(ends, 1, 150), 3}}, user_data::blast(20, 0, 1, 100)).at(1);
         check(!blasts.empty() && blasts.front().get_blast().size() == 1, "an explosion lands on one part");
         check(on_ball(way_of(ends, 1, 150)).front().get_blast().empty(), "no explosion without a radius");
     }
 
+    // the shares are from a calculation of its own with 2000 throws in each direction
+    void bombs_beside_a_body() {
+        const user_data::bomb_flight bomb(8, -6, 2, 0.9, 0.25, 15, 30);
+        struct thrown {
+            double radius;
+            user_data::point from;
+            double touched;
+            double from_ground;
+        };
+        for (const thrown& one : {thrown{90, {0, 120, 85}, 0.3095, 0.3435}, thrown{300, {0, 120, 240}, 0.4685, 0.268}}) {
+            const user_data::body_sphere ball(1, one.radius, {0, one.radius, 0}, {0, one.radius, 0});
+            double touched = 0;
+            double from_ground = 0;
+            constexpr int throws = 200;
+            for (int number = 0; number < throws; number++) {
+                const user_data::bomb_share share = user_data::land_bombs(bomb, 200, {ball}, one.from, (number + 0.5) / throws);
+                touched += share.touched.contains(1) ? share.touched.at(1) / throws : 0;
+                from_ground += share.from_ground / throws;
+            }
+            near(touched, one.touched, 0.01, std::format("so many bombs touch a ball of {}", one.radius));
+            near(from_ground, one.from_ground, 0.01, std::format("so many reach a ball of {} from the ground", one.radius));
+        }
+        const user_data::body_sphere high(0, 90, {0, 600, 0}, {0, 600, 0});
+        check(user_data::land_bombs(bomb, 200, {high}, {0, 600, 90}, 0.1).from_ground == 0, "nothing on the ground reaches a flying monster");
+
+        const target_part soft(0, 0, 100, 0, 0, 0, 0, 0);
+        const user_data::body_sphere ball(0, 90, {0, 90, 0}, {0, 90, 0});
+        const std::vector<user_data::shot_aim> aims = user_data::aims_at({ball}, {soft}, {{way_of(flight_kind::ends, 1, 150), 6}}, user_data::blast(32, 2, 3, 200, 0, bomb)).at(0);
+        double most = 0;
+        for (const user_data::shot_aim& aim : aims) {
+            most = std::max(most, (aim.get_blast().contains(0) ? aim.get_blast().at(0) : 0) + aim.get_from_ground());
+        }
+        check(most > 0.5 && most < 0.9, std::format("a small monster does not take every bomb of Clust S, at best {}", most));
+    }
+
     void shells_beside_the_lance() {
         const user_data::shell_shape thrust(40, 40, 220);
-        const user_data::body_sphere ball(1, 60, {0, 0, 0}, {0, 0, 0});
-        const user_data::body_sphere behind(0, 60, {0, 0, 200}, {0, 0, 200});
+        const user_data::body_sphere ball(1, 60, {0, 60, 0}, {0, 60, 0});
+        const user_data::body_sphere behind(0, 60, {0, 60, 200}, {0, 60, 200});
         using reached = std::vector<std::set<std::size_t>>;
         check(user_data::parts_of_shells({ball}, 2, thrust, {{120, 150, 150}}) == reached{{}, {1}}, "one ball takes the lance and the shell");
         check(user_data::parts_of_shells({behind, ball}, 2, thrust, {{45, 150, 400}}).at(1) == std::set<std::size_t>{0, 1}, "a long shell goes on to the part behind, but not from the side");
@@ -1373,6 +1429,14 @@ namespace {
         const user_data::target_choice either(sick, {100}, true);
         const course_result best = user_data::fight_course(sick, either, std::vector{poisonous, strong}, {}, {1.1, 3, 0});
         near(best.get_shares().front().option, 1, 0, "the part that takes more of the attacks");
+        // 900 of the 1000 by the end of the fight
+        const user_data::target tough = user_data::target("", {flesh(100, 100), flesh(100, 100)}, std::nullopt).with_statuses({{status_kind::paralysis, 1000, 300, 5, 0, 300, 1}}, std::nullopt);
+        const course_result in_vain = user_data::fight_course(tough, user_data::target_choice(tough, {100}, true), std::vector{dosing(0.998, 0, status_kind::paralysis, 0.1), option_rates{1, 0, 1}}, {}, rules_of_the_game);
+        near(in_vain.get_damage(), 9000, 1e-6, "nobody works for a status that never comes");
+        // 5000 frames for the first, the second takes 11000
+        const user_data::target wary = user_data::target("", {flesh(100, 100), flesh(100, 100)}, std::nullopt).with_statuses({{status_kind::paralysis, 500, 300, 0, 600, 300, 1}}, std::nullopt);
+        const course_result a_single_one = user_data::fight_course(wary, user_data::target_choice(wary, {100}, true), std::vector{dosing(0.998, 0, status_kind::paralysis, 0.1), option_rates{1, 0, 1}}, {}, rules_of_the_game);
+        near(a_single_one.get_damage(), 5000 * 0.998 + 300 * 1.1 + 3700, 1e-6, "nor for one more than there will be");
         double frames = 0;
         for (const user_data::course_share& one : paralysed.get_shares()) {
             frames += one.frames;
@@ -1680,13 +1744,14 @@ namespace {
             }
             return most;
         };
+        const user_data::bowgun_stats gun(5, 2, {}, {}, 0.85, 1.18, 1.05);
         const auto bullets = [&](const std::string& monster, const std::string& name) {
             const user_data::target& one = game.monster_named(monster);
             const std::vector<user_data::ammo>& kinds = book.get_shots().get_kinds();
             const auto kind = std::ranges::find(kinds, name, &user_data::ammo::get_name);
             double most = 0;
             for (std::size_t part = 0; part < one.get_parts().size(); part++) {
-                most = std::max(most, most_hits(one.get_aims().ammo_at(part, *kind, 0.85, 1.18)));
+                most = std::max(most, most_hits(one.get_aims().ammo_at(part, *kind, gun)));
             }
             return most;
         };
@@ -1697,9 +1762,11 @@ namespace {
         check(arrows("Giadrome", pierce_3, 2) <= 2.25, "but not Pierce");
         near(arrows("Lao-Shan Lung", pierce_3, 2), 5, 1e-9, "Lao-Shan Lung takes all of Pierce");
         near(arrows("Lao-Shan Lung", scatter_5, 2), 5, 1e-9, "and of Scatter");
+        // One sphere of 126 and a shot of 30 make a way of 312, a shot of speed s hits again after 1.7 s, Dragon S for the fifth time after 2.9 s.
+        // Pierce S flies at 117 to 127.5: 1 + the average of (312 - 1.7 s) / s = 1.85. Pellet S Lv3 at 79.75 to 85: the fifth ball reaches it in 0.24 of the shots.
         const std::map<std::string, std::pair<double, double>> small = {
-            {"Normal S Lv2", {1, 1}}, {"Normal S Lv3", {1, 2}}, {"Pierce S Lv1", {1.5, 2.25}}, {"Pierce S Lv3", {1.5, 2.25}}, {"Pellet S Lv1", {3, 3}}, {"Pellet S Lv3", {4, 4}}, {"Crag S Lv1", {1, 1}}, {"Clust S Lv3", {1, 1}},
-            {"Flaming S", {1, 1}}, {"Water S", {1.5, 2.25}}, {"Dragon S", {2, 4}}, {"Poison S Lv1", {1, 1}}};
+            {"Normal S Lv2", {1, 1}}, {"Normal S Lv3", {1, 2}}, {"Pierce S Lv1", {1.8, 1.9}}, {"Pierce S Lv3", {1.8, 1.9}}, {"Pellet S Lv1", {3, 3}}, {"Pellet S Lv3", {4.15, 4.3}}, {"Crag S Lv1", {1, 1}}, {"Clust S Lv3", {1, 1}},
+            {"Flaming S", {1, 1}}, {"Water S", {1.8, 1.9}}, {"Dragon S", {5, 5}}, {"Poison S Lv1", {1, 1}}};
         for (const auto& [name, between] : small) {
             const double found = bullets("Giadrome", name);
             check(found >= between.first - 1e-9 && found <= between.second + 1e-9, std::format("{} hits Giadrome {} times", name, found));
@@ -1717,12 +1784,15 @@ namespace {
     constexpr std::size_t monster_groups = 8;
 
     void ammo_at_every_monster(const user_data::loaded_game& game, const std::size_t group) {
+        const user_data::bowgun_stats gun(5, 2, {}, {}, 0.85, 1.18, 1.05);
         for (std::size_t place = group; place < game.get_monsters().size(); place += monster_groups) {
             const user_data::target& monster = game.get_monsters().at(place);
+            const auto clust = [&](const std::string& name) { return &monster.get_aims().ammo_at(0, *std::ranges::find(game.get_moves().get_shots().get_kinds(), name, &user_data::ammo::get_name), gun); };
+            check(clust("Clust S Lv1") == clust("Clust S Lv3") && clust("Clust S Lv1") != clust("Crag S Lv1"), "what flies alike is looked for once");
             for (const user_data::ammo& one : game.get_moves().get_shots().get_kinds()) {
                 std::size_t reached = 0;
                 for (std::size_t part = 0; part < monster.get_parts().size(); part++) {
-                    const std::vector<user_data::shot_aim>& aims = monster.get_aims().ammo_at(part, one, 0.85, 1.18);
+                    const std::vector<user_data::shot_aim>& aims = monster.get_aims().ammo_at(part, one, gun);
                     reached += aims.empty() ? 0 : 1;
                     check(most_hits(aims) <= one.get_flight().get_most_hits() + 1e-9, std::format("{} hits {} too often", one.get_name(), monster.get_name()));
                     check(aims.empty() || monster.get_aims().can_hit(part), "nothing hits a part without a body");
@@ -1853,6 +1923,7 @@ namespace {
         constexpr int normal_1 = 0;
         constexpr int normal_2 = 1;
         constexpr int crag_1 = 9;
+        constexpr int clust_1 = 12;
         const user_data::loaded_ammo crag(crag_1, 1, std::nullopt);
         const auto blasts = [&](const int attack, const int part, std::set<int> thresholds = {}) { return fight(gun_with(crag, attack, std::move(thresholds)), part).get_damage().get_total(); };
         // the shell hits with 3 percent of the attack, 4 at 100 and at 101 with the critical distance
@@ -1862,6 +1933,13 @@ namespace {
         near(user_data::five_minutes(gun_with(crag, 100), {"", {{0, 0, 1, 50, 0, 0, 0, 0}}, std::nullopt}, book).get_damage().get_total(), 9 * (1 + 20 + 15), 1e-9, "half of its fire of 30");
         near(blasts(100, 1, {ids::gunnery_master}), 9 * (1 + 30), 1e-9, "Artillery Expert");
         near(blasts(100, 1, {ids::gunnery_king}), 9 * (1 + 40), 1e-9, "Artillery God");
+        // three shells of three bombs, each hits with 32 and a fire of 2
+        const auto bombs = [&](const int fire, std::set<int> thresholds = {}) {
+            return user_data::five_minutes(gun_with({clust_1, 1, std::nullopt}, 100, std::move(thresholds)), {"", {{0, 0, 1, fire, 0, 0, 0, 0}}, std::nullopt}, book).get_damage().get_total();
+        };
+        near(bombs(0), 3 * (1 + 3 * 32), 1e-9, "the bombs of Clust S");
+        near(bombs(50), 3 * (1 + 3 * 33), 1e-9, "half of their fire of 2");
+        near(bombs(50, {ids::gunnery_king}), bombs(50), 1e-9, "Artillery does not raise the bombs");
 
         // measured in the game: 28 frames from a weak shot to the next one, 63 more with a fast reload in between and 79 with an ordinary one
         // 24 * 1.5 * 1.15 is 41, a shot of 58 frames and one of six of the reload
@@ -2417,6 +2495,10 @@ namespace {
         const user_data::flight way(user_data::flight_kind::goes_through, 3, 10, 1, 0, {{5, 1}, {10, 1.5}, {20, 0.8}}, {30});
         const user_data::flight strong = way.strong_from_near();
         check(strong.get_ranges().at(0).get_power() == 1.5 && strong.get_ranges().at(1).get_power() == 1.5 && strong.get_ranges().at(2).get_power() == 0.8, "only the nearest range changes");
+        // measured in the game: 150 of Pierce S Lv3 from a gun of 0.75 and 1.5 flies with 97.6 to 112.5
+        const user_data::flight pierce(user_data::flight_kind::goes_through, 5, 150, 0.7, 0, {{7, 1}}, {30}, -10);
+        near(pierce.changed(0.75, 0, 1, 1.5).get_speed(), 105, 1e-9, "the speed in the middle of what chance makes of it");
+        near(pierce.changed(1, -21, 1, 1).get_speed(), 124, 1e-9, "an arrow gets slower with less charge");
     }
 
     void amounts_of_poison(const user_data::loaded_game& game) {
@@ -2520,8 +2602,9 @@ namespace {
         constexpr int sharpness_1 = 29;
         constexpr double search = 0.997; // the search leaves out a little
         constexpr double timing = 0.97; // a status that comes just before the end of a monster is lost
-        constexpr double longer_hits = 0.95; // a better colour hits a hard part well, which holds the swing for longer
         for (const user_data::weapon_stats& stats : samples_of(game, kind)) {
+            // a better colour hits a hard part well, which holds the swing for longer, and fewer swings poison less
+            const double longer_hits = std::ranges::contains(stats.get_attributes(), weapon_attribute::poison, &attribute_value::get_kind) ? 0.85 : 0.95;
             const attacker weapon = user_data::attacker_with(stats, {}, {});
             for (const user_data::target& one_of_all : game.get_monsters()) {
                 // some take more while they are angry, and killing one sooner can leave less of that time: without the rage more is never less
@@ -2550,7 +2633,7 @@ namespace {
     void skills_change_their_weapons(const user_data::loaded_game& game, const weapon_class kind, const int quarter) {
         constexpr int thresholds = 256 / skill_quarters;
         std::vector<user_data::target> monsters;
-        for (const std::string_view name : {"Rathian", "Akantor", "Lunastra", "One-Eared Yian Garuga", "Azure Rathalos", "Gold Rathian", "Blangonga", "Basarios", "Khezu", "Lao-Shan Lung", "Kushala Daora", "Gypceros"}) {
+        for (const std::string_view name : {"Rathian", "Akantor", "Lunastra", "One-Eared Yian Garuga", "Azure Rathalos", "Gold Rathian", "Blangonga", "Basarios", "Khezu", "Lao-Shan Lung", "Kushala Daora", "Gypceros", "White Fatalis", "Tigrex"}) {
             monsters.push_back(*std::ranges::find(game.get_monsters(), name, &user_data::target::get_name));
         }
         std::string wrong;
@@ -2604,7 +2687,7 @@ namespace {
             return out;
         };
         using user_data::hunt_rank;
-        for (const auto& [rank, calm, rage, calm_far, rage_far] : {std::tuple(hunt_rank::low, 212.8, 299.1, 15.0, 30.0), std::tuple(hunt_rank::g, 255.0, 367.5, 11.25, 33.75)}) {
+        for (const auto& [rank, calm, rage, calm_far, rage_far] : {std::tuple(hunt_rank::low, 285.0, 472.5, 400.3, 479.1), std::tuple(hunt_rank::g, 311.3, 468.8, 393.8, 505.3)}) {
             const auto of = [&](const bool enraged, const bool far) { return in_five("Black Gravios", rank, enraged, far); };
             const std::string where = std::format("Black Gravios in rank {}", std::to_underlying(rank));
             near(of(false, false), calm, 0.1, where);
@@ -2617,10 +2700,10 @@ namespace {
             check(low > 0 && low == in_five("Basarios", hunt_rank::g, enraged, false), "Basarios attacks in the same way in every rank");
         }
         // only its rage is another one in the hard quests
-        near(in_five("Rajang", hunt_rank::low, false, false), 368.4, 0.1, "Rajang");
-        near(in_five("Rajang", hunt_rank::g, false, false), 368.4, 0.1, "Rajang in rank G");
-        near(in_five("Rajang", hunt_rank::low, true, false), 362.8, 0.1, "Rajang, angry");
-        near(in_five("Rajang", hunt_rank::g, true, false), 325.3, 0.1, "Rajang in rank G, angry");
+        near(in_five("Rajang", hunt_rank::low, false, false), 273.8, 0.1, "Rajang");
+        near(in_five("Rajang", hunt_rank::g, false, false), 273.8, 0.1, "Rajang in rank G");
+        near(in_five("Rajang", hunt_rank::low, true, false), 390.0, 0.1, "Rajang, angry");
+        near(in_five("Rajang", hunt_rank::g, true, false), 382.5, 0.1, "Rajang in rank G, angry");
         check(in_five("Yama Tsukami", hunt_rank::g, false, false) == 0, "Yama Tsukami reaches nobody");
     }
 
@@ -2729,7 +2812,7 @@ namespace {
         near(silent.get_plain().get_damage().get_total(), by_hand(shooter(gun, {}, true, upgraded)), 0, "the same bowgun without skills");
         const int barrel = gun.get_attack() / 10;
         near(with(gun, {}, bowgun_state(0, {bowgun_attachment::power_barrel})).get_plain().get_damage().get_total(),
-             by_hand(shooter(gun, {}, false, gun.get_bowgun()->get_stage_attack().at(0) + barrel)), 0, "a power barrel");
+             by_hand(attacker(gun.get_class(), gun.get_attack() + gun.get_bowgun()->get_stage_attack().at(0) + barrel, gun.get_affinity(), gun.get_attributes(), std::nullopt, {}).with_gun(gun.get_bowgun()->with_barrel(), false)), 0, "a power barrel");
 
         const user_data::weapon_stats& bow = stats_of("Dragonhead Harp III");
         near(with(bow, {ids::capacity_up}).get_with_skills().get_damage().get_total(), by_hand(shooter(bow, {ids::capacity_up})), 0, "a bow with Capacity Up");
@@ -2814,6 +2897,7 @@ int main(const int argc, char** argv) {
         shares_within_limits();
         one_shot();
         shots_through_a_body();
+        bombs_beside_a_body();
         shells_beside_the_lance();
         poison_builds_up();
         poison_frame_by_frame();

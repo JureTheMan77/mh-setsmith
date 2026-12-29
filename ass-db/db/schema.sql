@@ -30,8 +30,9 @@
 -- version 12 the note and the monsters in ICONS, MONSTER.ICON, WEAPON_AMMO.FROM_SKILL and
 -- the names of the rare species, the descriptions, COMBINATION and DECORATIONS.ITEM_ID, version 13 MONSTER_BODY and
 -- how arrows and ammo fly, version 14 MONSTER_STANCE, MONSTER_BREAK, MONSTER_RANK and MOVE_HIT.TOP,
--- version 15 MONSTER_STATUS, MONSTER_RAGE, MONSTER_RANK.HEALTH, QUEST_FRAMES and the three columns STUN, version 16 MONSTER_ATTACK.
-PRAGMA user_version = 16;
+-- version 15 MONSTER_STATUS, MONSTER_RAGE, MONSTER_RANK.HEALTH, QUEST_FRAMES and the three columns STUN, version 16 MONSTER_ATTACK,
+-- version 17 how much the speed of a shot is up to chance.
+PRAGMA user_version = 17;
 
 
 -- Armor piece types.
@@ -291,6 +292,7 @@ CREATE TABLE IF NOT EXISTS WEAPON_BOWGUNS
     STAGE_5   INTEGER NOT NULL,
     SHOT_SPEED REAL   NOT NULL,                                -- AMMO.SPEED times this, at the last stage.
     SHOT_REACH REAL   NOT NULL,                                -- AMMO.RANGE_1 to 5 times this.
+    SHOT_SPREAD REAL  NOT NULL,                                -- AMMO.SPEED_SPREAD times this.
     PRIMARY KEY (WEAPON_ID),
     CONSTRAINT XFK_WEAPON_BOWGUNS_WEAPON__WEAPON FOREIGN KEY (WEAPON_ID) REFERENCES WEAPON (ID)
 );
@@ -540,13 +542,13 @@ CREATE TABLE IF NOT EXISTS MONSTER_STANCE
 ) WITHOUT ROWID;
 
 
--- What reaches a hunter that stands beside a part until the monster does something else, measured. No rows for a monster that attacks nobody.
+-- What reaches the hunter in a fight, measured where it stands. No rows for a monster that attacks nobody.
 CREATE TABLE IF NOT EXISTS MONSTER_ATTACK
 (
     MONSTER_ID      INTEGER NOT NULL,
     HARD            INTEGER NOT NULL CHECK (HARD IN (0, 1)), -- as of MONSTER_STANCE.
     ENRAGED         INTEGER NOT NULL CHECK (ENRAGED IN (0, 1)),
-    FAR             INTEGER NOT NULL CHECK (FAR IN (0, 1)), -- 1 for a hunter that shoots, the others stand beside the part.
+    FAR             INTEGER NOT NULL CHECK (FAR IN (0, 1)), -- 1 for a hunter that shoots, the same for every part, the others run to the part.
     PART            INTEGER NOT NULL, -- MONSTER_PART.POSITION, some have no such row and cannot be hit.
     POSITION        INTEGER NOT NULL,
     KIND            INTEGER NOT NULL, -- 1 to 4 a blow, 5 to 7 wind, 19 and 20 a quake, 22 to 25 a roar, 26 to 30 a loud one.
@@ -742,6 +744,7 @@ CREATE TABLE IF NOT EXISTS AMMO
     MOST_HITS   INTEGER NOT NULL,
     FLIGHT      TEXT    NOT NULL CHECK (FLIGHT IN ('ends', 'goes_through', 'bounces', 'bursts')), -- what happens to it when it hits, one that bursts swells every four frames instead.
     SPEED       REAL    NOT NULL, -- units in a frame, a monster is some hundred units long.
+    SPEED_SPREAD REAL   NOT NULL, -- times a number from 0 to 1 by chance it is added to the speed.
     SLOWED      REAL    NOT NULL, -- the speed after a hit times this.
     RANGE_1     INTEGER NOT NULL, -- the last frame of each range, CODE_VALUE shot.distance.0 to 4 are the powers. It is gone after the last one.
     RANGE_2     INTEGER, -- NULL when the power never changes.
@@ -795,6 +798,7 @@ CREATE TABLE IF NOT EXISTS ARROW
     MOST_HITS INTEGER NOT NULL,
     FLIGHT    TEXT    NOT NULL CHECK (FLIGHT IN ('ends', 'goes_through')), -- as in AMMO, and so for the others.
     SPEED     REAL    NOT NULL, -- at full charge, CODE_VALUE bow.arrow_speed.0 to 3 are added.
+    SPEED_SPREAD REAL NOT NULL, -- times CODE_VALUE bow.arrow_spread.0 to 3.
     SLOWED    REAL    NOT NULL,
     RANGE_1   INTEGER NOT NULL,
     RANGE_2   INTEGER NOT NULL,

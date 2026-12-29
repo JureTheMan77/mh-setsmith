@@ -103,11 +103,29 @@ namespace user_data {
             }
         }
 
-        shooter without_load(const shooter& shots, const std::size_t load) {
+        shooter without_loads(const shooter& shots, const std::set<std::size_t>& dropped) {
             shooter out = shots;
-            const auto place = static_cast<std::ptrdiff_t>(load);
-            out.stock.loads.erase(out.stock.loads.begin() + place);
-            out.loads.erase(out.loads.begin() + place);
+            for (const std::size_t load : dropped | std::views::reverse) {
+                const auto place = static_cast<std::ptrdiff_t>(load);
+                out.stock.loads.erase(out.stock.loads.begin() + place);
+                out.loads.erase(out.loads.begin() + place);
+            }
+            return out;
+        }
+
+        // Each used one alone, and all that build up the same as it: without one of them the next one takes its place.
+        std::set<std::set<std::size_t>> droppable(const shooter& shots, const std::set<std::size_t>& used) {
+            std::set<std::set<std::size_t>> out;
+            for (const std::size_t load : used) {
+                out.insert({load});
+                std::set<std::size_t> same;
+                for (std::size_t other = 0; other < shots.stock.loads.size(); other++) {
+                    if (shots.stock.loads.at(other).kind == shots.stock.loads.at(load).kind) {
+                        same.insert(other);
+                    }
+                }
+                out.insert(std::move(same));
+            }
             return out;
         }
 
@@ -123,9 +141,8 @@ namespace user_data {
             for (bool better = true; better;) {
                 better = false;
                 const shooter all = shots;
-                const std::set<std::size_t> tried = best.loads;
-                for (const std::size_t load : tried) {
-                    shooter fewer = without_load(all, load);
+                for (const std::set<std::size_t>& dropped : droppable(all, best.loads)) {
+                    shooter fewer = without_loads(all, dropped);
                     if (shot_fight found = fight_with(fewer, monster, choice, book); found.is_better_than(best)) {
                         best = std::move(found);
                         shots = std::move(fewer);

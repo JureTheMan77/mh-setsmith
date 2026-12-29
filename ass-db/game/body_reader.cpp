@@ -1,31 +1,29 @@
 #include "body_reader.h"
 
-#include <cstdint>
-#include <format>
-#include <map>
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <stdexcept>
 
-#include "skeleton_reader.h"
-
 namespace {
-    game::point point_at(const game::loaded_module& module, const std::uint32_t at) {
-        return {module.f32(at), module.f32(at + 4), module.f32(at + 8)};
+    double apart(const game::point& one, const game::point& other) {
+        return std::hypot(one.at(0) - other.at(0), one.at(1) - other.at(1), one.at(2) - other.at(2));
+    }
+
+    double apart(const std::vector<game::body_sphere>& one, const std::vector<game::body_sphere>& other) {
+        double out = 0;
+        for (std::size_t number = 0; number < one.size(); number++) {
+            out += apart(one.at(number).from, other.at(number).from) + apart(one.at(number).to, other.at(number).to);
+        }
+        return out;
     }
 }
 
-std::vector<game::body_sphere> game::read_body(const loaded_module& task, const monster_files& files, const int kind) {
-    const loaded_module& module = sphere_module(task, files);
-    const std::map<int, bone_place> bones = read_skeleton(files.model);
-    std::vector<body_sphere> out;
-    for (const auto& [at, part] : read_sphere_records(task, files, kind)) {
-        const auto bone = bones.find(module.s16(at));
-        const int shape = module.s16(at + 2);
-        const double radius = module.f32(at + 12);
-        if (bone == bones.end() || shape < 0 || shape > 1 || !(radius > 0 && radius < 1000)) {
-            throw std::runtime_error(std::format("The sphere at {:#x} of monster {} is not one the game has", at, kind));
-        }
-        const point from = bone->second.apply(point_at(module, at + 16));
-        out.push_back({part, radius, from, shape == 1 ? bone->second.apply(point_at(module, at + 28)) : from});
+std::vector<game::body_sphere> game::most_usual(const std::vector<std::vector<body_sphere>>& seen) {
+    if (seen.empty()) {
+        throw std::runtime_error("Nobody has seen the body of the monster");
     }
-    return out;
+    return *std::ranges::min_element(seen, {}, [&](const std::vector<body_sphere>& one) {
+        return std::ranges::fold_left(seen, 0.0, [&](const double sum, const std::vector<body_sphere>& other) { return sum + apart(one, other); });
+    });
 }

@@ -115,6 +115,7 @@ namespace game {
         std::array<int, 5> stage_attack; // raw attack each stage adds
         double shot_speed; // at the last stage, of every ammo times this
         double shot_reach; // the ranges times this
+        double shot_spread; // of every ammo times this
     };
 
     struct weapon {

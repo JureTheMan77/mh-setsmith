@@ -25,12 +25,13 @@ namespace user_data {
         double angle;
         std::vector<shot_range> ranges;
         std::vector<double> radii;
+        double speed_spread;
         ////
 
     public:
-        // at least one range and one radius, more radii when it swells
-        flight(const flight_kind kind, const int most_hits, const double speed, const double slowed, const double angle, std::vector<shot_range> ranges, std::vector<double> radii)
-            : kind(kind), most_hits(most_hits), speed(speed), slowed(slowed), angle(angle), ranges(std::move(ranges)), radii(std::move(radii)) {
+        // at least one range and one radius, more radii when it swells; chance adds up to the whole spread to the speed
+        flight(const flight_kind kind, const int most_hits, const double speed, const double slowed, const double angle, std::vector<shot_range> ranges, std::vector<double> radii, const double speed_spread = 0)
+            : kind(kind), most_hits(most_hits), speed(speed), slowed(slowed), angle(angle), ranges(std::move(ranges)), radii(std::move(radii)), speed_spread(speed_spread) {
         }
 
         [[nodiscard]] flight_kind get_kind() const {
@@ -41,9 +42,9 @@ namespace user_data {
             return most_hits;
         }
 
-        // in a frame
-        [[nodiscard]] double get_speed() const {
-            return speed;
+        // in a frame, by a chance from 0 to 1
+        [[nodiscard]] double get_speed(const double chance = 0.5) const {
+            return speed + speed_spread * chance;
         }
 
         // the speed after a hit times this
@@ -65,6 +66,8 @@ namespace user_data {
             return radii;
         }
 
+        [[nodiscard]] bool operator==(const flight&) const = default;
+
         // the range with the most power, the nearest of them
         [[nodiscard]] std::size_t best_range() const {
             return static_cast<std::size_t>(std::ranges::max_element(ranges, {}, &shot_range::get_power) - ranges.begin());
@@ -73,7 +76,7 @@ namespace user_data {
         // how high it gets when shot from the ground as steep as a hunter aims
         [[nodiscard]] int get_reach() const {
             constexpr double steepest = std::numbers::sqrt2 / 2; // the sine of 45 degrees, the game bends the back of the hunter about that far
-            return static_cast<int>(speed * ranges.back().get_last_frame() * steepest);
+            return static_cast<int>(get_speed() * ranges.back().get_last_frame() * steepest);
         }
 
         // the nearest range as strong as the next one
@@ -85,13 +88,13 @@ namespace user_data {
             return out;
         }
 
-        // the speed times and plus something and the ranges times something
-        [[nodiscard]] flight changed(const double speed_times, const double speed_more, const double reach) const {
+        // the speed times and plus something and the ranges times something, the spread of the speed too
+        [[nodiscard]] flight changed(const double speed_times, const double speed_more, const double reach, const double spread_times) const {
             std::vector<shot_range> longer;
             for (const shot_range& one : ranges) {
                 longer.emplace_back(one.get_last_frame() * reach, one.get_power());
             }
-            return {kind, most_hits, speed * speed_times + speed_more, slowed, angle, std::move(longer), radii};
+            return {kind, most_hits, speed * speed_times + speed_more, slowed, angle, std::move(longer), radii, speed_spread * spread_times};
         }
     };
 } // user_data

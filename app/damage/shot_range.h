@@ -25,6 +25,8 @@ namespace user_data {
         [[nodiscard]] double get_power() const {
             return power;
         }
+
+        [[nodiscard]] bool operator==(const shot_range&) const = default;
     };
 } // user_data
 

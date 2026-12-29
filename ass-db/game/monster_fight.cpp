@@ -106,6 +106,7 @@ namespace {
     constexpr std::uint32_t list_number = 0x1E6;
     constexpr std::uint32_t position = 0x200;
     constexpr std::uint32_t position_before = 0x210;
+    constexpr std::uint32_t heading = 0x1F4; // 65536 is a whole turn
     constexpr std::uint32_t size = 0x220;
     constexpr std::uint32_t middle = 0x260;
     constexpr std::uint32_t ground_kind = 0x290;
@@ -393,23 +394,25 @@ void game::monster_fight::set_skeleton(const bool on) {
 void game::monster_fight::run_after_monster() {
     const double old_x = hunter_x;
     const double old_z = hunter_z;
-    const double x = field<float>(position) - hunter_x;
-    const double z = field<float>(position + 8) - hunter_z;
+    const double x = (goal ? goal->x : field<float>(position)) - hunter_x;
+    const double z = (goal ? goal->z : field<float>(position + 8)) - hunter_z;
     const double apart = std::sqrt(x * x + z * z);
-    if (apart > distance) {
-        const double share = std::min(sprint, apart - distance) / apart;
+    const double to_go = apart - (goal ? 0 : distance);
+    if (to_go > 0) {
+        const double share = std::min(sprint, to_go) / apart;
         hunter_x += x * share;
         hunter_z += z * share;
     }
     if (real_ground) {
         keep_on_land(old_x, old_z);
-        go_round(std::hypot(hunter_x - old_x, hunter_z - old_z), apart);
+        go_round(std::hypot(hunter_x - old_x, hunter_z - old_z), to_go);
     }
     place_hunter();
 }
 
-void game::monster_fight::go_round(const double moved, const double apart) {
-    const bool stuck = apart > distance && moved < no_step;
+void game::monster_fight::go_round(const double moved, const double to_go) {
+    const bool stuck = to_go > no_step && moved < no_step;
+    const double apart = std::hypot(field<float>(position) - hunter_x, field<float>(position + 8) - hunter_z);
     const bool above_or_below = apart < 2 * distance && std::abs(hunter_y - field<float>(ground_height)) > other_floor;
     no_way = stuck || above_or_below ? no_way + 1 : 0;
     const bool digs = field<std::uint8_t>(state) == hidden && (field<std::uint32_t>(ground_flags) & water) == 0;
@@ -548,6 +551,35 @@ game::body_places game::monster_fight::places() {
     return out;
 }
 
+void game::monster_fight::send_hunter(const std::optional<part_place>& there) {
+    goal = there;
+}
+
+game::hunter_spot game::monster_fight::get_hunter() const {
+    return {hunter_x, hunter_z, hunter_y};
+}
+
+std::vector<game::body_sphere> game::monster_fight::body() {
+    if (!is_settled()) {
+        throw std::runtime_error("The body of the monster is not settled yet");
+    }
+    const double angle = 2 * std::numbers::pi * field<std::uint16_t>(heading) / 65536;
+    const double sine = std::sin(angle);
+    const double cosine = std::cos(angle);
+    const auto from_monster = [&](const point& at) {
+        const double x = at.at(0) - field<float>(position);
+        const double z = at.at(2) - field<float>(position + 8);
+        return point{x * cosine - z * sine, at.at(1) - hunter_y, x * sine + z * cosine};
+    };
+    std::vector<body_sphere> out;
+    for (const auto& [address, part] : spheres) {
+        (void)machine.call(place_sphere, {monster, address, sphere_place}, most_steps_of_frame);
+        const attack_shape sphere = placed_shape();
+        out.push_back({part, sphere.radius, from_monster(sphere.from), from_monster(sphere.to)});
+    }
+    return out;
+}
+
 bool game::monster_fight::is_settled() const {
     return since_gap > (had_gap ? frames_to_settle : 0);
 }
@@ -632,10 +664,15 @@ std::vector<game::monster_attack> game::monster_fight::attacks() {
 }
 
 std::vector<std::uint32_t> game::monster_fight::attacks_in(const int state) const {
+    constexpr int most_attacks = 1000; // a fight has a few at a time
+    int seen = 0;
     std::vector<std::uint32_t> out;
     for (std::uint32_t at = machine.read<std::uint32_t>(attack_manager + first_attack); at != 0; at = machine.read<std::uint32_t>(at + next_attack)) {
         if (machine.read<std::uint8_t>(at + attack_state) == state) {
             out.push_back(at);
+        }
+        if (++seen > most_attacks) {
+            throw std::runtime_error("The list of the attacks of the monster has no end");
         }
     }
     return out;

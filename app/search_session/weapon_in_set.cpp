@@ -165,7 +165,8 @@ namespace user_data {
         const attacker out(stats.get_class(), attack_with(stats, thresholds, state), own_affinity_of(stats, thresholds), std::move(attributes), sharpness, thresholds, stats.get_shells(),
                            stats.get_notes());
         if (stats.get_bowgun()) {
-            return out.with_gun(*stats.get_bowgun(), state.has(data_structures::bowgun_attachment::silencer), state.has(data_structures::bowgun_attachment::shield));
+            const bool barrel = state.has(data_structures::bowgun_attachment::long_barrel) || state.has(data_structures::bowgun_attachment::power_barrel);
+            return out.with_gun(barrel ? stats.get_bowgun()->with_barrel() : *stats.get_bowgun(), state.has(data_structures::bowgun_attachment::silencer), state.has(data_structures::bowgun_attachment::shield));
         }
         return stats.get_class() == weapon_class::bow ? out.with_bow(stats.get_shots(), stats.get_coatings()) : out;
     }
@@ -191,7 +192,7 @@ namespace user_data {
             if (holds(reload_bonuses, threshold) || one_of({auto_reload, capacity_up, normal_up, pierce_up, pellet_up, every_shot_up, status_up, element_up})) {
                 return true;
             }
-            return kind == weapon_class::bow ? one_of({focus, distracted, runner, flat_footed, poison_coating, paralysis_coating, sleep_coating, power_coating, close_coating}) : holds(recoil_bonuses, threshold) || adds_ammo(threshold) || one_of({gunnery_master, gunnery_king});
+            return kind == weapon_class::bow ? one_of({focus, distracted, runner, flat_footed, constitution_1, constitution_2, constitution_minus_1, constitution_minus_2, poison_coating, paralysis_coating, sleep_coating, power_coating, close_coating}) : holds(recoil_bonuses, threshold) || adds_ammo(threshold) || one_of({gunnery_master, gunnery_king});
         }
         if (one_of({sharp_sword, blunt, sharpness_up, sharpness_down, esp, fast_sharpening, weak_sharpening, status_up, element_up, art_of_unsheathing})) {
             return true;

@@ -88,7 +88,7 @@ namespace {
             out << u"Enraged %1% of the time"_s.arg(enraged);
         }
         if (const int lost = static_cast<int>(std::lround(course.get_lost() * 100)); lost > 0) {
-            out << u"Dodging and blocking %1% of the time"_s.arg(lost);
+            out << u"Held up by attacks %1% of the time"_s.arg(lost);
         }
         if (const int slain = static_cast<int>(course.get_monsters()); slain > 0) {
             out << u"Slain ×%1"_s.arg(slain);

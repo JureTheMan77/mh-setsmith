@@ -18,6 +18,7 @@
 #include <mutex>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <stop_token>
@@ -26,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "game/body_reader.h"
 #include "game/game_data.h"
 #include "game/monster_attacks.h"
 #include "game/monster_fight.h"
@@ -312,6 +314,37 @@ namespace {
                 case 21: within(found.near, 0.1, 0.6, "the hunter near Plesioth"); break;
                 case 6: within(found.near, 0.85, 1, "the hunter near Yian Kut-Ku"); break;
                 default: within(found.something_reached, 1, 1, std::format("something of monster {} in reach", kind)); break;
+            }
+        });
+    }
+
+    // seen from the monster: it looks along z and stands at a height of 0
+    void bodies(const world& game) {
+        const auto ball = [](const double x) { return std::vector{game::body_sphere{0, 10, {x, 0, 0}, {x, 0, 0}}}; };
+        check(game::most_usual({ball(0), ball(90), ball(100), ball(110), ball(500)}) == ball(100), "the most usual body is the nearest to all the others");
+        check(!error_of([] { (void)game::most_usual({}); }).empty(), "without a body none is usual");
+        each({1, 77, 76}, [&](const int kind) {
+            game::monster_fight fight = game.fight(kind);
+            for (int frame = 0; frame < 200; frame++) {
+                fight.step_in_full();
+            }
+            const std::vector<game::body_sphere> body = fight.body();
+            const game::body_places places = fight.places();
+            const double size = kind == 1 ? 1 : kind == 77 ? 1.4 : 1.5;
+            const double first = kind == 1 ? 25 : kind == 77 ? 90 : 170; // of its table
+            check(std::abs(body.front().radius - size * first) < 0.01, std::format("the first ball of monster {} has a radius of {}", kind, body.front().radius));
+            const auto apart = [](const game::point& one, const double x, const double z) { return std::hypot(one.at(0) - x, one.at(2) - z); };
+            for (const game::part_place& part : places.parts | std::views::filter([](const auto& one) { return one.has_value(); }) | std::views::transform([](const auto& one) { return *one; })) {
+                const double from_monster = std::hypot(part.x - places.x, part.z - places.z);
+                check(std::ranges::any_of(body, [&](const game::body_sphere& one) {
+                    const game::point middle = {std::midpoint(one.from.at(0), one.to.at(0)), 0, std::midpoint(one.from.at(2), one.to.at(2))};
+                    return std::abs(apart(middle, 0, 0) - from_monster) < 0.1 && std::abs(one.radius - part.radius) < 0.01;
+                }), std::format("a part of monster {} is as far from its middle as in the area", kind));
+            }
+            if (kind != 77) {
+                const auto of_part = [&](const int part) { return *std::ranges::find(body, part, &game::body_sphere::part); };
+                constexpr int tail = 4;
+                check(of_part(0).from.at(2) > 100 && of_part(tail).from.at(2) < -100, std::format("monster {} has its head in front and its tail behind", kind));
             }
         });
     }
@@ -701,6 +734,21 @@ namespace {
         check(stopped && late < 2, std::format("the reading stops {:.2f} s after it is asked to", late));
         check(std::ranges::all_of(all, [](const game::monster& one) { return one.stances.empty(); }), "nothing of it stays");
 
+        // the caller has enough of it when the first fight is over
+        asked = {};
+        bool refused = false;
+        try {
+            game::read_motion({game.eboot, game.task, game.sub}, sources, all, {[&](int, int) {
+                asked = std::chrono::steady_clock::now();
+                throw std::logic_error("enough");
+            }, {}});
+        }
+        catch (const std::logic_error&) {
+            refused = true;
+        }
+        const double after = std::chrono::duration<double>(std::chrono::steady_clock::now() - asked).count();
+        check(refused && after < 5, std::format("the others stop {:.2f} s after it", after));
+
         // what goes wrong in a thread comes out
         game::monster_files broken = game.files.at(1);
         broken.overlay.reset();
@@ -767,10 +815,14 @@ namespace {
         for (int part = 0; part < 7; part++) {
             const double near = in_a_minute(*of(1, false, false, false), part);
             check(near >= 1 && near <= 17, std::format("Rathian reaches a hunter beside part {} {:.1f} times a minute", part, near));
-            check(in_a_minute(*of(1, false, false, true), part) < near, std::format("Rathian reaches a far hunter less at part {}", part));
+            // it breathes fire at one
+            const double far = in_a_minute(*of(1, false, false, true), part);
+            check(far >= 4 && far <= 20 && far == in_a_minute(*of(1, false, false, true), 0), std::format("Rathian reaches a far hunter that aims at part {} {:.1f} times a minute", part, far));
         }
         check(std::ranges::all_of(monster_of(game, 58).contacts, [](const game::fight_contacts& one) { return one.contacts.empty(); }), "Yama Tsukami reaches nobody");
-        check(std::ranges::any_of(*of(75, false, false, false), [](const game::attack_contact& one) { return one.kind >= 0x1A; }), "Tigrex roars loudly");
+        check(std::ranges::any_of(*of(14, false, false, false), [](const game::attack_contact& one) { return one.kind >= 0x1A; }), "Diablos roars loudly");
+        // the same roar throws the hunter over, which is worse
+        check(std::ranges::any_of(*of(75, false, false, false), [](const game::attack_contact& one) { return one.kind == 2 && one.push == 50; }), "the roar of Tigrex hits the hunter");
     }
 
     // the same touch as in the game, on a grid around every monster
@@ -861,6 +913,22 @@ namespace {
         }
         check(error_of([&] { (void)unsettled.attacks(); }).contains("settled"), "an attack of a skeleton that did not move has no place");
     }
+
+    void broken_animation(const world&) {
+        // one bone with a track, the sizes in the third number of both
+        const auto numbers = [](const std::vector<std::uint32_t>& all) {
+            std::string out;
+            for (const std::uint32_t one : all) {
+                for (int byte = 0; byte < 4; byte++) {
+                    out += static_cast<char>(one >> (8 * byte) & 0xFF);
+                }
+            }
+            return out;
+        };
+        const auto read = [&](const std::uint32_t bone, const std::uint32_t track) { return error_of([&] { (void)game::read_animation(numbers({0, 1, 0, 0, 0, 0, 1, bone, 1, 0, track}), 0); }); };
+        check(read(24, 12).empty(), "a whole animation: " + read(24, 12));
+        check(read(0, 12).contains("animation") && read(24, 0).contains("animation"), "a bone or a track without a size would never end");
+    }
 }
 
 // the name of a test runs only that one
@@ -871,7 +939,7 @@ int main(const int arguments, const char* const* const values) {
         return skipped;
     }
     const world game = open(path);
-    const std::vector<std::pair<std::string, std::function<void(const world&)>>> tests = {{"everything moves", everything_moves}, {"heights", heights}, {"broken parts", broken_parts}, {"quests", quests}, {"ranks", ranks}, {"places", places}, {"motion", motion}, {"statuses", statuses}, {"rage", rage}, {"grounds", grounds}, {"leaving", leaving}, {"stopped motion", stopped_motion}, {"touches of the game", touches_of_the_game}, {"attacks", attacks}, {"contacts", contacts}, {"wrong modules", wrong_modules}};
+    const std::vector<std::pair<std::string, std::function<void(const world&)>>> tests = {{"everything moves", everything_moves}, {"heights", heights}, {"bodies", bodies}, {"broken parts", broken_parts}, {"quests", quests}, {"ranks", ranks}, {"places", places}, {"motion", motion}, {"statuses", statuses}, {"rage", rage}, {"grounds", grounds}, {"leaving", leaving}, {"stopped motion", stopped_motion}, {"touches of the game", touches_of_the_game}, {"attacks", attacks}, {"contacts", contacts}, {"wrong modules", wrong_modules}, {"broken animation", broken_animation}};
     tests::in_parallel(tests.size(), [&](const std::size_t number) {
         const auto& [name, test] = tests.at(number);
         if (arguments > 1 && name != values[1]) {

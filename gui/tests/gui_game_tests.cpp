@@ -439,7 +439,8 @@ private Q_SLOTS:
     }
 
     static void show_facts(weapon_facts& facts, const std::string& weapon, const std::set<int>& thresholds) {
-        facts.show(in_set(weapon, thresholds), damage_in_set(weapon, thresholds), user_data::target::none());
+        const user_data::weapon_damage damage = damage_in_set(weapon, thresholds);
+        facts.show(in_set(weapon, thresholds), &damage, user_data::target::none());
     }
 
     void card_shows_the_damage() {
@@ -452,7 +453,7 @@ private Q_SLOTS:
             const user_data::weapon_in_set weapon = in_set(name, thresholds);
             const user_data::target& monster = reference()->game->monster_named("Tigrex");
             const user_data::weapon_damage damage = damage_in_set(name, thresholds, "Tigrex");
-            facts.show(weapon, damage, monster);
+            facts.show(weapon, &damage, monster);
             const int now = damage.get_with_skills().get_per_minute();
             const int more = now - damage.get_plain().get_per_minute();
             QCOMPARE(fact(holder, "weapon_damage"), QString::number(now));
@@ -1265,7 +1266,7 @@ private Q_SLOTS:
         wait_for_damage(*dialog);
         const auto damage = [&] { return cell(*dialog, QString::fromStdString(blade), "Simulated DPM"); };
         const auto tip = [&] {
-            return tip_over(*child<QTreeView>(*dialog, "weapon_list"), weapon_row(*dialog, QString::fromStdString(blade), Qt::DisplayRole).siblingAtColumn(section_of(*dialog, "Simulated DPM"))).filter("Dodging and blocking ");
+            return tip_over(*child<QTreeView>(*dialog, "weapon_list"), weapon_row(*dialog, QString::fromStdString(blade), Qt::DisplayRole).siblingAtColumn(section_of(*dialog, "Simulated DPM"))).filter("Held up by attacks ");
         };
         const auto expected = [&](const user_data::hunted_monster& monster) { return QString::number(shot_at(blade, monster).get_per_minute()); };
         const QString attacked = damage();
@@ -1315,9 +1316,9 @@ private Q_SLOTS:
         };
         QVERIFY(expected(true) != expected(false));
         owned.get_monster()->choose("Tigrex");
-        QCOMPARE(fact(card, "weapon_damage"), expected(true));
+        QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(true), 60000);
         owned.get_monster()->choose_attacks(false);
-        QCOMPARE(fact(card, "weapon_damage"), expected(false));
+        QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(false), 60000);
     }
 
     void card_follows_the_close_coating() {
@@ -1334,10 +1335,10 @@ private Q_SLOTS:
                                                                  game.target_of({"Rathian", user_data::hunt_rank::g}), game.get_moves(), close).get_with_skills().get_per_minute());
         };
         owned.get_monster()->choose("Rathian");
-        QCOMPARE(fact(card, "weapon_damage"), expected(false));
+        QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(false), 60000);
         owned.get_monster()->choose_close_coating(true);
         QVERIFY(expected(true) != expected(false));
-        QCOMPARE(fact(card, "weapon_damage"), expected(true));
+        QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(true), 60000);
         const std::optional<shown_damage> shown = damage_shown_by(card.findChild<QLabel*>("weapon_damage")->parentWidget());
         QVERIFY(shown && std::ranges::contains(shown->get_parts(), std::string("Close Range Coating"), &user_data::damage_part::get_name));
     }
@@ -1382,22 +1383,24 @@ private Q_SLOTS:
         closed->toggle();
         closed->toggle();
         const std::set<int> thresholds = reached_ids(*set);
-        QCOMPARE(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds));
+        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds), 60000);
         owned.get_monster()->choose("Fatalis");
         QVERIFY(damage_text("Knockout Dragonsword", thresholds, "Fatalis") != damage_text("Knockout Dragonsword", thresholds));
-        QCOMPARE(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Fatalis"));
+        // the window does not wait for it
+        QCOMPARE(fact(*open, "weapon_damage"), QString("…"));
+        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Fatalis"), 60000);
         closed->toggle();
         settle();
-        QCOMPARE(fact(*closed, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Fatalis"));
+        QTRY_COMPARE_WITH_TIMEOUT(fact(*closed, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Fatalis"), 60000);
         // the window over the card has the same choice
         open_weapon_section(*open);
         weapon_dialog* dialog = open_weapon_dialog(*open);
         QVERIFY(dialog != nullptr);
         QCOMPARE(child<QComboBox>(*dialog, "monster")->currentText(), QString("Fatalis"));
         child<QComboBox>(*dialog, "monster")->setCurrentText("Khezu");
-        QCOMPARE(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Khezu"));
+        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Khezu"), 60000);
         child<QComboBox>(*dialog, "monster_rank")->setCurrentText("Low rank");
-        QVERIFY(fact(*open, "weapon_damage")->toInt() > damage_text("Knockout Dragonsword", thresholds, "Khezu").toInt());
+        QTRY_VERIFY_WITH_TIMEOUT(fact(*open, "weapon_damage")->toInt() > damage_text("Knockout Dragonsword", thresholds, "Khezu").toInt(), 60000);
         dialog->close();
     }
 
@@ -1470,7 +1473,8 @@ private Q_SLOTS:
         QWidget holder;
         weapon_facts facts(reference()->icons, new QGridLayout(&holder), 1, &holder);
         const user_data::weapon_in_set in = in_set("Bone Horn", {});
-        facts.show(in, damage_in_set("Bone Horn", {}), user_data::target::none(), std::nullopt, songs_of(*reference()->game, horn_id("Bone Horn")));
+        const user_data::weapon_damage damage = damage_in_set("Bone Horn", {});
+        facts.show(in, &damage, user_data::target::none(), std::nullopt, songs_of(*reference()->game, horn_id("Bone Horn")));
         const auto* notes = holder.findChild<notes_label*>("weapon_notes");
         QVERIFY(notes != nullptr);
         const std::optional<shown_songs> on_card = songs_shown_by(notes->parentWidget());
@@ -2564,6 +2568,7 @@ private Q_SLOTS:
                     card->setParent(column.get());
                     layout->addWidget(card);
                     card->toggle();
+                    (void)QTest::qWaitFor([&] { return fact(*card, "weapon_damage") != QString("…"); }, 60000);
                     return column;
                 },
                 picture_palette(false), to, QSize(980, 1400));

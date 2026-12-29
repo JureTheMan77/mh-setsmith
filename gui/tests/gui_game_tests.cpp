@@ -1357,6 +1357,19 @@ private Q_SLOTS:
         QCOMPARE(cell_text(), before);
     }
 
+    // nobody attacks without a monster, so its numbers are not counted again
+    void attacks_change_nothing_without_a_monster() {
+        const data_structures::weapon weapon = reference()->game->get_weapons().find("Teostra del Sol").value();
+        weapon_table_model table(reference()->game, reference()->icons, {weapon}, {}, user_data::owned_list({}, {}, {}, {}), {}, nullptr);
+        QSignalSpy shown(&table, &weapon_table_model::damage_shown);
+        table.show_class(weapon.get_class());
+        QVERIFY(shown.wait(60000));
+        shown.clear();
+        // at once, not after a wait
+        table.show_monster({std::nullopt, user_data::hunt_rank::g, false, false});
+        QCOMPARE(shown.size(), 1);
+    }
+
     // a closed card catches up when it opens
     void cards_follow_the_monster() {
         exclusion_list exclusions;

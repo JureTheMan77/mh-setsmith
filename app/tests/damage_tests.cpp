@@ -58,6 +58,7 @@
 #include "damage/song_plan.h"
 #include "damage/swing.h"
 #include "damage/target.h"
+#include "damage/usual_hits.h"
 #include "damage/mixed_fight.h"
 #include "damage/shot_reach.h"
 #include "damage/fight_course.h"
@@ -1802,6 +1803,70 @@ namespace {
         }
     }
 
+    // the most a shot does to a monster with one of its aims, by the distance, the power and the part
+    double worth_of_shot(const user_data::target& monster, const std::vector<user_data::flying_piece>& shot) {
+        double most = 0;
+        for (const std::vector<user_data::shot_aim>& aims : user_data::aims_at(monster.get_aims().get_body(), monster.get_parts(), shot)) {
+            for (const user_data::shot_aim& aim : aims) {
+                double sum = 0;
+                for (const user_data::aimed_hits& hit : aim.get_hits()) {
+                    sum += hit.get_count() * hit.get_power() * shot.at(hit.get_arrow()).second * monster.get_parts().at(hit.get_part()).get_shot();
+                }
+                most = std::max(most, sum);
+            }
+        }
+        return most;
+    }
+
+    constexpr std::size_t usual_groups = 4;
+
+    void shots_without_a_monster(const user_data::loaded_game& game, const std::size_t group) {
+        const user_data::shot_book& shots = game.get_moves().get_shots();
+        const auto strongest = [](const user_data::flight& one) { return one.get_ranges().at(one.best_range()).get_power(); };
+        // one shot that hits once, where it does the most
+        const user_data::flight& single = shots.ammo_of(0).get_flight();
+        std::vector<double> softest;
+        for (const user_data::target& monster : game.get_monsters()) {
+            softest.push_back(worth_of_shot(monster, {{single, 1}}) / strongest(single));
+        }
+        const auto usual = [&](const std::vector<user_data::flying_piece>& shot) {
+            std::vector<double> worths;
+            for (std::size_t place = 0; place < softest.size(); place++) {
+                worths.push_back(worth_of_shot(game.get_monsters().at(place), shot) / softest.at(place));
+            }
+            check(worths.size() % 2 == 1, "one monster is in the middle");
+            std::ranges::sort(worths);
+            return worths.at(worths.size() / 2);
+        };
+        std::size_t number = 0;
+        for (const user_data::ammo& one : shots.get_kinds()) {
+            const user_data::flight& way = one.get_flight();
+            if (way.get_most_hits() == 1) {
+                near(user_data::usual_hits_of(one), 1, 0, one.get_name() + " hits once");
+            }
+            else if (number++ % usual_groups == group) {
+                near(user_data::usual_hits_of(one), usual({{way, 1}}) / strongest(way), 0.01, "the usual hits of " + one.get_name());
+            }
+        }
+        for (int kind = 0; kind < 15; kind++) {
+            std::vector<user_data::flying_piece> shot;
+            double all = 0;
+            bool once = true;
+            for (const user_data::arrow& one : shots.arrows_of(kind)) {
+                const user_data::flight& way = one.get_flight();
+                shot.emplace_back(way, one.get_power());
+                all += one.get_power() * way.get_most_hits() * strongest(way);
+                once = once && way.get_most_hits() == 1 && way.get_angle() == 0;
+            }
+            if (once) {
+                near(user_data::usual_share_of_arrows(kind), 1, 0, std::format("all arrows of {} hit one place", kind));
+            }
+            else if (number++ % usual_groups == group) {
+                near(user_data::usual_share_of_arrows(kind), usual(shot) / all, 0.002, std::format("the usual share of {}", kind));
+            }
+        }
+    }
+
     // with the raw numbers of the game, the skills change nothing but the shots
     attacker shooter(const user_data::weapon_stats& stats, std::set<int> thresholds, const bool silencer = false, const int more_attack = 0) {
         const attacker out(stats.get_class(), stats.get_attack() + more_attack, stats.get_affinity(), stats.get_attributes(), std::nullopt, std::move(thresholds));
@@ -1908,7 +1973,7 @@ namespace {
         for (const int threshold : raising) {
             raised += std::format(" {}", threshold);
         }
-        check(raising == std::set<int>{58, 59, 60, 62, 64, 65, 66}, "the skills whose ammo raises the damage of some bowgun, found" + raised);
+        check(raising == std::set<int>{58, 59, 60, 64, 65, 66}, "the skills whose ammo raises the damage of some bowgun, found" + raised);
         check(with_crag > 0, "Artillery raises the damage of some of them");
     }
 
@@ -1946,7 +2011,7 @@ namespace {
         const user_data::loaded_ammo normal(normal_2, 6, std::nullopt);
         near(fight(gun_with(normal, 200), 100).get_damage().get_total(), 99 * 41, 1e-9, "all 99 in the five minutes");
         const user_data::loaded_ammo ricochet(2, 6, std::nullopt);
-        near(fight(gun_with(ricochet, 200), 100).get_damage().get_total(), 99 * 34, 1e-9, "20 * 1.5 * 1.15 is 34, where a ricochet goes nobody knows");
+        near(fight(gun_with(ricochet, 200), 100).get_damage().get_total(), 99 * 34 * 1.57, 1e-6, "20 * 1.5 * 1.15 is 34, a ricochet hits an ordinary monster 1.57 times");
         const user_data::loaded_ammo endless(normal_1, 6, std::nullopt);
         near(fight(gun_with(endless, 200), 100).get_damage().get_total(), 9000 / (28 + 79 / 6.0) * 20, 1e-6, "12 * 1.5 * 1.15 is 20, the recoil of 8 plays the shortest animation");
         near(fight(gun_with(endless, 200, {ids::auto_reload}), 100).get_damage().get_total(), (9000 - 79) / 28.0 * 20, 1e-6, "Auto-Reload loads once");
@@ -2858,6 +2923,9 @@ namespace {
             {"songs of every horn", [&] { songs_of_every_horn(game); }}, {"blunt blades", [&] { blunt_blades_are_sharpened(game); }}});
         for (std::size_t group = 0; group < monster_groups; group++) {
             tests.emplace_back(std::format("ammo at every monster {}/{}", group + 1, monster_groups), [&, group] { ammo_at_every_monster(game, group); });
+        }
+        for (std::size_t group = 0; group < usual_groups; group++) {
+            tests.emplace_back(std::format("shots without a monster {}/{}", group + 1, usual_groups), [&, group] { shots_without_a_monster(game, group); });
         }
         for (const auto& [name, test] : tests) {
             if (choice.takes(name)) {

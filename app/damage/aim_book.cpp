@@ -7,6 +7,7 @@
 #include <string>
 
 #include "shell_search.h"
+#include "usual_hits.h"
 
 namespace user_data {
     namespace {
@@ -22,21 +23,21 @@ namespace user_data {
         return body.empty() || std::ranges::contains(body, static_cast<int>(part), &body_sphere::get_part);
     }
 
-    std::vector<std::vector<shot_aim>> aim_book::aims_without_body(const std::vector<flying_piece>& shot, const blast& explosion) const {
+    std::vector<std::vector<shot_aim>> aim_book::aims_without_body(const std::vector<flying_piece>& shot, const blast& explosion, const std::vector<double>& usual) const {
         std::vector<std::vector<shot_aim>> out;
         for (std::size_t part = 0; part < parts.size(); part++) {
             std::vector<aimed_hits> hits;
             for (std::size_t arrow = 0; arrow < shot.size(); arrow++) {
                 const flight& one = shot.at(arrow).first;
-                hits.emplace_back(arrow, part, one.get_ranges().at(one.best_range()).get_power(), one.get_kind() == flight_kind::bounces ? 1 : one.get_most_hits());
+                hits.emplace_back(arrow, part, one.get_ranges().at(one.best_range()).get_power(), usual.at(arrow));
             }
             out.push_back({shot_aim(std::move(hits), explosion.get_count() > 0 ? std::map<std::size_t, double>{{part, 1}} : std::map<std::size_t, double>{})});
         }
         return out;
     }
 
-    std::vector<std::vector<shot_aim>> aim_book::aims(const std::vector<flying_piece>& shot, const blast& explosion) const {
-        return body.empty() ? aims_without_body(shot, explosion) : aims_at(body, parts, shot, explosion);
+    std::vector<std::vector<shot_aim>> aim_book::aims(const std::vector<flying_piece>& shot, const blast& explosion, const std::vector<double>& usual) const {
+        return body.empty() ? aims_without_body(shot, explosion, usual) : aims_at(body, parts, shot, explosion);
     }
 
     const std::vector<shot_aim>& aim_book::arrows_at(const std::size_t part, const int shot_kind, const int charge, const move_book& book, const bool close_range) const {
@@ -45,11 +46,13 @@ namespace user_data {
         auto place = of_arrows.find(key);
         if (place == of_arrows.end()) {
             std::vector<flying_piece> shot;
+            std::vector<double> usual;
             for (const arrow& one : book.get_shots().arrows_of(shot_kind)) {
                 const flight way = one.get_flight().changed(1, book.get("bow.arrow_speed", charge), 1, book.get("bow.arrow_spread", charge));
                 shot.emplace_back(close_range ? way.strong_from_near() : way, one.get_power());
+                usual.push_back(way.get_most_hits() * usual_share_of_arrows(shot_kind));
             }
-            place = of_arrows.emplace(key, aims(shot, blast())).first;
+            place = of_arrows.emplace(key, aims(shot, blast(), usual)).first;
         }
         return place->second.at(part);
     }
@@ -58,7 +61,7 @@ namespace user_data {
         const std::scoped_lock lock(guard);
         const flying_piece shot(one.get_flight().changed(gun.get_shot_speed(), 0, gun.get_shot_reach(), gun.get_shot_spread()), one.get_power());
         const auto known = std::ranges::find_if(of_ammo, [&](const ammo_aims& other) { return other.shot == shot && other.explosion.reaches_like(one.get_blast()); });
-        const ammo_aims& aimed = known != of_ammo.end() ? *known : of_ammo.emplace_back(shot, one.get_blast(), aims({shot}, one.get_blast()));
+        const ammo_aims& aimed = known != of_ammo.end() ? *known : of_ammo.emplace_back(shot, one.get_blast(), aims({shot}, one.get_blast(), {usual_hits_of(one)}));
         return aimed.found.at(part);
     }
 

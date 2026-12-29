@@ -47,9 +47,9 @@ namespace user_data {
         mutable std::deque<ammo_aims> of_ammo; // what is given out stays where it is
         mutable std::map<int, std::vector<int>> shell_fires; // by the kind of the shells
 
-        // every hit on the part itself, where one that bounces goes nobody knows
-        [[nodiscard]] std::vector<std::vector<shot_aim>> aims_without_body(const std::vector<flying_piece>& shot, const blast& explosion) const;
-        [[nodiscard]] std::vector<std::vector<shot_aim>> aims(const std::vector<flying_piece>& shot, const blast& explosion) const;
+        // every hit on the part itself, each piece of the shot hits that often
+        [[nodiscard]] std::vector<std::vector<shot_aim>> aims_without_body(const std::vector<flying_piece>& shot, const blast& explosion, const std::vector<double>& usual) const;
+        [[nodiscard]] std::vector<std::vector<shot_aim>> aims(const std::vector<flying_piece>& shot, const blast& explosion, const std::vector<double>& usual) const;
 
         [[nodiscard]] int fire_at(std::size_t part, int key, const std::vector<shell_shape>& shell, const move_book& book) const;
 

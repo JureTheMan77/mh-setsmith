@@ -37,7 +37,7 @@ namespace user_data {
         ////
 
     public:
-        // at least one part, no poison when nothing poisons it, without a body every shot hits as often as it can, the ranks from low to G; the highest one counts
+        // at least one part, no poison when nothing poisons it, without a body a shot hits as often as it usually does, the ranks from low to G; the highest one counts
         target(std::string name, std::vector<target_part> its_parts, const std::optional<monster_poison>& poison, const int icon = 0, std::vector<body_sphere> body = {}, std::vector<rank_effect> its_ranks = {})
             : name(std::move(name)), parts(std::move(its_parts)), poison(poison), icon(icon), aims(std::make_shared<const aim_book>(std::move(body), parts)), ranks(std::move(its_ranks)),
               chosen(ranks.empty() ? rank_effect(hunt_rank::g, 1, 1, std::make_shared<const body_motion>()) : ranks.back()) {

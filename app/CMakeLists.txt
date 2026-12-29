@@ -139,6 +139,8 @@ add_library(mhfu_app STATIC
         damage/target_choice.cpp
         damage/target_choice.h
         damage/target_part.h
+        damage/usual_hits.cpp
+        damage/usual_hits.h
         damage/threshold_ids.h
         damage/weapon_move.h
         damage/whetstone_stop.cpp

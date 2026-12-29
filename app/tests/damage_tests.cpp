@@ -56,6 +56,7 @@
 #include "damage/shot_reach.h"
 #include "damage/fight_course.h"
 #include "damage/status_counter.h"
+#include "damage/strongest_hit.h"
 #include "damage/target_choice.h"
 #include "damage/threshold_ids.h"
 #include "damage/whetstone_stop.h"
@@ -1226,6 +1227,20 @@ namespace {
         const course_result dying = course_of(lying_monster(1, {}, rage, 1200), {1, 0, 1});
         near(dying.get_damage(), 6000, 1e-6, "a new monster is calm");
         near(dying.get_monsters(), 5, 1e-6, "five of them");
+        // it dies in the middle of a rage that would never end
+        const user_data::monster_rage furious(600, 100000, 0.5, factors);
+        near(course_of(lying_monster(1, {}, furious, 1200), {1, 0, 1}).get_monsters(), 5, 1e-6, "the next one is not angry yet");
+        const auto still = std::make_shared<const user_data::body_motion>(std::vector<user_data::body_stance>{{1, true, lows{0}}}, std::vector<user_data::part_break>{});
+        const user_data::target hard("", {flesh(100, 100)}, std::nullopt, 0, {}, {user_data::rank_effect(user_data::hunt_rank::g, 0.5, 1, still).with_health(0, 90000, 4)});
+        near(course_of(hard, {1, 0, 1}).get_damage(), 4500, 1e-6, "the rank takes its part");
+        // paralysed from 1000 to 1300, the anger is there at 1100
+        const course_result patient = course_of(lying_monster(1, {of(status_kind::paralysis)}, user_data::monster_rage(1100, 100000, 1, factors)), dosing(1, 0, status_kind::paralysis, 0.1));
+        near(patient.get_enraged(), 7700.0 / 9000, 1e-9, "it gets up before it is angry");
+        // the reaction of the part takes a tenth of the time of the attacks, half of that in the rage
+        const std::vector<user_data::body_stance> away = {{1, false, lows{std::nullopt}}};
+        const auto breaking = std::make_shared<const user_data::body_motion>(std::vector<user_data::body_stance>{{1, true, lows{0}}}, std::vector<user_data::part_break>{user_data::part_break(0, 1000, 100, away)}, std::map<fight_phase, std::vector<user_data::body_stance>>{});
+        const user_data::target flinching = user_data::target("", {flesh(100, 100)}, std::nullopt, 0, {}, {user_data::rank_effect(user_data::hunt_rank::g, 1, 1, breaking).with_health(0, 90000, 4)}).with_statuses({}, user_data::monster_rage(1, 100000, 0.5, factors));
+        near(course_of(flinching, {1, 0, 1}).get_damage(), 1 + (9000 - 1.1) * 0.5 / 1.05, 1e-6, "the parts lose less in the rage as well");
         factors.fill(1);
         factors.at(0) = 0;
         factors.at(1) = 2;
@@ -1271,6 +1286,9 @@ namespace {
         const course_result poisoned = course_of(lying_monster(1, {}, std::nullopt, 0, 4, poison_of(200, 75)), poisons);
         near(poisoned.get_poison(), 240 * (3 + (9000.0 - 1000 - 3 * (1800 + 380)) / 1800), 1, "poison starts again soon");
         near(poisoned.get_damage(), 9000 + poisoned.get_poison(), 1e-6, "the poison is in the damage");
+        // poisoned after 1000 frames, dead 100 of health later, and the next one is well again
+        const double tick = 240.0 / 1800;
+        near(course_of(lying_monster(1, {}, std::nullopt, 1100, 4, poison_of(200, 75)), poisons).get_poison(), 8 * 100 * tick / (1 + tick), 1e-6, "eight monsters die of a little poison");
 
         // shots that do nothing but paralyse, 25 each in 10 frames, 20 to begin with
         const auto loading = [&](const std::optional<status_kind> kind, const double value, const int carried, const double raw = 0) {
@@ -1361,6 +1379,8 @@ namespace {
         check(whole.get_per_minute() == static_cast<int>(std::lround(split.get_total() / 10)), "the damage in a minute");
         check(whole.get_shots().size() == 1 && whole.get_shots().front().get_name() == "Coating" && whole.get_shots().front().get_count() == 2, "the shots of the load");
         near(both.raised(3).get_total(), 350, 1e-12, "three times the raw damage");
+        const course_result loaded(9000, {{0, fight_phase::paralysed, false, 20, 1.1, 0.5, 0}}, 0, 0, 0, {1, 0, 0}, 0, 0);
+        near(user_data::mixed_fight({}, loaded, {{"Coating", 3, 10, {arrow}}}).get_damage().get_total(), 11, 1e-9, "the shots of a load count more on a paralysed monster too");
     }
 
     // how much of the fight goes to the part, by a blade with the reaches of its class
@@ -1861,6 +1881,16 @@ namespace {
         const move_book& book = game.get_moves();
         const user_data::status_rules rules = {book.get("status.raised"), book.get("status.asleep"), book.get("status.sleep_wait")};
         check(rules.asleep == 3 && std::abs(rules.raised - 1.1) < 1e-6 && rules.sleep_wait == 30, "what lying monsters take");
+        near(user_data::gain_of({100, 10, 60}, book, 2), 300 + 10 - 120, 1e-12, "the usual attacks are missed while the strongest one is made");
+        // every third hit gives a dose, with two attributes every sixth
+        const auto dose = [](std::vector<user_data::attribute_value> attributes) {
+            const attacker blade(weapon_class::dual_blades, 100, 0, std::move(attributes), std::nullopt, {});
+            return user_data::blade_rates(blade, {}, 90, 0, 900).doses.at(static_cast<std::size_t>(status_kind::paralysis));
+        };
+        const user_data::dose_rate one = dose({{weapon_attribute::paralysis, 30}});
+        check(one.value == 1 && one.gap == 30, std::format("a dose of 30 in 30 frames, {} every {}", one.value, one.gap));
+        const user_data::dose_rate half = dose({{weapon_attribute::paralysis, 30}, {weapon_attribute::fire, 10}});
+        check(half.value == 0.5 && half.gap == 60, std::format("one in 60 frames, {} every {}", half.value, half.gap));
         std::array<int, user_data::status_count> counts{};
         int angry = 0;
         double worst = 1;
@@ -2105,11 +2135,11 @@ namespace {
                 const damage_result found = user_data::five_minutes(weapon, *monster, book);
                 const double bare = minute(user_data::five_minutes(weapon, without(*monster), book));
                 check(minute(found) >= bare * 0.99, std::format("{} on {}: {:.3f} with the statuses, {:.3f} without", name, monster->get_name(), minute(found), bare));
-                for (const auto& [shot, most] : {std::pair("Paralysis Coating", 20), std::pair("Sleep Coating", 20), std::pair("Poison Coating", 20), std::pair("Para S Lv1", 12), std::pair("Para S Lv2", 8), std::pair("Sleep S Lv1", 12), std::pair("Sleep S Lv2", 8)}) {
+                for (const auto& [shot, most] : {std::pair("Paralysis Coating", 20), std::pair("Sleep Coating", 20), std::pair("Poison Coating", 20), std::pair("Para S Lv1", 12), std::pair("Para S Lv2", 8), std::pair("Sleep S Lv1", 12), std::pair("Sleep S Lv2", 8), std::pair("Poison S Lv1", 12), std::pair("Poison S Lv2", 8)}) {
                     const double count = shots_of(found, shot);
                     check(count <= most * 1.01, std::format("{} fires {} {:.2f} times", name, shot, count));
                     used[shot] += count > 0 ? 1 : 0;
-                    check(monster != &lao || count == 0 || std::string_view(shot).starts_with("Para S"), std::format("nothing stops Lao-Shan Lung: {}, {}", name, shot));
+                    check(monster != &lao || count == 0 || std::string_view(shot).starts_with("Para S") || std::string_view(shot).starts_with("Poison"), std::format("nothing stops Lao-Shan Lung: {}, {}", name, shot));
                 }
             }
         }
@@ -2152,12 +2182,28 @@ namespace {
         near(dose(false, {}), 16 * arrows, 1e-6, "13 times 1.3");
         near(dose(true, {}), 25 * arrows, 1e-6, "with the better coating");
         near(dose(true, {ids::status_up}), 28 * arrows, 1e-6, "with the skill");
+
+        // what a bow without coatings builds up with a skill
+        const user_data::target minds_all = flying.with_statuses({{status_kind::paralysis, 50, 300, 5, 0, 300, 1}, {status_kind::sleep, 50, 300, 5, 0, 300, 0}}, std::nullopt);
+        const auto added = [&](const std::set<int>& thresholds) {
+            const attacker bow = attacker(weapon_class::bow, 200, 0, {}, std::nullopt, thresholds).with_bow({{0, false}}, user_data::bow_coatings());
+            std::vector<std::optional<status_kind>> out;
+            for (const user_data::status_load& one : user_data::bow_shots(bow, minds_all, std::vector<user_data::aim_option>{{0, 0}}, book).stock.loads) {
+                out.push_back(one.kind);
+            }
+            return out;
+        };
+        using kinds = std::vector<std::optional<status_kind>>;
+        check(added({}).empty() && added({ids::close_coating}).empty(), "no status without its coating");
+        check(added({ids::paralysis_coating}) == kinds{status_kind::paralysis}, "Paralysis Coating Add");
+        check(added({ids::sleep_coating}) == kinds{status_kind::sleep}, "Sleep Coating Add");
     }
 
     void close_range_coating(const user_data::loaded_game& game) {
         const move_book& book = game.get_moves();
         const user_data::target rathian = game.monster_named("Rathian").in_rank(user_data::hunt_rank::g);
         int better = 0;
+        int added = 0;
         for (const auto& [name, stats] : weapons_of(game, {weapon_class::bow})) {
             const attacker weapon = shooter(stats, {});
             const damage_result usual = user_data::five_minutes(weapon, rathian, book);
@@ -2168,8 +2214,20 @@ namespace {
             check(shot <= 20 * 1.01 && (stats.get_coatings().has(user_data::coating_kind::close_range) || shot == 0), std::format("only a bow that takes it: {}, {:.2f} times", name, shot));
             check(near_it.get_damage().get_total() / near_it.get_frames() >= usual.get_damage().get_total() / usual.get_frames() * 0.999, "it does no harm: " + name);
             better += shot > 0 ? 1 : 0;
+            if (!stats.get_coatings().has(user_data::coating_kind::close_range)) {
+                const auto with = [&](const std::set<int>& thresholds) { return shots_of(user_data::five_minutes(shooter(stats, thresholds).with_close_coating(true), rathian, book), "Close Range Coating"); };
+                added += with({ids::close_coating}) > 0 ? 1 : 0;
+                check(with({ids::paralysis_coating, ids::sleep_coating}) == 0, "another coating is not enough: " + name);
+            }
         }
         check(better > 0, std::format("{} bows use it", better));
+        check(added > 0, std::format("{} bows use it with Close Range Coating Add", added));
+        int alone = 0;
+        for (const auto& [name, stats] : weapons_of(game, {weapon_class::bow})) {
+            const user_data::weapon_damage found = user_data::damage_with_skills(stats, {}, {}, user_data::target::none(), book, true);
+            alone += shots_of(found.get_plain(), "Close Range Coating") + shots_of(found.get_with_skills(), "Close Range Coating") > 0 ? 1 : 0;
+        }
+        check(alone == 0, std::format("{} bows are near no monster", alone));
         const user_data::flight way(user_data::flight_kind::goes_through, 3, 10, 1, 0, {{5, 1}, {10, 1.5}, {20, 0.8}}, {30});
         const user_data::flight strong = way.strong_from_near();
         check(strong.get_ranges().at(0).get_power() == 1.5 && strong.get_ranges().at(1).get_power() == 1.5 && strong.get_ranges().at(2).get_power() == 0.8, "only the nearest range changes");

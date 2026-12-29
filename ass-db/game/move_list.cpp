@@ -1,5 +1,6 @@
 #include "move_list.h"
 
+#include <format>
 #include <iterator>
 #include <ranges>
 
@@ -734,7 +735,7 @@ std::vector<game::code_value_source> game::code_value_sources() {
 std::vector<game::busy_source> game::busy_sources() {
     constexpr int any = 0; // the hunters with every weapon do it the same way
     const auto roar = [](const std::string& name, const int times) { return busy_source{name, any, {{.call = 0x09A8A85C, .times = times}, {.call = 0x09A8A8DC}}}; };
-    return {
+    std::vector<busy_source> out = {
         {"dodge.frames", any, {{.call = dodge_call}}},
         {"hop.frames", 3, {{.call = hop_call}}},
         {"guard.frames.0.0", 0, {{.call = 0x09A8A490, .animation = 0x09A8A470}}}, // by weapon class and how far the shield moves, a class without the middle one has none
@@ -750,9 +751,9 @@ std::vector<game::busy_source> game::busy_sources() {
         {"guard.frames.9.0", 9, {{.call = 0x09A8A490, .animation = 0x09A8A470}}},
         {"guard.frames.9.1", 9, {{.call = 0x09A8851C, .animation = 0x09A884FC}}},
         {"guard.frames.9.2", 9, {{.call = 0x09A88554, .animation = 0x09A88534}}},
-        {"hurt.1.light", any, {{.call = 0x09A8A24C}}}, // by MONSTER_ATTACK.KIND, from the front; a weak blow
-        {"hurt.1", any, {{.call = 0x09A89788}, {.call = 0x09A897C8}}},
-        {"hurt.2", any, {{.call = 0x09A88AA4, .frames = 0x09A88C94}, {.call = 0x09A88DAC}, {.call = 0x09A88DE4, .blend = 0x09A88A3C}}}, // flies, lies and gets up
+        {"hurt.1", any, {{.call = 0x09A883C8}, {.call = 0x09A88408}}}, // by MONSTER_ATTACK.KIND, from the front
+        {"hurt.2", any, {{.call = 0x09A88AA4, .frames = 0x09A88C94, .lands = true}, {.call = 0x09A88DAC}, {.call = 0x09A88DE4, .blend = 0x09A88A3C}}}, // flies, lies and gets up
+        {"hurt.3", any, {{.call = 0x09A89934, .rise = 0x09A89DC0, .fall = 0x09A89E50}, {.call = 0x09A89F88}, {.call = 0x09A89FEC}}}, // flies high
         {"hurt.5", any, {{.call = 0x09A8A5B4, .until = 0x09A8A584, .times = 2}, {.call = 0x09A8A7B8}}}, // wind
         {"hurt.6", any, {{.call = 0x09A8A5B4, .until = 0x09A8A590}, {.call = 0x09A8A620}}},
         {"hurt.7", any, {{.call = 0x09A891E4}}},
@@ -761,4 +762,9 @@ std::vector<game::busy_source> game::busy_sources() {
         roar("hurt.24", 3),
         roar("hurt.25", 4),
     };
+    constexpr int weapon_classes = 11;
+    for (int weapon_class = 0; weapon_class < weapon_classes; weapon_class++) { // a weak blow with the weapon in the hand
+        out.push_back({std::format("hurt.1.light.{}", weapon_class), weapon_class, {{.call = 0x09A8A234}}});
+    }
+    return out;
 }

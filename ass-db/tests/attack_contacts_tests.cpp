@@ -156,6 +156,8 @@ namespace {
         check(kind_of(2, 0x18) == 2 && kind_of(0x18, 2) == 2, "a blow that knocks down is worse than a roar");
         check(kind_of(1, 0x18) == 0x18 && kind_of(0x18, 1) == 0x18, "a roar is worse than a light blow");
         check(kind_of(0x16, 0x1B) == 0x1B && kind_of(0x1B, 0x16) == 0x1B, "a strong roar is worse than a roar");
+        // the game takes 0x12 for a light blow
+        check(kind_of(0x12, 2) == 2 && kind_of(2, 0x12) == 2 && kind_of(0x12, 6) == 6 && kind_of(6, 0x12) == 6, "anything is worse than 0x12");
         check(kind_of(5, 6) == 5 && kind_of(6, 5) == 5, "a strong wind is worse than a light one");
     }
 
@@ -189,6 +191,22 @@ namespace {
         check(at_place(found, middle) == std::vector{game::counted_contact{0, middle, 2, 30, false, 1, 100}, game::counted_contact{6, middle, 2, 30, false, 2, 100}}, "the places move with the parts and only then");
     }
 
+    // the way out starts where the attack found the hunter, not where the part went during it
+    void moving_during_an_attack() {
+        const auto away = [](const double later) {
+            game::contact_counter counter(beside);
+            counter.stand(body());
+            const game::monster_attack attack = blow(1, {0, 70, 560}, 80);
+            counter.add({attack});
+            game::body_places moved = body();
+            moved.parts.front() = game::part_place{0, later, 50};
+            counter.stand(moved);
+            counter.add({attack});
+            return at_place(counter.finish(), middle).front().away;
+        };
+        check(away(500).has_value() && away(420) == away(500), "the way out of an attack that lasts while the part moves");
+    }
+
     void best_place() {
         const auto contact = [](const int part, const int place, const int frames) { return game::counted_contact{part, place, 2, 30, false, frames, 100}; };
         const auto many = [&](const int part, const std::vector<int>& counts, const int frames) {
@@ -216,6 +234,7 @@ int main() {
     worst_kind();
     ways_out();
     moving();
+    moving_during_an_attack();
     best_place();
     std::cout << checks - failures << "/" << checks << " checks passed\n";
     return failures == 0 ? 0 : 1;

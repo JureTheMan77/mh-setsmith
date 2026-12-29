@@ -21,7 +21,8 @@ namespace user_data {
         constexpr double run = 18.4; // units in a frame, measured in the animation of the sprint
 
         // MONSTER_ATTACK.KIND
-        constexpr int blow = 2; // knocks the hunter over, 3 and 4 do the same
+        constexpr int blow = 2; // knocks the hunter over
+        constexpr int high_blow = 3; // throws the hunter high, 4 does the same
         constexpr int last_blow = 4;
         constexpr int strong_wind = 5;
         constexpr int weak_wind = 6;
@@ -57,7 +58,7 @@ namespace user_data {
         }
 
         // until the hunter can attack again
-        double hurt_frames(const attack_contact& contact, const move_book& book) {
+        double hurt_frames(const attacker& weapon, const attack_contact& contact, const move_book& book) {
             if (is_roar(contact.kind)) {
                 // two kinds are the longest of the loud ones
                 const int length = contact.kind < loud_roar ? contact.kind - roar : std::min(contact.kind - loud_roar, roar_lengths - 1);
@@ -67,9 +68,9 @@ namespace user_data {
                 return book.get("hurt", contact.kind);
             }
             if (contact.kind >= blow && contact.kind <= last_blow) {
-                return book.get("hurt", blow);
+                return book.get("hurt", std::min(contact.kind, high_blow));
             }
-            return contact.push < book.get("hurt.light_push") ? book.get("hurt.1.light") : book.get("hurt.1");
+            return contact.push < book.get("hurt.light_push") ? book.get("hurt.1.light", static_cast<int>(weapon.get_class())) : book.get("hurt.1");
         }
 
         bool can_guard(const attacker& weapon, const attack_contact& contact) {
@@ -133,7 +134,7 @@ namespace user_data {
         if (is_spared(weapon, contact.kind)) {
             return {0};
         }
-        std::vector<answer> answers = {{hurt_frames(contact, book)}};
+        std::vector<answer> answers = {{hurt_frames(weapon, contact, book)}};
         if (contact.frames <= safe_frames(weapon, book)) {
             answers.push_back(dodged(weapon, book));
         }

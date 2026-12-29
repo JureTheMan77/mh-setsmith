@@ -175,7 +175,7 @@ namespace {
         }
     };
 
-    int length_of(const game::animation_packs& animations, const int weapon_class, const int number) {
+    game::animation_length length_of(const game::animation_packs& animations, const int weapon_class, const int number) {
         const auto pack = animations.find(number < game::first_class_animation ? game::shared_animations : weapon_class);
         if (pack == animations.end() || !pack->second.contains(number)) {
             throw std::runtime_error(std::format("There is no animation {}", number));
@@ -187,10 +187,15 @@ namespace {
         code.expect_call(source.call, play_function);
         const auto argument = [&](const game::place& given, const unsigned target) { return given.given() ? code.whole(given) : code.argument(source.call, target); };
         const int animation = argument(source.animation, a1);
-        const int length = length_of(animations, weapon_class, animation);
+        const auto [length, again] = length_of(animations, weapon_class, animation);
         piece out{animation, offset, std::abs(argument(source.blend, a2)), argument(source.start, a3), length, false, true};
         if (source.frames.given()) {
-            out.end = out.start + units_in_frame * code.whole(source.frames);
+            out.end = out.start + units_in_frame * (code.whole(source.frames) + (source.lands ? 1 : 0));
+            out.looped = true;
+            out.whole = false;
+        }
+        else if (source.rise.given()) {
+            out.end = out.start + units_in_frame * static_cast<int>(std::lround(2 * code.number(source.rise) / -code.number(source.fall)));
             out.looped = true;
             out.whole = false;
         }
@@ -199,7 +204,7 @@ namespace {
             out.whole = false;
         }
         if (source.times > 1) {
-            out.end = out.start + source.times * (out.end - out.start);
+            out.end += (source.times - 1) * (out.end - again + step);
             out.looped = true;
         }
         if (out.start < 0 || out.end <= out.start || (!out.looped && out.end > length)) {

@@ -36,7 +36,10 @@ namespace game {
         place start{};
         place until{}; // the unit the next piece begins at, without it the end of the animation
         place frames{}; // of a looped animation
-        int times = 1; // it goes on so often without a stop
+        int times = 1; // it goes on so often without a stop, after the first time from where the loop begins
+        bool lands = false; // the game looks for the ground a step after the frames
+        place rise{}; // the speed the hunter flies up with, it goes on until he is down again
+        place fall{}; // what a frame takes of that speed
     };
 
     struct hit_source {

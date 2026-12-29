@@ -113,7 +113,7 @@ namespace {
         const game::loaded_module task = game::loaded_module::overlay(module_with_a_move(), "game_task.ovl", 0x09A5A580);
         const game::loaded_module eboot = game::loaded_module::eboot(std::string(64, '\0'));
         const game::move_source source = {.weapon_class = 0, .name = "swing", .label = "Swing", .pieces = {{.call = play}}, .hits = {{.record = hit}}, .next = {{.name = "swing", .from = window}}};
-        return game::read_moves({eboot, task, eboot}, {{0, {{1401, 100}}}}, {}, {source});
+        return game::read_moves({eboot, task, eboot}, {{0, {{1401, {100, 0}}}}}, {}, {source});
     }
 
     void moves_come_out_of_the_code() {
@@ -295,7 +295,9 @@ namespace {
             {"guard.less_1", -10}, {"guard.less_2", -20}, {"guard.more_1", 10}, {"guard.more_2", 20}, {"guard.wear.0", -1}, {"guard.wear.1", -2}, {"guard.wear.2", -10},
             {"guard.frames.0.0", 11}, {"guard.frames.0.1", 18}, {"guard.frames.0.2", 53}, {"guard.frames.1.0", 34}, {"guard.frames.1.2", 67}, {"guard.frames.3.0", 11}, {"guard.frames.3.1", 21}, {"guard.frames.3.2", 45},
             {"guard.frames.4.0", 21}, {"guard.frames.4.2", 68}, {"guard.frames.9.0", 11}, {"guard.frames.9.1", 21}, {"guard.frames.9.2", 45},
-            {"hurt.light_push", 11}, {"hurt.1.light", 14}, {"hurt.1", 50}, {"hurt.2", 126}, {"hurt.5", 85}, {"hurt.6", 47}, {"hurt.7", 85}, {"hurt.19", 80}, {"hurt.20", 40}, {"hurt.22", 108}, {"hurt.23", 153}, {"hurt.24", 198}, {"hurt.25", 243}};
+            // measured in the game to a frame, but the quakes and the weak blows of the other classes
+            {"hurt.light_push", 11}, {"hurt.1.light.0", 11}, {"hurt.1.light.1", 13}, {"hurt.1.light.7", 13}, {"hurt.1.light.10", 13}, {"hurt.1", 46}, {"hurt.2", 127}, {"hurt.3", 161}, {"hurt.5", 72}, {"hurt.6", 47}, {"hurt.7", 85},
+            {"hurt.19", 80}, {"hurt.20", 40}, {"hurt.22", 108}, {"hurt.23", 130}, {"hurt.24", 152}, {"hurt.25", 174}};
         for (const auto& [name, value] : values) {
             const std::vector<std::string> found = rows(database, std::format("select round(VALUE, 5) = {} from CODE_VALUE where NAME = '{}'", value, name), 1);
             check(found == std::vector<std::string>{"1"}, std::format("{} is {}", name, value));

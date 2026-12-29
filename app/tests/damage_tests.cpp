@@ -1156,7 +1156,7 @@ namespace {
     // what the answers to an attack take in the game, the whetstone 90 frames for 150 units
     move_book answer_book() {
         std::map<std::string, double, std::less<>> values = {{"dodge.safe", 6}, {"dodge.safe_1", 4}, {"dodge.safe_2", 6}, {"dodge.frames", 29}, {"hop.frames", 22}, {"guard.less_1", -10}, {"guard.less_2", -20}, {"guard.more_1", 10}, {"guard.more_2", 20},
-                                                             {"guard.wear.0", -1}, {"guard.wear.1", -2}, {"guard.wear.2", -10}, {"hurt.light_push", 11}, {"hurt.1.light", 13}, {"hurt.1", 50}, {"hurt.2", 120}, {"hurt.5", 80}, {"hurt.6", 41}, {"hurt.7", 84},
+                                                             {"guard.wear.0", -1}, {"guard.wear.1", -2}, {"guard.wear.2", -10}, {"hurt.light_push", 11}, {"hurt.1.light.2", 13}, {"hurt.1.light.7", 15}, {"hurt.1", 50}, {"hurt.2", 120}, {"hurt.3", 161}, {"hurt.5", 80}, {"hurt.6", 41}, {"hurt.7", 84},
                                                              {"hurt.19", 80}, {"hurt.20", 40}, {"hurt.22", 103}, {"hurt.23", 148}, {"hurt.24", 193}, {"hurt.25", 238}, {"sharpen.restored", 150}, {"sharpen.skip_from", 98}, {"sharpen.skip_to", 238},
                                                              {"stamina.dodge", -75}, {"stamina.back", 2}, {"stamina.constitution_1", 1.2}, {"stamina.constitution_2", 1.35}};
         struct shield {
@@ -1233,7 +1233,10 @@ namespace {
         near(frames(hammer, {2, 30, false, 119, 184, 1}), 120, 0, "it takes longer than to get up");
         near(frames(hammer, {1, 10, false, 40, std::nullopt, 1}), 13, 0, "a light blow");
         near(frames(hammer, {1, 11, false, 40, std::nullopt, 1}), 50, 0, "a blow that pushes");
+        near(frames(hunter(weapon_class::long_sword), {1, 10, false, 40, std::nullopt, 1}), 15, 0, "a light blow against a Long Sword");
         near(frames(hammer, {18, 10, false, 40, std::nullopt, 1}), 13, 0, "a blow the game treats like a light one");
+        near(frames(hammer, {3, 30, false, 40, std::nullopt, 1}), 161, 0, "a blow that throws the hunter high");
+        near(frames(hammer, {4, 30, false, 40, std::nullopt, 1}), 161, 0, "and the other one");
 
         struct shout {
             int kind;
@@ -2588,6 +2591,39 @@ namespace {
         check(wrong.empty(), std::format("the skills of {}:{}", user_data::class_name(kind), wrong));
     }
 
+    // MONSTER_ATTACK of Black Gravios, which fights in another way in the hard quests, and of Basarios, which does not
+    void attacks_of_the_game(const user_data::loaded_game& game) {
+        const auto in_five = [&](const std::string_view name, const user_data::hunt_rank rank, const bool enraged, const bool far) {
+            const user_data::target monster = game.monster_named(std::string(name)).in_rank(rank);
+            double out = 0;
+            for (std::size_t part = 0; part < monster.get_parts().size(); part++) {
+                for (const user_data::attack_contact& one : monster.get_motion().attacks_at({enraged, far, part})) {
+                    out += one.count;
+                }
+            }
+            return out;
+        };
+        using user_data::hunt_rank;
+        for (const auto& [rank, calm, rage, calm_far, rage_far] : {std::tuple(hunt_rank::low, 212.8, 299.1, 15.0, 30.0), std::tuple(hunt_rank::g, 255.0, 367.5, 11.25, 33.75)}) {
+            const auto of = [&](const bool enraged, const bool far) { return in_five("Black Gravios", rank, enraged, far); };
+            const std::string where = std::format("Black Gravios in rank {}", std::to_underlying(rank));
+            near(of(false, false), calm, 0.1, where);
+            near(of(true, false), rage, 0.1, where + ", angry");
+            near(of(false, true), calm_far, 0.1, where + ", far away");
+            near(of(true, true), rage_far, 0.1, where + ", angry, far away");
+        }
+        for (const bool enraged : {false, true}) {
+            const double low = in_five("Basarios", hunt_rank::low, enraged, false);
+            check(low > 0 && low == in_five("Basarios", hunt_rank::g, enraged, false), "Basarios attacks in the same way in every rank");
+        }
+        // only its rage is another one in the hard quests
+        near(in_five("Rajang", hunt_rank::low, false, false), 368.4, 0.1, "Rajang");
+        near(in_five("Rajang", hunt_rank::g, false, false), 368.4, 0.1, "Rajang in rank G");
+        near(in_five("Rajang", hunt_rank::low, true, false), 362.8, 0.1, "Rajang, angry");
+        near(in_five("Rajang", hunt_rank::g, true, false), 325.3, 0.1, "Rajang in rank G, angry");
+        check(in_five("Yama Tsukami", hunt_rank::g, false, false) == 0, "Yama Tsukami reaches nobody");
+    }
+
     // no skill against attacks costs time, and without the attacks nothing does
     void skills_against_attacks(const user_data::loaded_game& game, const weapon_class kind) {
         const move_book& book = game.get_moves();
@@ -2615,6 +2651,27 @@ namespace {
             }
         }
         check(most > 0.05, std::format("some monster attacks a {}: {:.3f}", user_data::class_name(kind), most));
+
+        const user_data::target rathian = game.monster_named("Rathian");
+        const auto done = [&](const user_data::target& monster) { return in_five_minutes(user_data::five_minutes(with({}), monster, book)); };
+        check(done(rathian) < 0.999 * done(rathian.without_attacks()), std::format("the attacks of Rathian cost a {}: {:.1f} of {:.1f}", user_data::class_name(kind), done(rathian), done(rathian.without_attacks())));
+        if (kind == weapon_class::bow) {
+            // falls take half of the time, so the coatings last for more of the shots
+            user_data::attack_contacts falls;
+            for (const bool enraged : {false, true}) {
+                falls[{enraged, true, 0}] = {{2, 30, false, 40, std::nullopt, 0.5 * 9000 / book.get("hurt.2")}};
+            }
+            const auto motion = std::make_shared<const user_data::body_motion>(user_data::body_motion({{1, true, lows{0}}}, {}).with_attacks(falls));
+            const user_data::target one("", {target_part(0, 0, 50, 0, 0, 0, 0, 0)}, std::nullopt, 0, {}, {{user_data::hunt_rank::g, 1, 1, motion}});
+            const attacker coated = attacker(kind, stats.get_attack(), 0, {}, std::nullopt, {}).with_bow(stats.get_shots(), user_data::bow_coatings({{user_data::coating_kind::power, false}}));
+            const double half = in_five_minutes(user_data::five_minutes(coated, one, book));
+            const double whole = in_five_minutes(user_data::five_minutes(coated, one.without_attacks(), book));
+            check(half > 0.51 * whole && half < whole, std::format("half of the time does {:.1f} of {:.1f}", half, whole));
+        }
+        if (kind == weapon_class::heavy_bowgun) {
+            const data_structures::bowgun_state shield(0, {data_structures::bowgun_attachment::shield});
+            check(user_data::attacker_with(stats, {}, shield).has_shield() && !user_data::attacker_with(stats, {}, {}).has_shield(), "the shield of the bowgun");
+        }
     }
 
     // the same as an attacker made by hand, with the stage, the barrel and the skills of the attack
@@ -2708,7 +2765,7 @@ namespace {
             tests.emplace_back("poison of " + name, [&, kind] { is_shooter(kind) ? poison_of_shots(game, kind) : poison_on_blades(game, kind); });
         }
         tests.append_range(std::vector<std::pair<std::string, std::function<void()>>>{
-            {"data", [&] { data_of_the_game(game); }}, {"hits below a part", [&] { hits_below_a_part(book); }}, {"two hits at once", [&] { two_hits_at_once(book); }}, {"parts in the air", [&] { parts_in_the_air(game); }}, {"targets of the game", [&] { targets_of_the_game(game); }}, {"courses of the game", [&] { courses_of_the_game(game); }}, {"statuses of blades", [&] { statuses_of_blades(game); }}, {"statuses of shots", [&] { statuses_of_shots(game); }}, {"close range coating", [&] { close_range_coating(game); }}, {"fights of monsters", [&] { fights_of_monsters(game); }}, {"chains", [&] { chains_of_the_game(book); }}, {"whetstone stops", [&] { whetstone_stops(book); }}, {"price of the bar", [&] { price_of_the_bar(book); }}, {"wear between whetstones", [&] { wear_between_whetstones(book); }}, {"gauges", [&] { gauges_of_the_game(book); }}, {"shells", [&] { shells_of_the_game(book); }},
+            {"data", [&] { data_of_the_game(game); }}, {"attacks of the game", [&] { attacks_of_the_game(game); }}, {"hits below a part", [&] { hits_below_a_part(book); }}, {"two hits at once", [&] { two_hits_at_once(book); }}, {"parts in the air", [&] { parts_in_the_air(game); }}, {"targets of the game", [&] { targets_of_the_game(game); }}, {"courses of the game", [&] { courses_of_the_game(game); }}, {"statuses of blades", [&] { statuses_of_blades(game); }}, {"statuses of shots", [&] { statuses_of_shots(game); }}, {"close range coating", [&] { close_range_coating(game); }}, {"fights of monsters", [&] { fights_of_monsters(game); }}, {"chains", [&] { chains_of_the_game(book); }}, {"whetstone stops", [&] { whetstone_stops(book); }}, {"price of the bar", [&] { price_of_the_bar(book); }}, {"wear between whetstones", [&] { wear_between_whetstones(book); }}, {"gauges", [&] { gauges_of_the_game(book); }}, {"shells", [&] { shells_of_the_game(book); }},
             {"gauge kept level", [&] { gauge_kept_level(game); }}, {"whole fights", [&] { fights_take_five_minutes(game); }}, {"demon mode", [&] { demon_mode(book); }}, {"sharpening", [&] { sharpening(game); }}, {"drawn slashes", [&] { drawn_slashes(game); }}, {"drawn attacks", [&] { drawn_attacks(game); }}, {"effects of songs", [&] { effects_of_songs(book); }},
             {"recitals", [&] { recitals(book); }}, {"lengths of songs", [&] { lengths_of_songs(book); }}, {"songs in a fight", [&] { songs_in_a_fight(game); }}, {"bows", [&] { bows_of_the_game(game); }},
             {"shots at monsters", [&] { shots_at_monsters(game); }}, {"close parts", [&] { close_parts_are_searched(game); }}, {"ammo", [&] { ammo_of_the_game(book); }}, {"bowguns", [&] { bowguns_of_the_game(game); }}, {"amounts of poison", [&] { amounts_of_poison(game); }}, {"damage in a set", [&] { damage_in_a_set(game); }},

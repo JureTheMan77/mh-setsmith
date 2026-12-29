@@ -32,8 +32,13 @@ namespace game {
     [[nodiscard]] std::map<int, std::size_t> find_animations(const std::string& pack, int first);
     [[nodiscard]] animation read_animation(const std::string& pack, std::size_t start);
 
-    // units by number
-    using animation_lengths = std::map<int, int>;
+    struct animation_length {
+        int units = 0;
+        int again = 0; // where a looped one goes on after its end
+    };
+
+    // by number
+    using animation_lengths = std::map<int, animation_length>;
 
     // the time of the last key of all tracks
     [[nodiscard]] animation_lengths read_animation_lengths(const std::string& pack, int first);

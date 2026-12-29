@@ -757,7 +757,7 @@ namespace {
         model::table animations = new_table("ANIMATION", {"CLASS", "NUMBER", "LENGTH"});
         for (const auto& [weapon_class, lengths] : state.game.animations) {
             for (const auto& [number, length] : lengths) {
-                animations.rows.push_back({value::number(weapon_class), value::number(number), value::number(length)});
+                animations.rows.push_back({value::number(weapon_class), value::number(number), value::number(length.units)});
             }
         }
         std::map<std::pair<int, std::string>, long long> ids;

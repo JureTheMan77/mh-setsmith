@@ -1,6 +1,7 @@
 #include "animation_reader.h"
 
 #include <algorithm>
+#include <bit>
 #include <format>
 #include <stdexcept>
 
@@ -8,7 +9,7 @@
 
 namespace {
     constexpr std::uint32_t none = 0xFFFFFFFF; // ends the list of hundreds, in a hundred there is no such animation
-    constexpr std::size_t animation_header = 20;
+    constexpr std::size_t animation_header = 20; // its fourth number tells whether it is looped, the fifth one where
     constexpr std::size_t header = 12; // of a bone and of a track
     constexpr std::size_t key_size = 8;
     constexpr std::uint32_t channels = 0x1FF;
@@ -64,7 +65,8 @@ game::animation_lengths game::read_animation_lengths(const std::string& pack, co
                 length = std::max(length, track.keys.empty() ? 0 : track.keys.back().unit);
             }
         }
-        out.emplace(number, length);
+        const bool looped = bytes::u32(pack, start + 12) != 0;
+        out.emplace(number, animation_length{length, looped ? static_cast<int>(std::bit_cast<float>(bytes::u32(pack, start + 16))) : 0});
     }
     return out;
 }

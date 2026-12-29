@@ -34,7 +34,8 @@ namespace {
             case 5:
             case 7: return 2;
             case 6: return 1;
-            case 1: return 0;
+            case 1:
+            case 0x12: return 0;
             default: return 6;
         }
     }

@@ -19,7 +19,7 @@ namespace game {
 
     struct monster_attack {
         int number; // the same for all of its frames
-        int kind; // what it does to the hunter: 1 to 4 a blow, 5 to 7 wind, 0x13 and 0x14 a quake, from 0x16 on a roar
+        int kind; // what it does to the hunter: 1 to 4 and 0x12 a blow, 5 to 7 wind, 0x13 and 0x14 a quake, from 0x16 on a roar
         int might;
         int push; // against a shield
         bool needs_guard_inc;

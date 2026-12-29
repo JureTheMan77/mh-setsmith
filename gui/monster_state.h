@@ -1,5 +1,5 @@
 //
-// The monster the damage is for and its rank, one for the whole program: Choose Weapon changes it, the cards follow
+// The monster the damage is for, its rank and how it is fought, one for the whole program: Choose Weapon changes it, the cards follow
 //
 
 #ifndef SETSMITH_MONSTER_STATE_H
@@ -38,6 +38,7 @@ public:
     void choose(const std::optional<std::string>& monster);
     void choose_rank(user_data::hunt_rank rank);
     void choose_close_coating(bool used);
+    void choose_attacks(bool attacks);
 
 Q_SIGNALS:
     void changed();

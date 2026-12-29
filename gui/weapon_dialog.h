@@ -41,6 +41,7 @@ private:
     QComboBox* attributes = nullptr;
     QComboBox* monsters = nullptr;
     QComboBox* monster_ranks = nullptr;
+    QCheckBox* monster_attacks = nullptr;
     QCheckBox* close_coating = nullptr; // of a bow
     QPushButton* choose = nullptr;
     QLineEdit* name = nullptr;

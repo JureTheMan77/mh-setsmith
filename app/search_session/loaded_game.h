@@ -198,7 +198,8 @@ namespace user_data {
 
         // in the closest rank it is hunted in
         [[nodiscard]] target target_of(const hunted_monster& one) const {
-            return monster_named(one.get_name()).in_rank(one.get_rank());
+            const target found = monster_named(one.get_name()).in_rank(one.get_rank());
+            return one.has_attacks() ? found : found.without_attacks();
         }
     };
 } // user_data

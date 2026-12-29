@@ -1246,6 +1246,80 @@ private Q_SLOTS:
         QVERIFY(!later.get().uses_close_coating());
     }
 
+    void monster_attacks_can_be_left_out() {
+        using user_data::hunt_rank;
+        const std::string blade = "Teostra del Sol";
+        QTemporaryDir directory;
+        const std::filesystem::path file = std::filesystem::path(directory.path().toStdString()) / "user.sqlite3";
+        monster_state state;
+        state.set_file(file);
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, blade, user_data::owned_list({}, {}, {}, {}), false, &state);
+        (new window_tips(dialog.get()))->set_game(reference()->game, reference()->icons);
+        auto* attacks = child<QCheckBox>(*dialog, "monster_attacks");
+        QCOMPARE(attacks->text(), QString("Monster attacks"));
+        QCOMPARE(attacks->toolTip(), QString("Time to dodge and block counts"));
+        // no monster attacks nobody
+        QVERIFY(attacks->isVisible() && !attacks->isEnabled() && attacks->isChecked());
+        child<QComboBox>(*dialog, "monster")->setCurrentText("Tigrex");
+        QVERIFY(attacks->isEnabled() && attacks->isChecked());
+        wait_for_damage(*dialog);
+        const auto damage = [&] { return cell(*dialog, QString::fromStdString(blade), "Simulated DPM"); };
+        const auto tip = [&] {
+            return tip_over(*child<QTreeView>(*dialog, "weapon_list"), weapon_row(*dialog, QString::fromStdString(blade), Qt::DisplayRole).siblingAtColumn(section_of(*dialog, "Simulated DPM"))).filter("Dodging and blocking ");
+        };
+        const auto expected = [&](const user_data::hunted_monster& monster) { return QString::number(shot_at(blade, monster).get_per_minute()); };
+        const QString attacked = damage();
+        QCOMPARE(attacked, expected({"Tigrex", hunt_rank::g}));
+        QCOMPARE(tip().size(), 1);
+
+        attacks->click();
+        wait_for_damage(*dialog);
+        QCOMPARE(damage(), expected({"Tigrex", hunt_rank::g, false, false}));
+        QVERIFY(damage().toInt() > attacked.toInt());
+        QVERIFY(tip().isEmpty());
+
+        // the rank, the monster and the other choice leave it alone, and it leaves them
+        child<QComboBox>(*dialog, "monster_rank")->setCurrentText("Low rank");
+        child<QComboBox>(*dialog, "monster")->setCurrentText("Rathian");
+        state.choose_close_coating(true);
+        QCOMPARE(state.get(), user_data::hunted_monster("Rathian", hunt_rank::low, true, false));
+        QVERIFY(!attacks->isChecked());
+        child<QComboBox>(*dialog, "monster")->setCurrentText("No monster");
+        QVERIFY(!attacks->isEnabled() && !attacks->isChecked());
+        wait_for_damage(*dialog);
+        QCOMPARE(damage(), damage_text(blade, {}));
+
+        // the next run and the next window have it
+        monster_state later;
+        later.set_file(file);
+        QVERIFY(!later.get().has_attacks());
+        later.choose("Rathian");
+        const std::unique_ptr<weapon_dialog> next = made_dialog(false, {}, "Dragonhead Harp III", user_data::owned_list({}, {}, {}, {}), false, &later);
+        QVERIFY(!child<QCheckBox>(*next, "monster_attacks")->isChecked());
+        child<QCheckBox>(*next, "monster_attacks")->click();
+        QCOMPARE(later.get(), user_data::hunted_monster("Rathian", hunt_rank::low, true));
+    }
+
+    void card_follows_the_monster_attacks() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::string blade = "Teostra del Sol";
+        found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, blade, true, true, &exclusions, &owned);
+        open_weapon_section(card);
+        const user_data::loaded_game& game = *reference()->game;
+        const auto expected = [&](const bool attacks) {
+            return QString::number(user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(blade).value().get_id()), reached_ids(*set), {},
+                                                                 game.target_of({"Tigrex", user_data::hunt_rank::g, false, attacks}), game.get_moves()).get_with_skills().get_per_minute());
+        };
+        QVERIFY(expected(true) != expected(false));
+        owned.get_monster()->choose("Tigrex");
+        QCOMPARE(fact(card, "weapon_damage"), expected(true));
+        owned.get_monster()->choose_attacks(false);
+        QCOMPARE(fact(card, "weapon_damage"), expected(false));
+    }
+
     void card_follows_the_close_coating() {
         exclusion_list exclusions;
         owned_state owned;

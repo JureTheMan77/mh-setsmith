@@ -119,7 +119,7 @@ void weapon_table_model::show_monster(const user_data::hunted_monster& hunted) {
 }
 
 user_data::hunted_monster weapon_table_model::counted_for() const {
-    return {monster.get_name(), monster.get_rank(), monster.uses_close_coating() && monster.get_name() && shown_class == data_structures::weapon_class::bow};
+    return {monster.get_name(), monster.get_rank(), monster.uses_close_coating() && monster.get_name() && shown_class == data_structures::weapon_class::bow, monster.has_attacks() || !monster.get_name()};
 }
 
 void weapon_table_model::count_damage() {

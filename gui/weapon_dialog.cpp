@@ -145,6 +145,7 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     fill_monsters(game, monster != nullptr ? monster : new monster_state(this));
     filters->addWidget(monsters);
     filters->addWidget(monster_ranks);
+    filters->addWidget(monster_attacks);
     filters->addWidget(close_coating);
     layout->addLayout(filters);
 
@@ -269,6 +270,9 @@ void weapon_dialog::fill_monsters(const std::shared_ptr<const user_data::loaded_
     monster_ranks->setAccessibleName("Rank of the monster");
     monster_ranks->setToolTip("Rank of the monster");
     monster_ranks->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    monster_attacks = new QCheckBox("Monster attacks", this);
+    monster_attacks->setObjectName("monster_attacks");
+    monster_attacks->setToolTip("Time to dodge and block counts");
     close_coating = new QCheckBox("Close Range Coating", this);
     close_coating->setObjectName("close_coating");
     monsters = new QComboBox(this);
@@ -284,9 +288,12 @@ void weapon_dialog::fill_monsters(const std::shared_ptr<const user_data::loaded_
     }
     const auto show = [this, chosen, game] {
         const QSignalBlocker quiet(monsters);
+        const QSignalBlocker quiet_attacks(monster_attacks);
         const QSignalBlocker quiet_coating(close_coating);
         const std::optional<std::string>& name = chosen->get().get_name();
         monsters->setCurrentIndex(name ? std::max(0, monsters->findData(QString::fromStdString(*name))) : 0);
+        monster_attacks->setChecked(chosen->get().has_attacks());
+        monster_attacks->setEnabled(monsters->currentIndex() > 0);
         close_coating->setChecked(chosen->get().uses_close_coating());
         close_coating->setEnabled(monsters->currentIndex() > 0);
         show_ranks_of(game->monster_named(name), chosen->get().get_rank());
@@ -299,6 +306,7 @@ void weapon_dialog::fill_monsters(const std::shared_ptr<const user_data::loaded_
         chosen->choose(name.isValid() ? std::optional(name.toString().toStdString()) : std::nullopt);
     });
     connect(monster_ranks, &QComboBox::currentIndexChanged, this, [this, chosen] { chosen->choose_rank(static_cast<hunt_rank>(monster_ranks->currentData().toInt())); });
+    connect(monster_attacks, &QCheckBox::toggled, chosen, &monster_state::choose_attacks);
     connect(close_coating, &QCheckBox::toggled, chosen, &monster_state::choose_close_coating);
 }
 

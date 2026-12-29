@@ -205,11 +205,11 @@ private Q_SLOTS:
         QCOMPARE(QString(arrows.get_chain()).replace(QChar::Nbsp, ' '), QString("Charge 2 with Poison Coating ×14 → Charge 2 with Power Coating ×50 → Charge 3 ×113"));
     }
 
-    static shown_damage after_fight(const double seconds, const std::array<int, user_data::status_count>& counts, const double enraged, const double monsters) {
+    static shown_damage after_fight(const double seconds, const std::array<int, user_data::status_count>& counts, const double enraged, const double monsters, const double lost = 0) {
         user_data::damage_split blade;
         blade.add(user_data::damage_source::attack, 100);
         const user_data::damage_result result(blade, {}, 0, 2, false);
-        return damage_of(result.with_course({seconds * 30, {}, 100, 0, 0, counts, enraged, monsters}), user_data::target("Rathian", {{100, 100, 100, 0, 0, 0, 0, 0}}, std::nullopt));
+        return damage_of(result.with_course({seconds * 30, {}, 100, 0, 0, counts, enraged, monsters, lost}), user_data::target("Rathian", {{100, 100, 100, 0, 0, 0, 0, 0}}, std::nullopt));
     }
 
     void damage_tells_what_happened_to_the_monster() {
@@ -219,6 +219,8 @@ private Q_SLOTS:
         // not a whole one, and too short to tell
         QCOMPARE(after_fight(300, {0, 1, 0}, 0.004, 0.99).get_notes(), QStringList({"Sharpened ×2", "Stunned ×1"}));
         QCOMPARE(after_fight(300, {}, 0.005, 1).get_notes(), QStringList({"Sharpened ×2", "Enraged 1% of the time", "Slain ×1"}));
+        QCOMPARE(after_fight(300, {}, 0.376, 1, 0.214).get_notes(), QStringList({"Sharpened ×2", "Enraged 38% of the time", "Dodging and blocking 21% of the time", "Slain ×1"}));
+        QCOMPARE(after_fight(300, {}, 0, 0, 0.004).get_notes(), QStringList({"Sharpened ×2"}));
     }
 
     void damage_tells_how_long_the_fight_is() {

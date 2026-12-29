@@ -12,7 +12,9 @@
 
 #include "../allegrex/machine.h"
 #include "area_ground.h"
+#include "attack_contacts.h"
 #include "monster.h"
+#include "monster_attacks.h"
 #include "monster_files.h"
 #include "monster_quests.h"
 #include "move_reader.h"
@@ -39,7 +41,11 @@ namespace game {
         std::uint32_t seed;
         bool hard = false; // the quest makes some monsters fight in another way, all of G rank do
         const area_ground* ground = nullptr; // flat, dry and soft without it
+        double distance = 200; // the hunter comes no nearer, some attacks are only for one far away
     };
+
+    // decides in the tests whether an attack hits, with the code of the game
+    class attack_judge;
 
     // Frames in full before a pose is the one the game shows. Only Vespoid Queen is up to four units off then, the others are exact.
     constexpr int frames_to_settle = 15;
@@ -52,13 +58,22 @@ namespace game {
         monster_fight(const monster_fight&) = delete;
         monster_fight& operator=(const monster_fight&) = delete;
 
-        // One frame, thirty of them are a second. In full it moves the skeleton too, which takes ten times as long and changes nothing else.
+        // One frame, thirty of them are a second. In full it moves the skeleton too, which takes ten times as long. Without it a shot starts from a wrong
+        // place, so it lands at another time and the fight goes on with other chances. Nothing else changes.
         void step();
         void step_in_full();
-        // where the parts are, only after enough frames in full: the game blends every pose with the ones before
+        // Where the parts are, only after enough frames in full: the game blends every pose with the ones before.
+        [[nodiscard]] bool is_settled() const;
         [[nodiscard]] monster_pose pose();
+        // a part stands for the sphere nearest to its middle
+        [[nodiscard]] body_places places();
         // the pose so many frames later, by the shortest way
         [[nodiscard]] monster_pose look_after(int frames);
+
+        // whether one is under way, it may not hit yet
+        [[nodiscard]] bool has_attacks() const;
+        // The ones that can hit now. The bones carry them or have thrown them, so where they are needs the skeleton like a pose.
+        [[nodiscard]] std::vector<monster_attack> attacks();
 
         // the group and the number of the action, group * 256 + number
         [[nodiscard]] int get_action() const;
@@ -87,13 +102,20 @@ namespace game {
         [[nodiscard]] bool is_angry() const;
 
     private:
+        friend class attack_judge;
+
         void replace_functions();
+        void replace_attack_memory();
+        [[nodiscard]] std::vector<std::uint32_t> attacks_in(int state) const;
+        [[nodiscard]] monster_attack attack_at(std::uint32_t address);
+        // the shape the game placed last
+        [[nodiscard]] attack_shape placed_shape() const;
         void lay_ground(const area_ground& ground);
         // puts the hunter on the dry land nearest to the monster
         [[nodiscard]] bool land_hunter();
         void run_after_monster();
         // A hunter that only runs straight does not get to every ledge the monster jumps down from or digs out on. One with no way for long enough went round.
-        void go_round(double moved, double distance);
+        void go_round(double moved, double apart);
         // the hunter walks along the walls, they leave only shallow water open, and never into an abyss
         void keep_on_land(double old_x, double old_z);
         // whether the hunter could stand there, its height comes with it
@@ -110,8 +132,10 @@ namespace game {
         std::vector<sphere_record> spheres;
         std::uint32_t monster = 0;
         std::uint32_t free_memory = 0;
+        std::vector<std::uint32_t> free_attacks;
         std::uint32_t random;
         std::uint16_t first_area;
+        double distance; // the hunter keeps it
         double hunter_x = 0;
         double hunter_y = 0;
         double hunter_z = 0;

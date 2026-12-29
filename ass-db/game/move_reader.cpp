@@ -96,7 +96,7 @@ namespace {
             }
             const std::uint32_t found = word(at.address);
             if (at.kind == game::place_kind::step) {
-                if (found >> 26 != 9 || (found >> 21 & 31) != (found >> 16 & 31)) {
+                if (found >> 26 != 9 || (found >> 21 & 31) == 0) {
                     throw std::runtime_error(std::format("{:#x} holds {:#010x}, which adds no number", at.address, found));
                 }
                 return static_cast<std::int16_t>(found & 0xFFFF);
@@ -197,6 +197,10 @@ namespace {
         else if (source.until.given()) {
             out.end = code.whole(source.until);
             out.whole = false;
+        }
+        if (source.times > 1) {
+            out.end = out.start + source.times * (out.end - out.start);
+            out.looped = true;
         }
         if (out.start < 0 || out.end <= out.start || (!out.looped && out.end > length)) {
             throw std::runtime_error(std::format("The piece at {:#x} goes from {} to {} in an animation of {} units", source.call, out.start, out.end, length));
@@ -328,6 +332,24 @@ std::vector<game::code_value> game::read_code_values(const code_modules& modules
                 throw std::runtime_error("The name is there twice");
             }
             out.push_back({source.name, code.number(source.at)});
+        }
+        catch (const std::exception& error) {
+            throw std::runtime_error(std::format("The value {}: {}", source.name, error.what()));
+        }
+    }
+    return out;
+}
+
+std::vector<game::code_value> game::read_busy_frames(const code_modules& modules, const animation_packs& animations, const std::vector<busy_source>& sources) {
+    const code_reader code(modules);
+    std::vector<code_value> out;
+    for (const busy_source& source : sources) {
+        try {
+            int length = 0;
+            for (const piece_source& one : source.pieces) {
+                length += read_piece(code, animations, source.weapon_class, one, length).length();
+            }
+            out.push_back({source.name, static_cast<double>(length) / units_in_frame});
         }
         catch (const std::exception& error) {
             throw std::runtime_error(std::format("The value {}: {}", source.name, error.what()));

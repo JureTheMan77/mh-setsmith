@@ -14,6 +14,7 @@
 #include <functional>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <numeric>
 #include <optional>
@@ -26,6 +27,7 @@
 #include <vector>
 
 #include "game/game_data.h"
+#include "game/monster_attacks.h"
 #include "game/monster_fight.h"
 #include "game/monster_files.h"
 #include "game/monster_motion.h"
@@ -34,6 +36,48 @@
 #include "in_parallel.h"
 #include "iso/data_bin.h"
 #include "iso/iso_image.h"
+
+namespace game {
+    // asks the game itself whether an attack hits a hunter that stands somewhere
+    class attack_judge {
+    public:
+        explicit attack_judge(monster_fight& fight) : fight(fight) {
+            fight.machine.hook(damage_hunter, [this](allegrex::machine&) { hit = true; });
+            for (const std::uint32_t effect : {0x09C3DC90U, 0x09C27260U}) {
+                fight.machine.hook(effect, [](allegrex::machine& machine) { machine.reg(2) = 0; });
+            }
+        }
+
+        [[nodiscard]] std::vector<std::uint32_t> attacks() const { return fight.attacks_in(2); }
+        [[nodiscard]] monster_attack attack_at(const std::uint32_t address) { return fight.attack_at(address); }
+        [[nodiscard]] std::array<double, 2> monster_place() const { return {fight.field<float>(0x200), fight.field<float>(0x208)}; }
+
+        // it flies or lies on its own, no bone carries it
+        [[nodiscard]] bool is_shot(const std::uint32_t address) const {
+            return fight.machine.read<std::int16_t>(fight.machine.read<std::uint32_t>(address + 0x34)) >= 0x7D;
+        }
+
+        [[nodiscard]] bool hits(const std::uint32_t attack, const double x, const double z) {
+            constexpr std::uint32_t hunter = 0x0B000000;
+            for (const auto& [ball, height] : {std::pair{0x4A0U, 90.0F}, std::pair{0x4C0U, 50.0F}}) {
+                fight.machine.write<float>(hunter + ball, static_cast<float>(x));
+                fight.machine.write<float>(hunter + ball + 4, height);
+                fight.machine.write<float>(hunter + ball + 8, static_cast<float>(z));
+                fight.machine.write<float>(hunter + ball + 0x10, 40);
+            }
+            hit = false;
+            (void)fight.machine.call(try_hunter, {attack, fight.monster, hunter}, 1'000'000);
+            return hit;
+        }
+
+    private:
+        static constexpr std::uint32_t try_hunter = 0x09C3D640;
+        static constexpr std::uint32_t damage_hunter = 0x09C3DEF0;
+
+        monster_fight& fight;
+        bool hit = false;
+    };
+}
 
 namespace {
     constexpr int skipped = 77;
@@ -80,8 +124,8 @@ namespace {
         std::map<int, game::monster_source> grounded; // all but the giants
 
         // Vespoid Queen only fights in the last of its places
-        [[nodiscard]] game::monster_fight fight(const int kind, const std::uint32_t seed = 1) const {
-            return {{eboot, task, sub}, files.at(kind), {kind, kind == 80 ? places.at(kind).back() : places.at(kind).front(), seed}};
+        [[nodiscard]] game::monster_fight fight(const int kind, const std::uint32_t seed = 1, const double distance = 200) const {
+            return {{eboot, task, sub}, files.at(kind), {.kind = kind, .place = kind == 80 ? places.at(kind).back() : places.at(kind).front(), .seed = seed, .distance = distance}};
         }
     };
 
@@ -160,6 +204,8 @@ namespace {
             game::monster_fight one = game.fight(kind);
             game::monster_fight same = game.fight(kind);
             game::monster_fight in_full = game.fight(kind);
+            const game::attack_judge judge(in_full);
+            bool shot = false; // it does not start from the same place without the skeleton
             std::set<int> actions;
             bool parts = false;
             bool equal = true;
@@ -171,8 +217,9 @@ namespace {
                 for (int frame = 0; frame < 30; frame++) {
                     in_full.step_in_full();
                     actions.insert(in_full.get_action());
+                    shot |= std::ranges::any_of(judge.attacks(), [&](const std::uint32_t address) { return judge.is_shot(address); });
                 }
-                exact &= is_near(pose, in_full.pose(), kind == 80 ? 4 : 0.1);
+                exact &= shot || is_near(pose, in_full.pose(), kind == 80 ? 4 : 0.1);
                 parts |= std::ranges::any_of(pose.parts, [](const auto& part) { return part.has_value(); });
                 for (const auto& part : pose.parts) {
                     finite &= !part || (part->low < part->high && part->low > -5000 && part->high < 30000);
@@ -181,7 +228,7 @@ namespace {
             check(parts, std::format("monster {} has a part somewhere", kind));
             check(finite, std::format("the heights of monster {} are ones a monster can have", kind));
             check(equal, std::format("monster {} does the same twice", kind));
-            check(exact, std::format("a look at monster {} finds the pose it has with every frame in full", kind));
+            check(exact, std::format("a look at monster {} finds the pose it has with every frame in full, as long as nothing flies", kind));
             // the ones of the sieges walk on
             const bool walks_on = std::ranges::contains(std::array{7, 50, 55, 58}, kind);
             check(walks_on || actions.size() >= 5, std::format("monster {} does {} things", kind, actions.size()));
@@ -462,7 +509,7 @@ namespace {
         check(by_kind.at(7).breaks.empty(), "Lao-Shan Lung does not react");
 
         const game::monster alone = watched(game, 1, game.grounded.at(1), 1);
-        check(alone.stances == by_kind.at(1).stances && alone.hard_stances == by_kind.at(1).hard_stances && alone.breaks == by_kind.at(1).breaks && alone.angry_stances == by_kind.at(1).angry_stances && alone.hard_angry_stances == by_kind.at(1).hard_angry_stances && alone.statuses == by_kind.at(1).statuses,
+        check(alone.stances == by_kind.at(1).stances && alone.hard_stances == by_kind.at(1).hard_stances && alone.breaks == by_kind.at(1).breaks && alone.angry_stances == by_kind.at(1).angry_stances && alone.hard_angry_stances == by_kind.at(1).hard_angry_stances && alone.statuses == by_kind.at(1).statuses && alone.contacts == by_kind.at(1).contacts,
               "one thread finds the same as many");
     }
 
@@ -592,20 +639,27 @@ namespace {
         const game::monster_source& source = game.grounded.at(basarios);
         std::set<std::pair<bool, std::array<int, 7>>> here;
         int left = 0;
-        // the fights of the four pieces, and the ones after them when the monster leaves
-        for (std::uint32_t number = 0; number < 8; number++) {
-            const game::monster_place& place = source.places.at((number % 4 + number / 4) % source.places.size());
-            game::monster_fight fight({game.eboot, game.task, game.sub}, source.files, {basarios, place, number + 1, false, &source.grounds.at(place.area)});
-            check(fight.is_here(), "a fight begins where the monster is");
-            while (!fight.is_fighting()) {
-                fight.step();
-            }
-            for (int look = 0; look < 40 && fight.is_here(); look++) {
-                const game::monster_pose pose = fight.look_after(60);
-                if (!fight.is_here()) {
-                    left++;
-                    break;
+        // every piece goes on in another fight when the monster leaves
+        for (std::uint32_t number = 0; number < 4; number++) {
+            std::unique_ptr<game::monster_fight> fight;
+            std::uint32_t tried = 0;
+            for (int seen = 0; seen < 40 * 60; ) {
+                if (!fight || !fight->is_here()) {
+                    left += fight ? 1 : 0;
+                    const game::monster_place& place = source.places.at((number + tried) % source.places.size());
+                    fight = std::make_unique<game::monster_fight>(game::code_modules{game.eboot, game.task, game.sub}, source.files, game::fight_setup{basarios, place, 1 + number + 4 * tried, false, &source.grounds.at(place.area)});
+                    check(fight->is_here(), "a fight begins where the monster is");
+                    tried++;
                 }
+                if (!fight->is_fighting() || fight->is_angry()) {
+                    fight->step();
+                    continue;
+                }
+                fight->step_in_full();
+                if (!fight->is_settled() || ++seen % 60 != 0) {
+                    continue;
+                }
+                const game::monster_pose pose = fight->pose();
                 std::array<int, 7> low{};
                 for (std::size_t part = 0; part < low.size(); part++) {
                     const auto& there = pose.parts.at(part);
@@ -678,18 +732,151 @@ namespace {
         }
         check(thrown, "a monster without its code is an error");
     }
+
+    void contacts(const world& game) {
+        const auto of = [&](const int kind, const bool hard, const bool enraged, const bool far) -> const std::vector<game::attack_contact>* {
+            const std::vector<game::fight_contacts>& all = monster_of(game, kind).contacts;
+            const auto found = std::ranges::find_if(all, [&](const game::fight_contacts& one) { return one.hard == hard && one.enraged == enraged && one.far == far; });
+            return found == all.end() ? nullptr : &found->contacts;
+        };
+        const auto in_a_minute = [](const std::vector<game::attack_contact>& all, const int part) {
+            return std::ranges::fold_left(all, 0.0, [part](const double sum, const game::attack_contact& one) { return sum + (one.part == part ? one.count / 5 : 0); });
+        };
+        for (const game::monster& one : game.monsters) {
+            const std::string name = std::format("monster {}", one.kind);
+            for (const bool hard : {false, true}) {
+                for (const bool enraged : {false, true}) {
+                    const std::vector<game::body_stance>& stances = hard ? enraged ? one.hard_angry_stances : one.hard_stances : enraged ? one.angry_stances : one.stances;
+                    for (const bool far : {false, true}) {
+                        check((of(one.kind, hard, enraged, far) != nullptr) == !stances.empty(), std::format("{} is counted as it is watched, hard {} enraged {} far {}", name, hard, enraged, far));
+                    }
+                }
+            }
+            for (const game::fight_contacts& fight : one.contacts) {
+                for (const game::attack_contact& contact : fight.contacts) {
+                    const bool known = (contact.kind >= 1 && contact.kind <= 7) || contact.kind == 0x12 || contact.kind == 0x13 || contact.kind == 0x14 || (contact.kind >= 0x16 && contact.kind <= 0x1E);
+                    check(known, std::format("{} does something of kind {:x}", name, contact.kind));
+                    check(contact.part >= 0 && contact.part < 7 && contact.frames > 0 && contact.count > 0 && (!contact.away || (*contact.away >= 50 && *contact.away <= 600)), std::format("{}: part {}, {} frames, {} times", name, contact.part, contact.frames, contact.count));
+                }
+                // a hunter cannot be hit more than twice a second
+                for (int part = 0; part < 7; part++) {
+                    check(in_a_minute(fight.contacts, part) < 120, std::format("{} reaches part {} {:.1f} times a minute", name, part, in_a_minute(fight.contacts, part)));
+                }
+            }
+        }
+        for (int part = 0; part < 7; part++) {
+            const double near = in_a_minute(*of(1, false, false, false), part);
+            check(near >= 1 && near <= 17, std::format("Rathian reaches a hunter beside part {} {:.1f} times a minute", part, near));
+            check(in_a_minute(*of(1, false, false, true), part) < near, std::format("Rathian reaches a far hunter less at part {}", part));
+        }
+        check(std::ranges::all_of(monster_of(game, 58).contacts, [](const game::fight_contacts& one) { return one.contacts.empty(); }), "Yama Tsukami reaches nobody");
+        check(std::ranges::any_of(*of(75, false, false, false), [](const game::attack_contact& one) { return one.kind >= 0x1A; }), "Tigrex roars loudly");
+    }
+
+    // the same touch as in the game, on a grid around every monster
+    void touches_of_the_game(const world& game) {
+        each(game.kinds, [&](const int kind) {
+            for (const double distance : {200.0, 1500.0}) {
+                game::monster_fight fight = game.fight(kind, 3, distance);
+                game::attack_judge judge(fight);
+                int touched = 0;
+                int missed = 0;
+                int wrong = 0;
+                for (int frame = 0; frame < 4000; frame++) {
+                    fight.step_in_full();
+                    const auto [x, z] = judge.monster_place();
+                    for (const std::uint32_t address : judge.attacks()) {
+                        const game::monster_attack attack = judge.attack_at(address);
+                        for (int column = -5; column <= 5; column++) {
+                            for (int row = -5; row <= 5; row++) {
+                                const bool ours = game::touches(attack, x + 90 * column, z + 90 * row, 0);
+                                const bool theirs = judge.hits(address, x + 90 * column, z + 90 * row);
+                                wrong += ours == theirs ? 0 : 1;
+                                (theirs ? touched : missed)++;
+                            }
+                        }
+                    }
+                }
+                check(wrong == 0, std::format("monster {} at {}: {} of {} touches are not the ones of the game", kind, distance, wrong, touched + missed));
+                check((kind != 1 && kind != 75) || (touched > 1000 && missed > 1000), std::format("monster {} at {}: {} touches and {} misses", kind, distance, touched, missed));
+            }
+        });
+    }
+
+    void attacks(const world& game) {
+        each(game.kinds, [&](const int kind) {
+            for (const double distance : {200.0, 900.0}) {
+                game::monster_fight fight = game.fight(kind, 1, distance);
+                game::monster_fight same = game.fight(kind, 1, distance);
+                bool equal = true;
+                for (int frame = 0; frame < five_minutes; frame++) {
+                    fight.step();
+                    same.step();
+                    equal &= fight.get_action() == same.get_action() && fight.has_attacks() == same.has_attacks();
+                }
+                check(equal, std::format("monster {} at {} attacks the same twice", kind, distance));
+            }
+        });
+
+        const auto shots = [&](const double distance) {
+            int out = 0;
+            for (std::uint32_t seed = 1; seed <= 3; seed++) {
+                game::monster_fight fight = game.fight(1, seed, distance);
+                const game::attack_judge judge(fight);
+                for (int frame = 0; frame < five_minutes; frame++) {
+                    fight.step();
+                    out += static_cast<int>(std::ranges::count_if(judge.attacks(), [&](const std::uint32_t address) { return judge.is_shot(address); }));
+                }
+            }
+            return out;
+        };
+        const int near = shots(200);
+        const int far = shots(1500);
+        check(near == 0, std::format("Rathian breathes fire at a hunter beside it in {} frames", near));
+        check(far > 100, std::format("Rathian breathes fire at a hunter far away in {} frames", far));
+
+        game::monster_fight rathian = game.fight(1);
+        std::set<int> pushes;
+        bool all_known = true;
+        bool agree = true;
+        for (int frame = 0; frame < five_minutes; frame++) {
+            rathian.step_in_full();
+            const std::vector<game::monster_attack> now = rathian.attacks();
+            agree &= rathian.has_attacks() || now.empty();
+            for (const game::monster_attack& one : now) {
+                all_known &= !one.shapes.empty() && one.kind > 0 && one.kind <= 0x1E;
+                if (one.kind == 2) {
+                    pushes.insert(one.push);
+                }
+            }
+        }
+        check(all_known, "every attack of Rathian has a shape and a kind");
+        check(agree, "there are attacks when it has them");
+        check(pushes == std::set{30, 40}, std::format("Rathian pushes in {} ways", pushes.size()));
+
+        game::monster_fight unsettled = game.fight(1);
+        const game::attack_judge of_unsettled(unsettled);
+        for (int frame = 0; frame < five_minutes && of_unsettled.attacks().empty(); frame++) {
+            unsettled.step();
+        }
+        check(error_of([&] { (void)unsettled.attacks(); }).contains("settled"), "an attack of a skeleton that did not move has no place");
+    }
 }
 
-int main() {
+// the name of a test runs only that one
+int main(const int arguments, const char* const* const values) {
     const char* const path = std::getenv("SETSMITH_ISO");
     if (path == nullptr || !std::filesystem::is_regular_file(path)) {
         std::cout << "SKIPPED, SETSMITH_ISO names no file\n";
         return skipped;
     }
     const world game = open(path);
-    const std::vector<std::pair<std::string, std::function<void(const world&)>>> tests = {{"everything moves", everything_moves}, {"heights", heights}, {"broken parts", broken_parts}, {"quests", quests}, {"ranks", ranks}, {"places", places}, {"motion", motion}, {"statuses", statuses}, {"rage", rage}, {"grounds", grounds}, {"leaving", leaving}, {"stopped motion", stopped_motion}, {"wrong modules", wrong_modules}};
+    const std::vector<std::pair<std::string, std::function<void(const world&)>>> tests = {{"everything moves", everything_moves}, {"heights", heights}, {"broken parts", broken_parts}, {"quests", quests}, {"ranks", ranks}, {"places", places}, {"motion", motion}, {"statuses", statuses}, {"rage", rage}, {"grounds", grounds}, {"leaving", leaving}, {"stopped motion", stopped_motion}, {"touches of the game", touches_of_the_game}, {"attacks", attacks}, {"contacts", contacts}, {"wrong modules", wrong_modules}};
     tests::in_parallel(tests.size(), [&](const std::size_t number) {
         const auto& [name, test] = tests.at(number);
+        if (arguments > 1 && name != values[1]) {
+            return;
+        }
         try {
             test(game);
         }

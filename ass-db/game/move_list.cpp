@@ -705,5 +705,60 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"bow.coat_speed.50", 0x09BB16F8},
         {"bow.coat_speed.51", 0x09BB1720},
         {"bow.coat_speed.52", 0x09BB1748},
+        {"dodge.safe", 0x09A98E1C}, // frames nothing hits the hunter
+        {"dodge.safe_1", {0x09A8696C, place_kind::step}}, // with Evade +1 and +2
+        {"dodge.safe_2", {0x09A86948, place_kind::step}},
+        {"guard.light.0", 0x09A67EF8}, // by weapon class, a push below it hardly moves the shield
+        {"guard.hard.0", 0x09A67EF0}, // and one from here on moves it the most
+        {"guard.light.1", 0x09A68034},
+        {"guard.hard.1", 0x09A68034},
+        {"guard.light.3", 0x09A6808C},
+        {"guard.hard.3", 0x09A68084},
+        {"guard.light.4", 0x09A67E94},
+        {"guard.hard.4", 0x09A67E94},
+        {"guard.light.9", 0x09A6808C},
+        {"guard.hard.9", 0x09A68084},
+        {"guard.less_1", {0x09A67E10, place_kind::step}}, // of the push with Guard +1 and +2, a bowgun has none of them
+        {"guard.less_2", {0x09A67DDC, place_kind::step}},
+        {"guard.more_1", {0x09A67E44, place_kind::step}}, // with Guard -1 and -2
+        {"guard.more_2", {0x09A67E78, place_kind::step}},
+        {"guard.wear.0", 0x09A67F64}, // of a Great Sword by how far a blow moves it
+        {"guard.wear.1", 0x09A67F48},
+        {"guard.wear.2", 0x09A67F1C},
+        {"hurt.light_push", 0x09A66EC4}, // a weak blow with less push hardly stops the hunter
+        {"hurt.19", 0x09A8B4B4}, // frames a quake shakes the hunter, by MONSTER_ATTACK.KIND
+        {"hurt.20", 0x09A8B4B8},
+    };
+}
+
+std::vector<game::busy_source> game::busy_sources() {
+    constexpr int any = 0; // the hunters with every weapon do it the same way
+    const auto roar = [](const std::string& name, const int times) { return busy_source{name, any, {{.call = 0x09A8A85C, .times = times}, {.call = 0x09A8A8DC}}}; };
+    return {
+        {"dodge.frames", any, {{.call = dodge_call}}},
+        {"hop.frames", 3, {{.call = hop_call}}},
+        {"guard.frames.0.0", 0, {{.call = 0x09A8A490, .animation = 0x09A8A470}}}, // by weapon class and how far the shield moves, a class without the middle one has none
+        {"guard.frames.0.1", 0, {{.call = 0x09A88508}}},
+        {"guard.frames.0.2", 0, {{.call = 0x09A88554, .animation = 0x09A88534}}},
+        {"guard.frames.1.0", 1, {{.call = 0x09A8A47C, .animation = 0x09A8A474}}},
+        {"guard.frames.1.2", 1, {{.call = 0x09A88540}}},
+        {"guard.frames.3.0", 3, {{.call = 0x09A8A490, .animation = 0x09A8A470}}},
+        {"guard.frames.3.1", 3, {{.call = 0x09A8851C, .animation = 0x09A884FC}}},
+        {"guard.frames.3.2", 3, {{.call = 0x09A88554, .animation = 0x09A88534}}},
+        {"guard.frames.4.0", 4, {{.call = 0x09A8A490, .animation = 0x09A8A470}}},
+        {"guard.frames.4.2", 4, {{.call = 0x09A88554, .animation = 0x09A88534}}},
+        {"guard.frames.9.0", 9, {{.call = 0x09A8A490, .animation = 0x09A8A470}}},
+        {"guard.frames.9.1", 9, {{.call = 0x09A8851C, .animation = 0x09A884FC}}},
+        {"guard.frames.9.2", 9, {{.call = 0x09A88554, .animation = 0x09A88534}}},
+        {"hurt.1.light", any, {{.call = 0x09A8A24C}}}, // by MONSTER_ATTACK.KIND, from the front; a weak blow
+        {"hurt.1", any, {{.call = 0x09A89788}, {.call = 0x09A897C8}}},
+        {"hurt.2", any, {{.call = 0x09A88AA4, .frames = 0x09A88C94}, {.call = 0x09A88DAC}, {.call = 0x09A88DE4, .blend = 0x09A88A3C}}}, // flies, lies and gets up
+        {"hurt.5", any, {{.call = 0x09A8A5B4, .until = 0x09A8A584, .times = 2}, {.call = 0x09A8A7B8}}}, // wind
+        {"hurt.6", any, {{.call = 0x09A8A5B4, .until = 0x09A8A590}, {.call = 0x09A8A620}}},
+        {"hurt.7", any, {{.call = 0x09A891E4}}},
+        roar("hurt.22", 1),
+        roar("hurt.23", 2),
+        roar("hurt.24", 3),
+        roar("hurt.25", 4),
     };
 }

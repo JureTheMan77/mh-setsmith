@@ -35,6 +35,7 @@ namespace game {
     [[nodiscard]] std::vector<move> read_moves(const code_modules& modules, const animation_packs& animations, const pose_packs& poses, const std::vector<move_source>& sources);
 
     [[nodiscard]] std::vector<code_value> read_code_values(const code_modules& modules, const std::vector<code_value_source>& sources);
+    [[nodiscard]] std::vector<code_value> read_busy_frames(const code_modules& modules, const animation_packs& animations, const std::vector<busy_source>& sources);
 }
 
 #endif //MHFU_ASS_DB_MOVE_READER_H

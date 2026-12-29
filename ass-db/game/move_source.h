@@ -13,7 +13,7 @@
 #include "move.h"
 
 namespace game {
-    enum class place_kind { instruction, step, mask, byte, half, real }; // step is what an addiu adds to its own register, mask what an andi keeps
+    enum class place_kind { instruction, step, mask, byte, half, real }; // step is what an addiu adds to a register, mask what an andi keeps
 
     // a number in the code or, with another kind, in a table of the game
     struct place {
@@ -36,6 +36,7 @@ namespace game {
         place start{};
         place until{}; // the unit the next piece begins at, without it the end of the animation
         place frames{}; // of a looped animation
+        int times = 1; // it goes on so often without a stop
     };
 
     struct hit_source {
@@ -69,6 +70,13 @@ namespace game {
         bool bounces = true;
         bool held = false; // does not end by itself
         place spirit{};
+    };
+
+    // how long the hunter is busy with something no move leads to
+    struct busy_source {
+        std::string name; // of the CODE_VALUE
+        int weapon_class;
+        std::vector<piece_source> pieces;
     };
 }
 

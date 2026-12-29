@@ -34,6 +34,7 @@ add_library(mhfu_ass_db_model STATIC
         iso/data_bin.cpp
         iso/text_archive.cpp
         game/armor_upgrade.cpp
+        game/attack_contacts.cpp
         game/body_reader.cpp
         game/combination_reader.cpp
         game/description_reader.cpp
@@ -42,6 +43,7 @@ add_library(mhfu_ass_db_model STATIC
         game/hunter_moves.cpp
         game/loaded_module.cpp
         game/area_ground.cpp
+        game/monster_attacks.cpp
         game/monster_fight.cpp
         game/monster_files.cpp
         game/monster_motion.cpp
@@ -67,6 +69,11 @@ target_include_directories(mhfu_ass_db_model PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(mhfu_ass_db_model PRIVATE -Wall -Wextra -ffp-contract=off)
 target_link_libraries(mhfu_ass_db_model PUBLIC mhfu_common mhfu_allegrex)
 target_compile_features(mhfu_ass_db_model PUBLIC cxx_std_26)
+
+add_executable(mhfu_attack_contacts_tests tests/attack_contacts_tests.cpp)
+target_compile_options(mhfu_attack_contacts_tests PRIVATE -Wall -Wextra)
+target_link_libraries(mhfu_attack_contacts_tests PRIVATE mhfu_ass_db_model)
+add_test(NAME mhfu_attack_contacts_tests COMMAND mhfu_attack_contacts_tests)
 
 # the game's own code moves the monsters, so this one needs the ISO, it skips itself when SETSMITH_ISO names no file
 add_executable(mhfu_monster_fight_tests tests/monster_fight_tests.cpp)

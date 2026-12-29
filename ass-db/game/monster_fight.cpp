@@ -4,6 +4,7 @@
 #include <cmath>
 #include <format>
 #include <numbers>
+#include <numeric>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -18,6 +19,16 @@ namespace {
     constexpr std::uint32_t move_monster = 0x09ABFB20;
     constexpr std::uint32_t place_sphere = 0x09C32788;
 
+    // the attacks: making their manager, their time and their way in a frame
+    constexpr std::array<std::uint32_t, 2> make_attacks = {0x09B5DBB0, 0x09B5DD28};
+    constexpr std::uint32_t age_attacks = 0x09B5E0A8;
+    constexpr std::uint32_t move_attacks = 0x09B5DF38;
+
+    // where a shape of an attack is, by what it hangs on
+    constexpr std::uint32_t place_beside = 0x09C32940;
+    constexpr std::uint32_t place_on_way = 0x09C32AB0;
+    constexpr std::uint32_t skip_shapes = 0x09C33690;
+
     // the skeleton: placing the bones, their matrices, the scale
     constexpr std::array<std::uint32_t, 3> skeleton_functions = {0x0885FB4C, 0x0885FF54, 0x088640F0};
 
@@ -29,6 +40,8 @@ namespace {
     constexpr std::uint32_t manager = 0x0B010000;
     constexpr std::uint32_t description = 0x0B020000;
     constexpr std::uint32_t sphere_place = 0x0B030000;
+    constexpr std::uint32_t attack_manager = 0x0B040000;
+    constexpr std::uint32_t attack_memory = 0x0B080000;
     constexpr std::uint32_t save_data = 0x0B100000;
     constexpr std::uint32_t nothing_there = 0x0B300000;
     constexpr std::uint32_t stack = 0x0BF00000;
@@ -46,19 +59,51 @@ namespace {
     constexpr std::uint32_t find_ground = 0x09C39D88;
     constexpr std::uint32_t keep_out_of_walls = 0x09C3C6D0;
 
-    // The managers of effects, sounds and attacks are not there. The game looks through their empty pointers, some of them are up to 16 MB long.
+    // A fireball of Rathian takes 0x250 bytes. The game shows a failed one only by its absence.
+    constexpr std::uint32_t attack_length = 0x1000;
+    constexpr std::uint32_t most_attacks = (save_data - attack_memory) / attack_length;
+
+    // The managers of effects and sounds are not there. The game looks through their empty pointers, some of them are up to 16 MB long.
     constexpr std::uint32_t longest_manager = 0x01000000;
 
     // pointers the game keeps
     constexpr std::uint32_t save_data_pointer = 0x089C7508;
     constexpr std::uint32_t drawing_pointer = 0x08A5DD2C;
+    constexpr std::uint32_t manager_pointer = 0x09C0D430;
 
     // fields of the save data
     constexpr std::uint32_t save_area = 0x6AF0E;
     constexpr std::uint32_t save_map = 0x6AF10;
 
+    // fields of the two managers
+    constexpr std::uint32_t monster_list = 0x1220;
+    constexpr std::uint32_t attack_heap = 0x5000;
+    constexpr std::uint32_t first_attack = 0x502C;
+
+    // fields of an attack and of its shapes
+    constexpr std::uint32_t next_attack = 0x4;
+    constexpr std::uint32_t attack_state = 0x14;
+    constexpr std::uint32_t attack_number = 0x1A;
+    constexpr std::uint32_t attack_might = 0x1E;
+    constexpr std::uint32_t attack_kind = 0x1F;
+    constexpr std::uint32_t attack_flags = 0x21;
+    constexpr std::uint32_t attack_push = 0x24;
+    constexpr std::uint32_t attack_shapes = 0x34;
+    constexpr std::uint32_t attack_place = 0x40;
+    constexpr std::uint32_t attack_place_before = 0x50;
+    constexpr int waits = 1;
+    constexpr int can_hit = 2;
+    constexpr int only_guard_inc = 0xC0;
+    constexpr std::uint32_t shape_length = 0x28;
+    constexpr int shapes_skip = 0x7D; // the others hang on the bone with their number
+    constexpr int shape_on_way = 0x7E;
+    constexpr int shape_beside = 0x7F;
+    constexpr int no_more_shapes = -1;
+    constexpr int most_shapes = 200;
+
     // fields of a hunter and of a monster, the first ones are the same
     constexpr std::uint32_t used = 0x4;
+    constexpr std::uint32_t list_number = 0x1E6;
     constexpr std::uint32_t position = 0x200;
     constexpr std::uint32_t position_before = 0x210;
     constexpr std::uint32_t size = 0x220;
@@ -170,7 +215,7 @@ namespace {
     }
 }
 
-game::monster_fight::monster_fight(const code_modules& modules, const monster_files& files, const fight_setup& setup) : spheres(read_sphere_records(modules.task, files, setup.kind)), free_memory(heap), random(setup.seed), first_area(static_cast<std::uint16_t>(setup.place.area)), hard(setup.hard) {
+game::monster_fight::monster_fight(const code_modules& modules, const monster_files& files, const fight_setup& setup) : spheres(read_sphere_records(modules.task, files, setup.kind)), free_memory(heap), random(setup.seed), first_area(static_cast<std::uint16_t>(setup.place.area)), distance(setup.distance), hard(setup.hard) {
     load_eboot(machine, modules.eboot.get_bytes());
     load_overlay(machine, modules.task);
     load_overlay(machine, modules.sub);
@@ -205,10 +250,15 @@ game::monster_fight::monster_fight(const code_modules& modules, const monster_fi
     }
     machine.write<std::uint16_t>(description + description_size, 100);
     machine.write<std::uint16_t>(description + description_growth, 0xFFFF);
+    for (const std::uint32_t function : make_attacks) {
+        (void)machine.call(function, {attack_manager}, most_steps_to_make);
+    }
+    machine.write<std::uint32_t>(manager_pointer, manager);
     monster = machine.call(make_monster, {manager, description}, most_steps_to_make);
     if (monster < heap || monster >= heap_end) {
         throw std::runtime_error(std::format("The game made no monster {}", setup.kind));
     }
+    machine.write<std::uint32_t>(manager + monster_list + 4 * field<std::uint16_t>(list_number), monster);
     hunter_x = field<float>(position) + first_distance;
     hunter_z = field<float>(position + 8);
     if (real_ground && !land_hunter()) {
@@ -270,7 +320,16 @@ bool game::monster_fight::stands_at(const double x, const double y, const double
 
 // What the fight needs of the rest of the game: memory, the files, the ground, chance. What only draws or sounds does nothing.
 void game::monster_fight::replace_functions() {
+    replace_attack_memory();
     machine.hook(0x08859A64, [this](allegrex::machine& game) { // memory: heap, length
+        if (game.reg(4) == attack_manager + attack_heap) {
+            if (game.reg(5) > attack_length || free_attacks.empty()) {
+                throw std::runtime_error("The attacks of the monster take more memory than they have");
+            }
+            game.reg(2) = free_attacks.back();
+            free_attacks.pop_back();
+            return;
+        }
         const std::uint32_t start = (free_memory + 15) & ~15U;
         const std::uint32_t length = game.reg(5);
         if (length > heap_end - start) {
@@ -309,6 +368,18 @@ void game::monster_fight::replace_functions() {
     }
 }
 
+// An attack lasts seconds, so its memory is used again.
+void game::monster_fight::replace_attack_memory() {
+    for (std::uint32_t number = 0; number < most_attacks; number++) {
+        free_attacks.push_back(attack_memory + number * attack_length);
+    }
+    machine.hook(0x08859B60, [this](allegrex::machine& game) { // free memory: heap, start
+        if (game.reg(4) == attack_manager + attack_heap && game.reg(5) != 0) {
+            free_attacks.push_back(game.reg(5));
+        }
+    });
+}
+
 void game::monster_fight::set_skeleton(const bool on) {
     if (on == skeleton_on) {
         return;
@@ -324,22 +395,22 @@ void game::monster_fight::run_after_monster() {
     const double old_z = hunter_z;
     const double x = field<float>(position) - hunter_x;
     const double z = field<float>(position + 8) - hunter_z;
-    const double distance = std::sqrt(x * x + z * z);
-    if (distance > reach) {
-        const double share = std::min(sprint, distance - reach) / distance;
+    const double apart = std::sqrt(x * x + z * z);
+    if (apart > distance) {
+        const double share = std::min(sprint, apart - distance) / apart;
         hunter_x += x * share;
         hunter_z += z * share;
     }
     if (real_ground) {
         keep_on_land(old_x, old_z);
-        go_round(std::hypot(hunter_x - old_x, hunter_z - old_z), distance);
+        go_round(std::hypot(hunter_x - old_x, hunter_z - old_z), apart);
     }
     place_hunter();
 }
 
-void game::monster_fight::go_round(const double moved, const double distance) {
-    const bool stuck = distance > reach && moved < no_step;
-    const bool above_or_below = distance < 2 * reach && std::abs(hunter_y - field<float>(ground_height)) > other_floor;
+void game::monster_fight::go_round(const double moved, const double apart) {
+    const bool stuck = apart > distance && moved < no_step;
+    const bool above_or_below = apart < 2 * distance && std::abs(hunter_y - field<float>(ground_height)) > other_floor;
     no_way = stuck || above_or_below ? no_way + 1 : 0;
     const bool digs = field<std::uint8_t>(state) == hidden && (field<std::uint32_t>(ground_flags) & water) == 0;
     if (no_way >= time_to_go_round && !digs) {
@@ -391,7 +462,9 @@ void game::monster_fight::run_frame(const bool in_full) {
     had_gap |= !in_full;
     const int before = get_action();
     run_after_monster();
+    (void)machine.call(age_attacks, {attack_manager}, most_steps_of_frame);
     (void)machine.call(move_monster, {monster}, most_steps_of_frame);
+    (void)machine.call(move_attacks, {attack_manager}, most_steps_of_frame);
     in_action = get_action() == before ? in_action + 1 : 0;
     if (struck) {
         struck = false;
@@ -423,36 +496,60 @@ game::monster_pose game::monster_fight::look_after(const int frames) {
 }
 
 game::monster_pose game::monster_fight::pose() {
-    if (since_gap == 0 || (had_gap && since_gap <= frames_to_settle)) {
+    if (!is_settled()) {
         throw std::runtime_error("The pose of the monster is not settled yet");
     }
     monster_pose out{field<std::uint8_t>(action_group), field<std::uint8_t>(action_number), field<std::uint8_t>(state), is_fighting(), false, {}};
     for (const auto& [address, part] : spheres) {
         (void)machine.call(place_sphere, {monster, address, sphere_place}, most_steps_of_frame);
-        // a sphere from one point to another, or only one with its radius where the other point would be
-        const bool stretched = machine.read<std::uint32_t>(sphere_place) == 0;
-        const std::uint32_t first = sphere_place + 0x10;
-        const std::uint32_t second = stretched ? sphere_place + 0x20 : first;
-        const double radius = machine.read<float>(sphere_place + (stretched ? 0x30 : 0x20));
-        const double one_height = machine.read<float>(first + 4) - hunter_y;
-        const double other_height = machine.read<float>(second + 4) - hunter_y;
+        const attack_shape sphere = placed_shape();
+        const double one_height = sphere.from.at(1) - hunter_y;
+        const double other_height = sphere.to.at(1) - hunter_y;
         const double low = std::min(one_height, other_height);
         const double high = std::max(one_height, other_height);
         std::optional<part_height>& height = out.parts.at(static_cast<std::size_t>(part));
-        height = height ? part_height{std::min(height->low, low - radius), std::max(height->high, high + radius)} : part_height{low - radius, high + radius};
+        height = height ? part_height{std::min(height->low, low - sphere.radius), std::max(height->high, high + sphere.radius)} : part_height{low - sphere.radius, high + sphere.radius};
 
         // the nearest point of the line between the two, seen from above
-        const double x = machine.read<float>(first) - hunter_x;
-        const double z = machine.read<float>(first + 8) - hunter_z;
-        const double along_x = machine.read<float>(second) - machine.read<float>(first);
-        const double along_z = machine.read<float>(second + 8) - machine.read<float>(first + 8);
+        const double x = sphere.from.at(0) - hunter_x;
+        const double z = sphere.from.at(2) - hunter_z;
+        const double along_x = sphere.to.at(0) - sphere.from.at(0);
+        const double along_z = sphere.to.at(2) - sphere.from.at(2);
         const double length = along_x * along_x + along_z * along_z;
         const double share = length > 0 ? std::clamp(-(x * along_x + z * along_z) / length, 0.0, 1.0) : 0;
         const double near_x = x + share * along_x;
         const double near_z = z + share * along_z;
-        out.near |= std::sqrt(near_x * near_x + near_z * near_z) - radius <= reach;
+        out.near |= std::sqrt(near_x * near_x + near_z * near_z) - sphere.radius <= reach;
     }
     return out;
+}
+
+game::body_places game::monster_fight::places() {
+    if (!is_settled()) {
+        throw std::runtime_error("The parts of the monster are not settled yet");
+    }
+    std::array<std::vector<part_place>, parts> found;
+    for (const auto& [address, part] : spheres) {
+        (void)machine.call(place_sphere, {monster, address, sphere_place}, most_steps_of_frame);
+        const attack_shape sphere = placed_shape();
+        found.at(static_cast<std::size_t>(part)).push_back({std::midpoint(sphere.from.at(0), sphere.to.at(0)), std::midpoint(sphere.from.at(2), sphere.to.at(2)), sphere.radius});
+    }
+    body_places out{field<float>(position), field<float>(position + 8), hunter_x, hunter_z, field<float>(ground_height), {}};
+    for (std::size_t part = 0; part < found.size(); part++) {
+        const std::vector<part_place>& all = found.at(part);
+        if (all.empty()) {
+            continue;
+        }
+        const auto middle = [&](double part_place::* const axis) { return std::ranges::fold_left(all, 0.0, [axis](const double sum, const part_place& one) { return sum + one.*axis; }) / static_cast<double>(all.size()); };
+        const double x = middle(&part_place::x);
+        const double z = middle(&part_place::z);
+        out.parts.at(part) = *std::ranges::min_element(all, {}, [&](const part_place& one) { return std::hypot(one.x - x, one.z - z); });
+    }
+    return out;
+}
+
+bool game::monster_fight::is_settled() const {
+    return since_gap > (had_gap ? frames_to_settle : 0);
 }
 
 int game::monster_fight::get_action() const {
@@ -520,4 +617,73 @@ void game::monster_fight::enrage() {
 
 bool game::monster_fight::is_angry() const {
     return (field<std::uint32_t>(moods) & angry) != 0;
+}
+
+bool game::monster_fight::has_attacks() const {
+    return !attacks_in(waits).empty() || !attacks_in(can_hit).empty();
+}
+
+std::vector<game::monster_attack> game::monster_fight::attacks() {
+    std::vector<monster_attack> out;
+    for (const std::uint32_t address : attacks_in(can_hit)) {
+        out.push_back(attack_at(address));
+    }
+    return out;
+}
+
+std::vector<std::uint32_t> game::monster_fight::attacks_in(const int state) const {
+    std::vector<std::uint32_t> out;
+    for (std::uint32_t at = machine.read<std::uint32_t>(attack_manager + first_attack); at != 0; at = machine.read<std::uint32_t>(at + next_attack)) {
+        if (machine.read<std::uint8_t>(at + attack_state) == state) {
+            out.push_back(at);
+        }
+    }
+    return out;
+}
+
+game::monster_attack game::monster_fight::attack_at(const std::uint32_t address) {
+    if (!is_settled()) {
+        throw std::runtime_error("The attack of the monster is not settled yet");
+    }
+    monster_attack out{
+        .number = machine.read<std::int16_t>(address + attack_number),
+        .kind = machine.read<std::uint8_t>(address + attack_kind),
+        .might = machine.read<std::uint8_t>(address + attack_might),
+        .push = machine.read<std::uint8_t>(address + attack_push),
+        .needs_guard_inc = (machine.read<std::uint8_t>(address + attack_flags) & only_guard_inc) != 0,
+        .shapes = {}
+    };
+    // the game goes through the shapes with a pointer, some of them move it on
+    const std::uint32_t here = sphere_place + 0x100;
+    machine.write<std::uint32_t>(here, machine.read<std::uint32_t>(address + attack_shapes));
+    for (int count = 0; count < most_shapes; count++) {
+        const auto shape = machine.read<std::uint32_t>(here);
+        const int bone = shape == 0 ? no_more_shapes : machine.read<std::int16_t>(shape);
+        if (bone == no_more_shapes) {
+            return out;
+        }
+        if (bone == shapes_skip) {
+            (void)machine.call(skip_shapes, {address, here}, most_steps_of_frame);
+            continue;
+        }
+        if (bone == shape_on_way) {
+            (void)machine.call(place_on_way, {address + attack_place, address + attack_place_before, shape, sphere_place}, most_steps_of_frame);
+        }
+        else if (bone == shape_beside) {
+            (void)machine.call(place_beside, {address + attack_place, shape, sphere_place}, most_steps_of_frame);
+        }
+        else {
+            (void)machine.call(place_sphere, {monster, shape, sphere_place}, most_steps_of_frame);
+        }
+        out.shapes.push_back(placed_shape());
+        machine.write<std::uint32_t>(here, shape + shape_length);
+    }
+    throw std::runtime_error("An attack of the monster has no end");
+}
+
+game::attack_shape game::monster_fight::placed_shape() const {
+    const bool stretched = machine.read<std::uint32_t>(sphere_place) == 0;
+    const auto point_at = [this](const std::uint32_t at) { return point{machine.read<float>(at), machine.read<float>(at + 4), machine.read<float>(at + 8)}; };
+    // a ball has its radius where the other point would be
+    return {point_at(sphere_place + 0x10), point_at(sphere_place + (stretched ? 0x20 : 0x10)), machine.read<float>(sphere_place + (stretched ? 0x30 : 0x20))};
 }

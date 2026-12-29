@@ -676,6 +676,7 @@ game::data game::read(const iso::iso_image& image, const motion_watch& watch) {
     out.animations = std::move(hunter.animations);
     out.moves = std::move(hunter.moves);
     out.code_values = read_code_values({eboot, task, sub}, code_value_sources());
+    std::ranges::move(read_busy_frames({eboot, task, sub}, out.animations, busy_sources()), std::back_inserter(out.code_values));
     out.class_factors = read_class_factors(task);
     out.shells = read_shells(task);
     out.wyvern_fires = read_wyvern_fires(task);

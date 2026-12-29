@@ -73,6 +73,28 @@ namespace game {
         bool operator==(const body_stance&) const = default;
     };
 
+    // what reaches a hunter that stands beside a part, and how often
+    struct attack_contact {
+        int part;
+        int kind; // as of monster_attack
+        int push;
+        bool needs_guard_inc;
+        int frames; // it lasts
+        std::optional<int> away; // to the nearest place that it does not reach
+        double count; // in five minutes
+
+        bool operator==(const attack_contact&) const = default;
+    };
+
+    struct fight_contacts {
+        bool hard; // in the quests that make it fight harder
+        bool enraged;
+        bool far; // of a hunter that shoots, the others stand beside it
+        std::vector<attack_contact> contacts;
+
+        bool operator==(const fight_contacts&) const = default;
+    };
+
     enum class status { paralysis, stun, sleep };
 
     // what builds up until the monster stops, times in frames
@@ -121,6 +143,7 @@ namespace game {
         std::vector<body_stance> hard_stances{}; // in the quests that make it fight harder, all of G rank, empty for the ones that do not care
         std::vector<body_stance> angry_stances{}; // empty for a monster that dies before it gets angry
         std::vector<body_stance> hard_angry_stances{};
+        std::vector<fight_contacts> contacts{}; // no hard ones and no enraged ones where there are no such stances
         std::vector<monster_rank> ranks{}; // the ones it is hunted in
         std::vector<part_break> breaks{}; // only the parts that make it react
         std::vector<monster_status> statuses{};

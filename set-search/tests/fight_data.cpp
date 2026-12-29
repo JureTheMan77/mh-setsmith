@@ -288,7 +288,14 @@ namespace {
             {"spirit.attack", 10}, {"stamina.full", 300}, {"stamina.back", 2}, {"stamina.dodge", -75}, {"stamina.demon_mode", -1}, {"stamina.draw", -1}, {"whetstone.carried", 20}, {"power_coating.carried", 50}, {"poison_coating.carried", 20}, {"stamina.constitution_1", 1.2}, {"stamina.constitution_2", 1.35}, {"stamina.runner_mask", 1}, {"stamina.flat_footed_every", 5},
             {"bowgun.weak_recoil", 9}, {"bowgun.medium_recoil", 11}, {"bowgun.recoil_silencer", -1}, {"bowgun.recoil_1", -2}, {"bowgun.recoil_2", -4}, {"bowgun.recoil_auto_reload", -1},
             {"bowgun.fast_reload", 5}, {"bowgun.medium_reload", 8}, {"bowgun.reload_skill.49", -3}, {"bowgun.reload_skill.52", 3}, {"bow.coat_speed.47", 1.17647}, {"bow.coat_speed.52", 0.76923},
-            {"bowgun.reload_speed_fast", 1.25}, {"bowgun.reload_speed_slow", 0.75}};
+            {"bowgun.reload_speed_fast", 1.25}, {"bowgun.reload_speed_slow", 0.75},
+            // an attack of the monster: a unit is half a frame, an animation ends a frame after its last unit
+            {"dodge.safe", 6}, {"dodge.safe_1", 4}, {"dodge.safe_2", 6}, {"dodge.frames", 31}, {"hop.frames", 22},
+            {"guard.light.0", 15}, {"guard.hard.0", 40}, {"guard.light.1", 15}, {"guard.hard.1", 15}, {"guard.light.3", 40}, {"guard.hard.3", 50}, {"guard.light.4", 21}, {"guard.hard.4", 21}, {"guard.light.9", 40}, {"guard.hard.9", 50},
+            {"guard.less_1", -10}, {"guard.less_2", -20}, {"guard.more_1", 10}, {"guard.more_2", 20}, {"guard.wear.0", -1}, {"guard.wear.1", -2}, {"guard.wear.2", -10},
+            {"guard.frames.0.0", 11}, {"guard.frames.0.1", 18}, {"guard.frames.0.2", 53}, {"guard.frames.1.0", 34}, {"guard.frames.1.2", 67}, {"guard.frames.3.0", 11}, {"guard.frames.3.1", 21}, {"guard.frames.3.2", 45},
+            {"guard.frames.4.0", 21}, {"guard.frames.4.2", 68}, {"guard.frames.9.0", 11}, {"guard.frames.9.1", 21}, {"guard.frames.9.2", 45},
+            {"hurt.light_push", 11}, {"hurt.1.light", 14}, {"hurt.1", 50}, {"hurt.2", 126}, {"hurt.5", 85}, {"hurt.6", 47}, {"hurt.7", 85}, {"hurt.19", 80}, {"hurt.20", 40}, {"hurt.22", 108}, {"hurt.23", 153}, {"hurt.24", 198}, {"hurt.25", 243}};
         for (const auto& [name, value] : values) {
             const std::vector<std::string> found = rows(database, std::format("select round(VALUE, 5) = {} from CODE_VALUE where NAME = '{}'", value, name), 1);
             check(found == std::vector<std::string>{"1"}, std::format("{} is {}", name, value));
@@ -337,6 +344,17 @@ namespace {
         check(number(database, "select count(*) from MONSTER_STANCE s join MONSTER m on m.ID = s.MONSTER_ID where m.NAME = 'Congalala' and s.LOW_0 > 10000 and s.NEAR = 0 and s.HARD = 1") > 0, "Congalala leaps");
         const int stances = number(database, "select count(*) from MONSTER_STANCE");
         check(stances > 5000 && stances < 40000, std::format("{} stances", stances));
+
+        const int attacks = number(database, "select count(*) from MONSTER_ATTACK");
+        check(attacks > 3000 && attacks < 20000, std::format("{} attacks", attacks));
+        check(number(database, "select count(*) from MONSTER_ATTACK a where not exists (select 1 from MONSTER_STANCE s where s.MONSTER_ID = a.MONSTER_ID and s.HARD = a.HARD and s.PHASE = a.ENRAGED)") == 0, "an attack belongs to a fight that was seen");
+        check(number(database, "select count(distinct a.MONSTER_ID) from MONSTER_ATTACK a where HARD = 1 and not exists (select 1 from MONSTER_ATTACK b where b.MONSTER_ID = a.MONSTER_ID and b.HARD = 0)") == 0, "a monster that attacks in the hard quests does so in the usual ones");
+        check(number(database, "select count(distinct s.MONSTER_ID) from MONSTER_STANCE s where s.HARD = 1 and exists (select 1 from MONSTER_ATTACK b where b.MONSTER_ID = s.MONSTER_ID) and not exists (select 1 from MONSTER_ATTACK b where b.MONSTER_ID = s.MONSTER_ID and b.HARD = 1)") == 0, "and the other way round");
+        check(number(database, "select count(*) from MONSTER_ATTACK where COUNT <= 0 or FRAMES < 1 or KIND < 1 or KIND > 30 or AWAY not between 50 and 600") == 0, "every attack can happen");
+        check(number(database, "select count(*) from MONSTER_ATTACK a join MONSTER m on m.ID = a.MONSTER_ID where m.NAME = 'Yama Tsukami'") == 0, "Yama Tsukami does not attack");
+        const auto of_rathian = [&](const std::string& where) { return number(database, "select round(sum(COUNT)) from MONSTER_ATTACK a join MONSTER m on m.ID = a.MONSTER_ID where m.NAME = 'Rathian' and HARD = 0 and ENRAGED = 0 and " + where); };
+        check(of_rathian("PART = 0 and FAR = 0") >= 5 && of_rathian("PART = 0 and FAR = 0") <= 85, std::format("Rathian attacks a hunter at its head {} times in five minutes", of_rathian("PART = 0 and FAR = 0")));
+        check(of_rathian("FAR = 0") > of_rathian("FAR = 1"), "and one far away less");
 
         check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_RANK r where r.MONSTER_ID = m.ID)") == 0, "every monster is hunted in a rank");
         check(number(database, "select count(*) from MONSTER_RANK where DAMAGE < 0.6 or DAMAGE > 1 or PART_HEALTH < 1") == 0, "a rank only makes a monster stronger");

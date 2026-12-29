@@ -30,8 +30,8 @@
 -- version 12 the note and the monsters in ICONS, MONSTER.ICON, WEAPON_AMMO.FROM_SKILL and
 -- the names of the rare species, the descriptions, COMBINATION and DECORATIONS.ITEM_ID, version 13 MONSTER_BODY and
 -- how arrows and ammo fly, version 14 MONSTER_STANCE, MONSTER_BREAK, MONSTER_RANK and MOVE_HIT.TOP,
--- version 15 MONSTER_STATUS, MONSTER_RAGE, MONSTER_RANK.HEALTH, QUEST_FRAMES and the three columns STUN.
-PRAGMA user_version = 15;
+-- version 15 MONSTER_STATUS, MONSTER_RAGE, MONSTER_RANK.HEALTH, QUEST_FRAMES and the three columns STUN, version 16 MONSTER_ATTACK.
+PRAGMA user_version = 16;
 
 
 -- Armor piece types.
@@ -537,6 +537,26 @@ CREATE TABLE IF NOT EXISTS MONSTER_STANCE
     LOW_6      INTEGER,
     PRIMARY KEY (MONSTER_ID, HARD, PHASE, BROKEN, POSITION),
     CONSTRAINT XFK_MONSTER_STANCE_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
+) WITHOUT ROWID;
+
+
+-- What reaches a hunter that stands beside a part until the monster does something else, measured. No rows for a monster that attacks nobody.
+CREATE TABLE IF NOT EXISTS MONSTER_ATTACK
+(
+    MONSTER_ID      INTEGER NOT NULL,
+    HARD            INTEGER NOT NULL CHECK (HARD IN (0, 1)), -- as of MONSTER_STANCE.
+    ENRAGED         INTEGER NOT NULL CHECK (ENRAGED IN (0, 1)),
+    FAR             INTEGER NOT NULL CHECK (FAR IN (0, 1)), -- 1 for a hunter that shoots, the others stand beside the part.
+    PART            INTEGER NOT NULL, -- MONSTER_PART.POSITION, some have no such row and cannot be hit.
+    POSITION        INTEGER NOT NULL,
+    KIND            INTEGER NOT NULL, -- 1 to 4 a blow, 5 to 7 wind, 19 and 20 a quake, 22 to 25 a roar, 26 to 30 a loud one.
+    PUSH            INTEGER NOT NULL, -- against a shield.
+    NEEDS_GUARD_INC INTEGER NOT NULL CHECK (NEEDS_GUARD_INC IN (0, 1)),
+    FRAMES          INTEGER NOT NULL, -- from the first touch to the last.
+    AWAY            INTEGER, -- to the nearest place it does not reach, NULL when that is too far.
+    COUNT           REAL    NOT NULL, -- in five minutes.
+    PRIMARY KEY (MONSTER_ID, HARD, ENRAGED, FAR, PART, POSITION),
+    CONSTRAINT XFK_MONSTER_ATTACK_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
 ) WITHOUT ROWID;
 
 

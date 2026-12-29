@@ -677,7 +677,15 @@ namespace {
         }
     }
 
+    void add_attacks(model::table& out, const int monster, const game::fight_contacts& fight) {
+        std::map<int, long long> positions;
+        for (const game::attack_contact& one : fight.contacts) {
+            out.rows.push_back({value::number(monster), value::flag(fight.hard), value::flag(fight.enraged), value::flag(fight.far), value::number(one.part), value::number(positions[one.part]++), value::number(one.kind), value::number(one.push), value::flag(one.needs_guard_inc), value::number(one.frames), one.away ? value::number(*one.away) : value::null(), value::real(one.count)});
+        }
+    }
+
     void build_fights(context& state) {
+        model::table attacks = new_table("MONSTER_ATTACK", {"MONSTER_ID", "HARD", "ENRAGED", "FAR", "PART", "POSITION", "KIND", "PUSH", "NEEDS_GUARD_INC", "FRAMES", "AWAY", "COUNT"});
         model::table stances = new_table("MONSTER_STANCE", {"MONSTER_ID", "HARD", "PHASE", "BROKEN", "POSITION", "FRAMES", "NEAR", "LOW_0", "LOW_1", "LOW_2", "LOW_3", "LOW_4", "LOW_5", "LOW_6"});
         model::table breaks = new_table("MONSTER_BREAK", {"MONSTER_ID", "PART", "HEALTH", "FRAMES"});
         model::table ranks = new_table("MONSTER_RANK", {"MONSTER_ID", "RANK", "DAMAGE", "PART_HEALTH", "HEALTH", "QUEST_FRAMES", "HARD"});
@@ -686,6 +694,9 @@ namespace {
             add_stances(stances, monster.kind, true, phase::calm, nothing_broken, monster.hard_stances);
             add_stances(stances, monster.kind, false, phase::rage, nothing_broken, monster.angry_stances);
             add_stances(stances, monster.kind, true, phase::rage, nothing_broken, monster.hard_angry_stances);
+            for (const game::fight_contacts& one : monster.contacts) {
+                add_attacks(attacks, monster.kind, one);
+            }
             for (const game::monster_status& one : monster.statuses) {
                 add_stances(stances, monster.kind, false, phase_of(one.kind), nothing_broken, one.stances);
             }
@@ -698,7 +709,9 @@ namespace {
             }
         }
         note(state, std::format("stances {}", stances.rows.size()));
+        note(state, std::format("attacks {}", attacks.rows.size()));
         keep(state, std::move(stances));
+        keep(state, std::move(attacks));
         keep(state, std::move(breaks));
         keep(state, std::move(ranks));
     }
@@ -970,7 +983,7 @@ const model::table& model::database::find(const std::string& name) const {
 const std::vector<std::string>& model::table_names() {
     static const std::vector<std::string> names = {
         "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "ITEM", "COMBINATION", "DECORATIONS", "DECORATION_SKILLS",
-        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_BODY", "MONSTER_POISON", "MONSTER_STATUS", "MONSTER_RAGE", "MONSTER_STANCE", "MONSTER_BREAK", "MONSTER_RANK", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
+        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_BODY", "MONSTER_POISON", "MONSTER_STATUS", "MONSTER_RAGE", "MONSTER_STANCE", "MONSTER_ATTACK", "MONSTER_BREAK", "MONSTER_RANK", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
         "SAVE_KEYS", "SAVE_CIPHER",
     };
     return names;

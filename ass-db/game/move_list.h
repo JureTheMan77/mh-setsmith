@@ -13,6 +13,8 @@
 namespace game {
     [[nodiscard]] std::vector<move_source> move_sources();
     [[nodiscard]] std::vector<code_value_source> code_value_sources();
+    // what an attack of the monster costs the hunter, in frames
+    [[nodiscard]] std::vector<busy_source> busy_sources();
 }
 
 #endif //MHFU_ASS_DB_MOVE_LIST_H

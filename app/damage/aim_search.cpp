@@ -118,9 +118,10 @@ namespace user_data {
             const bool stops = one.get_kind() == flight_kind::ends;
             flown out;
             double at = start;
+            double speed = one.get_speed();
             for (int frame = 1; frame <= one.get_ranges().back().get_last_frame(); frame++) {
                 const double from = at;
-                at += one.get_speed() * (!bursts && !out.hits.empty() ? one.get_slowed() : 1);
+                at += speed;
                 if (bursts && frame % swell_every != 0) {
                     continue;
                 }
@@ -140,9 +141,11 @@ namespace user_data {
                     if (stops || static_cast<int>(out.hits.size()) >= one.get_most_hits()) {
                         break;
                     }
-                    // the frame after a hit is as fast as before and hits nothing
-                    frame++;
-                    at += one.get_speed();
+                    // two frames hit nothing, the first is as fast as before
+                    at += speed;
+                    speed *= one.get_slowed();
+                    at += speed;
+                    frame += 2;
                 }
             }
             return out;

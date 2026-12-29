@@ -947,8 +947,8 @@ namespace {
         const user_data::body_sphere ball(0, 90, {0, 0, 0}, {0, 0, 0});
         const auto on_ball = [&](const flight& one) { return aims_at({ball}, {soft}, {{one, 10}}, 0).at(0); };
         check(most_hits(on_ball(way_of(ends, 1, 190))) == 1, "one hit of a shot that ends");
-        // 240 through the middle of the ball: 130 of the first frame, 130 without a hit and then 91, seven of eight times the ball is still there
-        near(most_hits(on_ball(way_of(goes_through, 5, 130))), 1 + 7 / 8.0, 1e-9, "a small monster does not take a whole Pierce");
+        // 240 through the middle of the ball: after the hit 130 and 91 without another one, one of eight times the ball is still there
+        near(most_hits(on_ball(way_of(goes_through, 5, 130))), 1 + 1 / 8.0, 1e-9, "a small monster does not take a whole Pierce");
         check(on_ball(way_of(goes_through, 5, 130)).front().get_hits().front().get_power() == 1.5, "from the critical distance");
         const double thrown = most_hits(on_ball(way_of(bounces, 4, 190)));
         check(thrown >= 1 && thrown <= 2, "a shot that ends deep in a ball hits it once more on its slow way out");
@@ -988,12 +988,12 @@ namespace {
             all_critical |= std::abs(from_there - 3) < 1e-9;
         }
         check(all_critical, "also from the critical distance");
-        // 930 along it: from hit to hit it flies 130 + 91, as fast as before it would be 260
+        // 930 along it: five hits take 221 + 155 + 108 + 76, slower only once it would be 221 + 3 * 273
         const user_data::body_sphere trunk(0, 90, {0, 0, -345}, {0, 0, 345});
         const flight slowed = way_of(goes_through, 5, 130);
         const flight steady(goes_through, 5, 130, 1, 0, slowed.get_ranges(), slowed.get_radii());
         near(most_hits(aims_at({trunk}, {soft}, {{slowed, 10}}, 0).at(0)), 5, 1e-9, "slower after a hit it stays in longer");
-        check(most_hits(aims_at({trunk}, {soft}, {{steady, 10}}, 0).at(0)) < 5, "as fast as before it is through sooner");
+        near(most_hits(aims_at({trunk}, {soft}, {{steady, 10}}, 0).at(0)), 3, 0.5, "as fast as before it is through sooner");
 
         const std::vector<user_data::shot_aim> blasts = aims_at({ball, tail}, {soft, hard}, {{way_of(ends, 1, 150), 3}}, 100).at(1);
         check(!blasts.empty() && blasts.front().get_blast().size() == 1, "an explosion lands on one part");

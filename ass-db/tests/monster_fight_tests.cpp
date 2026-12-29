@@ -1,5 +1,5 @@
 //
-// The game's own code moves the monsters here, so this needs the ISO in SETSMITH_ISO.
+// The game's own code moves the monsters here, so this needs the ISO in SETSMITH_ISO and what the import made of it in SETSMITH_DB.
 //
 
 #include <algorithm>
@@ -27,6 +27,8 @@
 #include <utility>
 #include <vector>
 
+#include "common/sqlite_database.h"
+#include "common/sqlite_statement.h"
 #include "game/body_reader.h"
 #include "game/game_data.h"
 #include "game/monster_attacks.h"
@@ -120,7 +122,6 @@ namespace {
         std::map<int, std::vector<game::monster_place>> places;
         std::map<int, game::monster_files> files;
         std::vector<game::monster> monsters;
-        std::vector<std::pair<int, int>> reports; // done and all of the watching
         std::vector<game::quest_content> quests;
         std::string quest_file; // of quest 10101
         std::map<int, game::monster_source> grounded; // all but the giants
@@ -131,12 +132,75 @@ namespace {
         }
     };
 
-    world open(const std::filesystem::path& path) {
+    // what the import has written about the fights, all of them again would take minutes
+    void add_fights(std::vector<game::monster>& monsters, const std::filesystem::path& path) {
+        const common::sqlite_database database = common::sqlite_database::open_read_only(path);
+        // MONSTER_STANCE.PHASE
+        constexpr int calm = 0;
+        constexpr int rage = 1;
+        constexpr int reaction = 2;
+        constexpr int statuses = 3;
+        std::map<std::array<int, 4>, std::vector<game::body_stance>> stances; // by monster, hard, phase and broken
+        common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, HARD, PHASE, BROKEN, FRAMES, NEAR, LOW_0, LOW_1, LOW_2, LOW_3, LOW_4, LOW_5, LOW_6 FROM MONSTER_STANCE ORDER BY MONSTER_ID, HARD, PHASE, BROKEN, POSITION");
+        while (rows.step()) {
+            game::body_stance one{rows.column_int(4), rows.column_int(5) != 0, {}};
+            for (std::size_t part = 0; part < one.low.size(); part++) {
+                const int column = 6 + static_cast<int>(part);
+                one.low.at(part) = rows.column_is_null(column) ? game::out_of_reach : rows.column_int(column);
+            }
+            stances[{rows.column_int(0), rows.column_int(1), rows.column_int(2), rows.column_int(3)}].push_back(one);
+        }
+        std::map<int, std::map<std::array<bool, 3>, std::vector<game::attack_contact>>> contacts; // by enraged, hard and far, as the import has them
+        common::sqlite_statement attacks = database.prepare("SELECT MONSTER_ID, HARD, ENRAGED, FAR, PART, KIND, PUSH, NEEDS_GUARD_INC, FRAMES, AWAY, COUNT FROM MONSTER_ATTACK ORDER BY MONSTER_ID, HARD, ENRAGED, FAR, PART, POSITION");
+        while (attacks.step()) {
+            contacts[attacks.column_int(0)][{attacks.column_int(2) != 0, attacks.column_int(1) != 0, attacks.column_int(3) != 0}].push_back({attacks.column_int(4), attacks.column_int(5), attacks.column_int(6), attacks.column_int(7) != 0, attacks.column_int(8),
+                                                                                                                                          attacks.column_is_null(9) ? std::nullopt : std::optional(attacks.column_int(9)), attacks.column_double(10)});
+        }
+        for (game::monster& one : monsters) {
+            const auto of = [&](const int hard, const int phase, const int broken = -1) { return stances[{one.kind, hard, phase, broken}]; };
+            one.stances = of(0, calm);
+            one.hard_stances = of(1, calm);
+            one.angry_stances = of(0, rage);
+            one.hard_angry_stances = of(1, rage);
+            for (game::monster_status& status : one.statuses) {
+                status.stances = of(0, statuses + std::to_underlying(status.kind));
+            }
+            common::sqlite_statement lengths = database.prepare("SELECT STATUS, LENGTH, RAISED FROM MONSTER_STATUS WHERE MONSTER_ID = ?");
+            lengths.bind(1, one.kind);
+            while (lengths.step()) {
+                const std::string name = lengths.column_text(0);
+                const game::status kind = name == "paralysis" ? game::status::paralysis : name == "stun" ? game::status::stun : game::status::sleep;
+                game::monster_status& status = *std::ranges::find(one.statuses, kind, &game::monster_status::kind);
+                status.length = lengths.column_int(1);
+                status.raised = lengths.column_double(2);
+            }
+            common::sqlite_statement breaks = database.prepare("SELECT PART, HEALTH, FRAMES FROM MONSTER_BREAK WHERE MONSTER_ID = ? ORDER BY PART");
+            breaks.bind(1, one.kind);
+            while (breaks.step()) {
+                one.breaks.push_back({breaks.column_int(0), breaks.column_int(1), breaks.column_int(2), of(0, reaction, breaks.column_int(0))});
+            }
+            // a watched fight without a row has no attack
+            auto& mine = contacts[one.kind];
+            for (const bool hard : {false, true}) {
+                for (const bool enraged : {false, true}) {
+                    if (!of(hard ? 1 : 0, enraged ? rage : calm).empty()) {
+                        mine[{enraged, hard, false}];
+                        mine[{enraged, hard, true}];
+                    }
+                }
+            }
+            for (auto& [when, all] : mine) {
+                one.contacts.push_back({when.at(1), when.at(0), when.at(2), std::move(all)});
+            }
+        }
+    }
+
+    world open(const std::filesystem::path& path, const std::filesystem::path& imported) {
         const iso::iso_image image = iso::iso_image(path);
-        std::vector<std::pair<int, int>> reports;
-        const game::data data = game::read(image, {[&reports](const int done, const int all) { reports.emplace_back(done, all); }});
+        game::data data = game::read_tables(image);
+        add_fights(data.monsters, imported);
         const game::subfile_reader subfile = [&image](const std::size_t number) { return iso::data_bin::subfile(image, number); };
-        world out{game::loaded_module::eboot(image.file("/PSP_GAME/SYSDIR/EBOOT.BIN")), game::loaded_module::overlay(subfile(50), "game_task.ovl", 0x09A5A580), game::loaded_module::overlay(subfile(55), "game_sub.ovl", 0x09C14280), {}, {}, {}, data.monsters, reports, {}, {}, {}};
+        world out{game::loaded_module::eboot(image.file("/PSP_GAME/SYSDIR/EBOOT.BIN")), game::loaded_module::overlay(subfile(50), "game_task.ovl", 0x09A5A580), game::loaded_module::overlay(subfile(55), "game_sub.ovl", 0x09C14280), {}, {}, {}, data.monsters, {}, {}, {}};
         std::set<int> ids;
         for (const game::quest& one : data.quests) {
             if (ids.insert(one.id).second) {
@@ -465,15 +529,14 @@ namespace {
         return out;
     }
 
-    game::monster watched(const world& game, const int kind, const game::monster_source& source, const unsigned int threads) {
+    game::monster watched(const world& game, const int kind, const game::monster_source& source, const unsigned int threads, const std::function<void(int, int)>& progress = {}, const std::uint32_t seed = 1) {
         std::vector<game::monster> one = {only(game, kind)};
-        game::read_motion({game.eboot, game.task, game.sub}, {source}, one, {{}, {}, threads});
+        game::read_motion({game.eboot, game.task, game.sub}, {source}, one, {progress, {}, threads, seed});
         return one.front();
     }
 
     void motion(const world& game) {
         const std::vector<game::monster>& all = game.monsters;
-        check(std::ranges::is_sorted(game.reports) && !game.reports.empty() && game.reports.back().first == game.reports.back().second && game.reports.size() > 59 * 4, std::format("{} reports", game.reports.size()));
 
         std::map<int, game::monster> by_kind;
         std::size_t rows = 0;
@@ -485,8 +548,9 @@ namespace {
             for (const game::part_break& hit : one.breaks) {
                 check(hit.part < static_cast<int>(one.parts.size()), std::format("part {} of monster {} reacts and nothing can hit it", hit.part, one.kind));
                 rows += hit.stances.size();
-                // two reactions, each looked at every ten frames
-                check(std::abs(frames_of(hit.stances) - 2 * hit.frames) <= 20, std::format("part {} of monster {}: stances for {} frames, two reactions of {}", hit.part, one.kind, frames_of(hit.stances), hit.frames));
+                // two reactions, each looked at every ten frames, Shogun Ceanataur leaves without its shell
+                const int seen = (one.kind == 67 || one.kind == 87) && hit.part == 2 ? 1 : 2;
+                check(std::abs(frames_of(hit.stances) - seen * hit.frames) <= 20, std::format("part {} of monster {}: stances for {} frames, {} reactions of {}", hit.part, one.kind, frames_of(hit.stances), seen, hit.frames));
                 check(hit.health > 0 && hit.frames >= 10 && hit.frames <= 600 && !hit.stances.empty() && hit.part >= 0 && hit.part < 7, std::format("part {} of monster {}: health {}, {} frames, {} stances", hit.part, one.kind, hit.health, hit.frames, hit.stances.size()));
             }
         }
@@ -554,12 +618,22 @@ namespace {
         const double usual = share_of(by_kind.at(2).stances, low_head);
         const double hurt = share_of(break_of(2, 2).stances, low_head);
         check(hurt > usual, std::format("the head of Fatalis is in reach for {:.2f} usually and {:.2f} when it flinches", usual, hurt));
-        // the ones of the sieges just walk on
-        check(by_kind.at(7).breaks.empty(), "Lao-Shan Lung does not react");
+        // also the ones that dig, fly or walk on in a siege
+        for (const auto& [kind, one] : by_kind) {
+            for (int part = 0; part < static_cast<int>(one.parts.size()); part++) {
+                const bool reacts = std::ranges::contains(one.breaks, part, &game::part_break::part);
+                check(reacts == (game::part_health(game.task, kind, part) > 0), std::format("part {} of monster {} {}", part, kind, reacts ? "reacts without health" : "never reacts"));
+            }
+        }
 
-        const game::monster alone = watched(game, 1, game.grounded.at(1), 1);
-        check(alone.stances == by_kind.at(1).stances && alone.hard_stances == by_kind.at(1).hard_stances && alone.breaks == by_kind.at(1).breaks && alone.angry_stances == by_kind.at(1).angry_stances && alone.hard_angry_stances == by_kind.at(1).hard_angry_stances && alone.statuses == by_kind.at(1).statuses && alone.contacts == by_kind.at(1).contacts,
-              "one thread finds the same as many");
+        std::vector<std::pair<int, int>> reports;
+        const game::monster alone = watched(game, 1, game.grounded.at(1), 1, [&reports](const int done, const int whole) { reports.emplace_back(done, whole); });
+        check(std::ranges::is_sorted(reports) && reports.size() > 30 && reports.back().first == reports.back().second, std::format("{} reports", reports.size()));
+        const game::monster& many = by_kind.at(1);
+        check(alone.stances == many.stances && alone.hard_stances == many.hard_stances && alone.angry_stances == many.angry_stances && alone.hard_angry_stances == many.hard_angry_stances, "one thread finds the same stances as many");
+        check(alone.breaks == many.breaks, "one thread finds the same reactions as many");
+        check(alone.statuses == many.statuses, "one thread finds the same statuses as many");
+        check(alone.contacts == many.contacts, "one thread finds the same attacks as many");
     }
 
     const game::monster& monster_of(const world& game, const int kind) {
@@ -588,6 +662,9 @@ namespace {
         lasts(52, game::status::paralysis, 299);
         lasts(75, game::status::sleep, 5509);
         lasts(80, game::status::sleep, 1199);
+        // it digs again and again in the first fight with this seed
+        const game::monster& digging = watched(game, 43, game.grounded.at(43), 0, {}, 20001);
+        check(std::ranges::all_of(digging.statuses, [](const game::monster_status& status) { return status.length > 0; }), "another fight stops Black Diablos when the first one does not");
         check(of(1, game::status::paralysis).raised == 1 && of(14, game::status::paralysis).raised == 0, "a paralysed Rathian is hurt more, Diablos not");
         check(of(79, game::status::paralysis).raised > 0.6 && of(79, game::status::paralysis).raised < 0.95, std::format("King Shakalaka is hurt more for {:.2f} of it", of(79, game::status::paralysis).raised));
     }
@@ -958,7 +1035,12 @@ int main(const int arguments, const char* const* const values) {
         std::cout << "SKIPPED, SETSMITH_ISO names no file\n";
         return skipped;
     }
-    const world game = open(path);
+    const char* const imported = std::getenv("SETSMITH_DB");
+    if (imported == nullptr || !std::filesystem::is_regular_file(imported)) {
+        std::cout << "SKIPPED, SETSMITH_DB names no file\n";
+        return skipped;
+    }
+    const world game = open(path, imported);
     const std::vector<std::pair<std::string, std::function<void(const world&)>>> tests = {{"everything moves", everything_moves}, {"heights", heights}, {"bodies", bodies}, {"broken parts", broken_parts}, {"quests", quests}, {"ranks", ranks}, {"places", places}, {"motion", motion}, {"statuses", statuses}, {"rage", rage}, {"grounds", grounds}, {"leaving", leaving}, {"stopped motion", stopped_motion}, {"touches of the game", touches_of_the_game}, {"attacks", attacks}, {"contacts", contacts}, {"wrong modules", wrong_modules}, {"broken animation", broken_animation}};
     tests::in_parallel(tests.size(), [&](const std::size_t number) {
         const auto& [name, test] = tests.at(number);

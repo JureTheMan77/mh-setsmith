@@ -75,13 +75,13 @@ target_compile_options(mhfu_attack_contacts_tests PRIVATE -Wall -Wextra)
 target_link_libraries(mhfu_attack_contacts_tests PRIVATE mhfu_ass_db_model)
 add_test(NAME mhfu_attack_contacts_tests COMMAND mhfu_attack_contacts_tests)
 
-# the game's own code moves the monsters, so this one needs the ISO, it skips itself when SETSMITH_ISO names no file
+# the game's own code moves the monsters, so this one needs the ISO and the game data for the tests, it skips itself without them
 add_executable(mhfu_monster_fight_tests tests/monster_fight_tests.cpp)
 target_include_directories(mhfu_monster_fight_tests PRIVATE ${PROJECT_SOURCE_DIR}/set-search/tests)
 target_compile_options(mhfu_monster_fight_tests PRIVATE -Wall -Wextra)
 target_link_libraries(mhfu_monster_fight_tests PRIVATE mhfu_ass_db_model Threads::Threads)
 add_test(NAME mhfu_monster_fight_tests COMMAND mhfu_monster_fight_tests)
-set_tests_properties(mhfu_monster_fight_tests PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(mhfu_monster_fight_tests PROPERTIES FIXTURES_REQUIRED game_data ENVIRONMENT SETSMITH_DB=${GAME_DATA_FOR_TESTS} SKIP_RETURN_CODE 77)
 
 add_executable(mhfu_hit_reach_tests tests/hit_reach_tests.cpp)
 target_compile_options(mhfu_hit_reach_tests PRIVATE -Wall -Wextra)

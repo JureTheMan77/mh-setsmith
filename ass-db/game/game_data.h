@@ -116,6 +116,8 @@ namespace game {
         double shot_speed; // at the last stage, of every ammo times this
         double shot_reach; // the ranges times this
         double shot_spread; // of every ammo times this
+        double shot_fall; // what chance does to the fall times this
+        double shot_sway; // to the side, times this
     };
 
     struct weapon {
@@ -287,6 +289,9 @@ namespace game {
 
     // a material called "... Ticket" marks the recipe as the ticket variant of the same piece
     bool is_ticket(const std::string& item_name);
+
+    // everything but the fights of the monsters, which take most of the time
+    data read_tables(const iso::iso_image& image);
 
     // throws reading_stopped when the watch asks it to stop
     data read(const iso::iso_image& image, const motion_watch& watch = {});

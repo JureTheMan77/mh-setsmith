@@ -5,6 +5,7 @@
 #ifndef MHFU_ASS_DB_MOTION_WATCH_H
 #define MHFU_ASS_DB_MOTION_WATCH_H
 
+#include <cstdint>
 #include <functional>
 #include <stdexcept>
 #include <stop_token>
@@ -19,6 +20,7 @@ namespace game {
         std::function<void(int done, int all)> progress{}; // from the thread of the caller, never backwards
         std::stop_token stop{};
         unsigned int threads = 0; // 0 for one on every core
+        std::uint32_t seed = 1; // of the first fight, every fight has its own
     };
 }
 

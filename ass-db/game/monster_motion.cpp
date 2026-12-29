@@ -46,10 +46,11 @@ namespace {
     constexpr double beside = 100; // as near to a part as a swing needs
     constexpr double in_reach = 200;
 
-    // a reaction: the second and the third one of a part
+    // a reaction: the second one of a part and the third one if it still comes
     constexpr int reactions = 3;
     constexpr int warm_up = 400; // some start with a roar that nothing stops
     constexpr int tries = 3;
+    constexpr int most_fights = 6; // for a reaction or a status
     constexpr int between_reaction_looks = 10;
     constexpr int longest_reaction = 600;
 
@@ -97,7 +98,7 @@ namespace {
     class watcher {
     public:
         // the fight takes the place with the number, or the next one where the monster cares for the hunter
-        watcher(const game::code_modules& modules, const game::monster_source& source, const int kind, const std::uint32_t number, const bool hard, const stand hunter, const bool flat, const std::stop_token& stop) : modules(modules), source(source), kind(kind), number(number), hard(hard), hunter(hunter), flat(flat), stop(stop) {
+        watcher(const game::code_modules& modules, const game::monster_source& source, const int kind, const std::uint32_t number, const bool hard, const stand hunter, const bool flat, const std::uint32_t first_seed, const std::stop_token& stop) : modules(modules), source(source), kind(kind), number(number), hard(hard), hunter(hunter), flat(flat), first_seed(first_seed), stop(stop) {
             start_fight();
         }
 
@@ -166,36 +167,42 @@ namespace {
             if (part >= fight->get_part_count() || health <= 0) {
                 return std::nullopt;
             }
-            for (int frame = 0; frame < warm_up; frame++) {
-                fight->step();
-            }
-            game::part_break out{part, health, 0, {}};
-            for (int reaction = 0; reaction < reactions; reaction++) {
-                if (!start_reaction(part)) {
-                    return std::nullopt;
-                }
-                int length = 0;
-                for (; fight->is_reacting() && length < longest_reaction; length++) {
-                    check_stop();
-                    if (reaction > 0 && length % between_reaction_looks == 0) {
-                        add_to(out.stances, fight->pose(), between_reaction_looks);
-                    }
-                    fight->step_in_full();
-                }
-                out.frames += reaction > 0 ? length : 0;
-            }
-            out.frames /= reactions - 1;
-            return out;
+            return in_some_fight([&] { return broken_now(part, health); });
         }
 
         // none when it never takes hold
         [[nodiscard]] std::optional<seen_status> stopped(const game::status which) {
+            return in_some_fight([&] { return stopped_now(which); });
+        }
+
+    private:
+        void check_stop() const {
+            if (stop.stop_requested()) {
+                throw game::reading_stopped();
+            }
+        }
+
+        // In one fight a digging monster may take nothing.
+        template<typename watched>
+        [[nodiscard]] auto in_some_fight(const watched& watch) -> decltype(watch()) {
+            for (int one = 0; one < most_fights; one++) {
+                if (one > 0) {
+                    start_fight();
+                }
+                if (auto out = watch()) {
+                    return out;
+                }
+            }
+            return std::nullopt;
+        }
+
+        [[nodiscard]] std::optional<seen_status> stopped_now(const game::status which) {
             for (int frame = 0; frame < warm_up; frame++) {
                 fight->step();
             }
             for (int attempt = 0; attempt < tries; attempt++) {
                 // one that never lands takes it in the air
-                for (int waited = 0; waited < longest_wait && !fight->can_be_broken(); waited++) {
+                for (int waited = 0; waited < longest_wait && !(fight->can_be_broken() && fight->is_on_the_ground()); waited++) {
                     check_stop();
                     fight->step();
                 }
@@ -223,13 +230,6 @@ namespace {
             return std::nullopt;
         }
 
-    private:
-        void check_stop() const {
-            if (stop.stop_requested()) {
-                throw game::reading_stopped();
-            }
-        }
-
         // Whether the monster fights in the wanted mood now, else the fight goes on by a frame or begins again when it is over.
         [[nodiscard]] bool is_counted(const bool angry, int& waited) {
             check_stop();
@@ -251,10 +251,10 @@ namespace {
         }
 
         void start_fight() {
-            for (; tried < 2 * source.places.size(); tried++) {
+            for (const std::size_t last = tried + 2 * source.places.size(); tried < last; tried++) {
                 minds |= fight && fight->minds_the_quest();
                 // no other piece may get the same seed, it would see the same fight
-                const auto seed = static_cast<std::uint32_t>(1 + number + most_pieces * tried);
+                const auto seed = static_cast<std::uint32_t>(first_seed + number + most_pieces * tried);
                 const game::monster_place& place = source.places.at((number + tried) % source.places.size());
                 const auto ground = source.grounds.find(place.area);
                 fights++;
@@ -271,25 +271,63 @@ namespace {
             throw std::runtime_error(std::format("Monster {} does not fight the hunter", kind));
         }
 
-        // The skeleton has to move for a while before the first pose of the reaction, so the hit comes after that.
-        [[nodiscard]] bool start_reaction(const int part) {
-            for (int attempt = 0; attempt < tries; attempt++) {
-                int settled = 0;
-                for (int waited = 0; settled <= game::frames_to_settle || !fight->can_be_broken(); waited++) {
-                    check_stop();
-                    if (waited > longest_wait) {
-                        return false;
+        [[nodiscard]] std::optional<game::part_break> broken_now(const int part, const int health) {
+            for (int frame = 0; frame < warm_up; frame++) {
+                fight->step();
+            }
+            game::part_break out{part, health, 0, {}};
+            int seen = 0;
+            for (int reaction = 0; reaction < reactions; reaction++) {
+                if (!start_reaction(part)) {
+                    // Shogun Ceanataur leaves for a new shell after the second one
+                    if (seen > 0 && !fight->is_here()) {
+                        break;
                     }
-                    const bool ready = fight->can_be_broken();
-                    settled = ready ? settled + 1 : 0;
-                    ready ? fight->step_in_full() : fight->step();
+                    return std::nullopt;
                 }
-                fight->break_part(part);
-                fight->step_in_full();
-                if (fight->is_reacting()) {
-                    return true;
+                int length = 0;
+                for (; fight->is_reacting() && length < longest_reaction; length++) {
+                    check_stop();
+                    if (reaction > 0 && length % between_reaction_looks == 0) {
+                        add_to(out.stances, fight->pose(), between_reaction_looks);
+                    }
+                    fight->step_in_full();
+                }
+                if (reaction > 0) {
+                    out.frames += length;
+                    seen++;
                 }
             }
+            out.frames /= seen;
+            return out;
+        }
+
+        // The skeleton has to move for a while before the first pose of the reaction, so the hit comes after that.
+        [[nodiscard]] bool start_reaction(const int part) {
+            bool landed = false;
+            int settled = 0;
+            for (int waited = 0; waited < longest_wait && fight->is_here(); waited++) {
+                check_stop();
+                landed |= fight->is_on_the_ground();
+                if (!fight->can_be_broken() || !(fight->is_on_the_ground() || never_lands) || unbroken.contains(fight->get_action())) {
+                    settled = 0;
+                    fight->step();
+                }
+                else if (settled <= game::frames_to_settle) {
+                    settled++;
+                    fight->step_in_full();
+                }
+                else {
+                    const int action = fight->get_action();
+                    fight->break_part(part);
+                    fight->step_in_full();
+                    if (fight->is_reacting()) {
+                        return true;
+                    }
+                    unbroken.insert(action);
+                }
+            }
+            never_lands = !landed;
             return false;
         }
 
@@ -300,11 +338,14 @@ namespace {
         bool hard;
         stand hunter;
         bool flat; // a monster lies on the same ground everywhere
+        std::uint32_t first_seed;
         const std::stop_token& stop;
         std::unique_ptr<game::monster_fight> fight;
         int fights = 0; // so far
         std::size_t tried = 0;
         bool minds = false;
+        std::set<int> unbroken; // the actions that go on after a hit, like digging
+        bool never_lands = false; // in the last fight, so it reacts in the air
     };
 
     // where a piece of work goes
@@ -424,7 +465,7 @@ void game::read_motion(const code_modules& modules, const std::vector<monster_so
     }
     work_off(jobs, watch, [&](job& mine, const std::stop_token& stop) {
         const int kind = monsters.at(mine.monster).kind;
-        watcher one(modules, sources.at(mine.monster), kind, mine.number, false, mine.hunter, mine.part || mine.status, stop);
+        watcher one(modules, sources.at(mine.monster), kind, mine.number, false, mine.hunter, mine.part || mine.status, watch.seed, stop);
         if (mine.part) {
             mine.reaction = one.broken(*mine.part, part_health(modules.task, kind, *mine.part));
         }
@@ -439,7 +480,7 @@ void game::read_motion(const code_modules& modules, const std::vector<monster_so
             const auto fought = [&](watcher& by) { return mine.hunter == stand::after_the_monster ? by.usual(mine.angry) : by.attacked(mine.angry); };
             mine.fight = fought(one);
             if (one.minds_the_quest()) {
-                watcher hard(modules, sources.at(mine.monster), kind, mine.number, true, mine.hunter, false, stop);
+                watcher hard(modules, sources.at(mine.monster), kind, mine.number, true, mine.hunter, false, watch.seed, stop);
                 mine.hard_fight = fought(hard);
             }
             else {

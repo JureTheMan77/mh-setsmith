@@ -89,9 +89,11 @@ namespace game {
         // whether the monster has asked so far in the fight if the quest is hard
         [[nodiscard]] bool minds_the_quest() const;
 
-        // Empties the health of a part in the next frame. The monster only notices it on the ground and between reactions.
+        // Empties the health of a part in the next frame. The monster only notices it between reactions and never while it digs.
         void break_part(int part);
+        // one in the air falls instead of the usual reaction
         [[nodiscard]] bool can_be_broken() const;
+        [[nodiscard]] bool is_on_the_ground() const;
         [[nodiscard]] bool is_reacting() const;
         [[nodiscard]] int get_part_count() const;
 

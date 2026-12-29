@@ -614,7 +614,11 @@ void game::monster_fight::break_part(const int part) {
 }
 
 bool game::monster_fight::can_be_broken() const {
-    return is_fighting() && field<std::uint8_t>(state) == on_the_ground && field<std::uint8_t>(action_group) < calm_groups && in_action >= settled;
+    return is_fighting() && field<std::uint8_t>(action_group) < calm_groups && in_action >= settled;
+}
+
+bool game::monster_fight::is_on_the_ground() const {
+    return field<std::uint8_t>(state) == on_the_ground;
 }
 
 bool game::monster_fight::is_reacting() const {

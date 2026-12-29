@@ -20,6 +20,7 @@
 #include "user_data/cost_choices.h"
 #include "user_data/owned_list.h"
 
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -40,6 +41,7 @@ private:
     QComboBox* attributes = nullptr;
     QComboBox* monsters = nullptr;
     QComboBox* monster_ranks = nullptr;
+    QCheckBox* close_coating = nullptr; // of a bow
     QPushButton* choose = nullptr;
     QLineEdit* name = nullptr;
     QLabel* skills = nullptr;
@@ -55,7 +57,7 @@ private:
     // the elements and statuses the weapons of the class have
     void fill_attributes(data_structures::weapon_class kind);
     void show_attribute();
-    // No monster and every monster of the game with its ranks, the choice is shared with the cards
+    // No monster and every monster of the game with its ranks and the coating, the choice is shared with the cards
     void fill_monsters(const std::shared_ptr<const user_data::loaded_game>& game, monster_state* chosen);
     // the ones it is hunted in, the closest to the wanted one is shown
     void show_ranks_of(const user_data::target& monster, user_data::hunt_rank wanted);

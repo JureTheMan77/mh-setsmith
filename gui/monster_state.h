@@ -34,9 +34,10 @@ public:
         return hunted;
     }
 
-    // nothing for no monster, the rank stays; holds even when it cannot be written
+    // nothing for no monster, the rest stays; holds even when it cannot be written
     void choose(const std::optional<std::string>& monster);
     void choose_rank(user_data::hunt_rank rank);
+    void choose_close_coating(bool used);
 
 Q_SIGNALS:
     void changed();

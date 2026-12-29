@@ -1699,12 +1699,39 @@ namespace {
         near(fight(fast(endless), 100).get_damage().get_total(), 9000 / (28 + 63 / 6.0) * 20, 1e-6, "a fast reload");
     }
 
-    user_data::damage_result result_of(const std::vector<std::pair<damage_source, double>>& amounts, std::vector<user_data::fired_shots> shots = {}) {
+    user_data::damage_result result_of(const std::vector<std::pair<damage_source, double>>& amounts, std::vector<user_data::fired_shots> shots = {}, const double minutes = 1) {
         user_data::damage_split split;
         for (const auto& [source, amount] : amounts) {
             split.add(source, amount);
         }
-        return {split, {}, 0, 0, false, 0, std::move(shots)};
+        return {split, {}, 0, 0, false, 0, std::move(shots), 0, minutes * 1800};
+    }
+
+    // the numbers are of a minute, what was shot is of the whole fight
+    void parts_are_of_a_minute() {
+        using user_data::damage_part;
+        const user_data::damage_result blade = result_of({{damage_source::attack, 1001}, {damage_source::sharpness, 200}}, {}, 5);
+        check(user_data::parts_of(blade) == std::vector<damage_part>{{damage_source::attack, 200}, {damage_source::sharpness, 40}} && blade.get_per_minute() == 240, "a fifth of 5 minutes");
+        user_data::damage_split pierce;
+        pierce.add(damage_source::ammo, 3000);
+        const std::vector<damage_part> parts = user_data::parts_of(result_of({{damage_source::ammo, 3000}}, {{"Pierce S Lv1", 0, 60, pierce}, {"Sleep S Lv1", 0, 8, {}}, {"", 0, 0.2, {}}}, 10));
+        check(parts == std::vector<damage_part>{{damage_source::ammo, 300, "Pierce S Lv1", 60}, {damage_source::ammo, 0, "Sleep S Lv1", 8}}, "ammo that does no damage was still shot");
+    }
+
+    // a coating is told by its name, also when only the status comes from it
+    void parts_name_the_coatings() {
+        using user_data::damage_part;
+        const auto arrows = [](const double plain, const double more) {
+            user_data::damage_split out;
+            out.add(damage_source::arrows, plain);
+            out.add(damage_source::coatings, more);
+            return out;
+        };
+        const std::vector<damage_part> parts = user_data::parts_of(result_of({{damage_source::arrows, 1000}, {damage_source::coatings, 350}, {damage_source::sleep, 50}},
+            {{"Paralysis Coating", 2, 12, arrows(100, 0)}, {"Power Coating", 2, 30, arrows(300, 200)}, {"Power Coating", 1, 20, arrows(200, 100)},
+             {"Close Range Coating", 2, 20, arrows(200, 50)}, {"", 2, 40, arrows(200, 0)}}));
+        check(parts == std::vector<damage_part>{{damage_source::arrows, 1000}, {damage_source::coatings, 0, "Paralysis Coating", 12}, {damage_source::coatings, 300, "Power Coating", 50},
+                                                {damage_source::coatings, 50, "Close Range Coating", 20}, {damage_source::sleep, 50}}, "every coating once");
     }
 
     void parts_are_whole() {
@@ -2213,11 +2240,11 @@ namespace {
                 const user_data::damage_result result = user_data::five_minutes(user_data::attacker_with(game.weapon_stats_of(weapon.get_id()), {}, {}), monster, game.get_moves());
                 const std::vector<user_data::damage_part> parts = user_data::parts_of(result);
                 const std::string where = weapon.get_name() + " on " + monster.get_name();
-                check(result.get_total() > 0 && user_data::total_of(parts) == result.get_total(), "the parts add up: " + where);
-                check(!std::ranges::contains(parts, 0, &user_data::damage_part::get_amount), "no empty part: " + where);
+                check(result.get_per_minute() > 0 && user_data::total_of(parts) == result.get_per_minute(), "the parts add up: " + where);
+                check(std::ranges::all_of(parts, [](const user_data::damage_part& one) { return one.get_amount() != 0 || !one.get_name().empty(); }), "no empty part: " + where);
                 const bool gun = data_structures::is_bowgun(weapon.get_class());
-                check(std::ranges::all_of(parts, [&](const user_data::damage_part& one) { return (one.get_source() == damage_source::ammo) == !one.get_name().empty() && (one.get_count() > 0) == !one.get_name().empty(); })
-                          && std::ranges::contains(parts, damage_source::ammo, &user_data::damage_part::get_source) == gun, "only ammo has names: " + where);
+                check(std::ranges::all_of(parts, [&](const user_data::damage_part& one) { return (one.get_source() == damage_source::ammo || one.get_source() == damage_source::coatings) == !one.get_name().empty() && (one.get_count() > 0) == !one.get_name().empty(); })
+                          && std::ranges::contains(parts, damage_source::ammo, &user_data::damage_part::get_source) == gun, "only ammo and coatings have names: " + where);
                 check((result.get_reloads() > 0) == gun, "every bowgun reloads: " + where);
                 check(result.get_sharpenings() <= 20, "a hunter carries 20 whetstones: " + where);
             }
@@ -2461,6 +2488,8 @@ int main(const int argc, char** argv) {
         poison_builds_up();
         poison_frame_by_frame();
         parts_are_whole();
+        parts_are_of_a_minute();
+        parts_name_the_coatings();
         targets_that_move();
         fights_from_event_to_event();
         fights_are_mixed();

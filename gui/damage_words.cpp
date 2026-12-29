@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <span>
+#include <utility>
 
 #include <QStringList>
 
@@ -12,15 +13,21 @@
 
 using namespace Qt::Literals::StringLiterals;
 
-QString damage_about(const user_data::target& monster, const bool low_health) {
-    QString who = monster.get_name().empty() ? u"a target without resistances"_s : QString::fromStdString(monster.get_name());
-    if (!monster.get_ranks().empty()) {
-        who.prepend(QString::fromStdString(user_data::rank_name(monster.get_rank().get_rank())) + ' ');
-    }
-    return (low_health ? u"5 minutes of attacks on %1 at 40% of your health"_s : u"5 minutes of attacks on %1"_s).arg(who);
-}
-
 namespace {
+    QString name_of(const user_data::target& monster) {
+        const QString name = monster.get_name().empty() ? u"a target without resistances"_s : QString::fromStdString(monster.get_name());
+        return monster.get_ranks().empty() ? name : u"%1 %2"_s.arg(QString::fromStdString(user_data::rank_name(monster.get_rank().get_rank())), name);
+    }
+
+    QString time_text(const double frames) {
+        const int seconds = static_cast<int>(std::lround(frames / 30));
+        return seconds % 60 == 0 ? u"%1 min"_s.arg(seconds / 60) : u"%1 min %2 s"_s.arg(seconds / 60).arg(seconds % 60);
+    }
+
+    QString about(const user_data::damage_result& result, const user_data::target& monster, const bool low_health) {
+        return (low_health ? u"%1 of attacks on %2 at 40% of your health"_s : u"%1 of attacks on %2"_s).arg(time_text(result.get_frames()), name_of(monster));
+    }
+
     // the line may wrap only at the arrows
     QString unbroken(QString text) {
         return text.replace(' ', QChar(QChar::Nbsp));
@@ -68,6 +75,24 @@ namespace {
         return out.join(u" → "_s);
     }
 
+    // only what happened
+    QStringList course_notes(const user_data::course_result& course) {
+        using enum user_data::status_kind;
+        QStringList out;
+        for (const auto& [kind, what] : {std::pair(paralysis, u"Paralysed ×%1"_s), std::pair(stun, u"Stunned ×%1"_s), std::pair(sleep, u"Asleep ×%1"_s)}) {
+            if (course.get_count(kind) > 0) {
+                out << what.arg(course.get_count(kind));
+            }
+        }
+        if (const int enraged = static_cast<int>(std::lround(course.get_enraged() * 100)); enraged > 0) {
+            out << u"Enraged %1% of the time"_s.arg(enraged);
+        }
+        if (const int slain = static_cast<int>(course.get_monsters()); slain > 0) {
+            out << u"Slain ×%1"_s.arg(slain);
+        }
+        return out;
+    }
+
     QStringList notes_of(const user_data::damage_result& result) {
         QStringList out;
         if (result.get_sharpenings() > 0) {
@@ -85,8 +110,15 @@ namespace {
         if (result.is_bouncing()) {
             out << u"Bounces off"_s;
         }
+        if (result.get_course()) {
+            out << course_notes(*result.get_course());
+        }
         return out;
     }
+}
+
+QString damage_header(const user_data::target& monster) {
+    return u"Damage per minute to %1"_s.arg(name_of(monster));
 }
 
 QString chain_text(const std::vector<std::string>& moves) {
@@ -96,7 +128,7 @@ QString chain_text(const std::vector<std::string>& moves) {
 shown_damage damage_of(const user_data::damage_result& result, const user_data::target& monster, const bool low_health) {
     // a bow is never loaded
     const bool bowgun = result.get_reloads() > 0;
-    return shown_damage(user_data::parts_of(result), damage_about(monster, low_health), monster.get_parts().size() > 1 ? u"Part %1"_s.arg(result.get_part() + 1) : QString(),
+    return shown_damage(user_data::parts_of(result), about(result, monster, low_health), monster.get_parts().size() > 1 ? u"Part %1"_s.arg(result.get_part() + 1) : QString(),
                         !result.get_moves().empty() ? chain_text(result.get_moves()) : bowgun ? QString() : shots_text(result.get_shots()), notes_of(result));
 }
 

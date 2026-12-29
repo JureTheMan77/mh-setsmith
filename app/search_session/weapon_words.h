@@ -5,6 +5,7 @@
 #ifndef MHFU_APP_WEAPON_WORDS_H
 #define MHFU_APP_WEAPON_WORDS_H
 
+#include <optional>
 #include <string>
 
 #include "data_structures/weapon_class.h"
@@ -31,6 +32,12 @@ namespace user_data {
 
     // the item, as the game names it
     [[nodiscard]] std::string coating_item(coating_kind kind);
+
+    // the name fired_shots has for the arrows with it
+    [[nodiscard]] std::string coated_shots(coating_kind kind);
+
+    // the other way, nothing for ammo and arrows without a coating
+    [[nodiscard]] std::optional<coating_kind> coating_of(const std::string& shots);
 
     [[nodiscard]] std::string class_name(data_structures::weapon_class kind);
 

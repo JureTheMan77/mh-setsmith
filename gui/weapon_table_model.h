@@ -140,6 +140,8 @@ private:
         return with_kinds ? HUNTER_KINDS : 0;
     }
 
+    // the monster without what changes nothing for the shown class
+    [[nodiscard]] user_data::hunted_monster counted_for() const;
     // of the entries against the monster, at once when it was counted before
     void count_damage();
     void take_damage(const damage_worker::results& damage);

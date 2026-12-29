@@ -145,6 +145,7 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     fill_monsters(game, monster != nullptr ? monster : new monster_state(this));
     filters->addWidget(monsters);
     filters->addWidget(monster_ranks);
+    filters->addWidget(close_coating);
     layout->addLayout(filters);
 
     list = new QTreeView(this);
@@ -220,6 +221,7 @@ void weapon_dialog::show_class() {
     const QStringList names = names_of(thresholds, kind);
     skills->setText("With " + names.join(", "));
     skills->setVisible(!names.isEmpty());
+    close_coating->setVisible(kind == weapon_class::bow);
     change_rows([&] {
         table->show_class(kind);
         // the same column as before, by the attack when this class does not have it
@@ -267,6 +269,8 @@ void weapon_dialog::fill_monsters(const std::shared_ptr<const user_data::loaded_
     monster_ranks->setAccessibleName("Rank of the monster");
     monster_ranks->setToolTip("Rank of the monster");
     monster_ranks->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    close_coating = new QCheckBox("Close Range Coating", this);
+    close_coating->setObjectName("close_coating");
     monsters = new QComboBox(this);
     monsters->setObjectName("monster");
     monsters->setMaxVisibleItems(12);
@@ -280,8 +284,11 @@ void weapon_dialog::fill_monsters(const std::shared_ptr<const user_data::loaded_
     }
     const auto show = [this, chosen, game] {
         const QSignalBlocker quiet(monsters);
+        const QSignalBlocker quiet_coating(close_coating);
         const std::optional<std::string>& name = chosen->get().get_name();
         monsters->setCurrentIndex(name ? std::max(0, monsters->findData(QString::fromStdString(*name))) : 0);
+        close_coating->setChecked(chosen->get().uses_close_coating());
+        close_coating->setEnabled(monsters->currentIndex() > 0);
         show_ranks_of(game->monster_named(name), chosen->get().get_rank());
         table->show_monster(chosen->get());
     };
@@ -292,6 +299,7 @@ void weapon_dialog::fill_monsters(const std::shared_ptr<const user_data::loaded_
         chosen->choose(name.isValid() ? std::optional(name.toString().toStdString()) : std::nullopt);
     });
     connect(monster_ranks, &QComboBox::currentIndexChanged, this, [this, chosen] { chosen->choose_rank(static_cast<hunt_rank>(monster_ranks->currentData().toInt())); });
+    connect(close_coating, &QCheckBox::toggled, chosen, &monster_state::choose_close_coating);
 }
 
 void weapon_dialog::fill_attributes(const weapon_class kind) {

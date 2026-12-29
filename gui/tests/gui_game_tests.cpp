@@ -388,6 +388,11 @@ private Q_SLOTS:
         return user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(weapon).value().get_id()), thresholds, state, game.monster_named(monster), game.get_moves());
     }
 
+    // how long it took depends on the damage
+    static bool is_fight(const QString& about, const QString& against) {
+        return QRegularExpression("^\\d+ min( \\d+ s)? of attacks on " + QRegularExpression::escape(against) + "$").match(about).hasMatch();
+    }
+
     static std::optional<QString> fact(const QWidget& widget, const QString& name) {
         const QList<QLabel*> found = widget.findChildren<QLabel*>(name);
         QStringList texts;
@@ -446,8 +451,8 @@ private Q_SLOTS:
             const user_data::target& monster = reference()->game->monster_named("Tigrex");
             const user_data::weapon_damage damage = damage_in_set(name, thresholds, "Tigrex");
             facts.show(weapon, damage, monster);
-            const int now = damage.get_with_skills().get_total();
-            const int more = now - damage.get_plain().get_total();
+            const int now = damage.get_with_skills().get_per_minute();
+            const int more = now - damage.get_plain().get_per_minute();
             QCOMPARE(fact(holder, "weapon_damage"), QString::number(now));
             QVERIFY2(tone(holder, "weapon_damage") == colour, qPrintable(u"%1: %2 instead of %3"_s.arg(name).arg(now).arg(now - more)));
             QCOMPARE(fact(holder, "weapon_damage_change"), more != 0 ? std::optional(u"(%1)"_s.arg(card_parts::signed_number(more))) : std::nullopt);
@@ -455,7 +460,7 @@ private Q_SLOTS:
             QWidget* part = holder.findChild<QLabel*>("weapon_damage")->parentWidget();
             const std::optional<shown_damage> shown = damage_shown_by(part);
             QVERIFY(shown.has_value() && user_data::total_of(shown->get_parts()) == now);
-            QCOMPARE(shown->get_about(), QString("5 minutes of attacks on G rank Tigrex"));
+            QVERIFY2(is_fight(shown->get_about(), "G rank Tigrex"), qPrintable(shown->get_about()));
         }
         // after the attack, before the element
         QWidget holder;
@@ -885,7 +890,7 @@ private Q_SLOTS:
     // the damage comes from another thread
     static void wait_for_damage(const weapon_dialog& dialog) {
         const QAbstractItemModel* model = rows_of(dialog);
-        const int section = section_of(dialog, "Damage");
+        const int section = section_of(dialog, "Simulated DPM");
         // every core can be busy with other tests
         QTRY_VERIFY_WITH_TIMEOUT(model->rowCount() > 0 && model->index(model->rowCount() - 1, section).data().toString() != u"…", 60000);
     }
@@ -894,29 +899,29 @@ private Q_SLOTS:
         const QAbstractItemModel* model = rows_of(dialog);
         QStringList out;
         for (int row = 0; row < model->rowCount(); row++) {
-            out.append(model->index(row, section_of(dialog, "Damage")).data().toString());
+            out.append(model->index(row, section_of(dialog, "Simulated DPM")).data().toString());
         }
         return out;
     }
 
     static QString damage_text(const std::string& weapon, const std::set<int>& thresholds, const std::optional<std::string>& monster = std::nullopt) {
-        return QString::number(damage_in_set(weapon, thresholds, monster).get_with_skills().get_total());
+        return QString::number(damage_in_set(weapon, thresholds, monster).get_with_skills().get_per_minute());
     }
 
     void weapon_dialog_shows_the_damage() {
-        const auto tip_of = [](const weapon_dialog& dialog) { return rows_of(dialog)->headerData(section_of(dialog, "Damage"), Qt::Horizontal, Qt::ToolTipRole).toString(); };
+        const auto tip_of = [](const weapon_dialog& dialog) { return rows_of(dialog)->headerData(section_of(dialog, "Simulated DPM"), Qt::Horizontal, Qt::ToolTipRole).toString(); };
         const std::unique_ptr<weapon_dialog> plain = made_dialog(true, {}, "Teostra del Sol");
-        QCOMPARE(cell(*plain, "Teostra del Sol", "Damage"), QString("…"));
+        QCOMPARE(cell(*plain, "Teostra del Sol", "Simulated DPM"), QString("…"));
         wait_for_damage(*plain);
-        QCOMPARE(cell(*plain, "Teostra del Sol", "Damage"), damage_text("Teostra del Sol", {}));
-        QCOMPARE(tip_of(*plain), QString("5 minutes of attacks on a target without resistances"));
+        QCOMPARE(cell(*plain, "Teostra del Sol", "Simulated DPM"), damage_text("Teostra del Sol", {}));
+        QCOMPARE(tip_of(*plain), QString("Damage per minute to a target without resistances"));
         const std::unique_ptr<weapon_dialog> sharp = made_dialog(true, {"Sharpness +1"}, "Teostra del Sol");
         // sorted before the numbers are known
-        const int section = section_of(*sharp, "Damage");
+        const int section = section_of(*sharp, "Simulated DPM");
         child<QTreeView>(*sharp, "weapon_list")->sortByColumn(section, Qt::DescendingOrder);
         wait_for_damage(*sharp);
-        QCOMPARE(cell(*sharp, "Teostra del Sol", "Damage"), damage_text("Teostra del Sol", {29}));
-        QVERIFY(cell(*sharp, "Teostra del Sol", "Damage").toInt() > cell(*plain, "Teostra del Sol", "Damage").toInt());
+        QCOMPARE(cell(*sharp, "Teostra del Sol", "Simulated DPM"), damage_text("Teostra del Sol", {29}));
+        QVERIFY(cell(*sharp, "Teostra del Sol", "Simulated DPM").toInt() > cell(*plain, "Teostra del Sol", "Simulated DPM").toInt());
         const QAbstractItemModel* model = rows_of(*sharp);
         QCOMPARE(Qt::Alignment(model->headerData(section, Qt::Horizontal, Qt::TextAlignmentRole).toInt()), Qt::AlignRight | Qt::AlignVCenter);
         QCOMPARE(Qt::Alignment(model->index(0, section).data(Qt::TextAlignmentRole).toInt()), Qt::AlignRight | Qt::AlignVCenter);
@@ -937,14 +942,14 @@ private Q_SLOTS:
 
         const std::unique_ptr<weapon_dialog> gunner = made_dialog(false, {}, "Dragonhead Harp III");
         wait_for_damage(*gunner);
-        QCOMPARE(cell(*gunner, "Dragonhead Harp III", "Damage"), damage_text("Dragonhead Harp III", {}));
+        QCOMPARE(cell(*gunner, "Dragonhead Harp III", "Simulated DPM"), damage_text("Dragonhead Harp III", {}));
         show_weapon_class(*gunner, "Light Bowgun");
         // the numbers of the class before never stand in the rows of this one
         QCOMPARE(damage_column(*gunner).removeDuplicates(), damage_column(*gunner).size() - 1);
         wait_for_damage(*gunner);
         // counted once
         show_weapon_class(*gunner, "Bow");
-        QCOMPARE(cell(*gunner, "Dragonhead Harp III", "Damage"), damage_text("Dragonhead Harp III", {}));
+        QCOMPARE(cell(*gunner, "Dragonhead Harp III", "Simulated DPM"), damage_text("Dragonhead Harp III", {}));
     }
 
     // the last one is not a scroll away
@@ -984,14 +989,14 @@ private Q_SLOTS:
         QCOMPARE(picture("Rathian"), picture("Pink Rathian"));
 
         auto* list = child<QTreeView>(*dialog, "weapon_list");
-        const int section = section_of(*dialog, "Damage");
+        const int section = section_of(*dialog, "Simulated DPM");
         list->sortByColumn(section, Qt::AscendingOrder);
         const QStringList before = damage_column(*dialog);
         monsters->setCurrentText("Rathian");
         wait_for_damage(*dialog);
         QVERIFY(damage_column(*dialog) != before);
-        QCOMPARE(cell(*dialog, "Teostra del Sol", "Damage"), damage_text("Teostra del Sol", {}, "Rathian"));
-        QCOMPARE(rows_of(*dialog)->headerData(section, Qt::Horizontal, Qt::ToolTipRole).toString(), QString("5 minutes of attacks on G rank Rathian"));
+        QCOMPARE(cell(*dialog, "Teostra del Sol", "Simulated DPM"), damage_text("Teostra del Sol", {}, "Rathian"));
+        QCOMPARE(rows_of(*dialog)->headerData(section, Qt::Horizontal, Qt::ToolTipRole).toString(), QString("Damage per minute to G rank Rathian"));
         // the weapon and the order stay, and the weapon stays in sight
         QCOMPARE(list->currentIndex().siblingAtColumn(0).data().toString(), QString("Teostra del Sol"));
         QVERIFY(list->viewport()->rect().intersects(list->visualRect(list->currentIndex().siblingAtColumn(0))));
@@ -1013,7 +1018,7 @@ private Q_SLOTS:
         const std::unique_ptr<weapon_dialog> next = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &later);
         QCOMPARE(child<QComboBox>(*next, "monster")->currentText(), QString("Rathian"));
         wait_for_damage(*next);
-        QCOMPARE(cell(*next, "Teostra del Sol", "Damage"), damage_text("Teostra del Sol", {}, "Rathian"));
+        QCOMPARE(cell(*next, "Teostra del Sol", "Simulated DPM"), damage_text("Teostra del Sol", {}, "Rathian"));
         child<QComboBox>(*next, "monster")->setCurrentIndex(0);
         later.set_file(file);
         QVERIFY(!later.get().get_name().has_value());
@@ -1039,7 +1044,7 @@ private Q_SLOTS:
         const auto damage = [&](const std::string& monster, const hunt_rank rank) {
             const user_data::loaded_game& game = *reference()->game;
             return QString::number(user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find("Teostra del Sol").value().get_id()), {}, {}, game.target_of({monster, rank}), game.get_moves())
-                                       .get_with_skills().get_total());
+                                       .get_with_skills().get_per_minute());
         };
         QVERIFY(!ranks->isEnabled());
         QCOMPARE(ranks->currentText(), QString("G rank"));
@@ -1048,13 +1053,13 @@ private Q_SLOTS:
         QCOMPARE(texts(), QStringList({"Low rank", "High rank", "G rank"}));
         QCOMPARE(ranks->currentText(), QString("G rank"));
         wait_for_damage(*dialog);
-        const QString hardest = cell(*dialog, "Teostra del Sol", "Damage");
+        const QString hardest = cell(*dialog, "Teostra del Sol", "Simulated DPM");
         QCOMPARE(hardest, damage("Rathian", hunt_rank::g));
         ranks->setCurrentText("Low rank");
         wait_for_damage(*dialog);
-        QCOMPARE(cell(*dialog, "Teostra del Sol", "Damage"), damage("Rathian", hunt_rank::low));
-        QVERIFY(cell(*dialog, "Teostra del Sol", "Damage").toInt() > hardest.toInt());
-        QCOMPARE(rows_of(*dialog)->headerData(section_of(*dialog, "Damage"), Qt::Horizontal, Qt::ToolTipRole).toString(), QString("5 minutes of attacks on Low rank Rathian"));
+        QCOMPARE(cell(*dialog, "Teostra del Sol", "Simulated DPM"), damage("Rathian", hunt_rank::low));
+        QVERIFY(cell(*dialog, "Teostra del Sol", "Simulated DPM").toInt() > hardest.toInt());
+        QCOMPARE(rows_of(*dialog)->headerData(section_of(*dialog, "Simulated DPM"), Qt::Horizontal, Qt::ToolTipRole).toString(), QString("Damage per minute to Low rank Rathian"));
 
         // the next run has it, and the choice waits for a monster that is hunted in it
         monster_state later;
@@ -1107,7 +1112,7 @@ private Q_SLOTS:
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state);
         auto* monsters = child<QComboBox>(*dialog, "monster");
         auto* list = child<QTreeView>(*dialog, "weapon_list");
-        list->sortByColumn(section_of(*dialog, "Damage"), Qt::DescendingOrder);
+        list->sortByColumn(section_of(*dialog, "Simulated DPM"), Qt::DescendingOrder);
         const auto in_sight = [&] { return list->viewport()->rect().intersects(list->visualRect(list->currentIndex().siblingAtColumn(0))); };
         for (const char* name : {"Khezu", "Rathian"}) {
             monsters->setCurrentText(name);
@@ -1131,7 +1136,7 @@ private Q_SLOTS:
         QVERIFY(worker != nullptr);
         worker->stop();
         Q_EMIT worker->counted(nullptr);
-        QCOMPARE(cell(*dialog, "Teostra del Sol", "Damage"), QString(u"−"));
+        QCOMPARE(cell(*dialog, "Teostra del Sol", "Simulated DPM"), QString(u"−"));
     }
 
     void monster_changed_twice_shows_the_last() {
@@ -1143,11 +1148,11 @@ private Q_SLOTS:
         wait_for_damage(*dialog);
         // what the first one still tells would come by now
         QTest::qWait(300);
-        QCOMPARE(cell(*dialog, "Fire and Ice", "Damage"), damage_text("Fire and Ice", {}, "Gravios"));
+        QCOMPARE(cell(*dialog, "Fire and Ice", "Simulated DPM"), damage_text("Fire and Ice", {}, "Gravios"));
         // back to one never finished
         monsters->setCurrentText("Rathian");
         wait_for_damage(*dialog);
-        QCOMPARE(cell(*dialog, "Fire and Ice", "Damage"), damage_text("Fire and Ice", {}, "Rathian"));
+        QCOMPARE(cell(*dialog, "Fire and Ice", "Simulated DPM"), damage_text("Fire and Ice", {}, "Rathian"));
         // closed while it counts
         monsters->setCurrentText("Tigrex");
     }
@@ -1161,9 +1166,119 @@ private Q_SLOTS:
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state);
         QCOMPARE(child<QComboBox>(*dialog, "monster")->currentText(), QString("No monster"));
         wait_for_damage(*dialog);
-        QCOMPARE(cell(*dialog, "Teostra del Sol", "Damage"), damage_text("Teostra del Sol", {}));
-        QCOMPARE(rows_of(*dialog)->headerData(section_of(*dialog, "Damage"), Qt::Horizontal, Qt::ToolTipRole).toString(),
-                 QString("5 minutes of attacks on a target without resistances"));
+        QCOMPARE(cell(*dialog, "Teostra del Sol", "Simulated DPM"), damage_text("Teostra del Sol", {}));
+        QCOMPARE(rows_of(*dialog)->headerData(section_of(*dialog, "Simulated DPM"), Qt::Horizontal, Qt::ToolTipRole).toString(),
+                 QString("Damage per minute to a target without resistances"));
+    }
+
+    // of a bow without skills
+    static user_data::damage_result shot_at(const std::string& bow, const user_data::hunted_monster& monster) {
+        const user_data::loaded_game& game = *reference()->game;
+        return user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(bow).value().get_id()), {}, {}, game.target_of(monster), game.get_moves(), monster.uses_close_coating())
+            .get_with_skills();
+    }
+
+    // a bow that gains from Close Range Coating against the monster
+    static std::string close_bow(const std::string& monster) {
+        const user_data::loaded_game& game = *reference()->game;
+        for (const data_structures::weapon& weapon : game.get_weapons().get_weapons()) {
+            if (weapon.get_class() == data_structures::weapon_class::bow && game.weapon_stats_of(weapon.get_id()).get_coatings().has(user_data::coating_kind::close_range) &&
+                shot_at(weapon.get_name(), {monster, user_data::hunt_rank::g, true}).get_per_minute() > shot_at(weapon.get_name(), {monster, user_data::hunt_rank::g}).get_per_minute()) {
+                return weapon.get_name();
+            }
+        }
+        return {};
+    }
+
+    void close_coating_is_asked_for() {
+        using user_data::hunt_rank;
+        const std::string bow = close_bow("Rathian");
+        QVERIFY(!bow.empty());
+        QTemporaryDir directory;
+        const std::filesystem::path file = std::filesystem::path(directory.path().toStdString()) / "user.sqlite3";
+        monster_state state;
+        state.set_file(file);
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(false, {}, bow, user_data::owned_list({}, {}, {}, {}), false, &state);
+        (new window_tips(dialog.get()))->set_game(reference()->game, reference()->icons);
+        auto* close = child<QCheckBox>(*dialog, "close_coating");
+        QCOMPARE(close->text(), QString("Close Range Coating"));
+        // without a monster nothing is near or far
+        QVERIFY(close->isVisible() && !close->isEnabled() && !close->isChecked());
+        child<QComboBox>(*dialog, "monster")->setCurrentText("Rathian");
+        QVERIFY(close->isEnabled() && !close->isChecked());
+        wait_for_damage(*dialog);
+        const auto tip = [&] {
+            return tip_over(*child<QTreeView>(*dialog, "weapon_list"), weapon_row(*dialog, QString::fromStdString(bow), Qt::DisplayRole).siblingAtColumn(section_of(*dialog, "Simulated DPM"))).filter("Close Range Coating | ");
+        };
+        const QString far = QString::number(shot_at(bow, {"Rathian", hunt_rank::g}).get_per_minute());
+        QCOMPARE(cell(*dialog, QString::fromStdString(bow), "Simulated DPM"), far);
+        QVERIFY(tip().isEmpty());
+
+        close->click();
+        wait_for_damage(*dialog);
+        const QString near = QString::number(shot_at(bow, {"Rathian", hunt_rank::g, true}).get_per_minute());
+        QVERIFY(near.toInt() > far.toInt());
+        QCOMPARE(cell(*dialog, QString::fromStdString(bow), "Simulated DPM"), near);
+        QCOMPARE(tip().size(), 1);
+
+        // the rank and the monster do not change it
+        child<QComboBox>(*dialog, "monster_rank")->setCurrentText("Low rank");
+        child<QComboBox>(*dialog, "monster")->setCurrentText("Tigrex");
+        QCOMPARE(state.get(), user_data::hunted_monster("Tigrex", hunt_rank::low, true));
+        QVERIFY(close->isChecked());
+
+        // only a bow has coatings
+        show_weapon_class(*dialog, "Light Bowgun");
+        QVERIFY(!close->isVisible());
+        show_weapon_class(*dialog, "Bow");
+        QVERIFY(close->isVisible() && close->isChecked());
+        QVERIFY(!child<QCheckBox>(*made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state), "close_coating")->isVisible());
+
+        // the next run and the next window have it
+        monster_state later;
+        later.set_file(file);
+        QCOMPARE(later.get(), user_data::hunted_monster("Tigrex", hunt_rank::low, true));
+        const std::unique_ptr<weapon_dialog> next = made_dialog(false, {}, bow, user_data::owned_list({}, {}, {}, {}), false, &later);
+        QVERIFY(child<QCheckBox>(*next, "close_coating")->isChecked());
+        child<QCheckBox>(*next, "close_coating")->click();
+        QVERIFY(!later.get().uses_close_coating());
+    }
+
+    void card_follows_the_close_coating() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        const std::string bow = close_bow("Rathian");
+        found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, bow, false, true, &exclusions, &owned);
+        open_weapon_section(card);
+        const user_data::loaded_game& game = *reference()->game;
+        const auto expected = [&](const bool close) {
+            return QString::number(user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(bow).value().get_id()), reached_ids(*set), {},
+                                                                 game.target_of({"Rathian", user_data::hunt_rank::g}), game.get_moves(), close).get_with_skills().get_per_minute());
+        };
+        owned.get_monster()->choose("Rathian");
+        QCOMPARE(fact(card, "weapon_damage"), expected(false));
+        owned.get_monster()->choose_close_coating(true);
+        QVERIFY(expected(true) != expected(false));
+        QCOMPARE(fact(card, "weapon_damage"), expected(true));
+        const std::optional<shown_damage> shown = damage_shown_by(card.findChild<QLabel*>("weapon_damage")->parentWidget());
+        QVERIFY(shown && std::ranges::contains(shown->get_parts(), std::string("Close Range Coating"), &user_data::damage_part::get_name));
+    }
+
+    // the coating changes no blade, its numbers are not counted again
+    void close_coating_leaves_blades_alone() {
+        const std::string name = "Teostra del Sol";
+        const data_structures::weapon weapon = reference()->game->get_weapons().find(name).value();
+        weapon_table_model table(reference()->game, reference()->icons, {weapon}, {}, user_data::owned_list({}, {}, {}, {}), {}, nullptr);
+        QSignalSpy shown(&table, &weapon_table_model::damage_shown);
+        table.show_class(weapon.get_class());
+        table.show_monster({"Rathian", user_data::hunt_rank::g});
+        QVERIFY(shown.wait(60000));
+        const auto cell_text = [&table] { return table.index(0, table.section_of(weapon_table_model::column::damage).value()).data().toString(); };
+        const QString before = cell_text();
+        table.show_monster({"Rathian", user_data::hunt_rank::g, true});
+        QCOMPARE(cell_text(), before);
     }
 
     // a closed card catches up when it opens
@@ -1231,11 +1346,11 @@ private Q_SLOTS:
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {"Sharpness +1"}, "Teostra del Sol");
         (new window_tips(dialog.get()))->set_game(reference()->game, reference()->icons);
         auto* list = child<QTreeView>(*dialog, "weapon_list");
-        const QModelIndex row = weapon_row(*dialog, "Teostra del Sol", Qt::DisplayRole).siblingAtColumn(section_of(*dialog, "Damage"));
+        const QModelIndex row = weapon_row(*dialog, "Teostra del Sol", Qt::DisplayRole).siblingAtColumn(section_of(*dialog, "Simulated DPM"));
         QVERIFY(!row.data(DAMAGE_ROLE).isValid());
         wait_for_damage(*dialog);
         const QStringList lines = tip_over(*list, row);
-        QCOMPARE(lines.mid(0, 2), QStringList({"Damage " + damage_text("Teostra del Sol", {29}), "5 minutes of attacks on a target without resistances"}));
+        QCOMPARE(lines.mid(0, 2), QStringList({"Simulated DPM " + damage_text("Teostra del Sol", {29}), "5 min of attacks on a target without resistances"}));
         QVERIFY(lines.size() > 3);
     }
 
@@ -1254,7 +1369,7 @@ private Q_SLOTS:
             }
             return out.join(' ');
         };
-        QCOMPARE(names(), QString("Weapon Slots Attack Damage Notes Element Affinity Defence Sharpness"));
+        QCOMPARE(names(), QString("Weapon Slots Attack Simulated DPM Notes Element Affinity Defence Sharpness"));
         const QModelIndex row = weapon_row(*dialog, "Bone Horn", Qt::DisplayRole).siblingAtColumn(section_of(*dialog, "Notes"));
         const QStringList lines = tip_over(*list, row);
         QCOMPARE(lines.first(), QString("Songs"));
@@ -1677,12 +1792,12 @@ private Q_SLOTS:
         };
         // only what changes the shown class is named
         QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("With Reloading Speed +1, NormalS/RapidBow Up, Capacity Up"));
-        QCOMPARE(names(), QString("Weapon Slots Attack Damage Element Affinity Defence Shots"));
+        QCOMPARE(names(), QString("Weapon Slots Attack Simulated DPM Element Affinity Defence Shots"));
         QCOMPARE(cell(*dialog, "Hunter's Bow I", "Shots"), QString("Rapid 1 (+10%) · Rapid 1 (+10%) · Rapid 2 (+10%) · Scatter 2"));
         QVERIFY(child<QComboBox>(*dialog, "weapon_attributes")->isVisible());
         child<QComboBox>(*dialog, "weapon_attributes")->setCurrentIndex(1);
         show_weapon_class(*dialog, "Heavy Bowgun");
-        QCOMPARE(names(), QString("Weapon Slots Attack (Mod 5) Damage Affinity Defence Reload Recoil"));
+        QCOMPARE(names(), QString("Weapon Slots Attack (Mod 5) Simulated DPM Affinity Defence Reload Recoil"));
         QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("With Reloading Speed +1, NormalS/RapidBow Up, Capacity Up"));
         QVERIFY(!child<QComboBox>(*dialog, "weapon_attributes")->isVisible());
         // the element chosen for bows hides no bowgun
@@ -7495,6 +7610,16 @@ private Q_SLOTS:
         const QStringList bowgun = icons_of("Rajang Barrage");
         QVERIFY2(!bowgun.isEmpty() && std::ranges::all_of(bowgun, [](const QString& item) { return item.contains(" S"); }), qPrintable(bowgun.join(", ")));
         QVERIFY(icons_of("Buster Blade G").isEmpty());
+        // also the ones that are shot for their status
+        using enum user_data::damage_source;
+        const damage_tip statuses(shown_damage({{arrows, 100}, {coatings, 0, "Poison Coating", 14}, {coatings, 0, "Paralysis Coating", 12}, {coatings, 0, "Sleep Coating", 9}, {coatings, 5, "Close Range Coating", 20},
+                                                {ammo, 0, "Para S Lv1", 8}, {ammo, 0, "Sleep S Lv2", 8}, {ammo, 0, "Poison S Lv1", 8}}, "About"),
+                                  reference()->game.get(), reference()->icons, nullptr);
+        QStringList drawn;
+        for (const QLabel* icon : statuses.findChildren<QLabel*>("named_item_icon")) {
+            drawn << (icon->pixmap().isNull() ? u"nothing"_s : icon->property("item").toString());
+        }
+        QCOMPARE(drawn, QStringList({"Poison Coating", "ParalysisCoating", "Sleep Coating", "CloseRngCoating", "Para S Lv1", "Sleep S Lv2", "Poison S Lv1"}));
     }
 
     void tip_tells_the_combinations_of_an_item() {
@@ -7697,14 +7822,14 @@ private Q_SLOTS:
     void damage_tip_of_a_real_weapon() {
         const user_data::target& rathian = reference()->game->monster_named("Rathian");
         const damage_tip tip(damage_of(damage_in_set("Phantom Mirage", {}, "Rathian").get_with_skills(), rathian), nullptr, game_icons::none(), nullptr);
-        QCOMPARE(tip.text_lines().at(1), QString("5 minutes of attacks on G rank Rathian"));
+        QVERIFY2(is_fight(tip.text_lines().at(1), "G rank Rathian"), qPrintable(tip.text_lines().at(1)));
         QVERIFY(tip.text_lines().at(2).startsWith("Part "));
         QVERIFY2(tip.text_lines().at(3).startsWith(u"Vertical\u00A0Slash → Spirit\u00A0Slash\u00A0I → Rising\u00A0Slash"), qPrintable(tip.text_lines().join('\n')));
         QVERIFY(tip.sizeHint().width() < 520);
         QVERIFY(tip.text_lines().filter("Sharpened").size() == 1);
         // Adrenaline +2
-        QCOMPARE(damage_of(damage_in_set("Phantom Mirage", {164}, "Rathian"), rathian).get_about(), QString("5 minutes of attacks on G rank Rathian at 40% of your health"));
-        QCOMPARE(damage_of(damage_in_set("Phantom Mirage", {163}, "Rathian"), rathian).get_about(), QString("5 minutes of attacks on G rank Rathian"));
+        QVERIFY(is_fight(damage_of(damage_in_set("Phantom Mirage", {164}, "Rathian"), rathian).get_about(), "G rank Rathian at 40% of your health"));
+        QVERIFY(is_fight(damage_of(damage_in_set("Phantom Mirage", {163}, "Rathian"), rathian).get_about(), "G rank Rathian"));
     }
 
     // for every class of weapons and skills that change each part
@@ -7712,12 +7837,12 @@ private Q_SLOTS:
         for (const char* name : {"Teostra del Sol", "Fire and Ice", "Dragonhead Harp III", "Raven Heirloom", "Ukanlos Slicer"}) {
             const user_data::damage_result damage = damage_in_set(name, {29, 33}, "Rathian").get_with_skills();
             const damage_tip tip(damage_of(damage, reference()->game->monster_named("Rathian")), nullptr, game_icons::none(), nullptr);
-            QCOMPARE(tip.text_lines().front(), QString("Damage %1").arg(damage.get_total()));
+            QCOMPARE(tip.text_lines().front(), QString("Simulated DPM %1").arg(damage.get_per_minute()));
             int sum = 0;
             for (const QLabel* amount : tip.findChildren<QLabel*>("damage_amount")) {
                 sum += amount->text().replace(u'−', u'-').toInt();
             }
-            QCOMPARE(sum, damage.get_total());
+            QCOMPARE(sum, damage.get_per_minute());
         }
     }
 
@@ -7926,7 +8051,7 @@ private Q_SLOTS:
         show_damage(number, shown_damage({{user_data::damage_source::attack, 1400}}, "About"));
         number->move(0, 60);
         number->show();
-        QCOMPARE(tip_over(*number), QStringList({"Damage 1400", "About", "Attack | 1400"}));
+        QCOMPARE(tip_over(*number), QStringList({"Simulated DPM 1400", "About", "Attack | 1400"}));
         QVERIFY(shown_tip()->can_pin());
     }
 

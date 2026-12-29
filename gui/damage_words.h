@@ -16,8 +16,8 @@
 #include "search_session/weapon_in_set.h"
 #include "shown_gear.h"
 
-// what the number counts
-[[nodiscard]] QString damage_about(const user_data::target& monster, bool low_health = false);
+// what the numbers of many weapons count, every fight has its own length
+[[nodiscard]] QString damage_header(const user_data::target& monster);
 
 // what is done one after another, with repeats told once
 [[nodiscard]] QString chain_text(const std::vector<std::string>& moves);

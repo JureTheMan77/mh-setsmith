@@ -42,9 +42,9 @@ namespace user_data {
         }
     };
 
-    // takes some milliseconds, longest for a hunting horn; for the arguments see weapon_with_skills
+    // takes some milliseconds, longest for a hunting horn; for the arguments see weapon_with_skills, close_coating lets a bow use Close Range Coating
     [[nodiscard]] weapon_damage damage_with_skills(const weapon_stats& stats, const std::set<int>& thresholds, const data_structures::bowgun_state& state, const target& monster,
-                                                   const move_book& book);
+                                                   const move_book& book, bool close_coating = false);
 } // user_data
 
 #endif //MHFU_APP_WEAPON_DAMAGE_H

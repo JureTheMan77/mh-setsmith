@@ -1,5 +1,6 @@
 #include "weapon_words.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <format>
@@ -15,6 +16,8 @@ namespace user_data {
             }
             return names.at(static_cast<std::size_t>(index));
         }
+
+        constexpr std::array coated = {"Power Coating", "Poison Coating", "Paralysis Coating", "Sleep Coating", "Close Range Coating", "Paint Coating"};
     }
 
     std::string attribute_name(const weapon_attribute kind) {
@@ -53,6 +56,15 @@ namespace user_data {
     std::string coating_item(const coating_kind kind) {
         constexpr std::array names = {"Power Coating", "Poison Coating", "ParalysisCoating", "Sleep Coating", "CloseRngCoating", "Paint Coating"};
         return name_at(names, std::to_underlying(kind));
+    }
+
+    std::string coated_shots(const coating_kind kind) {
+        return name_at(coated, std::to_underlying(kind));
+    }
+
+    std::optional<coating_kind> coating_of(const std::string& shots) {
+        const auto found = std::ranges::find(coated, shots);
+        return found == coated.end() ? std::nullopt : std::optional(static_cast<coating_kind>(found - coated.begin()));
     }
 
     std::string class_name(const data_structures::weapon_class kind) {

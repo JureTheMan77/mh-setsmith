@@ -360,8 +360,10 @@ void set_body::show_weapon() {
     const user_data::owned_list nothing({}, {}, {}, {});
     const data_structures::bowgun_state state = user_data::bowgun_goal(*chosen, owned != nullptr ? owned->get() : nothing, cost->get_choices());
     const user_data::weapon_stats& stats = game->weapon_stats_of(chosen->get_id());
-    const user_data::target monster = game->target_of(owned != nullptr ? owned->get_monster()->get() : user_data::hunted_monster());
-    weapon_values->show(user_data::weapon_with_skills(stats, thresholds, state), user_data::damage_with_skills(stats, thresholds, state, monster, game->get_moves()), monster,
+    const user_data::hunted_monster hunted = owned != nullptr ? owned->get_monster()->get() : user_data::hunted_monster();
+    const user_data::target monster = game->target_of(hunted);
+    weapon_values->show(user_data::weapon_with_skills(stats, thresholds, state),
+                        user_data::damage_with_skills(stats, thresholds, state, monster, game->get_moves(), hunted.uses_close_coating()), monster,
                         data_structures::is_bowgun(chosen->get_class()) ? std::optional(state.get_stage()) : std::nullopt, songs_of(*game, chosen->get_id()));
 }
 

@@ -257,10 +257,13 @@ namespace {
     constexpr char user_schema_10_sql[] = {
 #embed "../user_schema_10.sql"
     };
+    constexpr char user_schema_11_sql[] = {
+#embed "../user_schema_11.sql"
+    };
 
     // gives an empty user file the structure of an older version
     void write_version(common::sqlite_database& database, const int version) {
-        const std::array<std::string, 10> steps = {
+        const std::array<std::string, 11> steps = {
             std::string(user_schema_sql, sizeof user_schema_sql),
             std::string(user_schema_2_sql, sizeof user_schema_2_sql),
             std::string(user_schema_3_sql, sizeof user_schema_3_sql),
@@ -271,6 +274,7 @@ namespace {
             std::string(user_schema_8_sql, sizeof user_schema_8_sql),
             std::string(user_schema_9_sql, sizeof user_schema_9_sql),
             std::string(user_schema_10_sql, sizeof user_schema_10_sql),
+            std::string(user_schema_11_sql, sizeof user_schema_11_sql),
         };
         for (int step = 0; step < version; step++) {
             database.execute(steps.at(step));
@@ -971,7 +975,7 @@ namespace {
             (void) user_data::user_file::open(directory / "new.sqlite3");
         }
         CHECK(count_rows(directory / "new.sqlite3", "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
-        CHECK(user_data::user_file::VERSION == 11);
+        CHECK(user_data::user_file::VERSION == 12);
         // opening again keeps what is there
         {
             user_data::saved_searches again = user_data::saved_searches::open(directory / "new.sqlite3");
@@ -982,7 +986,7 @@ namespace {
         const std::filesystem::path newer = directory / "newer.sqlite3";
         {
             common::sqlite_database database = common::sqlite_database::create_new(newer);
-            database.execute("CREATE TABLE FUTURE (ID INTEGER); PRAGMA user_version = 12");
+            database.execute("CREATE TABLE FUTURE (ID INTEGER); PRAGMA user_version = 13");
         }
         const std::string before = bytes_of(newer);
         int version = 0;
@@ -992,7 +996,7 @@ namespace {
         catch (const user_data::newer_file_error& error) {
             version = error.get_version();
         }
-        CHECK(version == 12);
+        CHECK(version == 13);
         CHECK(bytes_of(newer) == before);
 
         const std::filesystem::path garbage = directory / "garbage.sqlite3";
@@ -1318,7 +1322,24 @@ namespace {
         for (const hunted_monster& one : {hunted_monster("Rathian", hunt_rank::g), hunted_monster("Tigrex", hunt_rank::low), hunted_monster(std::nullopt, hunt_rank::high)}) {
             user_data::chosen_monster::open(file).save(one);
             CHECK(kept() == one);
+            CHECK(!kept().uses_close_coating());
         }
+        user_data::chosen_monster::open(file).save(hunted_monster("Rathian", hunt_rank::high, true));
+        CHECK(kept() == hunted_monster("Rathian", hunt_rank::high, true) && kept().uses_close_coating());
+        CHECK(kept() != hunted_monster("Rathian", hunt_rank::high));
+    }
+
+    // the monster and the rank of a version 11 file stay, Close Range Coating is not asked for
+    void file_of_version_11_keeps_its_monster() {
+        const std::filesystem::path file = fresh_directory("upgrade-11") / "user-data.sqlite3";
+        {
+            common::sqlite_database database = common::sqlite_database::create_new(file);
+            write_version(database, 11);
+            database.execute("INSERT INTO CHOSEN_MONSTER (ID, NAME, RANK) VALUES (1, 'Tigrex', 2)");
+        }
+        const user_data::hunted_monster kept = user_data::chosen_monster::open(file).load();
+        CHECK(kept == user_data::hunted_monster("Tigrex", user_data::hunt_rank::high) && !kept.uses_close_coating());
+        CHECK(count_rows(file, "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == 12);
     }
 
     // the monster of a version 10 file is hunted in G rank
@@ -4690,6 +4711,7 @@ int main(const int argc, char** argv) {
     RUN(file_of_version_9_has_no_monster);
     RUN(chosen_monster_is_kept);
     RUN(file_of_version_10_keeps_its_monster);
+    RUN(file_of_version_11_keeps_its_monster);
     RUN(ranks_of_weapons);
     RUN(progress_is_kept_with_the_owned_list);
     RUN(recipe_shows_by_the_rule_of_the_game);

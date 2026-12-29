@@ -1,5 +1,5 @@
 //
-// A monster and the rank of the quest it is hunted in.
+// A monster, the rank of the quest it is hunted in and how near the hunter goes.
 //
 
 #ifndef MHFU_APP_HUNTED_MONSTER_H
@@ -18,13 +18,14 @@ namespace user_data {
         //// these fields cannot be changed
         std::optional<std::string> name;
         hunt_rank rank = hunt_rank::g;
+        bool close_coating = false;
         ////
 
     public:
         hunted_monster() = default;
 
         // the rank stays for the next monster when there is none, or when this one is not hunted in it
-        hunted_monster(std::optional<std::string> name, const hunt_rank rank) : name(std::move(name)), rank(rank) {
+        hunted_monster(std::optional<std::string> name, const hunt_rank rank, const bool close_coating = false) : name(std::move(name)), rank(rank), close_coating(close_coating) {
         }
 
         [[nodiscard]] const std::optional<std::string>& get_name() const {
@@ -33,6 +34,11 @@ namespace user_data {
 
         [[nodiscard]] hunt_rank get_rank() const {
             return rank;
+        }
+
+        // whether a bow uses Close Range Coating
+        [[nodiscard]] bool uses_close_coating() const {
+            return close_coating;
         }
 
         [[nodiscard]] auto operator<=>(const hunted_monster&) const = default;

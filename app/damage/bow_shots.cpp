@@ -12,6 +12,7 @@
 
 #include "best_shares.h"
 #include "named_moves.h"
+#include "search_session/weapon_words.h"
 #include "shot_damage.h"
 #include "shot_reach.h"
 #include "stamina.h"
@@ -23,14 +24,13 @@ namespace user_data {
             coating_kind coating;
             int threshold; // the skill that lets every bow take it
             std::optional<status_kind> kind; // poison without one
-            std::string name;
             std::string values; // of the game
         };
 
         const std::vector<status_coating>& status_coatings() {
-            static const std::vector<status_coating> out = {{coating_kind::poison, threshold_ids::poison_coating, std::nullopt, "Poison Coating", "poison"},
-                                                            {coating_kind::paralysis, threshold_ids::paralysis_coating, status_kind::paralysis, "Paralysis Coating", "paralysis"},
-                                                            {coating_kind::sleep, threshold_ids::sleep_coating, status_kind::sleep, "Sleep Coating", "sleep"}};
+            static const std::vector<status_coating> out = {{coating_kind::poison, threshold_ids::poison_coating, std::nullopt, "poison"},
+                                                            {coating_kind::paralysis, threshold_ids::paralysis_coating, status_kind::paralysis, "paralysis"},
+                                                            {coating_kind::sleep, threshold_ids::sleep_coating, status_kind::sleep, "sleep"}};
             return out;
         }
 
@@ -211,10 +211,10 @@ namespace user_data {
                 }
             };
             if (coatings.power > 0) {
-                choose("Power Coating", &charged_shot::powered, 1, 0);
+                choose(coated_shots(coating_kind::power), &charged_shot::powered, 1, 0);
             }
             if (coatings.close > 0) {
-                choose("Close Range Coating", &charged_shot::close, 0, 1);
+                choose(coated_shots(coating_kind::close_range), &charged_shot::close, 0, 1);
             }
             choose("", &charged_shot::plain, 0, 0);
             cost(0, 1, -book.get("stamina.back"), 0, 0);
@@ -253,7 +253,7 @@ namespace user_data {
 
         // the shots of one charge with a status, their stamina comes back before the next one
         void add_load(shooter& out, const status_coating& coating, const int level, const attacker& weapon, const target& monster, const std::vector<aim_option>& options, const move_book& book) {
-            load_shot shot = {coating.name, level, frames_of_shot(weapon, level, book) + std::max(stamina_of_shot(weapon, level, book), 0.0) / book.get("stamina.back"), {}};
+            load_shot shot = {coated_shots(coating.coating), level, frames_of_shot(weapon, level, book) + std::max(stamina_of_shot(weapon, level, book), 0.0) / book.get("stamina.back"), {}};
             std::vector<double> doses;
             for (const aim_option& one : options) {
                 // the coating takes the place of the element

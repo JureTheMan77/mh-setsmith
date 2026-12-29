@@ -113,9 +113,14 @@ private Q_SLOTS:
 
     void damage_tip_tells_every_part() {
         const damage_tip plain(shown_damage(made_up_damage(), "About"), nullptr, game_icons::none(), nullptr);
-        QCOMPARE(plain.text_lines(), QStringList({"Damage 3690", "About", "Attack | 1400", "Sharpness | +340", "Critical hits | −175", "Element | +2125"}));
+        QCOMPARE(plain.text_lines(), QStringList({"Simulated DPM 3690", "About", "Attack | 1400", "Sharpness | +340", "Critical hits | −175", "Element | +2125"}));
         const damage_tip whole(shown_damage({{user_data::damage_source::ammo, 300, "Pierce S Lv1", 60}}, "About", "Part 5", "Shot → Shot", {"Reloaded ×10", "Bounces off"}), nullptr, game_icons::none(), nullptr);
-        QCOMPARE(whole.text_lines(), QStringList({"Damage 300", "About", "Part 5", "Shot → Shot", "Pierce S Lv1 | ×60 | 300", "Reloaded ×10", "Bounces off"}));
+        QCOMPARE(whole.text_lines(), QStringList({"Simulated DPM 300", "About", "Part 5", "Shot → Shot", "Pierce S Lv1 | ×60 | 300", "Reloaded ×10", "Bounces off"}));
+        // what was shot only for its status has no number
+        using enum user_data::damage_source;
+        const damage_tip coated(shown_damage({{arrows, 200}, {coatings, 0, "Paralysis Coating", 12}, {coatings, 60, "Power Coating", 50}, {sleep, 9}}, "About"), nullptr, game_icons::none(), nullptr);
+        QCOMPARE(coated.text_lines(), QStringList({"Simulated DPM 269", "About", "Arrows | 200", "Paralysis Coating | ×12", "Power Coating | ×50 | +60", "Sleeping monster | +9"}));
+        QCOMPARE(coated.findChildren<QLabel*>("damage_amount").size(), 3);
     }
 
     void songs_tell_their_notes() {
@@ -180,7 +185,7 @@ private Q_SLOTS:
         user_data::damage_split blade;
         blade.add(user_data::damage_source::attack, 100);
         const shown_damage plain = told(blade, {"Pound"}, 0, false, 0);
-        QCOMPARE(plain.get_about(), QString("5 minutes of attacks on Rathian"));
+        QCOMPARE(plain.get_about(), QString("5 min of attacks on Rathian"));
         QCOMPARE(plain.get_part(), QString("Part 2"));
         QCOMPARE(plain.get_chain(), QString("Pound"));
         QVERIFY(plain.get_notes().isEmpty());
@@ -198,6 +203,31 @@ private Q_SLOTS:
         bow.add(user_data::damage_source::arrows, 100);
         const shown_damage arrows = told(bow, {}, 0, false, 0, {{"Poison Coating", 1, 14, bow}, {"Power Coating", 1, 50, bow}, {"", 2, 112.6, bow}, {"", 0, 0.2, bow}});
         QCOMPARE(QString(arrows.get_chain()).replace(QChar::Nbsp, ' '), QString("Charge 2 with Poison Coating ×14 → Charge 2 with Power Coating ×50 → Charge 3 ×113"));
+    }
+
+    static shown_damage after_fight(const double seconds, const std::array<int, user_data::status_count>& counts, const double enraged, const double monsters) {
+        user_data::damage_split blade;
+        blade.add(user_data::damage_source::attack, 100);
+        const user_data::damage_result result(blade, {}, 0, 2, false);
+        return damage_of(result.with_course({seconds * 30, {}, 100, 0, 0, counts, enraged, monsters}), user_data::target("Rathian", {{100, 100, 100, 0, 0, 0, 0, 0}}, std::nullopt));
+    }
+
+    void damage_tells_what_happened_to_the_monster() {
+        QCOMPARE(after_fight(300, {2, 3, 1}, 0.376, 4.9).get_notes(),
+                 QStringList({"Sharpened ×2", "Paralysed ×2", "Stunned ×3", "Asleep ×1", "Enraged 38% of the time", "Slain ×4"}));
+        QCOMPARE(after_fight(300, {}, 0, 0).get_notes(), QStringList({"Sharpened ×2"}));
+        // not a whole one, and too short to tell
+        QCOMPARE(after_fight(300, {0, 1, 0}, 0.004, 0.99).get_notes(), QStringList({"Sharpened ×2", "Stunned ×1"}));
+        QCOMPARE(after_fight(300, {}, 0.005, 1).get_notes(), QStringList({"Sharpened ×2", "Enraged 1% of the time", "Slain ×1"}));
+    }
+
+    void damage_tells_how_long_the_fight_is() {
+        const auto about = [](const double seconds) { return after_fight(seconds, {}, 0, 0).get_about(); };
+        QCOMPARE(about(300), QString("5 min of attacks on Rathian"));
+        QCOMPARE(about(500.4), QString("8 min 20 s of attacks on Rathian"));
+        QCOMPARE(about(359.7), QString("6 min of attacks on Rathian"));
+        QCOMPARE(about(3000), QString("50 min of attacks on Rathian"));
+        QCOMPARE(damage_header(user_data::target::none()), QString("Damage per minute to a target without resistances"));
     }
 
     void pinned_tip_moves_and_closes() {

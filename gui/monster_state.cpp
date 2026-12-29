@@ -41,9 +41,13 @@ void monster_state::change(user_data::hunted_monster wanted) {
 }
 
 void monster_state::choose(const std::optional<std::string>& monster) {
-    change({monster, hunted.get_rank()});
+    change({monster, hunted.get_rank(), hunted.uses_close_coating()});
 }
 
 void monster_state::choose_rank(const user_data::hunt_rank rank) {
-    change({hunted.get_name(), rank});
+    change({hunted.get_name(), rank, hunted.uses_close_coating()});
+}
+
+void monster_state::choose_close_coating(const bool used) {
+    change({hunted.get_name(), hunted.get_rank(), used});
 }

@@ -95,9 +95,9 @@ namespace {
             attack.muted_value("weapon_mod", u"(Mod %1)"_s.arg(*stage + 1));
         }
         const part damage(row);
-        damage.name("Damage");
-        const int total = done.get_with_skills().get_total();
-        const int without = done.get_plain().get_total();
+        damage.name("Simulated DPM");
+        const int total = done.get_with_skills().get_per_minute();
+        const int without = done.get_plain().get_per_minute();
         set_tone(damage.value("weapon_damage", QString::number(total)), total, without);
         if (const int more = total - without; more != 0) {
             damage.muted_value("weapon_damage_change", u"(%1)"_s.arg(signed_number(more)));

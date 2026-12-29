@@ -22,7 +22,7 @@ void damage_worker::start(std::vector<job> weapons, const user_data::hunted_mons
             QtConcurrent::blockingMap(places, [&](const auto& place) {
                 if (!flag.is_stopped()) {
                     const auto& [id, state] = *place.first;
-                    *place.second = user_data::damage_with_skills(game->weapon_stats_of(id), thresholds, state, against, game->get_moves());
+                    *place.second = user_data::damage_with_skills(game->weapon_stats_of(id), thresholds, state, against, game->get_moves(), monster.uses_close_coating());
                 }
             });
             results out;

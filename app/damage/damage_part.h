@@ -33,12 +33,12 @@ namespace user_data {
             return amount;
         }
 
-        // of an ammo, empty for the rest
+        // of an ammo or a coating, empty for the rest
         [[nodiscard]] const std::string& get_name() const {
             return name;
         }
 
-        // how much of the ammo was shot
+        // how much of it was shot
         [[nodiscard]] int get_count() const {
             return count;
         }

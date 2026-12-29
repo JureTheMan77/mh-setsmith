@@ -13,7 +13,7 @@ MH Setsmith finds the best armor sets for the skills you want in Monster Hunter 
 - It follows the rules of the game: pieces for your sex and weapon class, the slots of your weapon, Torso Inc and at most six active skills.
 - Rarity and the number of negative skills can be limited, and any piece, decoration or material can be left out.
 - Extra Skills shows which skills could still be added to the search, and the best set with each of them.
-- Weapons can be compared by the damage of five minutes of attacks on a monster you choose, with the best chain of attacks, sharpening, reloading, poison and the songs of a hunting horn counted in.
+- Weapons can be compared by the simulated damage per minute of a whole fight with a monster you choose, with the best chain of attacks, sharpening, reloading, statuses, rage and the songs of a hunting horn counted in.
 - With a weapon, every set shows its attack, element or status, affinity and sharpness, shots or reload with the skills of the set, and the weapon can be changed for any other that fits.
 - Every set shows the decorations to slot, its cost in zenny and materials, and what upgrading the armor costs.
 - Pointing at gear shows its values, recipes and the game's own description, pointing at a material shows what it combines into and what it is needed for.

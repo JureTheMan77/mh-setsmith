@@ -65,6 +65,10 @@ namespace game {
             int first;
             int last;
             hunter_spot where; // at the first one
+            // the worst of what touched, a blow and the wind around it are one attack
+            int kind;
+            int push;
+            bool needs_guard_inc;
         };
 
         struct seen_attack {

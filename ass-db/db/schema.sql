@@ -445,7 +445,7 @@ CREATE TABLE IF NOT EXISTS MONSTER_PART
 );
 
 
--- What a shot can hit of a monster as it stands before any animation, in the order the game tries it: a sphere from one point to another.
+-- What a shot can hit of a monster in its most usual pose, in the order the game tries it: a sphere from one point to another.
 -- A part of MONSTER_PART without one is never hit.
 CREATE TABLE IF NOT EXISTS MONSTER_BODY
 (

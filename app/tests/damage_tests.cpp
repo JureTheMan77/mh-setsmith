@@ -2633,7 +2633,7 @@ namespace {
     void skills_change_their_weapons(const user_data::loaded_game& game, const weapon_class kind, const int quarter) {
         constexpr int thresholds = 256 / skill_quarters;
         std::vector<user_data::target> monsters;
-        for (const std::string_view name : {"Rathian", "Akantor", "Lunastra", "One-Eared Yian Garuga", "Azure Rathalos", "Gold Rathian", "Blangonga", "Basarios", "Khezu", "Lao-Shan Lung", "Kushala Daora", "Gypceros", "White Fatalis", "Tigrex"}) {
+        for (const std::string_view name : {"Rathian", "Daimyo Hermitaur", "Black Gravios", "Akantor", "Lunastra", "One-Eared Yian Garuga", "Azure Rathalos", "Gold Rathian", "Blangonga", "Basarios", "Khezu", "Lao-Shan Lung", "Kushala Daora", "Gypceros", "White Fatalis", "Tigrex"}) {
             monsters.push_back(*std::ranges::find(game.get_monsters(), name, &user_data::target::get_name));
         }
         std::string wrong;
@@ -2663,7 +2663,9 @@ namespace {
             }
             const bool changed = std::ranges::any_of(std::views::iota(std::size_t{0}, samples.size()), [&](const std::size_t sample) {
                 const user_data::weapon_in_set values = user_data::weapon_with_skills(samples.at(sample), {threshold}, {});
-                return values.get_plain() != values.get_with_skills() || std::ranges::any_of(std::views::iota(std::size_t{0}, said ? monsters.size() : 1), [&](const std::size_t monster) {
+                // the others with weak wind and what only Guard Inc stops, which costs less with one weapon
+                const std::size_t tried = said ? monsters.size() : sample == 0 ? 3 : 1;
+                return values.get_plain() != values.get_with_skills() || std::ranges::any_of(std::views::iota(std::size_t{0}, tried), [&](const std::size_t monster) {
                     return done(sample, monster, {threshold}) != plain(sample, monster);
                 });
             });
@@ -2674,7 +2676,7 @@ namespace {
         check(wrong.empty(), std::format("the skills of {}:{}", user_data::class_name(kind), wrong));
     }
 
-    // MONSTER_ATTACK of Black Gravios, which fights in another way in the hard quests, and of Basarios, which does not
+    // MONSTER_ATTACK of monsters that attack in another way in the hard quests
     void attacks_of_the_game(const user_data::loaded_game& game) {
         const auto in_five = [&](const std::string_view name, const user_data::hunt_rank rank, const bool enraged, const bool far) {
             const user_data::target monster = game.monster_named(std::string(name)).in_rank(rank);
@@ -2695,10 +2697,11 @@ namespace {
             near(of(false, true), calm_far, 0.1, where + ", far away");
             near(of(true, true), rage_far, 0.1, where + ", angry, far away");
         }
-        for (const bool enraged : {false, true}) {
-            const double low = in_five("Basarios", hunt_rank::low, enraged, false);
-            check(low > 0 && low == in_five("Basarios", hunt_rank::g, enraged, false), "Basarios attacks in the same way in every rank");
-        }
+        // it moves in the same way and only the attacks beside it are other ones
+        near(in_five("Basarios", hunt_rank::low, false, false), 285, 0.1, "Basarios");
+        near(in_five("Basarios", hunt_rank::g, false, false), 258.8, 0.1, "Basarios in rank G");
+        near(in_five("Basarios", hunt_rank::low, true, false), 363.8, 0.1, "Basarios, angry");
+        near(in_five("Basarios", hunt_rank::g, true, false), 333.8, 0.1, "Basarios in rank G, angry");
         // only its rage is another one in the hard quests
         near(in_five("Rajang", hunt_rank::low, false, false), 273.8, 0.1, "Rajang");
         near(in_five("Rajang", hunt_rank::g, false, false), 273.8, 0.1, "Rajang in rank G");

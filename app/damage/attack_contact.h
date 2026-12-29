@@ -1,5 +1,5 @@
 //
-// An attack of a monster that reaches a hunter beside one of its parts, as the import saw it.
+// An attack of a monster that reaches a hunter beside one of its parts or far away, as the import saw it.
 //
 
 #ifndef MHFU_APP_ATTACK_CONTACT_H

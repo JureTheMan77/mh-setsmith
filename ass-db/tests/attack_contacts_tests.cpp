@@ -130,6 +130,26 @@ namespace {
         check(kind_of(5, 6) == 5 && kind_of(6, 5) == 5, "a strong wind is worse than a light one");
     }
 
+    void one_number_twice() {
+        // a blow with wind around it is one attack of the game
+        const auto of = [](const double blow_radius, const double wind_radius) {
+            game::monster_attack hit = blow(1, {0, 70, 850}, blow_radius, 40);
+            game::monster_attack wind = blow(1, {0, 70, 850}, wind_radius, 10);
+            hit.kind = 1;
+            wind.kind = 5;
+            game::contact_counter counter;
+            counter.add({hit, wind}, here);
+            counter.add({hit, wind}, here);
+            return counter.finish().contacts;
+        };
+        const std::vector<game::counted_contact> wind_only = of(30, 300);
+        check(wind_only.size() == 1 && wind_only.front().kind == 5 && wind_only.front().push == 10 && wind_only.front().frames == 2, "only the wind of the attack reaches the hunter");
+        const std::vector<game::counted_contact> both = of(300, 300);
+        check(both.size() == 1 && both.front().kind == 5 && both.front().push == 40, "the wind is worse than the light blow with it");
+        const std::vector<game::counted_contact> blow_only = of(300, 30);
+        check(blow_only.size() == 1 && blow_only.front().kind == 1 && blow_only.front().push == 40, "only the blow of the attack reaches the hunter");
+    }
+
     void ways_out() {
         const auto away = [](const std::vector<std::vector<game::monster_attack>>& frames) {
             game::contact_counter counter;
@@ -180,6 +200,7 @@ int main() {
     one_attack();
     together();
     worst_kind();
+    one_number_twice();
     ways_out();
     a_hunter_that_runs();
     all_fights();

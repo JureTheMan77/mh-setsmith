@@ -73,7 +73,7 @@ namespace game {
         bool operator==(const body_stance&) const = default;
     };
 
-    // what reaches a hunter that stands beside a part, and how often
+    // what reaches a hunter that attacks a part from beside it or from far away, and how often
     struct attack_contact {
         int part;
         int kind; // as of monster_attack

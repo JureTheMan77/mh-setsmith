@@ -177,16 +177,16 @@ namespace user_data {
         }
         const auto one_of = [threshold](const std::initializer_list<int> skills) { return std::ranges::contains(skills, threshold); };
         // what spares the hunter an attack of the monster
-        if (one_of({evade_1, evade_2, earplug, high_grade_earplug, high_wind, dragon_wind, quake})) {
+        if (one_of({evade_1, evade_2, earplug, high_grade_earplug, low_wind, high_wind, dragon_wind, quake})) {
             return true;
         }
         const bool guards = kind == weapon_class::great_sword || kind == weapon_class::lance || kind == weapon_class::sword_and_shield || kind == weapon_class::gunlance;
         if (guards && one_of({guard_1, guard_2, guard_minus_1, guard_minus_2, guard_inc})) {
             return true;
         }
-        // no weak wind reaches a hunter who shoots
-        if (threshold == low_wind) {
-            return kind != weapon_class::bow && !data_structures::is_bowgun(kind);
+        // its shield is as good with every Guard skill
+        if (kind == weapon_class::heavy_bowgun && threshold == guard_inc) {
+            return true;
         }
         if (kind == weapon_class::bow || data_structures::is_bowgun(kind)) {
             if (holds(reload_bonuses, threshold) || one_of({auto_reload, capacity_up, normal_up, pierce_up, pellet_up, every_shot_up, status_up, element_up})) {
@@ -198,7 +198,8 @@ namespace user_data {
             return true;
         }
         switch (kind) {
-            case weapon_class::great_sword: return one_of({focus, distracted});
+            case weapon_class::great_sword:
+            case weapon_class::hammer:
             case weapon_class::long_sword: return one_of({focus, distracted});
             case weapon_class::dual_blades: return one_of({runner, flat_footed, constitution_1, constitution_2, constitution_minus_1, constitution_minus_2});
             case weapon_class::hunting_horn: return threshold == flute_expert;

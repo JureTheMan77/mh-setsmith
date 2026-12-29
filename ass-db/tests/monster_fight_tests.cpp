@@ -515,7 +515,23 @@ namespace {
         check(share_of(rathalos.hard_stances, high_up) > share_of(rathalos.stances, high_up) + 0.1, std::format("the head of Rathalos is out of reach for {:.2f}, in G rank for {:.2f}", share_of(rathalos.stances, high_up), share_of(rathalos.hard_stances, high_up)));
         const auto changed = std::ranges::count_if(all, [](const game::monster& one) { return !one.hard_stances.empty(); });
         check(by_kind.at(7).hard_stances.empty() && changed > 25 && changed < 59, std::format("{} monsters fight in another way in G rank", changed));
-        check(std::ranges::none_of(all, [](const game::monster& one) { return one.hard_stances == one.stances; }), "a monster that fights the same way in G rank has it once");
+        const auto attacks_of = [](const game::monster& one, const bool hard, const bool enraged) {
+            std::vector<std::pair<bool, std::vector<game::attack_contact>>> out;
+            for (const game::fight_contacts& fight : one.contacts) {
+                if (fight.hard == hard && fight.enraged == enraged) {
+                    out.emplace_back(fight.far, fight.contacts);
+                }
+            }
+            return out;
+        };
+        for (const bool enraged : {false, true}) {
+            check(std::ranges::none_of(all, [&](const game::monster& one) {
+                return (enraged ? one.hard_angry_stances : one.hard_stances) == (enraged ? one.angry_stances : one.stances) && !one.hard_stances.empty() && attacks_of(one, true, enraged) == attacks_of(one, false, enraged);
+            }), "a monster that fights the same way in G rank has it once");
+        }
+        // it stands in the same way and does not attack in the same way
+        const game::monster& basarios = by_kind.at(22);
+        check(attacks_of(basarios, true, false).size() == 2 && attacks_of(basarios, true, false) != attacks_of(basarios, false, false), "Basarios attacks in another way in G rank");
         check(std::ranges::all_of(all, [&](const game::monster& one) { return one.hard_stances.empty() || frames_of(one.hard_stances) == frames_of(one.stances); }), "both ways are watched for the same time");
 
         const auto near = [&](const int kind) { return share_of(by_kind.at(kind).stances, [](const game::body_stance& stance) { return stance.near; }); };
@@ -584,7 +600,6 @@ namespace {
         for (const game::monster& one : game.monsters) {
             angry += one.angry_stances.empty() ? 0 : 1;
             check(one.angry_stances.empty() || frames_of(one.angry_stances) == frames_of(one.stances), std::format("monster {} is watched in rage for {} frames", one.kind, frames_of(one.angry_stances)));
-            check(one.hard_angry_stances != one.angry_stances || one.angry_stances.empty(), std::format("monster {} has the same rage twice", one.kind));
         }
         check(monster_of(game, 2).angry_stances.empty(), "Fatalis dies before it gets angry");
         check(angry >= 55, std::format("{} monsters get angry", angry));

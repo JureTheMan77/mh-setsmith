@@ -327,7 +327,7 @@ namespace {
     void fights_of_the_game(const common::sqlite_database& database) {
         check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_STANCE s where s.MONSTER_ID = m.ID and s.HARD = 0 and s.PHASE = 0)") == 0, "every monster was seen in a usual fight");
         const int hard = number(database, "select count(distinct MONSTER_ID) from MONSTER_STANCE where HARD = 1 and PHASE = 0");
-        check(hard == 31, std::format("{} monsters fight in another way in the hard quests", hard));
+        check(hard == 34, std::format("{} monsters fight in another way in the hard quests", hard));
         check(number(database, "select count(*) from MONSTER_STANCE where HARD = 1 and PHASE > 1") == 0, "a monster that lies does the same in every quest");
         check(number(database, "select count(*) from MONSTER_BREAK b where not exists (select 1 from MONSTER_STANCE s where s.MONSTER_ID = b.MONSTER_ID and s.BROKEN = b.PART)") == 0, "every reaction was seen");
         check(number(database, "select count(*) from MONSTER_STANCE s where s.BROKEN <> -1 and not exists (select 1 from MONSTER_BREAK b where b.MONSTER_ID = s.MONSTER_ID and b.PART = s.BROKEN)") == 0, "no reaction of a part that has none");

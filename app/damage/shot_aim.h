@@ -29,7 +29,7 @@ namespace user_data {
             return hits;
         }
 
-        // the parts an explosion where the shot stops reaches or its bombs touch, by how often, empty when it does not explode
+        // the parts an explosion where the shot stops reaches or its bombs touch, by how often, empty also for bombs that only reach from the ground
         [[nodiscard]] const std::map<std::size_t, double>& get_blast() const {
             return blast;
         }

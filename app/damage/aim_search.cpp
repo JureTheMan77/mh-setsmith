@@ -349,7 +349,8 @@ namespace user_data {
                             aim.value.back() += part_of_all;
                         }
                         if (explosion.get_count() > 0 && done.stopped) {
-                            add_blast(aim, explosion, body, *done.stopped, late, part_of_all);
+                            // how the bombs fly has nothing to do with the place in the frame
+                            add_blast(aim, explosion, body, *done.stopped, std::fmod((static_cast<double>(time) + 0.5) * std::numbers::sqrt2, 1.0), part_of_all);
                         }
                     }
                 }

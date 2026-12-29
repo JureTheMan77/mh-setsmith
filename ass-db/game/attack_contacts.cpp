@@ -68,7 +68,13 @@ void game::contact_counter::add(const std::vector<monster_attack>& now, const hu
         }
         if (touches(one, hunter.x, hunter.z, hunter.ground)) {
             std::optional<touch>& there = known->touched;
-            there = {there ? there->first : frame, frame, there ? there->where : hunter};
+            if (!there) {
+                there = {frame, frame, hunter, one.kind, one.push, one.needs_guard_inc};
+            }
+            there->last = frame;
+            there->kind = std::max(there->kind, one.kind, [](const int left, const int right) { return badness(left) < badness(right); });
+            there->push = std::max(there->push, one.push);
+            there->needs_guard_inc |= one.needs_guard_inc;
         }
     }
     frame++;
@@ -105,11 +111,11 @@ game::counted_fight game::contact_counter::finish() const {
             together.push_back(here.at(first + together.size()));
             last = std::max(last, together.back()->touched->last);
         }
-        const monster_attack& worst = (*std::ranges::max_element(together, {}, [](const seen_attack* one) { return badness(one->attack.kind); }))->attack;
+        const touch& worst = *(*std::ranges::max_element(together, {}, [](const seen_attack* one) { return badness(one->touched->kind); }))->touched;
         out.contacts.push_back({
             .kind = worst.kind,
-            .push = std::ranges::max(together | std::views::transform([](const seen_attack* one) { return one->attack.push; })),
-            .needs_guard_inc = std::ranges::any_of(together, [](const seen_attack* one) { return one->attack.needs_guard_inc; }),
+            .push = std::ranges::max(together | std::views::transform([](const seen_attack* one) { return one->touched->push; })),
+            .needs_guard_inc = std::ranges::any_of(together, [](const seen_attack* one) { return one->touched->needs_guard_inc; }),
             .frames = last - begin.first + 1,
             .away = way_out(begin.where, together)
         });

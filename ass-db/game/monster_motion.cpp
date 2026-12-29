@@ -106,7 +106,7 @@ namespace {
             return minds;
         }
 
-        // In rage only the time counts when the monster is angry, with the roar at its begin.
+        // In rage only the looks count when the monster is still angry, with the roar at its begin.
         [[nodiscard]] seen_fight usual(const bool angry) {
             seen_fight out;
             int waited = 0;
@@ -115,7 +115,7 @@ namespace {
                     continue;
                 }
                 const game::monster_pose pose = fight->look_after(between_looks);
-                if (!fight->is_here()) {
+                if (!fight->is_here() || !fight->is_fighting() || fight->is_angry() != angry) {
                     continue;
                 }
                 add_to(out.stances, pose, between_looks);
@@ -133,11 +133,11 @@ namespace {
             std::optional<int> action; // the hunter takes its place when the monster begins one
             int waited = 0;
             for (int seen = 0; seen < looks * between_looks; ) {
-                const game::monster_fight* const before = fight.get();
+                const int before = fights;
                 if (!is_counted(angry, waited)) {
                     action.reset();
                     fight->send_hunter(std::nullopt);
-                    if (fight.get() != before) {
+                    if (fights != before) {
                         out.contacts.push_back(std::exchange(counter, {}).finish());
                     }
                     continue;
@@ -257,6 +257,7 @@ namespace {
                 const auto seed = static_cast<std::uint32_t>(1 + number + most_pieces * tried);
                 const game::monster_place& place = source.places.at((number + tried) % source.places.size());
                 const auto ground = source.grounds.find(place.area);
+                fights++;
                 fight = std::make_unique<game::monster_fight>(modules, source.files, game::fight_setup{kind, place, seed, hard, flat || ground == source.grounds.end() ? nullptr : &ground->second, hunter == stand::far_away ? far_away : in_reach});
                 for (int waited = 0; waited < longest_wait; waited++) {
                     check_stop();
@@ -301,6 +302,7 @@ namespace {
         bool flat; // a monster lies on the same ground everywhere
         const std::stop_token& stop;
         std::unique_ptr<game::monster_fight> fight;
+        int fights = 0; // so far
         std::size_t tried = 0;
         bool minds = false;
     };
@@ -480,13 +482,32 @@ void game::read_motion(const code_modules& modules, const std::vector<monster_so
             to.breaks.push_back(std::move(*one.reaction));
         }
     }
-    for (const auto& [key, fights] : counted) {
-        const auto& [number, hard, enraged, far] = key;
+    for (std::size_t number = 0; number < monsters.size(); number++) {
         monster& to = monsters.at(number);
-        if (!hard || (enraged ? to.hard_angry_stances != to.angry_stances : to.hard_stances != to.stances)) {
-            fight_contacts& all = to.contacts.emplace_back(hard, enraged, far, std::vector<attack_contact>());
-            for (const int part : hittable.at(number)) {
-                std::ranges::move(contacts_of(part, fights.at(far ? 0 : part)), std::back_inserter(all.contacts));
+        for (const bool enraged : {false, true}) {
+            const auto fought = [&](const bool hard) {
+                std::vector<fight_contacts> out;
+                for (const bool far : {false, true}) {
+                    if (const auto found = counted.find({number, hard, enraged, far}); found != counted.end()) {
+                        fight_contacts& all = out.emplace_back(hard, enraged, far, std::vector<attack_contact>());
+                        for (const int part : hittable.at(number)) {
+                            std::ranges::move(contacts_of(part, found->second.at(far ? 0 : part)), std::back_inserter(all.contacts));
+                        }
+                    }
+                }
+                return out;
+            };
+            std::vector<fight_contacts> usual = fought(false);
+            std::vector<fight_contacts> hard = fought(true);
+            std::vector<body_stance>& hard_stances = enraged ? to.hard_angry_stances : to.hard_stances;
+            // the stances and the attacks of a fight are kept together
+            const bool same = hard_stances == (enraged ? to.angry_stances : to.stances) && std::ranges::equal(usual, hard, {}, &fight_contacts::contacts, &fight_contacts::contacts);
+            std::ranges::move(usual, std::back_inserter(to.contacts));
+            if (same) {
+                hard_stances.clear();
+            }
+            else {
+                std::ranges::move(hard, std::back_inserter(to.contacts));
             }
         }
     }
@@ -494,12 +515,6 @@ void game::read_motion(const code_modules& modules, const std::vector<monster_so
         monsters.at(number).body = most_usual(bodies.at(number));
     }
     for (monster& one : monsters) {
-        if (one.hard_stances == one.stances) {
-            one.hard_stances.clear();
-        }
-        if (one.hard_angry_stances == one.angry_stances) {
-            one.hard_angry_stances.clear();
-        }
         for (monster_status& status : one.statuses) {
             status.length /= status_pieces;
         }

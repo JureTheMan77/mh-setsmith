@@ -21,8 +21,6 @@
 #include "song_tip.h"
 
 namespace {
-    constexpr int WAY_TO_TIP = 300; // ms
-
     // below the last row
     QRect empty_part(const QAbstractItemView& view) {
         QRect out = view.viewport()->rect();
@@ -34,9 +32,6 @@ namespace {
 }
 
 window_tips::window_tips(QWidget* window) : QObject(window), window(window) {
-    leaving.setSingleShot(true);
-    leaving.setInterval(WAY_TO_TIP);
-    connect(&leaving, &QTimer::timeout, this, &window_tips::end_wait);
     qApp->installEventFilter(this);
 }
 
@@ -131,16 +126,12 @@ tip_window* window_tips::made_tip(const target& found, const QSize& room, QWidge
 }
 
 bool window_tips::show_tip(QWidget* widget, const QPoint& at, const QPoint& cursor) {
-    const std::optional<target> found = target_at(widget, at);
-    const bool same = found && tip != nullptr && over == widget && shown == found->tells;
-    if (leaving.isActive() && !same) {
-        // the mouse may only cross this place on its way to the tip
-        waiting = waiting_place{widget, at, cursor};
+    if (held && tip != nullptr) {
+        // the mouse only crosses this place
         return true;
     }
-    if (same) {
-        leaving.stop();
-        waiting.reset();
+    const std::optional<target> found = target_at(widget, at);
+    if (found && tip != nullptr && over == widget && shown == found->tells) {
         area = found->area;
         return true;
     }
@@ -155,33 +146,22 @@ bool window_tips::show_tip(QWidget* widget, const QPoint& at, const QPoint& curs
     tip = made_tip(*found, screen.size(), widget->window());
     tip->adjustSize();
     tip->move(tip_window::place(cursor, tip->size(), screen));
-    connect(tip, &tip_window::entered, this, [this] {
-        on_tip = true;
-        leaving.stop();
-        waiting.reset();
-    });
-    connect(tip, &tip_window::left, this, [this] {
-        on_tip = false;
-        leaving.start();
-    });
     connect(tip, &tip_window::pinned, this, &window_tips::keep_pinned);
     // a search draws its cards again under the mouse
-    place_goes = connect(widget, &QObject::destroyed, this, [this] {
-        if (!on_tip) {
-            hide_tip();
-        }
-    });
+    place_goes = connect(widget, &QObject::destroyed, this, &window_tips::leave_place);
     tip->show();
     over = widget;
     shown = found->tells;
     area = found->area;
+    if (QGuiApplication::keyboardModifiers().testFlag(Qt::AltModifier)) {
+        hold_tip();
+    }
     return true;
 }
 
 void window_tips::hide_tip() {
-    leaving.stop();
-    waiting.reset();
-    on_tip = false;
+    held = false;
+    away = false;
     disconnect(place_goes);
     if (tip != nullptr) {
         tip->disconnect(this);
@@ -193,20 +173,30 @@ void window_tips::hide_tip() {
     shown.reset();
 }
 
-void window_tips::leave_place() {
-    if (!tip->can_pin()) {
+void window_tips::hold_tip() {
+    if (tip == nullptr || held || !tip->can_pin()) {
+        return;
+    }
+    held = true;
+    tip->hold(true);
+}
+
+void window_tips::let_go() {
+    held = false;
+    if (away) {
         hide_tip();
     }
-    else if (!on_tip && !leaving.isActive()) {
-        leaving.start();
+    else if (tip != nullptr) {
+        tip->hold(false);
     }
 }
 
-void window_tips::end_wait() {
-    const std::optional<waiting_place> next = std::exchange(waiting, std::nullopt);
-    hide_tip();
-    if (next && next->widget != nullptr && next->widget->isVisible()) {
-        static_cast<void>(show_tip(next->widget, next->at, next->cursor));
+void window_tips::leave_place() {
+    if (held) {
+        away = true;
+    }
+    else {
+        hide_tip();
     }
 }
 
@@ -244,14 +234,14 @@ bool window_tips::eventFilter(QObject* watched, QEvent* event) {
         }
         case QEvent::MouseMove:
         case QEvent::HoverMove: {
-            const QPoint at = event->type() == QEvent::MouseMove ? static_cast<QMouseEvent*>(event)->position().toPoint() : static_cast<QHoverEvent*>(event)->position().toPoint();
-            if (waiting && watched == waiting->widget) {
-                // it goes on, the next rest tells where to
-                waiting.reset();
+            // the key may have been let go over another program
+            if (held && !static_cast<QInputEvent*>(event)->modifiers().testFlag(Qt::AltModifier)) {
+                let_go();
             }
+            const QPoint at = event->type() == QEvent::MouseMove ? static_cast<QMouseEvent*>(event)->position().toPoint() : static_cast<QHoverEvent*>(event)->position().toPoint();
             if (tip != nullptr && watched == over) {
                 if (area.contains(at)) {
-                    leaving.stop();
+                    away = false;
                 }
                 else {
                     leave_place();
@@ -260,16 +250,13 @@ bool window_tips::eventFilter(QObject* watched, QEvent* event) {
             break;
         }
         case QEvent::Leave:
-            if (waiting && watched == waiting->widget) {
-                waiting.reset();
-            }
             if (tip != nullptr && watched == over) {
                 leave_place();
             }
             break;
         case QEvent::Hide:
-            if (tip != nullptr && watched == over && !on_tip) {
-                hide_tip();
+            if (tip != nullptr && watched == over) {
+                leave_place();
             }
             if (const auto* widget = qobject_cast<QWidget*>(watched); widget != nullptr && widget->isWindow() && !event->spontaneous()) {
                 close_pinned(widget);
@@ -281,7 +268,25 @@ bool window_tips::eventFilter(QObject* watched, QEvent* event) {
                 hide_tip();
             }
             break;
+        case QEvent::ShortcutOverride:
+            // Alt alone would open the menus
+            if (tip != nullptr && tip->can_pin() && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Alt) {
+                hold_tip();
+                return true;
+            }
+            break;
+        case QEvent::KeyRelease:
+            if (held && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Alt) {
+                let_go();
+                return true;
+            }
+            break;
         case QEvent::KeyPress:
+            if (tip != nullptr && tip->can_pin() && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Alt) {
+                hold_tip();
+                return true;
+            }
+            [[fallthrough]];
         case QEvent::WindowDeactivate:
             if (tip != nullptr) {
                 hide_tip();

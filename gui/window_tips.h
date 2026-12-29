@@ -15,7 +15,6 @@
 #include <QPointer>
 #include <QRect>
 #include <QString>
-#include <QTimer>
 
 #include "search_session/loaded_game.h"
 #include "shown_gear.h"
@@ -40,13 +39,6 @@ private:
         QRect area; // of the place, in the widget under the mouse
     };
 
-    // a place the mouse rested on while the tip before it waited
-    struct waiting_place {
-        QPointer<QWidget> widget;
-        QPoint at;
-        QPoint cursor;
-    };
-
     QWidget* window;
     std::shared_ptr<const user_data::loaded_game> game;
     std::shared_ptr<const game_icons> icons;
@@ -55,10 +47,9 @@ private:
     QPointer<QWidget> over;
     std::optional<subject> shown;
     QRect area;
-    // the time the mouse has to reach the tip
-    QTimer leaving;
-    bool on_tip = false;
-    std::optional<waiting_place> waiting;
+    // Alt keeps the tip while the mouse goes to it
+    bool held = false;
+    bool away = false; // the mouse left the place meanwhile
     std::vector<QPointer<tip_window>> pinned;
     // the end of the place
     QMetaObject::Connection place_goes;
@@ -73,9 +64,10 @@ private:
     [[nodiscard]] tip_window* made_tip(const target& found, const QSize& room, QWidget* parent) const;
     [[nodiscard]] bool show_tip(QWidget* widget, const QPoint& at, const QPoint& cursor);
     void hide_tip();
-    // the mouse left the place, a tip that can be pinned waits for it
+    void hold_tip();
+    void let_go();
+    // the mouse left the place, or the place is gone
     void leave_place();
-    void end_wait();
     void keep_pinned();
     void close_pinned(const QWidget* parent);
 

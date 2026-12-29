@@ -5,11 +5,14 @@
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QMouseEvent>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 #include <QWindow>
 
 #include "card_colours.h"
 #include "floating_ground.h"
+#include "key_cap.h"
+#include "tinted_label.h"
 #include "tip_button.h"
 
 namespace {
@@ -18,14 +21,18 @@ namespace {
 }
 
 tip_window::tip_window(const bool can_pin, QWidget* parent)
-    : QFrame(parent, Qt::ToolTip | Qt::FramelessWindowHint | (can_pin ? Qt::WindowFlags() : Qt::WindowTransparentForInput)) {
+    : QFrame(parent, Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowTransparentForInput) {
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_ShowWithoutActivating);
     setAttribute(Qt::WA_TransparentForMouseEvents, !can_pin);
-    body = new QVBoxLayout(this);
+    auto* all = new QVBoxLayout(this);
+    all->setContentsMargins(0, 0, 0, 0);
+    all->setSpacing(0);
+    all->setSizeConstraint(QLayout::SetFixedSize);
+    body = new QVBoxLayout();
     body->setContentsMargins(PADDING, PADDING - 2, PADDING, PADDING - 2);
     body->setSpacing(4);
-    body->setSizeConstraint(QLayout::SetFixedSize);
+    all->addLayout(body);
     if (!can_pin) {
         return;
     }
@@ -35,11 +42,17 @@ tip_window::tip_window(const bool can_pin, QWidget* parent)
     head->setSpacing(6);
     top->addLayout(head, 1);
     top->addSpacing(12);
-    pin_button = new tip_button(tip_button::mark::pin, this);
+    corner = new QStackedWidget(this);
+    corner->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    auto* key = new key_cap("Alt", corner);
+    key->setObjectName("tip_key");
+    pin_button = new tip_button(tip_button::mark::pin, corner);
     pin_button->setObjectName("tip_pin");
     pin_button->setAccessibleName("Pin");
     connect(pin_button, &QAbstractButton::clicked, this, &tip_window::pin);
-    top->addWidget(pin_button, 0, Qt::AlignTop);
+    corner->addWidget(key);
+    corner->addWidget(pin_button);
+    top->addWidget(corner, 0, Qt::AlignTop);
     close_button = new tip_button(tip_button::mark::close, this);
     close_button->setObjectName("tip_close");
     close_button->setAccessibleName("Close");
@@ -50,6 +63,15 @@ tip_window::tip_window(const bool can_pin, QWidget* parent)
     });
     top->addWidget(close_button, 0, Qt::AlignTop);
     body->addLayout(top);
+    foot = new QWidget(this);
+    auto* foot_rows = new QVBoxLayout(foot);
+    foot_rows->setContentsMargins(PADDING, 0, PADDING, PADDING - 2);
+    foot_rows->setSpacing(4);
+    foot_rows->addWidget(rule(foot));
+    auto* hint = new tinted_label("Hold Alt to keep open", muted_colour, foot);
+    hint->setObjectName("tip_hint");
+    foot_rows->addWidget(hint);
+    all->addWidget(foot);
 }
 
 void tip_window::add_text_line(const QString& line) {
@@ -81,19 +103,32 @@ QPoint tip_window::place(const QPoint& cursor, const QSize& size, const QRect& s
     return {x, std::clamp(cursor.y(), screen.top(), std::max(screen.top(), screen.bottom() + 1 - size.height()))};
 }
 
+void tip_window::hold(const bool held) {
+    if (pinned_now || !can_pin()) {
+        return;
+    }
+    corner->setCurrentIndex(held ? 1 : 0);
+    // setWindowFlags would hide it
+    overrideWindowFlags(windowFlags().setFlag(Qt::WindowTransparentForInput, !held));
+    if (windowHandle() != nullptr) {
+        windowHandle()->setFlag(Qt::WindowTransparentForInput, !held);
+    }
+}
+
 void tip_window::pin() {
     if (pinned_now || !can_pin()) {
         return;
     }
     pinned_now = true;
-    pin_button->hide();
+    corner->hide();
+    foot->hide();
     close_button->show();
     // a tool goes behind other programs together with its window, a tool tip stays over them
-    const QPoint corner = pos();
+    const QPoint before = pos();
     const bool shown = isVisible();
     // the window stays active, or its places would open no tips
     setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus);
-    move(corner);
+    move(before);
     setVisible(shown);
     setCursor(Qt::SizeAllCursor);
     close_button->setCursor(Qt::ArrowCursor);
@@ -102,16 +137,6 @@ void tip_window::pin() {
 
 void tip_window::paintEvent(QPaintEvent*) {
     paint_floating_ground(*this);
-}
-
-void tip_window::enterEvent(QEnterEvent* event) {
-    QFrame::enterEvent(event);
-    Q_EMIT entered();
-}
-
-void tip_window::leaveEvent(QEvent* event) {
-    QFrame::leaveEvent(event);
-    Q_EMIT left();
 }
 
 void tip_window::mousePressEvent(QMouseEvent* event) {

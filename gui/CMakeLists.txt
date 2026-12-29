@@ -163,6 +163,8 @@ add_library(setsmith_window STATIC
         song_tip.h
         plain_tip.cpp
         plain_tip.h
+        key_cap.cpp
+        key_cap.h
         tip_button.cpp
         tip_button.h
         tip_window.cpp

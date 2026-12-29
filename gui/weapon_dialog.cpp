@@ -286,6 +286,10 @@ void weapon_dialog::fill_monsters(const std::shared_ptr<const user_data::loaded_
     for (const user_data::target& one : game->get_monsters()) {
         monsters->addItem(card_parts::monster_icon(*icons, one.get_icon()), QString::fromStdString(one.get_name()), QString::fromStdString(one.get_name()));
     }
+    // without a picture the row would be lower, a list of uneven rows scrolls under the mouse
+    if (monsters->count() > 1) {
+        monsters->setItemData(0, QSize(0, monsters->view()->sizeHintForRow(1)), Qt::SizeHintRole);
+    }
     const auto show = [this, chosen, game] {
         const QSignalBlocker quiet(monsters);
         const QSignalBlocker quiet_attacks(monster_attacks);

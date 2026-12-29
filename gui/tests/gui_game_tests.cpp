@@ -1405,6 +1405,28 @@ private Q_SLOTS:
         dialog->close();
     }
 
+    // each row is as high as the next, so none is cut at the edge, where Qt scrolls it into sight under the mouse
+    void monsters_scroll_only_when_asked() {
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {"Sharpness +1"}, "Knockout Dragonsword");
+        auto* monsters = child<QComboBox>(*dialog, "monster");
+        contrast_style style(QStyleFactory::create("Fusion"));
+        monsters->setStyle(&style);
+        dialog->show();
+        monsters->showPopup();
+        const QAbstractItemView* list = monsters->view();
+        QTRY_VERIFY(list->isVisible());
+        QWidget* port = list->viewport();
+        for (const int start : {0, 1, 20}) {
+            list->verticalScrollBar()->setValue(start);
+            for (const int y : {port->height() - 2, port->height() - 3, 1, 2}) {
+                QMouseEvent move(QEvent::MouseMove, QPointF(20, y), port->mapToGlobal(QPointF(20, y)), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(port, &move);
+                QCOMPARE(list->verticalScrollBar()->value(), start);
+            }
+        }
+        monsters->hidePopup();
+    }
+
     void element_has_no_tooltip() {
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol");
         QVERIFY(!cell(*dialog, "Teostra del Sol", "Element").isEmpty());
@@ -7958,46 +7980,99 @@ private Q_SLOTS:
         QApplication::sendEvent(&widget, &event);
     }
 
-    void tip_stays_under_the_mouse() {
+    static void move_with_alt(QWidget& widget, const QPoint& at, const Qt::KeyboardModifiers held = Qt::AltModifier) {
+        QMouseEvent move(QEvent::MouseMove, QPointF(at), widget.mapToGlobal(QPointF(at)), Qt::NoButton, Qt::NoButton, held);
+        QApplication::sendEvent(&widget, &move);
+    }
+
+    void tip_stays_while_alt_is_held() {
         const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
         auto* label = child<QLabel>(*window, "here");
         QVERIFY(!tip_over(*label).isEmpty());
-        QPointer<tip_window> tip = shown_tip();
-        // on the way to the tip
+        const QPointer<tip_window> tip = shown_tip();
+        auto* pin = child<QAbstractButton>(*tip, "tip_pin");
+        // until then the mouse goes through it
+        QVERIFY(tip->windowFlags().testFlag(Qt::WindowTransparentForInput) && !pin->isVisible());
+        QTest::keyPress(window.get(), Qt::Key_Alt);
+        QVERIFY(!tip->windowFlags().testFlag(Qt::WindowTransparentForInput) && pin->isVisible());
         send(*label, QEvent::Leave);
-        QTest::qWait(100);
-        QVERIFY(tip != nullptr && tip->isVisible());
-        send(*tip, QEvent::Enter);
-        QTest::qWait(600);
-        QVERIFY(tip != nullptr && tip->isVisible());
+        move_with_alt(*tip, QPoint(5, 40));
         // a click on it is no reason to go
-        QTest::mouseClick(tip, Qt::LeftButton, Qt::NoModifier, QPoint(5, 40));
+        QTest::mouseClick(tip, Qt::LeftButton, Qt::AltModifier, QPoint(5, 40));
         QVERIFY(tip != nullptr && tip->isVisible());
-        send(*tip, QEvent::Leave);
-        QTest::qWait(600);
+        QTest::keyRelease(window.get(), Qt::Key_Alt);
         QVERIFY(shown_tip() == nullptr);
+        // over its place it stays without the key too
+        QVERIFY(!tip_over(*label).isEmpty());
+        QTest::keyPress(window.get(), Qt::Key_Alt);
+        QTest::keyRelease(window.get(), Qt::Key_Alt);
+        QVERIFY(shown_tip() != nullptr && shown_tip()->windowFlags().testFlag(Qt::WindowTransparentForInput));
+        // another key closes it even then
+        QTest::keyPress(window.get(), Qt::Key_Alt);
+        QTest::keyClick(window.get(), Qt::Key_Down, Qt::AltModifier);
+        QVERIFY(shown_tip() == nullptr);
+    }
+
+    void held_tip_is_pinned() {
+        const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
+        auto* label = child<QLabel>(*window, "here");
+        QVERIFY(!tip_over(*label).isEmpty());
+        QTest::keyPress(window.get(), Qt::Key_Alt);
+        QTest::mouseClick(child<QAbstractButton>(*shown_tip(), "tip_pin"), Qt::LeftButton, Qt::AltModifier);
+        QTest::keyRelease(window.get(), Qt::Key_Alt);
+        send(*label, QEvent::Leave);
+        QCOMPARE(tips_on_screen(true).size(), std::size_t{1});
+        // the next one starts anew
+        QVERIFY(!tip_over(*label).isEmpty());
+        send(*label, QEvent::Leave);
+        QVERIFY(shown_tip() == nullptr);
+    }
+
+    // the key was let go over another program
+    void tip_goes_when_alt_was_let_go_elsewhere() {
+        const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
+        auto* label = child<QLabel>(*window, "here");
+        QVERIFY(!tip_over(*label).isEmpty());
+        QTest::keyPress(window.get(), Qt::Key_Alt);
+        send(*label, QEvent::Leave);
+        move_with_alt(*window, QPoint(150, 50));
+        QVERIFY(shown_tip() != nullptr);
+        move_with_alt(*window, QPoint(151, 50), Qt::NoModifier);
+        QVERIFY(shown_tip() == nullptr);
+    }
+
+    // Alt alone opens the menus, but not when it holds a tip
+    void held_tip_leaves_the_menus_alone() {
+        const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
+        contrast_style style(QStyleFactory::create("Fusion"));
+        auto* menus = new QMenuBar(window.get());
+        menus->setStyle(&style);
+        menus->addMenu("File")->addAction("Quit");
+        menus->show();
+        window->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(window.get()));
+        const auto press_alt = [&] {
+            QTest::keyPress(window.get(), Qt::Key_Alt);
+            QTest::keyRelease(window.get(), Qt::Key_Alt);
+        };
+        QVERIFY(!tip_over(*child<QLabel>(*window, "here")).isEmpty());
+        press_alt();
+        QVERIFY(menus->activeAction() == nullptr);
+        QTest::mouseClick(window.get(), Qt::LeftButton);
+        QVERIFY(shown_tip() == nullptr);
+        press_alt();
+        QVERIFY(menus->activeAction() != nullptr);
+        press_alt();
     }
 
     void tip_goes_when_the_mouse_goes_elsewhere() {
         const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
         auto* label = child<QLabel>(*window, "here");
         QVERIFY(!tip_over(*label).isEmpty());
-        send(*label, QEvent::Leave);
+        move_with_alt(*label, QPoint(3, 3), Qt::NoModifier);
         QVERIFY(shown_tip() != nullptr);
-        QTest::qWait(600);
+        send(*label, QEvent::Leave);
         QVERIFY(shown_tip() == nullptr);
-        // back over the place in time
-        QVERIFY(!tip_over(*label).isEmpty());
-        send(*label, QEvent::Leave);
-        QVERIFY(!tip_over(*label).isEmpty());
-        QTest::qWait(600);
-        QVERIFY(shown_tip() != nullptr);
-        // also when it does not rest there
-        send(*label, QEvent::Leave);
-        QMouseEvent back(QEvent::MouseMove, QPointF(3, 3), label->mapToGlobal(QPointF(3, 3)), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
-        QApplication::sendEvent(label, &back);
-        QTest::qWait(600);
-        QVERIFY(shown_tip() != nullptr);
     }
 
     void one_tip_at_a_time() {
@@ -8010,26 +8085,25 @@ private Q_SLOTS:
         QVERIFY(!tip_over(*label).isEmpty());
         QCOMPARE(tip_over(*other).front(), QString("Mafumofu Hood"));
         QCOMPARE(tips_on_screen(false).size(), std::size_t{1});
-        // a place the mouse only crosses on its way to the tip does not take it, one where it stays does
+        // the place of a held tip is not the only one the mouse crosses
+        QTest::keyPress(window.get(), Qt::Key_Alt);
         send(*other, QEvent::Leave);
         QCOMPARE(tip_over(*label).front(), QString("Mafumofu Hood"));
-        QTRY_COMPARE_WITH_TIMEOUT(shown_tip() != nullptr ? shown_tip()->text_lines().front() : QString(), QString("Chrome Metal Boots"), 1000);
+        QTest::keyRelease(window.get(), Qt::Key_Alt);
+        QCOMPARE(tip_over(*label).front(), QString("Chrome Metal Boots"));
         QCOMPARE(tips_on_screen(false).size(), std::size_t{1});
     }
 
-    // a search draws the cards again, the tip under the mouse is still read
-    void tip_outlives_its_card() {
+    // a search draws the cards again, the held tip is still read
+    void held_tip_outlives_its_card() {
         const std::unique_ptr<QWidget> window = tip_window_over(piece_ref("Chrome Metal Boots"), nullptr);
         auto* label = child<QLabel>(*window, "here");
         QVERIFY(!tip_over(*label).isEmpty());
-        QPointer<tip_window> tip = shown_tip();
-        send(*label, QEvent::Leave);
-        send(*tip, QEvent::Enter);
+        QTest::keyPress(window.get(), Qt::Key_Alt);
         delete label;
-        QTest::qWait(600);
-        QVERIFY(tip != nullptr && tip->isVisible());
-        send(*tip, QEvent::Leave);
-        QTRY_VERIFY(shown_tip() == nullptr);
+        QVERIFY(shown_tip() != nullptr);
+        QTest::keyRelease(window.get(), Qt::Key_Alt);
+        QVERIFY(shown_tip() == nullptr);
     }
 
     void old_place_does_not_close_the_next_tip() {
@@ -8084,7 +8158,6 @@ private Q_SLOTS:
         QTest::keyClick(window.get(), Qt::Key_Down);
         send(*window, QEvent::WindowDeactivate);
         QVERIFY(!tip_over(*label).isEmpty());
-        QTest::qWait(600);
         QCOMPARE(tips_on_screen(true).size(), std::size_t{2});
         // the data of another game
         window->findChild<window_tips*>()->set_game(reference()->game, reference()->icons);

@@ -246,12 +246,24 @@ private Q_SLOTS:
             QApplication::sendEvent(tip, &move);
             QTest::mouseRelease(tip, Qt::LeftButton, Qt::NoModifier, QPoint(5, 40));
         };
-        QVERIFY(pin->isVisible() && close->isHidden() && !tip->is_pinned());
+        auto* key = tip->findChild<QWidget*>("tip_key");
+        QVERIFY(!pin->isVisible() && key->isVisible() && close->isHidden() && !tip->is_pinned());
+        // the last line tells of the key too
+        auto* hint = tip->findChild<QLabel*>("tip_hint");
+        QVERIFY(hint != nullptr && hint->isVisible());
+        QCOMPARE(hint->text(), QString("Hold Alt to keep open"));
+        for (const QLabel* each : tip->findChildren<QLabel*>()) {
+            QVERIFY(each == hint || each->mapTo(tip, QPoint(0, each->height())).y() <= hint->mapTo(tip, QPoint()).y());
+        }
+        const QSize before = tip->size();
+        tip->hold(true);
+        QVERIFY(pin->isVisible() && !key->isVisible());
+        QCOMPARE(tip->size(), before);
         // it does not move before it is pinned
         drag(QPoint(40, 25));
         QCOMPARE(tip->pos(), QPoint(200, 150));
         QTest::mouseClick(pin, Qt::LeftButton);
-        QVERIFY(tip->is_pinned() && tip->isVisible() && pin->isHidden() && close->isVisible());
+        QVERIFY(tip->is_pinned() && tip->isVisible() && !pin->isVisible() && !key->isVisible() && !hint->isVisible() && close->isVisible());
         QCOMPARE(tip->pos(), QPoint(200, 150));
         // behind other programs together with its window
         QCOMPARE(tip->windowType(), Qt::Tool);

@@ -41,6 +41,12 @@ namespace game {
         double speed_spread; // times a number from 0 to 1 it is added, 0x09B6AD40
         double slowed; // the speed after a hit times this
         std::vector<int> ranges; // the last frame of each range, with one range the power never changes
+        // what is added to the speed in every frame, 0x09B6CD38 and 0x09B89DEC
+        double fall; // down
+        double fall_spread; // times a number from 0 to 1 it is added to that, one for the whole way
+        int fall_after; // the first frame it falls in
+        double lift; // up: times the speed along the ground and a number from 0 to 1, a new one in every frame
+        double sway; // to the side in some of the first frames: times a number from -0.5 to 0.5
     };
 
     struct ammo {

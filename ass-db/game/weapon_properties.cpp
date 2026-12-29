@@ -139,7 +139,9 @@ void game::read_ranged_properties(const std::string& binary, const size_t offset
     bowgun.shot_speed = std::bit_cast<float>(bytes::u32(binary, last + 4));
     bowgun.shot_reach = std::bit_cast<float>(bytes::u32(binary, last + 0x14));
     bowgun.shot_spread = std::bit_cast<float>(bytes::u32(binary, last + 8));
-    if (!(bowgun.shot_speed > 0.5 && bowgun.shot_speed < 1.5 && bowgun.shot_reach > 0.5 && bowgun.shot_reach < 2 && bowgun.shot_spread >= 0 && bowgun.shot_spread < 5)) {
+    bowgun.shot_fall = std::bit_cast<float>(bytes::u32(binary, last + 0xC));
+    bowgun.shot_sway = std::bit_cast<float>(bytes::u32(binary, last + 0x10));
+    if (!(bowgun.shot_speed > 0.5 && bowgun.shot_speed < 1.5 && bowgun.shot_reach > 0.5 && bowgun.shot_reach < 2 && bowgun.shot_spread >= 0 && bowgun.shot_spread < 5 && bowgun.shot_fall >= 0 && bowgun.shot_fall < 5 && bowgun.shot_sway >= 0 && bowgun.shot_sway < 10)) {
         throw std::runtime_error(std::format("Bowgun {} shoots with a speed the game does not have", weapon.name));
     }
     weapon.bowgun = bowgun;

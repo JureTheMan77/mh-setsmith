@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <format>
 #include <functional>
@@ -81,7 +82,8 @@ namespace {
 
     void check_flight(const game::flight& one, const std::string& name) {
         const bool rising = std::ranges::adjacent_find(one.ranges, std::greater_equal{}) == one.ranges.end();
-        if (one.most_hits < 1 || one.most_hits > 5 || !(one.speed >= 50 && one.speed <= 300) || !(one.speed_spread >= -50 && one.speed_spread <= 0) || one.ranges.empty() || one.ranges.back() < 1 || !rising) {
+        if (one.most_hits < 1 || one.most_hits > 5 || !(one.speed >= 50 && one.speed <= 300) || !(one.speed_spread >= -50 && one.speed_spread <= 0) || one.ranges.empty() || one.ranges.back() < 1 || !rising || !(one.fall > 0 && one.fall < 5) || !(std::abs(one.fall_spread) < 1) || one.fall_after < 0 || one.fall_after > 60
+            || !(one.lift >= 0 && one.lift < 0.1) || !(one.sway >= 0 && one.sway <= 10)) {
             throw std::runtime_error(std::format("{} does not fly as a shot of the game", name));
         }
     }
@@ -93,7 +95,7 @@ namespace {
         constexpr int dragon = 19;
         const std::uint32_t record = behaviour_table + behaviour_record * static_cast<std::uint32_t>(number);
         const auto kind = kinds.find(task.u8(record + 0x22));
-        game::flight out{kind == kinds.end() ? ends : kind->second, kind == kinds.end() ? 1 : task.u8(record + 0x23), task.f32(record + 8), task.f32(record + 12), number == dragon ? 0.4 : 0.7, {}};
+        game::flight out{kind == kinds.end() ? ends : kind->second, kind == kinds.end() ? 1 : task.u8(record + 0x23), task.f32(record + 8), task.f32(record + 12), number == dragon ? 0.4 : 0.7, {}, task.f32(record + 0x10), task.f32(record + 0x14), task.s16(record + 0x20), task.f32(record + 0x18), task.f32(record + 0x1C)};
         // 0x09B6D610 counts how far it is, a list that ends early keeps the power the same
         const std::uint32_t ranges = task.u32(distance_pointers + 4 * static_cast<std::uint32_t>(task.u16(record + 4)));
         for (std::uint32_t range = 0; range < range_count && task.s16(ranges + 2 * range) >= 0; range++) {
@@ -107,7 +109,8 @@ namespace {
         constexpr int goes_through = 2;
         const std::uint32_t record = arrow_behaviour_table + arrow_behaviour_record * static_cast<std::uint32_t>(number);
         const bool through = task.u8(record + 30) == goes_through;
-        game::flight out{through ? game::flight_kind::goes_through : game::flight_kind::ends, through ? task.u8(record + 31) : 1, task.f32(record + 4), task.f32(record + 8), 0.7, {}};
+        game::flight out{through ? game::flight_kind::goes_through : game::flight_kind::ends, through ? task.u8(record + 31) : 1, task.f32(record + 4), task.f32(record + 8), 0.7, {},
+                         task.f32(record + 0xC), -task.f32(record + 0x10), task.s16(record + 0x1C), task.f32(record + 0x14), task.f32(record + 0x18)};
         const std::uint32_t ranges = task.u32(arrow_range_pointers + 4 * static_cast<std::uint32_t>(task.u16(record + 2)));
         for (std::uint32_t range = 0; range < range_count; range++) {
             out.ranges.push_back(task.u8(ranges + range));

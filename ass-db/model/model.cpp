@@ -374,7 +374,7 @@ namespace {
         model::table weapons = new_table("WEAPON", {"ID", "GAME_INDEX", "RANGED", "NAME", "RARITY", "PRICE", "ATTACK", "DECORATION_SLOTS", "CLASS", "DEFENCE", "AFFINITY", "ATTACK_FACTOR", "DESCRIPTION"});
         model::table attributes = new_table("WEAPON_ATTRIBUTES", {"WEAPON_ID", "POSITION", "KIND", "VALUE"});
         model::table sharpness = new_table("WEAPON_SHARPNESS", {"WEAPON_ID", "LEVEL", "RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "WHITE", "PURPLE"});
-        model::table bowgun_rows = new_table("WEAPON_BOWGUNS", {"WEAPON_ID", "RELOAD", "RECOIL", "STAGE_1", "STAGE_2", "STAGE_3", "STAGE_4", "STAGE_5", "SHOT_SPEED", "SHOT_REACH", "SHOT_SPREAD"});
+        model::table bowgun_rows = new_table("WEAPON_BOWGUNS", {"WEAPON_ID", "RELOAD", "RECOIL", "STAGE_1", "STAGE_2", "STAGE_3", "STAGE_4", "STAGE_5", "SHOT_SPEED", "SHOT_REACH", "SHOT_SPREAD", "SHOT_FALL", "SHOT_SWAY"});
         model::table shots = new_table("WEAPON_SHOTS", {"WEAPON_ID", "LEVEL", "KIND", "EXTRA"});
         int next_id = 0;
         std::set<std::pair<bool, int>> bowguns;
@@ -407,6 +407,8 @@ namespace {
                 row.push_back(value::real(weapon.bowgun->shot_speed));
                 row.push_back(value::real(weapon.bowgun->shot_reach));
                 row.push_back(value::real(weapon.bowgun->shot_spread));
+                row.push_back(value::real(weapon.bowgun->shot_fall));
+                row.push_back(value::real(weapon.bowgun->shot_sway));
                 bowgun_rows.rows.push_back(std::move(row));
             }
             for (size_t level = 0; level < weapon.shots.size(); level++) {
@@ -813,13 +815,14 @@ namespace {
         throw std::runtime_error("A shot flies in no way of the game");
     }
 
-    // MOST_HITS to RANGE_5
+    // MOST_HITS to SWAY
     void add_flight(std::vector<value>& row, const game::flight& way) {
         constexpr size_t most_ranges = 5;
         row.insert(row.end(), {value::number(way.most_hits), value::text(flight_name(way.kind)), value::real(way.speed), value::real(way.speed_spread), value::real(way.slowed)});
         for (size_t range = 0; range < most_ranges; range++) {
             row.push_back(range < way.ranges.size() ? value::number(way.ranges.at(range)) : value::null());
         }
+        row.insert(row.end(), {value::real(way.fall), value::real(way.fall_spread), value::number(way.fall_after), value::real(way.lift), value::real(way.sway)});
     }
 
     void build_shots(context& state) {
@@ -835,7 +838,7 @@ namespace {
             return out;
         };
         model::table ammo = new_table("AMMO", {"ID", "NAME", "POWER", "KIND", "VALUE", "BY_ATTACK", "CARRIED", "RECOIL", "RELOAD", "BLAST_POWER", "BLAST_FIRE", "BLASTS", "BLAST_RADIUS", "BLAST_STUN",
-                                                "MOST_HITS", "FLIGHT", "SPEED", "SPEED_SPREAD", "SLOWED", "RANGE_1", "RANGE_2", "RANGE_3", "RANGE_4", "RANGE_5"});
+                                                "MOST_HITS", "FLIGHT", "SPEED", "SPEED_SPREAD", "SLOWED", "RANGE_1", "RANGE_2", "RANGE_3", "RANGE_4", "RANGE_5", "FALL", "FALL_SPREAD", "FALL_AFTER", "LIFT", "SWAY"});
         for (const game::ammo& one : state.game.ammo_kinds) {
             std::vector<value> row = {value::number(one.id), value::text(trimmed(one.name)), value::number(one.power), one.kind ? value::text(attribute_text(*one.kind)) : value::null(), value::number(one.value),
                                       value::flag(one.by_attack), one.carried ? value::number(*one.carried) : value::null(), value::number(one.recoil), value::number(one.reload),
@@ -843,7 +846,8 @@ namespace {
             add_flight(row, one.way);
             ammo.rows.push_back(std::move(row));
         }
-        model::table arrows = new_table("ARROW", {"SHOT_KIND", "POSITION", "POWER", "ANGLE", "MOST_HITS", "FLIGHT", "SPEED", "SPEED_SPREAD", "SLOWED", "RANGE_1", "RANGE_2", "RANGE_3", "RANGE_4", "RANGE_5"});
+        model::table arrows = new_table("ARROW", {"SHOT_KIND", "POSITION", "POWER", "ANGLE", "MOST_HITS", "FLIGHT", "SPEED", "SPEED_SPREAD", "SLOWED", "RANGE_1", "RANGE_2", "RANGE_3", "RANGE_4", "RANGE_5",
+                                                  "FALL", "FALL_SPREAD", "FALL_AFTER", "LIFT", "SWAY"});
         for (const game::arrow& one : state.game.arrows) {
             std::vector<value> row = {value::number(one.shot_kind), value::number(one.position), value::number(one.power), value::real(one.angle)};
             add_flight(row, one.way);

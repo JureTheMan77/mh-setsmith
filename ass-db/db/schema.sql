@@ -31,8 +31,8 @@
 -- the names of the rare species, the descriptions, COMBINATION and DECORATIONS.ITEM_ID, version 13 MONSTER_BODY and
 -- how arrows and ammo fly, version 14 MONSTER_STANCE, MONSTER_BREAK, MONSTER_RANK and MOVE_HIT.TOP,
 -- version 15 MONSTER_STATUS, MONSTER_RAGE, MONSTER_RANK.HEALTH, QUEST_FRAMES and the three columns STUN, version 16 MONSTER_ATTACK,
--- version 17 how much the speed of a shot is up to chance.
-PRAGMA user_version = 17;
+-- version 17 how much the speed of a shot is up to chance, version 18 how a shot falls and sways.
+PRAGMA user_version = 18;
 
 
 -- Armor piece types.
@@ -293,6 +293,8 @@ CREATE TABLE IF NOT EXISTS WEAPON_BOWGUNS
     SHOT_SPEED REAL   NOT NULL,                                -- AMMO.SPEED times this, at the last stage.
     SHOT_REACH REAL   NOT NULL,                                -- AMMO.RANGE_1 to 5 times this.
     SHOT_SPREAD REAL  NOT NULL,                                -- AMMO.SPEED_SPREAD times this.
+    SHOT_FALL REAL    NOT NULL,                                -- AMMO.FALL_SPREAD times this.
+    SHOT_SWAY REAL    NOT NULL,                                -- AMMO.SWAY times this.
     PRIMARY KEY (WEAPON_ID),
     CONSTRAINT XFK_WEAPON_BOWGUNS_WEAPON__WEAPON FOREIGN KEY (WEAPON_ID) REFERENCES WEAPON (ID)
 );
@@ -751,6 +753,11 @@ CREATE TABLE IF NOT EXISTS AMMO
     RANGE_3     INTEGER,
     RANGE_4     INTEGER,
     RANGE_5     INTEGER,
+    FALL        REAL    NOT NULL, -- in every frame this is added to the speed down, plus FALL_SPREAD times a number from 0 to 1.
+    FALL_SPREAD REAL    NOT NULL,
+    FALL_AFTER  INTEGER NOT NULL, -- the first frame it falls in.
+    LIFT        REAL    NOT NULL, -- in every frame the speed along the ground times this times a number from 0 to 1 is added to the speed up.
+    SWAY        REAL    NOT NULL, -- in some of the first frames this times a number from -0.5 to 0.5 is added to the speed to the side.
     CARRIED     INTEGER, -- NULL for as many as you like.
     RECOIL      INTEGER NOT NULL,
     RELOAD      INTEGER NOT NULL,
@@ -805,6 +812,11 @@ CREATE TABLE IF NOT EXISTS ARROW
     RANGE_3   INTEGER NOT NULL,
     RANGE_4   INTEGER NOT NULL,
     RANGE_5   INTEGER NOT NULL,
+    FALL      REAL    NOT NULL, -- as in AMMO, CODE_VALUE bow.arrow_fall.0 to 3 are added.
+    FALL_SPREAD REAL  NOT NULL, -- times CODE_VALUE bow.arrow_fall_spread.0 to 3.
+    FALL_AFTER INTEGER NOT NULL,
+    LIFT      REAL    NOT NULL, -- CODE_VALUE bow.arrow_lift.0 to 3 are added.
+    SWAY      REAL    NOT NULL, -- times CODE_VALUE bow.arrow_sway.0 to 3.
     PRIMARY KEY (SHOT_KIND, POSITION)
 );
 

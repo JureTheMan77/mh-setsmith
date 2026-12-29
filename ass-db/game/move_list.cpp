@@ -644,6 +644,22 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"bow.arrow_spread.1", {0x09C012CC, place_kind::real}},
         {"bow.arrow_spread.2", {0x09C012E4, place_kind::real}},
         {"bow.arrow_spread.3", {0x09C012FC, place_kind::real}},
+        {"bow.arrow_fall.0", {0x09C012B8, place_kind::real}}, // added to the fall of the arrow
+        {"bow.arrow_fall.1", {0x09C012D0, place_kind::real}},
+        {"bow.arrow_fall.2", {0x09C012E8, place_kind::real}},
+        {"bow.arrow_fall.3", {0x09C01300, place_kind::real}},
+        {"bow.arrow_fall_spread.0", {0x09C012BC, place_kind::real}}, // the spread of its fall times this
+        {"bow.arrow_fall_spread.1", {0x09C012D4, place_kind::real}},
+        {"bow.arrow_fall_spread.2", {0x09C012EC, place_kind::real}},
+        {"bow.arrow_fall_spread.3", {0x09C01304, place_kind::real}},
+        {"bow.arrow_lift.0", {0x09C012C0, place_kind::real}}, // added to its lift
+        {"bow.arrow_lift.1", {0x09C012D8, place_kind::real}},
+        {"bow.arrow_lift.2", {0x09C012F0, place_kind::real}},
+        {"bow.arrow_lift.3", {0x09C01308, place_kind::real}},
+        {"bow.arrow_sway.0", {0x09C012C4, place_kind::real}}, // its sway times this
+        {"bow.arrow_sway.1", {0x09C012DC, place_kind::real}},
+        {"bow.arrow_sway.2", {0x09C012F4, place_kind::real}},
+        {"bow.arrow_sway.3", {0x09C0130C, place_kind::real}},
         {"bow.poison.0", {0x09C012A0, place_kind::real}},
         {"bow.poison.1", {0x09C012A4, place_kind::real}},
         {"bow.poison.2", {0x09C012A8, place_kind::real}},
@@ -685,6 +701,21 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"bomb.waits", {0x09BF9918, place_kind::byte}}, // in units of the clock, before it can hit
         {"bomb.radius", {0x09BF93BC, place_kind::real}},
         {"bowgun.barrel_speed", {0x08976970, place_kind::real}}, // 0x09B6ABC0 adds it to SHOT_SPEED with Long Barrel or Power Barrel
+        {"bowgun.barrel_fall", {0x08976978, place_kind::real}}, // and this to SHOT_FALL
+        {"bowgun.barrel_sway", {0x0897697C, place_kind::real}}, // and this to SHOT_SWAY, 0x09B6CE30
+        {"precision.fall_up", 0x09B6AB64}, // Shell Deviation Up, times SHOT_FALL and SHOT_SWAY before the barrel
+        {"precision.sway_up", 0x09B6CDEC},
+        {"precision.fall_down", 0x09B6AC24}, // Shell Deviation Down, after the barrel
+        {"precision.sway_down", 0x09B6CE50},
+        {"precision.arrow_fall_up", 0x09B88560},
+        {"precision.arrow_sway_up", 0x09B89E68},
+        {"precision.arrow_fall_down", 0x09B884E4},
+        {"precision.arrow_sway_down", 0x09B89E84},
+        {"shot.sway_until", 0x09B6CD9C}, // the first frame without
+        {"shot.sway_below", 0x09B6CDC8}, // of 65536, how often a frame has one
+        {"shot.chance.lift", 0x09B6CD74}, // times the frame it is added to the seed of the shot, 0x09B6D888
+        {"shot.chance.sway", 0x09B6CDB8},
+        {"shot.chance.side", 0x09B6CE74},
         {"low_health.attack", 0x088DBB54}, // Adrenaline +2 and Emboldened, times the attack
         {"shot.bounce", 0x09B6C844}, // half of the speed Normal S Lv3 loses towards the sphere
         {"shot.quiet", 0x09B69FF4}, // the frames after a bounce without a hit

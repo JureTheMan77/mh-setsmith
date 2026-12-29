@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -36,17 +37,28 @@ namespace user_data {
             return out;
         }
 
-        damage_result shot_minutes(const attacker& weapon, const target& monster, const move_book& book) {
-            constexpr int most_rounds = 5;
-            constexpr double close_enough = 0.01;
-            const target_choice choice(monster, shot_reaches(weapon, book), false);
-            const std::vector<aim_option>& options = choice.get_options();
-            if (options.empty() && monster.get_motion().empty()) {
-                throw std::invalid_argument("a monster no shot hits");
+        struct shot_fight {
+            damage_result result;
+            std::set<std::size_t> loads; // the ones that changed it
+
+            [[nodiscard]] bool is_better_than(const shot_fight& other) const {
+                const auto rate = [](const shot_fight& one) { return one.result.get_damage().get_total() / one.result.get_frames(); };
+                return rate(*this) > rate(other) * (1 + 1e-9);
             }
-            const shooter shots = weapon.get_class() == data_structures::weapon_class::bow ? bow_shots(weapon, monster, options, book) : bowgun_shots(weapon, monster, options, book);
+        };
+
+        shot_fight fight_with(const shooter& shots, const target& monster, const target_choice& choice, const move_book& book) {
+            constexpr int quick_rounds = 6;
+            constexpr double close_enough = 0.0005;
+            const std::vector<aim_option>& options = choice.get_options();
             double time = fight_frames; // for the usual shots
             std::set<std::string> gone; // what builds up a status is not shot for its damage as well
+            std::set<std::size_t> used;
+            std::optional<shot_fight> last;
+            // the time is above the first and not above the second, the quest is always enough
+            const double quest = std::max<double>(monster.get_rank().get_quest_frames(), fight_frames);
+            double too_short = 0;
+            double enough = quest;
             for (int round = 1;; round++) {
                 std::vector<std::pair<std::size_t, damage_result>> fights;
                 std::vector<option_rates> rates(options.size());
@@ -65,13 +77,62 @@ namespace user_data {
                     if (one.load) {
                         left -= one.frames;
                         gone.insert(shots.loads.at(*one.load).name);
+                        used.insert(*one.load);
                     }
                 }
-                if (round == most_rounds || (gone.size() == before && std::abs(left - time) <= close_enough * time)) {
-                    return mixed_fight(fights, course, shots.loads);
+                if (gone.size() != before) {
+                    too_short = 0;
+                    enough = quest;
                 }
-                time = std::max(left, 1.0);
+                // planned for at least the time it takes, so nothing is shot that is not there
+                else if (left <= time * (1 + close_enough)) {
+                    enough = time;
+                    last = shot_fight{mixed_fight(fights, course, shots.loads), {}};
+                }
+                else {
+                    too_short = time;
+                }
+                const bool narrow = enough - too_short <= close_enough * enough;
+                if (last && (narrow || (enough == time && left >= time * (1 - close_enough)))) {
+                    last->loads = std::move(used);
+                    return std::move(*last);
+                }
+                // the time it took is soon right, but not when it takes turns or hardly moves
+                time = narrow ? enough : round < quick_rounds && left > too_short && left < enough ? left : (too_short + enough) / 2;
             }
+        }
+
+        shooter without_load(const shooter& shots, const std::size_t load) {
+            shooter out = shots;
+            const auto place = static_cast<std::ptrdiff_t>(load);
+            out.stock.loads.erase(out.stock.loads.begin() + place);
+            out.loads.erase(out.loads.begin() + place);
+            return out;
+        }
+
+        // Strong shots look worth a load for their damage alone, which the usual shots then miss. So every load has to prove itself in the whole fight.
+        damage_result shot_minutes(const attacker& weapon, const target& monster, const move_book& book) {
+            const target_choice choice(monster, shot_reaches(weapon, book), false);
+            const std::vector<aim_option>& options = choice.get_options();
+            if (options.empty() && monster.get_motion().empty()) {
+                throw std::invalid_argument("a monster no shot hits");
+            }
+            shooter shots = weapon.get_class() == data_structures::weapon_class::bow ? bow_shots(weapon, monster, options, book) : bowgun_shots(weapon, monster, options, book);
+            shot_fight best = fight_with(shots, monster, choice, book);
+            for (bool better = true; better;) {
+                better = false;
+                const shooter all = shots;
+                const std::set<std::size_t> tried = best.loads;
+                for (const std::size_t load : tried) {
+                    shooter fewer = without_load(all, load);
+                    if (shot_fight found = fight_with(fewer, monster, choice, book); found.is_better_than(best)) {
+                        best = std::move(found);
+                        shots = std::move(fewer);
+                        better = true;
+                    }
+                }
+            }
+            return std::move(best.result);
         }
     }
 

@@ -2126,20 +2126,21 @@ namespace {
         const user_data::target rathian = game.monster_named("Rathian").in_rank(user_data::hunt_rank::g);
         const user_data::target lao = game.monster_named("Lao-Shan Lung").in_rank(user_data::hunt_rank::g);
         const user_data::target tigrex = game.monster_named("Tigrex").in_rank(user_data::hunt_rank::g);
+        const user_data::target rajang = game.monster_named("Rajang").in_rank(user_data::hunt_rank::g);
         const auto minute = [](const damage_result& one) { return one.get_damage().get_total() / one.get_frames(); };
         const auto without = [](const user_data::target& monster) { return monster.with_statuses({}, monster.get_rage()); };
         std::map<std::string, int> used;
         for (const auto& [name, stats] : weapons_of(game, {weapon_class::bow, weapon_class::light_bowgun, weapon_class::heavy_bowgun})) {
             const attacker weapon = shooter(stats, {});
-            for (const user_data::target* monster : {&rathian, &tigrex, &lao}) {
+            for (const user_data::target* monster : {&rathian, &tigrex, &rajang, &lao}) {
                 const damage_result found = user_data::five_minutes(weapon, *monster, book);
                 const double bare = minute(user_data::five_minutes(weapon, without(*monster), book));
                 check(minute(found) >= bare * 0.99, std::format("{} on {}: {:.3f} with the statuses, {:.3f} without", name, monster->get_name(), minute(found), bare));
-                for (const auto& [shot, most] : {std::pair("Paralysis Coating", 20), std::pair("Sleep Coating", 20), std::pair("Poison Coating", 20), std::pair("Para S Lv1", 12), std::pair("Para S Lv2", 8), std::pair("Sleep S Lv1", 12), std::pair("Sleep S Lv2", 8), std::pair("Poison S Lv1", 12), std::pair("Poison S Lv2", 8)}) {
+                for (const auto& [shot, most] : {std::pair("Paralysis Coating", 20), std::pair("Sleep Coating", 20), std::pair("Poison Coating", 20), std::pair("Para S Lv1", 12), std::pair("Para S Lv2", 8), std::pair("Sleep S Lv1", 12), std::pair("Sleep S Lv2", 8), std::pair("Poison S Lv1", 12), std::pair("Poison S Lv2", 8), std::pair("Crag S Lv1", 9), std::pair("Crag S Lv2", 9), std::pair("Crag S Lv3", 9)}) {
                     const double count = shots_of(found, shot);
-                    check(count <= most * 1.01, std::format("{} fires {} {:.2f} times", name, shot, count));
+                    check(count <= most * 1.001, std::format("{} fires {} {:.2f} times", name, shot, count));
                     used[shot] += count > 0 ? 1 : 0;
-                    check(monster != &lao || count == 0 || std::string_view(shot).starts_with("Para S") || std::string_view(shot).starts_with("Poison"), std::format("nothing stops Lao-Shan Lung: {}, {}", name, shot));
+                    check(monster != &lao || count == 0 || std::string_view(shot).starts_with("Para S") || std::string_view(shot).starts_with("Poison") || std::string_view(shot).starts_with("Crag"), std::format("nothing stops Lao-Shan Lung: {}, {}", name, shot));
                 }
             }
         }
@@ -2147,6 +2148,19 @@ namespace {
             std::cout << std::format("{} on {} weapons\n", shot, count);
         }
         check(used["Poison Coating"] > 0 && used["Sleep S Lv2"] > 0, "some of them are worth it");
+        const auto done_by = [&](const std::string& name, const user_data::target& monster) { return user_data::five_minutes(shooter(game.weapon_stats_of(game.get_weapons().find(name)->get_id()), {}), monster, book); };
+        const auto carries_all = [&](const std::string& name, const user_data::target& monster) {
+            const damage_result found = done_by(name, monster);
+            for (const user_data::loaded_ammo& loaded : game.weapon_stats_of(game.get_weapons().find(name)->get_id()).get_bowgun()->get_ammo()) {
+                const user_data::ammo& one = book.get_shots().ammo_of(loaded.get_ammo_id());
+                check(!one.get_carried() || shots_of(found, one.get_name()) <= *one.get_carried() * 1.001, std::format("{} {:.2f} times on {} in {:.0f} frames", one.get_name(), shots_of(found, one.get_name()), monster.get_name(), found.get_frames()));
+            }
+        };
+        carries_all("Lao-Shan Lung Cannon", game.monster_named("Yama Tsukami")); // a long fight with little ammo
+        carries_all("Grenade Launcher", game.monster_named("Khezu").in_rank(user_data::hunt_rank::g)); // the same ammo stuns and hurts
+        // the stronger charge poisons Rajang twice, the one that looks better at first only once
+        const damage_result twice = done_by("Daimyo's Warbow II", rajang);
+        check(twice.get_damage().get(damage_source::poison) > 400, std::format("the poison does {:.0f}", twice.get_damage().get(damage_source::poison)));
 
         // seldom in reach unless something stops it
         const std::vector<user_data::body_stance> gone = {{0.2, true, lows{0}}, {0.8, false, lows{std::nullopt}}};

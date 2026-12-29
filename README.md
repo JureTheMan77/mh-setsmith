@@ -43,7 +43,7 @@ The window keeps its files in the `data` folder, which it makes beside the AppIm
 
 ## Getting started
 
-`setsmith` is the window, and it is all you need. It keeps its files in a `data` folder beside itself and offers to import your ISO on the first start.
+`setsmith` is the window, and it is all you need. It keeps its files in a `data` folder beside itself and offers to import your ISO on the first start, which takes a few minutes.
 
 The command line programs are optional. They do the import and the search without the window:
 

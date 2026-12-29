@@ -1214,15 +1214,15 @@ private Q_SLOTS:
         const auto tip = [&] {
             return tip_over(*child<QTreeView>(*dialog, "weapon_list"), weapon_row(*dialog, QString::fromStdString(bow), Qt::DisplayRole).siblingAtColumn(section_of(*dialog, "Simulated DPM"))).filter("Close Range Coating | ");
         };
-        const QString far = QString::number(shot_at(bow, {"Rathian", hunt_rank::g}).get_per_minute());
-        QCOMPARE(cell(*dialog, QString::fromStdString(bow), "Simulated DPM"), far);
+        const QString from_afar = QString::number(shot_at(bow, {"Rathian", hunt_rank::g}).get_per_minute());
+        QCOMPARE(cell(*dialog, QString::fromStdString(bow), "Simulated DPM"), from_afar);
         QVERIFY(tip().isEmpty());
 
         close->click();
         wait_for_damage(*dialog);
-        const QString near = QString::number(shot_at(bow, {"Rathian", hunt_rank::g, true}).get_per_minute());
-        QVERIFY(near.toInt() > far.toInt());
-        QCOMPARE(cell(*dialog, QString::fromStdString(bow), "Simulated DPM"), near);
+        const QString from_close = QString::number(shot_at(bow, {"Rathian", hunt_rank::g, true}).get_per_minute());
+        QVERIFY(from_close.toInt() > from_afar.toInt());
+        QCOMPARE(cell(*dialog, QString::fromStdString(bow), "Simulated DPM"), from_close);
         QCOMPARE(tip().size(), 1);
 
         // the rank and the monster do not change it

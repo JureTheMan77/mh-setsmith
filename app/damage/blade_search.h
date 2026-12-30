@@ -22,6 +22,9 @@
 #include "whetstone_use.h"
 
 namespace user_data {
+    // before the rank takes its part, nothing when the weapon has none or the monster does not mind
+    [[nodiscard]] std::optional<monster_poison> poison_of(const attacker& weapon, const target& monster);
+
     class blade_search {
     private:
         // a fight with the damage of its poison
@@ -41,6 +44,7 @@ namespace user_data {
         std::size_t part;
         int carried; // whetstones
         std::optional<monster_poison> poison; // when the weapon has some
+        bool for_poison;
         ////
         blade_plans plans;
         std::optional<outcome> best;
@@ -53,8 +57,9 @@ namespace user_data {
         void refine();
 
     public:
-        // low is how high above the ground the part begins, carried are the whetstones, all the hunter can have when nobody says
-        blade_search(const attacker& weapon, const target& monster, std::size_t part, const move_book& book, int low = 0, std::optional<int> carried = std::nullopt);
+        // Low is how high above the ground the part begins, carried are the whetstones, all the hunter can have when nobody says. The
+        // chains are chosen by their damage, or by that and their poison.
+        blade_search(const attacker& weapon, const target& monster, std::size_t part, const move_book& book, int low = 0, std::optional<int> carried = std::nullopt, bool for_poison = false);
 
         // the fights point to the plans
         blade_search(const blade_search&) = delete;

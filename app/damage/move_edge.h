@@ -28,6 +28,12 @@ namespace user_data {
             : from(from), to(to), frames(frames), damage(damage), wear(wear), gauge(gauge), hits(hits), stun(stun) {
         }
 
+        [[nodiscard]] move_edge with_damage(const damage_split& other) const {
+            move_edge out = *this;
+            out.damage = other;
+            return out;
+        }
+
         [[nodiscard]] std::size_t get_from() const {
             return from;
         }

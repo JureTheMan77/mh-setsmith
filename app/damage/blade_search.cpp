@@ -28,6 +28,12 @@ namespace user_data {
             return blade_rates(weapon, fight.get_damage(), hits, fight.get_stun(), fight_frames);
         }
 
+        // its part of the first poisoning, a later one takes more of them
+        double poison_of_hit(const attacker& weapon, const monster_poison& poison) {
+            const double dose = blade_rates(weapon, {}, 1, 0, 1).poison.value;
+            return poison.get_threshold() > 0 ? dose * poison.get_rate() * poison.get_length() / poison.get_threshold() : 0;
+        }
+
         // all but the empty one
         std::vector<std::set<int>> subsets_of(const std::set<int>& all) {
             std::vector<std::set<int>> out;
@@ -44,17 +50,23 @@ namespace user_data {
         }
     }
 
-    blade_search::blade_search(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book, const int low, const std::optional<int> carried)
-        : weapon(weapon), monster(monster), book(book), part(part), carried(carried.value_or(static_cast<int>(book.get("whetstone.carried")))),
-          poison(std::ranges::contains(weapon.get_attributes(), weapon_attribute::poison, &attribute_value::get_kind) ? monster.get_poison_before_rank() : std::nullopt),
-          plans(weapon, part_for(weapon, monster, part, low, book), book) {
+    std::optional<monster_poison> poison_of(const attacker& weapon, const target& monster) {
+        return std::ranges::contains(weapon.get_attributes(), weapon_attribute::poison, &attribute_value::get_kind) ? monster.get_poison_before_rank() : std::nullopt;
+    }
+
+    blade_search::blade_search(const attacker& weapon, const target& monster, const std::size_t part, const move_book& book, const int low, const std::optional<int> carried, const bool for_poison)
+        : weapon(weapon), monster(monster), book(book), part(part), carried(carried.value_or(static_cast<int>(book.get("whetstone.carried")))), poison(poison_of(weapon, monster)), for_poison(for_poison),
+          plans(weapon, part_for(weapon, monster, part, low, book), book, for_poison && poison ? poison_of_hit(weapon, *poison) : 0) {
     }
 
     blade_search::outcome blade_search::fought(const song_plan& songs, const whetstone_use& use) {
         blade_fight one(plans, songs, use);
         one.run();
-        const double of_poison = poison ? poison_damage(*poison, rates_of(weapon, one).poison) : 0;
-        return {std::move(one), of_poison};
+        if (!poison) {
+            return {std::move(one), 0};
+        }
+        const dose_rate doses = rates_of(weapon, one).poison;
+        return {std::move(one), for_poison ? even_poison(*poison, doses) : poison_damage(*poison, doses)};
     }
 
     // Where the bar can be when sharpening pays the most: just before the end of a colour, so that the last attacks still have it, or
@@ -136,7 +148,7 @@ namespace user_data {
     // The fight is not endless: sharpened a little earlier the last whetstone may still pay off. Around the best one so far, first in
     // large steps of the bar, then in smaller ones.
     void blade_search::refine() {
-        const int large = poison ? 1 : 4; // a dose more or less can be a whole poisoning
+        constexpr int large = 4;
         const int length = plans.get_bar().get_length();
         const auto attempt = [&](const int level, const double thrift) {
             if (level < 0 || level >= length) {
@@ -153,8 +165,10 @@ namespace user_data {
         }
         // a few levels next to each other can do the same and the best one is past the last of them
         const whetstone_use rough = best->fight.get_use();
-        for (int level = rough.get_level() - 2 * large; level <= rough.get_level() + 2 * large; level += std::max(large / 2, 1)) {
-            attempt(level, rough.get_thrift());
+        for (int level = rough.get_level() - 2 * large; level <= rough.get_level() + 2 * large; level += large / 2) {
+            for (const double thrift : {rough.get_thrift(), 0.25}) {
+                attempt(level, thrift);
+            }
         }
         for (int step = large / 2; step > 0; step /= 2) {
             const whetstone_use use = best->fight.get_use();

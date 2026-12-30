@@ -82,14 +82,20 @@ namespace user_data {
             return damage_result(damage, {}, 0, 0, false, 0, shots.take()).with_course(course);
         }
         std::ranges::stable_sort(order, std::greater{}, [&](const auto& one) { return std::pair(by_part.at(one.second->get_part()), one.first.total); });
+        double sharpenings = 0;
+        double reloads = 0;
         for (const auto& [taken, fight] : order) {
+            sharpenings += taken.fought * fight->get_sharpenings();
+            reloads += taken.fought * fight->get_reloads();
             damage.add(fight->get_damage().raised(taken.raised), taken.times);
             for (const fired_shots& one : fight->get_shots()) {
                 shots.add(one.get_name(), one.get_charge(), one.get_count() * taken.fought, scaled(one.get_damage().raised(taken.raised), taken.times));
             }
         }
         const damage_result& main = *order.front().second;
-        const auto in_all = [&](const int count) { return static_cast<int>(std::lround(count * course.get_frames() / main.get_frames())); };
-        return damage_result(damage, main.get_moves(), main.get_part(), in_all(main.get_sharpenings()), main.is_bouncing(), in_all(main.get_recitals()), shots.take(), in_all(main.get_reloads())).with_course(course);
+        const auto whole = [](const double count) { return static_cast<int>(std::lround(count)); };
+        // the songs end while the hunter gets out of the way too
+        const int recitals = whole(main.get_recitals() * course.get_frames() / main.get_frames());
+        return damage_result(damage, main.get_moves(), main.get_part(), whole(sharpenings), main.is_bouncing(), recitals, shots.take(), whole(reloads)).with_course(course);
     }
 } // user_data

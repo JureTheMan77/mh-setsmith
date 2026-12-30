@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -90,6 +91,16 @@ namespace user_data {
             return out;
         }
 
+        // nobody counts here what the shells do, how they wear the blade and how many are left
+        std::vector<move_edge> without_shells(const std::vector<move_edge>& steps, const std::vector<weapon_move>& moves) {
+            const auto of_shells = [&](const std::size_t place) {
+                return std::ranges::any_of(moves.at(place).get_hits(), [](const move_hit& hit) { return hit.get_kind() == hit_kind::shell || hit.get_kind() == hit_kind::reload || hit.get_kind() == hit_kind::wyvern; });
+            };
+            std::vector<move_edge> out;
+            std::ranges::copy_if(steps, std::back_inserter(out), [&](const move_edge& step) { return !of_shells(step.get_from()) && !of_shells(step.get_to()); });
+            return out;
+        }
+
         // the moves a whetstone can follow, up to its start
         ways last_moves(const std::vector<weapon_move>& moves, const prices& price) {
             ways out(moves.size());
@@ -109,13 +120,13 @@ namespace user_data {
         const std::vector<weapon_move>& moves = known.get_moves();
         // the spirit slashes need a gauge
         const stance how = weapon.get_class() == data_structures::weapon_class::long_sword ? stance::filling : stance::plain;
-        const std::vector<move_edge>& steps = known.of(colour, how);
+        const std::vector<move_edge> steps = without_shells(known.of(colour, how), moves);
         const std::optional<std::vector<std::size_t>> circle = best_cycle(steps, frames_of_wear);
         if (!circle) {
             throw std::runtime_error("The game data has no chain of attacks for the weapon");
         }
         const prices price(moves, rate, frames_of_wear);
-        const ways out = ways_to(last_moves(moves, price), known.of(worn_colour, how), price);
+        const ways out = ways_to(last_moves(moves, price), without_shells(known.of(worn_colour, how), moves), price);
         ways drawn(moves.size());
         for (const move_next& next : move_named(moves, "sharpen").get_next()) {
             drawn.at(next.get_to()) = way(chain({}, 0, {}, 0, 0, false), 0);

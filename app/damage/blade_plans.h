@@ -30,6 +30,7 @@ namespace user_data {
         blade_bar bar;
         int top;
         int restored;
+        double poison_of_hit;
         ////
         std::map<std::set<int>, step_book> steps; // by the songs
         std::map<std::tuple<int, std::set<int>, double>, fight_plan> plans;
@@ -39,9 +40,12 @@ namespace user_data {
 
         [[nodiscard]] const step_book& steps_with(const std::set<int>& songs);
 
+        // the damage of a chain without the poison it was chosen with, by what the songs add
+        [[nodiscard]] chain split(const chain& one, const std::set<int>& songs);
+
     public:
-        // invalid_argument without a blade
-        blade_plans(const attacker& weapon, const target_part& part, const move_book& book);
+        // Invalid_argument without a blade. The attacks are chosen as if every hit did so much more damage, but it is in none of them.
+        blade_plans(const attacker& weapon, const target_part& part, const move_book& book, double poison_of_hit = 0);
 
         // the colour is 0 red to 6 purple, songs are the effects that last, every unit of wear costs so many frames
         [[nodiscard]] const fight_plan& plan_of(int colour, const std::set<int>& songs, double frames_of_wear);

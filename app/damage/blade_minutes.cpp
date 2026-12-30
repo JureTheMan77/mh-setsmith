@@ -1,6 +1,7 @@
 #include "blade_minutes.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <optional>
 #include <ranges>
@@ -29,8 +30,8 @@ namespace user_data {
             bool exact = false;
 
         public:
-            open_fight(const attacker& weapon, const target& monster, const aim_option& option, const move_book& book, const int carried)
-                : search(weapon, monster, option.part, book, option.low, carried), most(search.most()) {
+            open_fight(const attacker& weapon, const target& monster, const aim_option& option, const move_book& book, const int carried, const bool for_poison)
+                : search(weapon, monster, option.part, book, option.low, carried, for_poison), most(search.most()) {
             }
 
             // no fight on the target does more
@@ -75,6 +76,7 @@ namespace user_data {
             const target& monster;
             const move_book& book;
             int carried; // whetstones for five minutes
+            bool for_poison;
             target_choice choice;
             std::vector<std::optional<open_fight>> fights;
             std::vector<option_rates> rates; // the most each could do
@@ -116,7 +118,7 @@ namespace user_data {
                         continue;
                     }
                     if (!fights.at(option)) {
-                        fights.at(option).emplace(weapon, monster, choice.get_options().at(option), book, carried);
+                        fights.at(option).emplace(weapon, monster, choice.get_options().at(option), book, carried, for_poison);
                         update(option);
                         settled = false;
                     }
@@ -138,8 +140,8 @@ namespace user_data {
 
         public:
             // the shells of a gunlance go no higher than the lance
-            open_fights(const attacker& weapon, const target& monster, const move_book& book, const int carried)
-                : weapon(weapon), monster(monster), book(book), carried(carried), choice(monster, book.reaches_of(weapon.get_class()), true, lost_times(weapon, monster, book)), fights(choice.get_options().size()), rates(fights.size()) {
+            open_fights(const attacker& weapon, const target& monster, const move_book& book, const int carried, const bool for_poison)
+                : weapon(weapon), monster(monster), book(book), carried(carried), for_poison(for_poison), choice(monster, book.reaches_of(weapon.get_class()), true, lost_times(weapon, monster, book)), fights(choice.get_options().size()), rates(fights.size()) {
                 // a part hardly ever takes more when it is higher: only a swing that misses is not held up
                 const std::vector<aim_option>& options = choice.get_options();
                 for (std::size_t option = 0; option < options.size(); option++) {
@@ -150,7 +152,7 @@ namespace user_data {
                         }
                     }
                     if (!fights.at(low)) {
-                        fights.at(low).emplace(weapon, monster, options.at(low), book, carried);
+                        fights.at(low).emplace(weapon, monster, options.at(low), book, carried, for_poison);
                     }
                     rates.at(option) = fights.at(low)->get_most();
                 }
@@ -170,6 +172,18 @@ namespace user_data {
                 return mixed_fight(out, fought(done));
             }
         };
+
+        // the whole fight tells whether the chains that poison more are worth it
+        damage_result best_with(const attacker& weapon, const target& monster, const move_book& book, const int carried) {
+            damage_result out = open_fights(weapon, monster, book, carried, false).best();
+            if (poison_of(weapon, monster)) {
+                const auto rate = [](const damage_result& one) { return one.get_damage().get_total() / one.get_frames(); };
+                if (damage_result other = open_fights(weapon, monster, book, carried, true).best(); rate(other) > rate(out)) {
+                    out = std::move(other);
+                }
+            }
+            return out;
+        }
     }
 
     damage_result blade_minutes(const attacker& weapon, const target& monster, const move_book& book) {
@@ -182,10 +196,10 @@ namespace user_data {
         }
         // a longer fight takes more whetstones than the five minutes the attacks are looked for in
         const int all = static_cast<int>(book.get("whetstone.carried"));
-        damage_result out = open_fights(weapon, monster, book, all).best();
+        damage_result out = best_with(weapon, monster, book, all);
         for (int carried = all; out.get_sharpenings() > all && carried > 0;) {
-            carried = std::min(carried - 1, static_cast<int>(all * fight_frames / out.get_frames()));
-            out = open_fights(weapon, monster, book, carried).best();
+            carried = std::min(carried - 1, static_cast<int>(std::ceil(all * fight_frames / out.get_frames())));
+            out = best_with(weapon, monster, book, carried);
         }
         return out;
     }

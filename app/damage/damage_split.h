@@ -64,6 +64,13 @@ namespace user_data {
             return out;
         }
 
+        [[nodiscard]] damage_split without(const damage_source source) const {
+            damage_split out = *this;
+            out.amounts.at(static_cast<std::size_t>(source)) = 0;
+            out.others.at(static_cast<std::size_t>(source)) = 0;
+            return out;
+        }
+
         [[nodiscard]] double get_total() const {
             return std::ranges::fold_left(amounts, 0.0, std::plus{});
         }

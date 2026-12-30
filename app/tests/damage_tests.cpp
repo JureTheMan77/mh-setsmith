@@ -431,6 +431,16 @@ namespace {
             check(found >= best - 1e-6 && found <= best + rate * 3, std::format("the best way out and back: {}, {} instead of {}", name, found, best));
         }
         check(hits_before > 0, "some hit on the way out");
+
+        // the way out and back has no shells to fire, however much its hits are worth
+        const attacker gun(gunlance, 200, 0, {}, user_data::weapon_sharpness(6, {50, 100, 150, 200, 250, 300, 450}), {}, user_data::weapon_shells(0, 1, 15, 5, 36, 12));
+        for (const double poison_of_hit : {0, 5, 10, 20}) {
+            user_data::blade_plans plans(gun, part, book, poison_of_hit);
+            for (int colour = 0; colour <= plans.get_top(); colour++) {
+                const user_data::whetstone_stop& stop = plans.stop_of(colour, plans.get_top(), {});
+                check(!has_move(stop.get_before(), "Shell") && !has_move(stop.get_after(), "Shell") && !has_move(stop.get_before(), "Reload") && !has_move(stop.get_after(), "Reload"), std::format("a stop without shells, {} for a hit, colour {}", poison_of_hit, colour));
+            }
+        }
     }
 
     void price_of_the_bar(const move_book& book) {
@@ -599,7 +609,11 @@ namespace {
         const auto all = weapons_of(game, {kind});
         for (const std::string_view name : {"Rathian", "Basarios"}) {
             const user_data::target& monster = game.monster_named(std::string(name));
-            for (std::size_t place = 0; place < all.size(); place += 9) {
+            for (std::size_t place = 0; place < all.size(); place++) {
+                // where the last poisoning is cut short takes the finest search
+                if (place % 9 != 0 && !std::ranges::contains(all.at(place).second.get_attributes(), weapon_attribute::poison, &attribute_value::get_kind)) {
+                    continue;
+                }
                 const attacker weapon = user_data::attacker_with(all.at(place).second, thresholds, {});
                 const user_data::target one_part = only(monster.get_parts().front(), monster.get_poison());
                 const double found = user_data::five_minutes(weapon, one_part, game.get_moves()).get_damage().get_total();
@@ -1767,7 +1781,10 @@ namespace {
         // the second part takes 90 in two fights, the first one 80 in a single one
         const damage_result mixed = user_data::mixed_fight({{0, fight(200, 0, "leg", 1)}, {1, fight(200, 1, "head", 2)}, {2, fight(200, 1, "neck", 3)}}, course({0.4, 0.25, 0.2}));
         near(mixed.get_damage().get(damage_source::attack), 85, 1e-9, "the shares and the rank");
-        check(mixed.get_part() == 1 && mixed.get_moves() == std::vector<std::string>{"head"} && mixed.get_sharpenings() == 2 && mixed.get_recitals() == 3 && mixed.get_reloads() == 4, "the part that takes the most and the best fight on it");
+        check(mixed.get_part() == 1 && mixed.get_moves() == std::vector<std::string>{"head"} && mixed.get_recitals() == 3, "the part that takes the most and the best fight on it");
+        const damage_result blunt = user_data::mixed_fight({{0, fight(200, 0, "leg", 10)}, {1, fight(200, 1, "head", 8)}}, course({0.5, 0.2}));
+        near(blunt.get_sharpenings(), 7, 0, "the whetstones of every part, none while the hunter does not attack");
+        near(blunt.get_reloads(), 8, 0, "the reloads of every part");
 
         const damage_result shots = user_data::mixed_fight({{0, fight(300, 0, "", 0, {{"Normal", 0, 60, 120}, {"Pierce", 0, 20, 100}})}, {1, fight(200, 1, "", 0, {{"Pierce", 0, 40, 80}, {"Normal", 1, 8, 4}})}}, course({0.5, 0.25}));
         check(shots.get_shots().size() == 3, "the same shots together, another charge alone");
@@ -1888,7 +1905,9 @@ namespace {
                 return split.get_total() - split.get(damage_source::poison);
             };
             const double hits = hits_on(false);
-            near(hits_on(true), hits / (1 + hits / user_data::fight_frames * 200 / 100), hits * (blade ? 0.003 : 1e-9), "only the hits break the part: " + name);
+            const double broken = hits / (1 + hits / user_data::fight_frames * 200 / 100);
+            // a blade can give up some hits for the poison in one of the two, less than what a part broken by the poison too would cost
+            near(hits_on(true), broken, broken * (blade ? 0.05 : 1e-9), "only the hits break the part: " + name);
         }
         const attacker hammer = weapon("Graviton Hammer");
         const auto raised = [&](const int low) { return damage(hammer, only(one_part(0, false).get_parts().front().raised_to(low), one_part(0, false).get_poison())); };
@@ -2413,6 +2432,16 @@ namespace {
         near(poison_damage(poison_of(-1, 0), {1, 50}), 0, 0, "nothing poisons Yian Garuga");
         near(poison_damage(rathian, {200.0 / 7200, 100}), 240, 1e-9, "one poisoning until the end");
         near(poison_damage(rathian, {100, 1}), 5 * 240 - 2 * 240.0 / 1800, 1, "never more than all the time");
+        // the end of the five minutes must not make a weaker dose as good as a stronger one
+        double before = 0;
+        int flat = 0;
+        for (int dose = 1; dose <= 200; dose++) {
+            const double now = user_data::even_poison(rathian, {dose / 1000.0, 1});
+            check(std::abs(now - poison_damage(rathian, {dose / 1000.0, 1})) <= 240, "less than a poisoning off");
+            flat += now <= before ? 1 : 0;
+            before = now;
+        }
+        near(flat, 0, 0, "every stronger dose is worth more");
     }
 
     // in the ranges of the game, when no more than half of a dose drains, hardly ever off by more than two poisonings, on average by nothing
@@ -2606,15 +2635,16 @@ namespace {
                 const double done = poison(weapon, rathian);
                 // 12 of its poison come every 195 frames and 10 of them drain
                 check((done >= 240) == (name != "Shell Hammer"), std::format("{} poisons, {}", name, done));
-                // a little of the attacks is given up when the poison makes up for it, and the search is finer with it
+                // a little of the attacks is given up when the poison makes up for it, and a stop chosen with it can wear the blade less in the same time
                 const double attacks = user_data::five_minutes(weapon, rathian, book).get_damage().get_total() - done;
                 const double most = user_data::five_minutes(weapon, healthy, book).get_damage().get_total();
-                check(attacks <= most * 1.002 && attacks >= most * 0.98, std::format("the attacks hardly change with poison: {}, {:.1f} instead of {:.1f}", name, attacks, most));
+                constexpr double other_stop = 1.01;
+                check(attacks <= most * other_stop && attacks >= most * 0.98, std::format("the attacks hardly change with poison: {}, {:.1f} instead of {:.1f}", name, attacks, most));
                 near(poison(weapon, monster_of(game, "Yian Garuga")), 0, 0, "Yian Garuga does not mind " + name);
                 near(poison(weapon, user_data::target::none()), 0, 0, "no monster, no poison: " + name);
-                // the poison takes the same in every rank
+                // the poison takes the same in every rank, a dose at the end can come a little later
                 const user_data::damage_split hard = user_data::five_minutes(weapon, standing(rathian, 0.5), book).get_damage();
-                check(hard.get(damage_source::poison) >= done - 1e-6 && hard.get_total() >= (attacks / 2 + done) * 0.997 && hard.get_total() - hard.get(damage_source::poison) <= most / 2 * 1.002,
+                check(hard.get(damage_source::poison) >= done * 0.99 && hard.get_total() >= (attacks / 2 + done) * 0.997 && hard.get_total() - hard.get(damage_source::poison) <= most / 2 * other_stop,
                       std::format("the rank leaves the poison of {} alone: {:.1f} of {:.1f}, else {:.1f} of {:.1f}", name, hard.get(damage_source::poison), hard.get_total(), done, attacks + done));
             }
             else if (stats.get_class() == weapon_class::hammer) {
@@ -2626,6 +2656,7 @@ namespace {
     void poison_of_shots(const user_data::loaded_game& game, const weapon_class kind) {
         const move_book& book = game.get_moves();
         const user_data::target rathian = standing(monster_of(game, "Rathian"));
+        const user_data::target hard_rathian = standing(rathian, 0.5);
         const user_data::target healthy("", rathian.get_parts(), std::nullopt, 0, rathian.get_aims().get_body());
         int coated = 0;
         for (const auto& [name, stats] : weapons_of(game, {kind})) {
@@ -2634,7 +2665,7 @@ namespace {
             check(sick.get_total() >= user_data::five_minutes(weapon, healthy, book).get_total(), "poison only when it pays: " + name);
             near(user_data::five_minutes(weapon, monster_of(game, "Yian Garuga"), book).get_damage().get(damage_source::poison), 0, 0, "Yian Garuga does not mind " + name);
             const double of_poison = sick.get_damage().get(damage_source::poison);
-            const double hard = user_data::five_minutes(weapon, standing(rathian, 0.5), book).get_damage().get_total();
+            const double hard = user_data::five_minutes(weapon, hard_rathian, book).get_damage().get_total();
             const double as_before = (sick.get_damage().get_total() - of_poison) / 2 + of_poison;
             check(hard >= as_before * (1 - 1e-9), std::format("the rank leaves the poison alone: {}, {:.1f} instead of {:.1f}", name, hard, as_before));
             const double shot = shots_of(sick, "Poison Coating");
@@ -2846,6 +2877,41 @@ namespace {
         };
         check(!added({}) && !added({196, 197, 198, 199}) && added({195}), "Poison Coating Add");
         check(poisons(180, true, {}) && !poisons(181, true, {}), "9 of each arrow");
+
+        // the chain is looked for with its poison: a little more damage must not cost half of the poison
+        const user_data::target gravios = game.monster_named("Black Gravios").in_rank(user_data::hunt_rank::g);
+        const user_data::weapon_stats& lance = game.weapon_stats_of(game.get_weapons().find("Grand Slam")->get_id());
+        const auto done = [&](const std::set<int>& thresholds) { return in_five_minutes(user_data::five_minutes(user_data::attacker_with(lance, thresholds, {}).with_defence(500), gravios, game.get_moves())); };
+        const double plain = done({});
+        for (const int skill : {ids::evade_1, ids::evade_2, ids::art_of_unsheathing}) {
+            const double helped = done({skill});
+            check(helped >= 0.99 * plain, std::format("{} on the poison of Grand Slam: {:.0f} instead of {:.0f}", skill, helped, plain));
+        }
+
+        // chosen with the poison the chains hit more often and do less without it, and it is in none of them
+        int others = 0;
+        for (const data_structures::weapon& one : game.get_weapons().get_weapons()) {
+            const user_data::weapon_stats& stats = game.weapon_stats_of(one.get_id());
+            if (is_shooter(one.get_class()) || !std::ranges::contains(stats.get_attributes(), weapon_attribute::poison, &attribute_value::get_kind)) {
+                continue;
+            }
+            const attacker weapon = user_data::attacker_with(stats, {}, {});
+            user_data::blade_plans plans(weapon, gravios.get_parts().front(), game.get_moves());
+            user_data::blade_plans poisonous(weapon, gravios.get_parts().front(), game.get_moves(), 5);
+            const user_data::chain& cycle = plans.plan_of(plans.get_top(), {}, 0).get_cycle();
+            const user_data::chain& other = poisonous.plan_of(plans.get_top(), {}, 0).get_cycle();
+            const auto hits = [](const user_data::chain& chain) { return chain.get_hits() / chain.get_frames(); };
+            others += hits(other) > hits(cycle) ? 1 : 0;
+            check(hits(other) >= hits(cycle) - 1e-9 && other.get_rate() <= cycle.get_rate() + 1e-9 && other.get_rate() + 5 * hits(other) >= cycle.get_rate() + 5 * hits(cycle) - 1e-9, "the chain with the poison of " + one.get_name());
+            check(other.get_damage().get(damage_source::poison) == 0 && poisonous.stop_of(plans.get_top(), plans.get_top(), {}).get_after().get_damage().get(damage_source::poison) == 0, "no poison in the chain of " + one.get_name());
+        }
+        check(others > 10, std::format("{} blades have another chain for the poison", others));
+
+        // it dies every 74 seconds and the threshold begins again, so the poison is worth more than in five minutes at one monster
+        const user_data::target weak_one = game.monster_named("Azure Rathalos").in_rank(user_data::hunt_rank::low);
+        const user_data::weapon_stats& sword = game.weapon_stats_of(game.get_weapons().find("Wyvern Blade \"Verde\"")->get_id());
+        const auto slain = [&](const std::set<int>& thresholds) { return in_five_minutes(user_data::five_minutes(user_data::attacker_with(sword, thresholds, {}).with_defence(500), weak_one, game.get_moves())); };
+        check(slain({ids::fast_sharpening}) >= 0.99 * slain({}), std::format("a quick whetstone costs no poison: {:.0f} instead of {:.0f}", slain({ids::fast_sharpening}), slain({})));
     }
 
     // white is hardly better than blue on this part, but blue is much better than yellow
@@ -2853,6 +2919,13 @@ namespace {
         for (const char* name : {"World's End", "Great Kris"}) {
             const user_data::attacker weapon = user_data::attacker_with(game.weapon_stats_of(game.get_weapons().find(name).value().get_id()), {}, {});
             check(user_data::five_minutes(weapon, game.monster_named("Rathian"), game.get_moves()).get_sharpenings() > 0, "a blade that gets blunt is sharpened: " + std::string(name));
+        }
+        // half an hour of a blade that gets blunt soon: none of the whetstones stays in the pouch for nothing
+        for (const auto& [name, against] : {std::pair("Melting Wail", "White Fatalis"), std::pair("Twin Kut-Ku+", "White Fatalis")}) {
+            const user_data::target& fatalis = game.monster_named(against);
+            const user_data::attacker weapon = user_data::attacker_with(game.weapon_stats_of(game.get_weapons().find(name).value().get_id()), {}, {}).with_defence(500);
+            const damage_result long_fight = user_data::five_minutes(weapon, fatalis.in_rank(fatalis.get_ranks().back().get_rank()), game.get_moves());
+            check(long_fight.get_sharpenings() >= 18 && long_fight.get_sharpenings() <= 20, std::format("{} takes {} whetstones in {:.1f} minutes", name, long_fight.get_sharpenings(), long_fight.get_frames() / 1800));
         }
     }
 
@@ -2915,31 +2988,39 @@ namespace {
     }
 
     // a better weapon is never worse, and a monster that moves is never easier
-    void better_weapons_do_more(const user_data::loaded_game& game, const weapon_class kind) {
+    constexpr std::size_t better_groups = 6;
+
+    void better_weapons_do_more(const user_data::loaded_game& game, const weapon_class kind, const std::size_t group) {
         constexpr int attack_up = 77;
         constexpr int sharpness_1 = 29;
         constexpr double search = 0.997; // the search leaves out a little
         constexpr double timing = 0.97; // a status that comes just before the end of a monster is lost
-        for (const user_data::weapon_stats& stats : samples_of(game, kind)) {
-            // a better colour hits a hard part well, which holds the swing for longer, and fewer swings poison less
-            const double longer_hits = std::ranges::contains(stats.get_attributes(), weapon_attribute::poison, &attribute_value::get_kind) ? 0.85 : 0.95;
-            const attacker weapon = user_data::attacker_with(stats, {}, {});
-            for (const user_data::target& one_of_all : game.get_monsters()) {
-                // some take more while they are angry, and killing one sooner can leave less of that time: without the rage more is never less
-                const user_data::target monster = one_of_all.get_rage() && one_of_all.get_rage()->get_defence() > 1 ? one_of_all.with_statuses(one_of_all.get_statuses(), std::nullopt) : one_of_all;
-                const auto damage = [&](const attacker& one, const user_data::target& against) { return in_five_minutes(user_data::five_minutes(one, against, game.get_moves())); };
-                // a new monster is as easy to poison as the first one, so here the thresholds never grow
-                const user_data::target not_moving = user_data::target(monster.get_name(), monster.get_parts(), monster.get_poison(), 0, monster.get_aims().get_body(),
-                                                                       {user_data::rank_effect(user_data::hunt_rank::g, monster.get_rank().get_damage(), 1, std::make_shared<const user_data::body_motion>()).with_health(0, 0, 0)})
-                                                         .with_statuses(monster.get_statuses(), std::nullopt);
+        constexpr double longer_hits = 0.95; // a better colour hits a hard part well, which holds the swing for longer
+        const std::vector<user_data::weapon_stats> samples = samples_of(game, kind);
+        const auto damage = [&](const attacker& one, const user_data::target& against) { return in_five_minutes(user_data::five_minutes(one, against, game.get_moves())); };
+        // a monster keeps where the shots hit it, which takes long to find, so each is made once for all the weapons
+        for (std::size_t place = group; place < game.get_monsters().size(); place += better_groups) {
+            const user_data::target& one_of_all = game.get_monsters().at(place);
+            // some take more while they are angry, and killing one sooner can leave less of that time: without the rage more is never less
+            const user_data::target monster = one_of_all.get_rage() && one_of_all.get_rage()->get_defence() > 1 ? one_of_all.with_statuses(one_of_all.get_statuses(), std::nullopt) : one_of_all;
+            // a new monster is as easy to poison as the first one, so here the thresholds never grow
+            const user_data::target not_moving = user_data::target(monster.get_name(), monster.get_parts(), monster.get_poison(), 0, monster.get_aims().get_body(),
+                                                                   {user_data::rank_effect(user_data::hunt_rank::g, monster.get_rank().get_damage(), 1, std::make_shared<const user_data::body_motion>()).with_health(0, 0, 0)})
+                                                     .with_statuses(monster.get_statuses(), std::nullopt);
+            for (const user_data::weapon_stats& stats : samples) {
+                const attacker weapon = user_data::attacker_with(stats, {}, {});
                 const double plain = damage(weapon, monster);
                 const std::string where = std::format("{} with {} attack on {}", user_data::class_name(kind), stats.get_attack(), monster.get_name());
                 const double still = damage(weapon, not_moving);
                 check(plain > 0 && plain <= still * (2 - search), std::format("{}: {:.1f}, standing {:.1f}", where, plain, still));
-                check(damage(weapon.with_attack(weapon.get_attack() + 10), monster) >= plain * timing, std::format("{}: more attack does {:.1f} instead of {:.1f}", where, damage(weapon.with_attack(weapon.get_attack() + 10), monster), plain));
-                check(damage(user_data::attacker_with(stats, {attack_up}, {}), monster) >= plain * timing, std::format("{}: Attack Up does {:.1f} instead of {:.1f}", where, damage(user_data::attacker_with(stats, {attack_up}, {}), monster), plain));
+                const auto no_less = [&](const std::string_view what, const attacker& better, const double least) {
+                    const double done = damage(better, monster);
+                    check(done >= plain * least, std::format("{}: {} does {:.1f} instead of {:.1f}", where, what, done, plain));
+                };
+                no_less("more attack", weapon.with_attack(weapon.get_attack() + 10), timing);
+                no_less("Attack Up", user_data::attacker_with(stats, {attack_up}, {}), timing);
                 if (stats.get_sharpness()) {
-                    check(damage(user_data::attacker_with(stats, {sharpness_1}, {}), monster) >= plain * longer_hits, std::format("{}: Sharpness +1 does {:.1f} instead of {:.1f}", where, damage(user_data::attacker_with(stats, {sharpness_1}, {}), monster), plain));
+                    no_less("Sharpness +1", user_data::attacker_with(stats, {sharpness_1}, {}), longer_hits);
                 }
             }
         }
@@ -3180,7 +3261,9 @@ namespace {
                 tests.emplace_back(std::format("skills of {} {}/{}", name, quarter + 1, skill_quarters), [&, kind, quarter] { skills_change_their_weapons(game, kind, quarter); });
             }
             tests.emplace_back("attacks against " + name, [&, kind] { skills_against_attacks(game, kind); });
-            tests.emplace_back("better " + name, [&, kind] { better_weapons_do_more(game, kind); });
+            for (std::size_t group = 0; group < better_groups; group++) {
+                tests.emplace_back(std::format("better {} {}/{}", name, group + 1, better_groups), [&, kind, group] { better_weapons_do_more(game, kind, group); });
+            }
             tests.emplace_back("parts of " + name, [&, kind] { parts_of_every_weapon(game, kind); });
             if (!is_shooter(kind)) {
                 tests.emplace_back("time to sharpen " + name, [&, kind] { best_time_to_sharpen(game, kind, {}); });

@@ -373,7 +373,7 @@ endforeach ()
 
 # the damage against a monster
 add_executable(mhfu_damage_tests tests/damage_tests.cpp)
-target_compile_options(mhfu_damage_tests PRIVATE -Wall -Wextra)
+target_compile_options(mhfu_damage_tests PRIVATE -Wall -Wextra ${TEST_OPTIMIZATION})
 target_link_libraries(mhfu_damage_tests PRIVATE mhfu_app mhfu_test_support)
 add_test(NAME mhfu_damage_tests COMMAND mhfu_damage_tests)
 set(DAMAGE_GAME_TEST_PARTS 32)

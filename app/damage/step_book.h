@@ -22,12 +22,13 @@ namespace user_data {
         attacker weapon;
         target_part part;
         const move_book& book; // outlives this
+        double poison_of_hit;
         ////
         mutable std::map<std::pair<int, stance>, std::vector<move_edge>> known;
 
     public:
-        // for one thread
-        step_book(attacker weapon, const target_part& part, const move_book& book);
+        // For one thread. The steps have so much damage of poison for every hit, so that a chain is chosen with it.
+        step_book(attacker weapon, const target_part& part, const move_book& book, double poison_of_hit = 0);
 
         // the colour is 0 red to 6 purple, a spirited long sword has more attack
         [[nodiscard]] const std::vector<move_edge>& of(int colour, stance how = stance::plain) const;

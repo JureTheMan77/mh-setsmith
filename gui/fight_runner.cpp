@@ -10,6 +10,7 @@
 #include "common/idle_thread.h"
 #include "common/sqlite_error.h"
 #include "import/import_game.h"
+#include "import/monster_fights.h"
 #include "notices/text_of.h"
 
 namespace {
@@ -28,8 +29,7 @@ fight_runner::fight_runner(fight_source source, QObject* parent) : QObject(paren
 }
 
 fight_runner::~fight_runner() {
-    stop();
-    wait();
+    cancel();
 }
 
 fight_work fight_runner::from_iso() {
@@ -58,7 +58,7 @@ void fight_runner::start(const iso_file& iso, const std::string& monster, const 
         work = source();
     }
     // the last one ended, so this waits for nothing
-    thread = std::jthread([this, iso, monster, database](const std::stop_token& stop) {
+    thread = std::jthread([this, iso, monster, database, mine = ++number](const std::stop_token& stop) {
         common::make_this_thread_idle();
         const auto begun = std::chrono::steady_clock::now();
         fight_end end = fight_end::done;
@@ -66,7 +66,13 @@ void fight_runner::start(const iso_file& iso, const std::string& monster, const 
         notices::notice_text problem("", "");
         try {
             work(iso, monster, database,
-                 {.progress = [this](const int done, const int all) { QMetaObject::invokeMethod(this, [this, done, all] { Q_EMIT progress(done, all); }, Qt::QueuedConnection); },
+                 {.progress = [this, mine](const int done, const int all) {
+                     QMetaObject::invokeMethod(this, [this, mine, done, all] {
+                         if (mine == number) {
+                             Q_EMIT progress(done, all);
+                         }
+                     }, Qt::QueuedConnection);
+                 },
                   .stop = stop, .thread_started = common::make_this_thread_idle});
             monsters = std::make_shared<const user_data::monster_list>(user_data::monster_list::load(database));
         }
@@ -85,9 +91,11 @@ void fight_runner::start(const iso_file& iso, const std::string& monster, const 
             problem = text_of(failure);
         }
         const fight_outcome outcome(monster, end, std::move(monsters), std::move(problem), std::chrono::steady_clock::now() - begun);
-        QMetaObject::invokeMethod(this, [this, outcome] {
-            running = false;
-            Q_EMIT finished(outcome);
+        QMetaObject::invokeMethod(this, [this, mine, outcome] {
+            if (mine == number) {
+                running = false;
+                Q_EMIT finished(outcome);
+            }
         }, Qt::QueuedConnection);
     });
 }
@@ -96,8 +104,11 @@ void fight_runner::stop() {
     thread.request_stop();
 }
 
-void fight_runner::wait() {
+void fight_runner::cancel() {
+    stop();
     if (thread.joinable()) {
         thread.join();
     }
+    number++;
+    running = false;
 }

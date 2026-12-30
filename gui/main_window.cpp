@@ -32,11 +32,15 @@
 #include <QVBoxLayout>
 
 #include "card_colours.h"
+#include "card_parts.h"
 #include "colour_refresh.h"
 #include "name_length.h"
 #include "exclusion_kind.h"
 #include "exclusion_list.h"
 #include "extra_skills_page.h"
+#include "fight_grid.h"
+#include "fight_strip.h"
+#include "fight_words.h"
 #include "game_data_status/inspect.h"
 #include "game_icons.h"
 #include "goal_state.h"
@@ -70,7 +74,6 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-    const QString ISO_PATH = "iso/path";
     const QString FINISHED_AT = "import/finished_at";
     const QString WINDOW_GEOMETRY = "window/geometry";
     const QString WINDOW_SPLITTER = "window/splitter";
@@ -100,7 +103,7 @@ namespace {
 
 }
 
-main_window::main_window(app_files files, QSettings& settings, QWidget* parent, import_work work) : QMainWindow(parent), files(std::move(files)), settings(settings), runner(std::move(work)), icons(game_icons::none()) {
+main_window::main_window(app_files files, QSettings& settings, QWidget* parent, import_work work, fight_source fights) : QMainWindow(parent), files(std::move(files)), settings(settings), runner(std::move(work)), fighter(settings, std::move(fights)), icons(game_icons::none()) {
     setWindowTitle(qtTrId("window.title"));
     resize(1280, 820);
     tips = new window_tips(this);
@@ -112,6 +115,15 @@ main_window::main_window(app_files files, QSettings& settings, QWidget* parent, 
     });
     connect(&runner, &import_runner::finished, this, &main_window::import_finished);
     connect(&runner, &import_runner::stopped, this, &main_window::import_stopped);
+    connect(&fighter, &fight_control::changed, this, &main_window::show_fights);
+    connect(&fighter, &fight_control::simulated, this, [this](const std::shared_ptr<const user_data::monster_list>& list) {
+        monsters = list;
+        owned_list->get_monster()->set_monsters(list);
+    });
+    connect(owned_list->get_monster(), &monster_state::changed, &fighter, [this] {
+        fighter.choose(owned_list->get_monster()->get().get_name());
+        show_fights();
+    });
     connect(&searcher, &search_runner::finished, this, &main_window::search_finished);
     connect(&extras, &extra_runner::finished, this, &main_window::extra_finished);
     check_user_data();
@@ -159,7 +171,7 @@ void main_window::build_pages() {
     importing_page = new QWidget(pages);
     auto* importing_layout = new QVBoxLayout(importing_page);
     auto* busy = new QProgressBar(importing_page);
-    // only the fights tell how far they are, in the line below; the bar only shows that the importer works
+    // it takes a second, the fights come after it
     busy->setRange(0, 0);
     import_message = named_label("import_message", importing_page);
     importing_layout->addWidget(new QLabel(qtTrId("import.running"), importing_page));
@@ -344,12 +356,44 @@ void main_window::build_search_page() {
     // fit_left_part makes it as wide as a tree of one group needs in the font of the window
     splitter->setSizes({600, 680});
     layout->addWidget(splitter, 1);
+    build_fights(search_page);
     pages->addWidget(search_page);
 
     live_timer = new QTimer(this);
     live_timer->setInterval(250);
     connect(live_timer, &QTimer::timeout, this, &main_window::show_live_results);
     connect(live_timer, &QTimer::timeout, this, &main_window::show_extra_progress);
+}
+
+void main_window::build_fights(QWidget* page) {
+    fights_grid = new fight_grid(page);
+    fights_grid->setObjectName("fight_grid");
+    fights_grid->hide();
+    fights_strip = new fight_strip(page);
+    fights_strip->setObjectName("fight_strip");
+    page->layout()->addWidget(fights_grid);
+    page->layout()->addWidget(fights_strip);
+    connect(fights_grid, &fight_grid::clicked, &fighter, &fight_control::move_to_front);
+    connect(fights_strip, &fight_strip::details_toggled, this, &main_window::show_fights);
+    connect(fights_strip, &fight_strip::pause_requested, &fighter, &fight_control::pause);
+    connect(fights_strip, &fight_strip::resume_requested, &fighter, &fight_control::resume);
+    connect(fights_strip, &fight_strip::retry_requested, &fighter, &fight_control::retry);
+    connect(fights_strip, &fight_strip::iso_requested, this, [this] {
+        if (const QString chosen = chosen_iso(); !chosen.isEmpty()) {
+            use_iso(chosen);
+        }
+    });
+}
+
+void main_window::show_fights() {
+    const fight_view view = fighter.view();
+    const user_data::hunted_monster& hunted = owned_list->get_monster()->get();
+    owned_list->get_monster()->set_fight_line(hunted.get_name() ? waiting_line(view, *hunted.get_name()) : QString());
+    if (monsters != nullptr) {
+        fights_strip->show_view(view, card_parts::monster_icon(*icons, monsters->named(view.monster).get_icon()));
+        fights_grid->show_view(*monsters, view);
+    }
+    fights_grid->setVisible(fights_strip->wants_details());
 }
 
 void main_window::build_menus() {
@@ -409,6 +453,7 @@ void main_window::show_state(const bool reload) {
         // no search is shown, the window has its plain name
         show_whole_name(save_name, {});
         game.reset();
+        fighter.clear();
         icons = game_icons::none();
         owned->set_game(nullptr, icons);
         tips->set_game(nullptr, icons);
@@ -419,6 +464,7 @@ void main_window::show_state(const bool reload) {
     }
     const bool ready = summary.get_state() == game_data_status::game_data_state::ready;
     std::optional<notices::notice_text> game_problem;
+    bool loaded = false;
     if (!ready) {
         game_problem = notices::just(qtTrId("notice.other-version"));
         game.reset();
@@ -428,7 +474,10 @@ void main_window::show_state(const bool reload) {
         try {
             game = std::make_shared<const user_data::loaded_game>(user_data::loaded_game::load(files.get_game_data()));
             icons = std::make_shared<const game_icons>(game->get_icons());
-            owned_list->get_monster()->set_monsters(game->get_monster_list());
+            monsters = game->get_monster_list();
+            owned_list->get_monster()->set_monsters(monsters);
+            fights_grid->set_monsters(*monsters, icons);
+            loaded = true;
             forget_extra();
             // other game data may know other names
             session.forget_opened();
@@ -451,6 +500,10 @@ void main_window::show_state(const bool reload) {
     }
     if (game == nullptr) {
         icons = game_icons::none();
+        fighter.clear();
+    }
+    else if (loaded) {
+        fighter.set_game(monsters, files.get_game_data());
     }
     const auto drawn_skills = std::make_shared<const skill_icons>(game.get(), icons);
     form->set_skill_icons(drawn_skills);
@@ -531,6 +584,7 @@ void main_window::update_actions() {
     }
     form->setEnabled(!session.busy() && game != nullptr);
     exclusions->set_locked(session.busy() || game == nullptr);
+    fights_strip->set_import_enabled(idle);
     extra_page->set_adding_enabled(!session.busy());
     extra_page->update_round_buttons(session.get_book(), idle && game != nullptr);
     save_button->setEnabled(session.can_save());
@@ -597,17 +651,30 @@ void main_window::save_current(const user_data::search_conditions& conditions) {
     }
 }
 
+QString main_window::chosen_iso() {
+    const QString remembered = iso_file::from(settings).get_path();
+    return QFileDialog::getOpenFileName(this, qtTrId("import.choose-title"), remembered.isEmpty() ? QString() : QFileInfo(remembered).absolutePath(),
+                                        qtTrId("import.iso-images") + " (*.iso *.ISO)");
+}
+
 void main_window::choose_and_import() {
-    const QString remembered = settings.value(ISO_PATH).toString();
-    const QString chosen = QFileDialog::getOpenFileName(this, qtTrId("import.choose-title"), remembered.isEmpty() ? QString() : QFileInfo(remembered).absolutePath(),
-                                                        qtTrId("import.iso-images") + " (*.iso *.ISO)");
-    if (!chosen.isEmpty()) {
+    if (const QString chosen = chosen_iso(); !chosen.isEmpty()) {
         start_import(chosen);
     }
 }
 
+void main_window::use_iso(const QString& path) {
+    const iso_file found = iso_file::of(path);
+    if (!found.has_content_of(iso_file::from(settings))) {
+        start_import(path);
+        return;
+    }
+    found.remember(settings);
+    fighter.use_iso(found);
+}
+
 void main_window::import_again() {
-    const QString remembered = settings.value(ISO_PATH).toString();
+    const QString remembered = iso_file::from(settings).get_path();
     if (!remembered.isEmpty() && QFileInfo::exists(remembered)) {
         start_import(remembered);
     }
@@ -621,7 +688,9 @@ void main_window::start_import(const QString& iso) {
         return;
     }
     session.begin_import();
-    importing_iso = iso;
+    // the game data file must be free
+    fighter.suspend();
+    importing_iso = iso_file::of(iso);
     action_import_again->setEnabled(false);
     action_import_other->setEnabled(false);
     saved_searches->set_open_enabled(false);
@@ -639,6 +708,7 @@ void main_window::end_import() {
 void main_window::import_stopped() {
     end_import();
     show_state();
+    fighter.go_on();
 }
 
 void main_window::import_finished(const std::optional<notices::notice_text>& error) {
@@ -647,9 +717,10 @@ void main_window::import_finished(const std::optional<notices::notice_text>& err
     if (error) {
         // the earlier game data, if any, is still in place
         show_state();
+        fighter.go_on();
     }
     else {
-        settings.setValue(ISO_PATH, importing_iso);
+        importing_iso->remember(settings);
         settings.setValue(FINISHED_AT, QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
         settings.sync();
         show_state(true);
@@ -968,7 +1039,7 @@ QString main_window::about_text() const {
     if (summary.get_state() != game_data_status::game_data_state::ready) {
         return text;
     }
-    const QString iso_path = settings.value(ISO_PATH).toString();
+    const QString iso_path = iso_file::from(settings).get_path();
     const QDateTime finished = QDateTime::fromString(settings.value(FINISHED_AT).toString(), Qt::ISODate);
     text += "\n\n" + qtTrId("about.game-data").arg(summary.get_armor_pieces()).arg(summary.get_decorations()).arg(summary.get_weapons()).arg(summary.get_skills());
     text += "\n" + qtTrId("about.iso").arg(iso_path.isEmpty() ? u"–"_s : iso_path);

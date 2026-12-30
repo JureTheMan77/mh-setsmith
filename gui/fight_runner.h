@@ -14,8 +14,11 @@
 #include <QObject>
 
 #include "fight_outcome.h"
-#include "import/monster_fights.h"
 #include "iso_file.h"
+
+namespace importer {
+    struct fight_watch;
+}
 
 // the ISO is not there, or it is another one
 class no_iso_error : public std::runtime_error {
@@ -35,11 +38,11 @@ private:
     fight_source source;
     fight_work work; // from the first start until forget
     bool running = false;
+    int number = 0; // of the last start, what a cancelled one still tells is thrown away
     std::jthread thread;
 
 public:
     explicit fight_runner(fight_source source = from_iso, QObject* parent = nullptr);
-    // stops and waits
     ~fight_runner() override;
 
     // what the program does, it reads the ISO once and keeps what the fights need of it, some 100 MB
@@ -51,8 +54,8 @@ public:
     // returns at once, finished comes later
     void stop();
 
-    // the database is closed when this returns, finished still comes
-    void wait();
+    // stops and waits, the database is closed when this returns; nothing more is told
+    void cancel();
 
     // when no other monster comes soon, not while it is running
     void forget() {

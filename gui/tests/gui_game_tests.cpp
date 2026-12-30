@@ -16,6 +16,10 @@
 #include "gear_stats.h"
 #include "search_session/weapon_words.h"
 #include "elided_label.h"
+#include "fight_control.h"
+#include "monster_state.h"
+#include "monster_tile.h"
+#include "owned_state.h"
 #include "extra_sets_panel.h"
 #include "extra_sets_queue.h"
 #include "goal_name_row.h"
@@ -6576,7 +6580,7 @@ private Q_SLOTS:
         auto window = std::make_unique<main_window>(files, settings, nullptr, quick_import(10min));
         window->show();
         window->start_import(qEnvironmentVariable("SETSMITH_ISO"));
-        QTRY_VERIFY_WITH_TIMEOUT(label_text(*window, "import_message").startsWith("watching the monsters fight"), 300000);
+        QTRY_VERIFY_WITH_TIMEOUT(label_text(*window, "import_message").startsWith("still importing"), 300000);
         window->close();
         QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(), 1000);
         // waits for the import
@@ -6592,7 +6596,7 @@ private Q_SLOTS:
         main_window window(copied_game_data(directory), settings, nullptr, quick_import(10min));
         window.show();
         window.start_import(qEnvironmentVariable("SETSMITH_ISO"));
-        QTRY_VERIFY_WITH_TIMEOUT(label_text(window, "import_message").startsWith("watching the monsters fight"), 300000);
+        QTRY_VERIFY_WITH_TIMEOUT(label_text(window, "import_message").startsWith("still importing"), 300000);
         window.close();
         // back on the old game data, far sooner than the rest of the import takes
         QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 5000);
@@ -6634,7 +6638,7 @@ private Q_SLOTS:
         import_runner runner(quick_import(10min));
         QObject::connect(&runner, &import_runner::finished, &runner, [&] { finished++; });
         QObject::connect(&runner, &import_runner::stopped, &runner, [&] { stopped++; });
-        QObject::connect(&runner, &import_runner::progress, &runner, [&](const QString& line) { watching |= line.startsWith("watching the monsters fight"); });
+        QObject::connect(&runner, &import_runner::progress, &runner, [&](const QString& line) { watching |= line.startsWith("still importing"); });
         runner.start(iso, game_data);
         runner.stop();
         QTRY_COMPARE_WITH_TIMEOUT(stopped, 1, 300000);
@@ -6759,12 +6763,19 @@ private Q_SLOTS:
         QElapsedTimer clock;
         clock.start();
         runner.stop();
-        runner.wait();
+        QTRY_VERIFY_WITH_TIMEOUT(end.has_value(), 300000);
         const qint64 taken = clock.elapsed();
         qInfo() << "stopped in" << taken << "ms";
         QVERIFY(taken < 1000);
-        QTRY_VERIFY(end.has_value());
         QCOMPARE(*end, fight_end::stopped);
+        // a cancelled one tells nothing, and the next one can start at once
+        end.reset();
+        runner.start(iso_file::of(qEnvironmentVariable("SETSMITH_ISO")), "Rathian", game_data);
+        runner.cancel();
+        QVERIFY(!runner.is_running());
+        fighting = false;
+        QTest::qWait(200);
+        QVERIFY(!end.has_value() && !fighting);
         QCOMPARE(user_data::monster_list::load(game_data).not_simulated().size(), std::size_t(59));
     }
 
@@ -6787,6 +6798,321 @@ private Q_SLOTS:
         const fight_outcome broken = end_with(quick_fights(1ms, [](const std::string&, int) { throw std::runtime_error("an unknown instruction"); }));
         QCOMPARE(broken.get_end(), fight_end::failed);
         QCOMPARE(QString::fromStdString(broken.get_problem().get_details()), QString("an unknown instruction"));
+    }
+
+    // the game data after an import, where only these monsters wait, and the ISO of it
+    static app_files game_data_waiting_for(const QTemporaryDir& directory, QSettings& settings, const std::vector<std::string>& monsters) {
+        const app_files files = app_files::in(directory.filePath("data"));
+        test_support::copy_without_fights(to_path(qEnvironmentVariable("SETSMITH_DB")), files.get_game_data(), monsters);
+        iso_file::of(qEnvironmentVariable("SETSMITH_ISO")).remember(settings);
+        return files;
+    }
+
+    static QString button_text(const main_window& window, const char* name) {
+        return child<QPushButton>(window, name)->text();
+    }
+
+    static QString fights_line(const main_window& window) {
+        return label_text(window, "fight_line");
+    }
+
+    static monster_tile& tile_of(const main_window& window, const QString& name) {
+        for (monster_tile* tile : window.findChildren<monster_tile*>()) {
+            if (tile->text() == name) {
+                return *tile;
+            }
+        }
+        qFatal("no such monster");
+    }
+
+    static std::vector<std::string> waiting_in(const app_files& files) {
+        return user_data::monster_list::load(files.get_game_data()).not_simulated();
+    }
+
+    void the_strip_goes_with_the_last_monster() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu", "Rathian"});
+        const fight_gate gate;
+        main_window window(files, settings, nullptr, quick_import(), gate.fights());
+        window.show();
+        const auto* strip = child<QWidget>(window, "fight_strip");
+        QVERIFY(strip->isVisible());
+        QCOMPARE(fights_line(window), QString("Simulating fights: Khezu, 57 of 59 monsters done"));
+        QCOMPARE(button_text(window, "fight_action"), QString("Pause"));
+        QTRY_VERIFY(child<QProgressBar>(window, "fight_progress")->value() > 1000 * 57 / 59);
+        // the program can be used meanwhile
+        QCOMPARE(window.current_page(), QString("search"));
+        QVERIFY(child<search_form>(window, "search_form")->isEnabled());
+        gate.let_go();
+        QTRY_VERIFY_WITH_TIMEOUT(!strip->isVisible(), 60000);
+        QVERIFY(waiting_in(files).empty());
+        // nothing is left for the next run
+        main_window next(files, settings, nullptr, quick_import(), gate.fights());
+        next.show();
+        QVERIFY(!child<QWidget>(next, "fight_strip")->isVisible());
+    }
+
+    void a_pause_lasts_until_resume() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu", "Rathian"});
+        const fight_gate gate;
+        {
+            main_window window(files, settings, nullptr, quick_import(), gate.fights());
+            window.show();
+            child<QPushButton>(window, "fight_action")->click();
+            QCOMPARE(fights_line(window), QString("Fights paused, 57 of 59 monsters done"));
+            QCOMPARE(button_text(window, "fight_action"), QString("Resume"));
+            QVERIFY(!child<QProgressBar>(window, "fight_progress")->isEnabled());
+        }
+        gate.let_go();
+        main_window window(files, settings, nullptr, quick_import(), gate.fights());
+        window.show();
+        QCOMPARE(fights_line(window), QString("Fights paused, 57 of 59 monsters done"));
+        QTest::qWait(200);
+        QCOMPARE(waiting_in(files).size(), std::size_t(2));
+        child<QPushButton>(window, "fight_action")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!child<QWidget>(window, "fight_strip")->isVisible(), 60000);
+        QVERIFY(waiting_in(files).empty());
+        QVERIFY(!settings.contains("fights/paused"));
+    }
+
+    void the_chosen_monster_goes_first() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu", "Rathian", "Tigrex"});
+        const fight_gate gate;
+        main_window window(files, settings, nullptr, quick_import(), gate.fights());
+        window.show();
+        auto* chosen = window.findChild<owned_state*>()->get_monster();
+        QVERIFY(fights_line(window).startsWith("Simulating fights: Khezu"));
+        chosen->choose("Tigrex");
+        QVERIFY(fights_line(window).startsWith("Simulating fights: Tigrex"));
+        QVERIFY(!chosen->get_target().is_simulated());
+        QTRY_COMPARE(chosen->get_fight_line(), QString("Simulating fights: Tigrex, 1 of 5"));
+        // in a pause it goes alone
+        child<QPushButton>(window, "fight_action")->click();
+        QVERIFY(fights_line(window).startsWith("Fights paused"));
+        chosen->choose("Rathian");
+        QVERIFY(fights_line(window).startsWith("Simulating fights: Rathian"));
+        gate.let_go();
+        QTRY_COMPARE_WITH_TIMEOUT(fights_line(window), QString("Fights paused, 57 of 59 monsters done"), 60000);
+        QVERIFY(chosen->get_target().is_simulated());
+        QCOMPARE(waiting_in(files), (std::vector<std::string>{"Khezu", "Tigrex"}));
+    }
+
+    void the_grid_shows_every_monster() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu", "Rathian", "Tigrex"});
+        const auto open = std::make_shared<std::atomic<bool>>(false);
+        std::vector<std::string> order;
+        main_window window(files, settings, nullptr, quick_import(), quick_fights(1ms, [open, &order](const std::string& monster, const int piece) {
+            if (piece == 1) {
+                order.push_back(monster);
+            }
+            while (!*open) {
+                std::this_thread::sleep_for(1ms);
+            }
+        }));
+        // the window waits for its fights when a check fails
+        const auto let_go = qScopeGuard([open] { *open = true; });
+        window.show();
+        auto* grid = child<QWidget>(window, "fight_grid");
+        auto* details = child<QPushButton>(window, "fight_details");
+        QVERIFY(!grid->isVisible());
+        QCOMPARE(details->text(), QString("Show Details"));
+        details->click();
+        QVERIFY(grid->isVisible());
+        QCOMPARE(details->text(), QString("Hide Details"));
+        QCOMPARE(label_text(window, "fight_note"), QString("Simulated DPM works for monsters in colour."));
+        QCOMPARE(window.findChildren<monster_tile*>().size(), qsizetype(59));
+        // it does not hold the window high, and leaves most of it to the sets
+        window.resize(1024, 640);
+        QTRY_COMPARE(window.height(), 640);
+        QVERIFY(grid->height() < 640 / 2);
+        using status = monster_tile::status;
+        QCOMPARE(tile_of(window, "Gendrome").get_status(), status::done);
+        QCOMPARE(tile_of(window, "Khezu").get_status(), status::running);
+        QCOMPARE(tile_of(window, "Rathian").get_status(), status::waiting);
+        // a grey one is next, the one that runs goes on, the others do nothing
+        tile_of(window, "Tigrex").click();
+        tile_of(window, "Gendrome").click();
+        QVERIFY(fights_line(window).startsWith("Simulating fights: Khezu"));
+        *open = true;
+        QTRY_VERIFY_WITH_TIMEOUT(!child<QWidget>(window, "fight_strip")->isVisible(), 60000);
+        QCOMPARE(order, (std::vector<std::string>{"Khezu", "Tigrex", "Rathian"}));
+        QVERIFY(!grid->isVisible());
+        QCOMPARE(tile_of(window, "Tigrex").get_status(), status::done);
+    }
+
+    void fights_without_the_iso_ask_for_it() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu"});
+        const QString iso = directory.filePath("game.iso");
+        QFile file(iso);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("made up") > 0);
+        file.close();
+        iso_file::of(iso).remember(settings);
+        const QString moved = directory.filePath("moved.iso");
+        QVERIFY(QFile::rename(iso, moved));
+        // looks for the ISO as the real ones do
+        const fight_source looking = [work = quick_fights()()] {
+            return [work](const iso_file& from, const std::string& monster, const std::filesystem::path& database, const importer::fight_watch& watch) {
+                if (!from.is_there()) {
+                    throw no_iso_error("no ISO");
+                }
+                work(from, monster, database, watch);
+            };
+        };
+        main_window window(files, settings, nullptr, quick_import(), looking);
+        window.show();
+        QTRY_COMPARE(fights_line(window), QString("Fights need the ISO, 58 of 59 monsters done"));
+        QCOMPARE(button_text(window, "fight_action"), QString("Choose ISO…"));
+        QVERIFY(!child<QPushButton>(window, "fight_details")->isVisible());
+        // the same one in another place needs no import
+        window.use_iso(moved);
+        QCOMPARE(window.current_page(), QString("search"));
+        QTRY_VERIFY_WITH_TIMEOUT(!child<QWidget>(window, "fight_strip")->isVisible(), 60000);
+        QCOMPARE(settings.value("iso/path").toString(), moved);
+    }
+
+    void another_iso_is_imported() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu"});
+        iso_file::of(directory.filePath("gone.iso")).remember(settings);
+        const fight_source none = [] {
+            return [](const iso_file&, const std::string&, const std::filesystem::path&, const importer::fight_watch&) { throw no_iso_error("no ISO"); };
+        };
+        main_window window(files, settings, nullptr, quick_import(), none);
+        window.show();
+        QTRY_VERIFY(fights_line(window).startsWith("Fights need the ISO"));
+        const QString other = qEnvironmentVariable("SETSMITH_ISO");
+        window.use_iso(other);
+        QCOMPARE(window.current_page(), QString("importing"));
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), longest_import);
+        // the quick import has the fights too
+        QVERIFY(!child<QWidget>(window, "fight_strip")->isVisible());
+        QCOMPARE(settings.value("iso/path").toString(), other);
+        QVERIFY(iso_file::from(settings) == iso_file::of(other));
+    }
+
+    void failed_fights_can_be_tried_again() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu", "Rathian", "Tigrex"});
+        const auto broken = std::make_shared<std::atomic<bool>>(true);
+        main_window window(files, settings, nullptr, quick_import(), quick_fights(1ms, [broken](const std::string& monster, int) {
+            if (*broken && monster == "Rathian") {
+                throw std::runtime_error("an unknown instruction");
+            }
+        }));
+        window.show();
+        // the others go on
+        QTRY_COMPARE_WITH_TIMEOUT(fights_line(window), QString("Simulating Rathian failed"), 60000);
+        QCOMPARE(waiting_in(files), std::vector<std::string>{"Rathian"});
+        QCOMPARE(tile_of(window, "Rathian").get_status(), monster_tile::status::failed);
+        QCOMPARE(tile_of(window, "Rathian").toolTip(), QString("an unknown instruction"));
+        QCOMPARE(button_text(window, "fight_action"), QString("Try Again"));
+        *broken = false;
+        child<QPushButton>(window, "fight_action")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!child<QWidget>(window, "fight_strip")->isVisible(), 60000);
+        QVERIFY(tile_of(window, "Rathian").toolTip().isEmpty());
+    }
+
+    // the same would go wrong for every monster, so it is told once
+    void game_data_that_cannot_be_written_stop_the_fights() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu", "Rathian", "Tigrex"});
+        const QString game_data = to_qstring(files.get_game_data());
+        int tried = 0;
+        const fight_step count = [&](const std::string&, const int piece) { tried += piece == 1; };
+        QVERIFY(QFile::setPermissions(game_data, QFileDevice::ReadOwner));
+        main_window window(files, settings, nullptr, quick_import(), quick_fights(1ms, count));
+        window.show();
+        QTRY_COMPARE_WITH_TIMEOUT(fights_line(window), QString("Simulating Khezu failed"), 60000);
+        QTest::qWait(200);
+        QCOMPARE(tried, 1);
+        QVERIFY(!tile_of(window, "Khezu").toolTip().isEmpty());
+        QCOMPARE(tile_of(window, "Rathian").get_status(), monster_tile::status::waiting);
+        QVERIFY(QFile::setPermissions(game_data, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
+        child<QPushButton>(window, "fight_action")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!child<QWidget>(window, "fight_strip")->isVisible(), 60000);
+    }
+
+    // the game data file is replaced, on Windows only when nobody has it open
+    void an_import_stops_the_fights_first() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu", "Rathian"});
+        const auto fighting = std::make_shared<std::atomic<int>>(0);
+        const fight_source long_ones = [fighting] {
+            return [fighting](const iso_file&, const std::string&, const std::filesystem::path&, const importer::fight_watch& watch) {
+                ++*fighting;
+                while (!watch.stop.stop_requested()) {
+                    std::this_thread::sleep_for(1ms);
+                }
+                --*fighting;
+                throw importer::import_stopped();
+            };
+        };
+        int during_import = -1;
+        const import_work import = [&, work = quick_import(100ms)](const std::filesystem::path& iso, const std::filesystem::path& database, std::ostream& log, const std::stop_token& stop) {
+            during_import = *fighting;
+            work(iso, database, log, stop);
+        };
+        main_window window(files, settings, nullptr, import, long_ones);
+        window.show();
+        QTRY_COMPARE(fighting->load(), 1);
+        window.start_import(qEnvironmentVariable("SETSMITH_ISO"));
+        QTRY_COMPARE_WITH_TIMEOUT(label_text(window, "import_message").startsWith("still importing"), true, 60000);
+        // an import that is stopped leaves the old game data and its fights go on
+        window.close();
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 60000);
+        QCOMPARE(during_import, 0);
+        QTRY_COMPARE(fighting->load(), 1);
+        QVERIFY(fights_line(window).startsWith("Simulating fights: Khezu, 57 of 59"));
+    }
+
+    void closing_during_the_fights_is_quick() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {});
+        auto window = std::make_unique<main_window>(files, settings);
+        window->show();
+        QTRY_VERIFY_WITH_TIMEOUT(child<QProgressBar>(*window, "fight_progress")->value() > 0, 300000);
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY(window->close());
+        window.reset();
+        const qint64 taken = clock.elapsed();
+        qInfo() << "closed in" << taken << "ms";
+        QVERIFY(taken < 2000);
+    }
+
+    // the program as it is: the import, the search at once, the damage when the chosen monster is done
+    void an_import_can_be_used_before_the_fights() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = app_files::in(directory.filePath("data"));
+        main_window window(files, settings);
+        window.show();
+        window.start_import(qEnvironmentVariable("SETSMITH_ISO"));
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 300000);
+        QVERIFY(child<QWidget>(window, "fight_strip")->isVisible());
+        QVERIFY(child<search_form>(window, "search_form")->isEnabled());
+        auto* chosen = window.findChild<owned_state*>()->get_monster();
+        chosen->choose("Kirin");
+        QVERIFY(!chosen->get_target().is_simulated());
+        QTRY_VERIFY_WITH_TIMEOUT(chosen->get_target().is_simulated(), 300000);
+        const user_data::loaded_game& whole = *reference()->game;
+        const user_data::weapon_stats& stats = whole.weapon_stats_of(whole.get_weapons().find("Teostra del Sol").value().get_id());
+        const auto damage = [&](const user_data::target& monster) { return user_data::damage_with_skills(stats, {}, {}, monster, whole.get_moves()).get_plain().get_total(); };
+        QCOMPARE(damage(chosen->get_target()), damage(whole.target_of(chosen->get())));
     }
 
     void unwritable_folder_keeps_the_form() {

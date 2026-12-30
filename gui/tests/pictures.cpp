@@ -4,6 +4,10 @@
 
 #include "test_support.h"
 
+#include "owned_state.h"
+#include "quick_fights.h"
+#include "quick_import.h"
+
 #include <utility>
 
 using namespace gui_test;
@@ -592,6 +596,75 @@ private Q_SLOTS:
     }
 
     // the histories of Skills and Leave out, the saved searches, Undo of a delete and the question before Open
+    // the strip and the grid in every state, at the usual width and in a small window
+    void fight_pictures() {
+        const reference_search* found = reference();
+        const QString pictures = qEnvironmentVariable("SETSMITH_PICTURES");
+        if (found == nullptr || pictures.isEmpty()) {
+            QSKIP("needs SETSMITH_DB and SETSMITH_PICTURES");
+        }
+        const QPalette before = QApplication::palette();
+        for (const bool dark : {false, true}) {
+            QApplication::setPalette(picture_palette(dark));
+            const auto restore = qScopeGuard([before] { QApplication::setPalette(before); });
+            const auto save = [&pictures, dark](QWidget& shown, const QString& name) {
+                QCoreApplication::processEvents();
+                return shown.grab().save(QDir(pictures).filePath(name + (dark ? "-dark.png" : "-light.png")));
+            };
+            QTemporaryDir directory;
+            QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+            const app_files files = app_files::in(directory.filePath("data"));
+            test_support::copy_without_fights(to_path(qEnvironmentVariable("SETSMITH_DB")), files.get_game_data());
+            iso_file::of(directory.filePath("game.iso")).remember(settings);
+            // Hypnocatrice breaks, Rathian stands still
+            const auto held = std::make_shared<std::atomic<bool>>(true);
+            const auto no_iso = std::make_shared<std::atomic<bool>>(false);
+            const fight_source work = quick_fights(1ms, [held, no_iso](const std::string& monster, const int piece) {
+                if (*no_iso) {
+                    throw no_iso_error("no ISO");
+                }
+                if (monster == "Hypnocatrice") {
+                    throw std::runtime_error("an unknown instruction");
+                }
+                while (monster == "Rathian" && piece == 3 && *held) {
+                    std::this_thread::sleep_for(1ms);
+                }
+            });
+            main_window window(files, settings, nullptr, quick_import(), work);
+            const auto let_go = qScopeGuard([held] { *held = false; });
+            window.resize(1400, 900);
+            window.show();
+            QTRY_VERIFY_WITH_TIMEOUT(label_text(window, "fight_line").contains("Rathian"), 60000);
+            QTRY_VERIFY(child<QProgressBar>(window, "fight_progress")->value() > 0);
+            bool saved = save(window, "fights-running");
+            auto* details = child<QPushButton>(window, "fight_details");
+            details->click();
+            saved = save(window, "fights-grid") && saved;
+            window.resize(1024, 640);
+            saved = save(window, "fights-grid-small") && saved;
+            window.resize(1400, 900);
+            window.findChild<owned_state*>()->get_monster()->choose("Rathian");
+            auto* weapons = new weapon_dialog(reference()->game, reference()->icons, user_data::swap_weapons(found->game->get_weapons(), false, 0), {}, user_data::owned_list({}, {}, {}, {}), {},
+                                  window.findChild<owned_state*>()->get_monster(), std::nullopt, true, nullptr);
+            weapons->show();
+            saved = save(*weapons, "fights-choose") && saved;
+            weapons->close();
+            auto* action = child<QPushButton>(window, "fight_action");
+            action->click();
+            *held = false;
+            QTest::qWait(300);
+            saved = save(window, "fights-paused") && saved;
+            action->click();
+            QTRY_COMPARE_WITH_TIMEOUT(action->text(), QString("Try Again"), 60000);
+            saved = save(window, "fights-failed") && saved;
+            *no_iso = true;
+            action->click();
+            QTRY_COMPARE(action->text(), QString("Choose ISO…"));
+            saved = save(window, "fights-no-iso") && saved;
+            QVERIFY(saved);
+        }
+    }
+
     void history_pictures() {
         const reference_search* found = reference();
         const QString pictures = qEnvironmentVariable("SETSMITH_PICTURES");

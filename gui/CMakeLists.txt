@@ -80,9 +80,20 @@ add_library(setsmith_window STATIC
         snapshot_command.h
         tinted_label.cpp
         tinted_label.h
+        fight_control.cpp
+        fight_control.h
+        fight_grid.cpp
+        fight_grid.h
         fight_outcome.h
         fight_runner.cpp
         fight_runner.h
+        fight_strip.cpp
+        fight_strip.h
+        fight_view.h
+        fight_words.cpp
+        fight_words.h
+        monster_tile.cpp
+        monster_tile.h
         iso_file.cpp
         iso_file.h
         import_runner.cpp
@@ -319,6 +330,6 @@ if (MINGW)
 endif ()
 
 # pictures to look at, run by hand with SETSMITH_DB and SETSMITH_PICTURES, not a ctest entry
-add_executable(setsmith_pictures tests/pictures.cpp tests/test_support.h)
+add_executable(setsmith_pictures tests/pictures.cpp tests/quick_fights.h tests/quick_import.h tests/test_support.h)
 target_compile_options(setsmith_pictures PRIVATE -Wall -Wextra ${TEST_OPTIMIZATION})
-target_link_libraries(setsmith_pictures PRIVATE setsmith_window mhfu_test_support Qt6::Test)
+target_link_libraries(setsmith_pictures PRIVATE setsmith_window mhfu_test_support mhfu_import Qt6::Test)

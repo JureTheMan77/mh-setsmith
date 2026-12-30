@@ -16,6 +16,7 @@
 #include "app_files.h"
 #include "fight_runner.h"
 #include "import/import_game.h"
+#include "import/monster_fights.h"
 #include "support/later_fights.h"
 
 namespace gui_test {
@@ -63,11 +64,12 @@ namespace gui_test {
             return [open = open] {
                 return [open](const iso_file&, const std::string& monster, const std::filesystem::path& database, const importer::fight_watch& watch) {
                     watch.progress(1, quick_fight_pieces);
-                    while (!*open) {
-                        if (watch.stop.stop_requested()) {
-                            throw importer::import_stopped();
-                        }
+                    while (!*open && !watch.stop.stop_requested()) {
                         std::this_thread::sleep_for(1ms);
+                    }
+                    // also when it was let go right after the stop
+                    if (watch.stop.stop_requested()) {
+                        throw importer::import_stopped();
                     }
                     test_support::finish_fights_of(monster, to_path(qEnvironmentVariable("SETSMITH_DB")), database);
                 };

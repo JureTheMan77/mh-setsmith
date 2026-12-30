@@ -277,6 +277,24 @@ Supported version: 1.4.0</translation></message>
 <message id="monster.attacks-tip"><translation>Includes time spent dodging and blocking</translation></message>
 <message id="monster.close-coating"><translation>Close Range Coating</translation></message>
 
+<!-- the fights of the monsters after the import -->
+<message id="fights.running"><translation>Simulating fights: %1, %2 of %3 monsters done</translation></message>
+<message id="fights.starting"><translation>Simulating fights: %1</translation></message>
+<message id="fights.of-one"><translation>Simulating fights: %1, %2 of %3</translation></message>
+<message id="fights.paused"><translation>Fights paused, %1 of %2 monsters done</translation></message>
+<message id="fights.no-iso"><translation>Fights need the ISO, %1 of %2 monsters done</translation></message>
+<message id="fights.failed-one"><translation>Simulating %1 failed</translation></message>
+<message id="fights.failed-many" numerus="yes"><translation><numerusform>Simulating %n monster failed</numerusform><numerusform>Simulating %n monsters failed</numerusform></translation></message>
+<message id="fights.failed-count"><translation>%1 failed</translation></message>
+<message id="fights.minutes-left"><translation>about %1 min left</translation></message>
+<message id="fights.last-minute"><translation>less than 1 min left</translation></message>
+<message id="fights.show-details"><translation>Show Details</translation></message>
+<message id="fights.pause"><translation>Pause</translation></message>
+<message id="fights.resume"><translation>Resume</translation></message>
+<message id="fights.try-again"><translation>Try Again</translation></message>
+<message id="fights.grid"><translation>Simulated DPM works for monsters in colour.</translation></message>
+<message id="fights.next"><translation>Simulate next</translation></message>
+
 <!-- the weapon of a set -->
 <message id="weapon.change"><translation>Change…</translation></message>
 <message id="weapon.change-weapon"><translation>Change weapon</translation></message>

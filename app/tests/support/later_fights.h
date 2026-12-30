@@ -7,10 +7,11 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace test_support {
-    // the later file is a copy of the whole one, an existing one is replaced
-    void copy_without_fights(const std::filesystem::path& whole, const std::filesystem::path& later);
+    // The later file is a copy of the whole one, an existing one is replaced. Only the fights of these monsters are missing, of all without a name.
+    void copy_without_fights(const std::filesystem::path& whole, const std::filesystem::path& later, const std::vector<std::string>& monsters = {});
 
     // as importer::monster_fights writes the monster, from the whole file
     void finish_fights_of(const std::string& monster, const std::filesystem::path& whole, const std::filesystem::path& later);

@@ -21,6 +21,8 @@
 #include "app_files.h"
 #include "import_runner.h"
 #include "extra_runner.h"
+#include "fight_control.h"
+#include "iso_file.h"
 #include "search_runner.h"
 #include "data_structures/armor_set.h"
 #include "search_session/combination_book.h"
@@ -44,6 +46,8 @@ class QTimer;
 class QTabWidget;
 class exclusion_list;
 class extra_skills_page;
+class fight_grid;
+class fight_strip;
 class game_icons;
 class window_tips;
 class leave_out_page;
@@ -71,7 +75,11 @@ private:
     // the window fills the form itself, so the current search is not written; also before the first game data
     bool filling_form = true;
     // the ISO of the running import, remembered only when it succeeds
-    QString importing_iso;
+    std::optional<iso_file> importing_iso;
+    // the fights that the import left for later
+    fight_control fighter;
+    // with those that are simulated by now
+    std::shared_ptr<const user_data::monster_list> monsters;
     // set when the user file cannot be used, shown on every page
     std::optional<notices::notice_text> user_data_problem;
     // the error of data_notice came from writing the current search, the next write that works ends it
@@ -119,6 +127,9 @@ private:
     // asks before Open replaces a search that is not saved
     QMessageBox* open_question = nullptr;
     int asked_id = 0;
+    // at the bottom while fights are missing
+    fight_grid* fights_grid = nullptr;
+    fight_strip* fights_strip = nullptr;
     QProgressBar* progress = nullptr;
     // percent and time beside the bar
     QLabel* progress_text = nullptr;
@@ -143,6 +154,8 @@ private:
     // the Saved tab follows the game data, its inner tabs are off without a user file
     void set_saved_game();
     void build_search_page();
+    void build_fights(QWidget* page);
+    void show_fights();
     void build_menus();
     void check_user_data();
     // shows the page the game data file calls for, with a notice above it; reload reads the game data again
@@ -158,6 +171,8 @@ private:
     void fill_current(const user_data::form_choices& choices);
     void save_current(const user_data::search_conditions& conditions);
     void write_waiting_change();
+    // empty when the player chose none
+    [[nodiscard]] QString chosen_iso();
     void choose_and_import();
     void import_again();
     void end_import();
@@ -196,7 +211,7 @@ protected:
     bool event(QEvent* event) override;
 
 public:
-    main_window(app_files files, QSettings& settings, QWidget* parent = nullptr, import_work work = import_runner::from_iso());
+    main_window(app_files files, QSettings& settings, QWidget* parent = nullptr, import_work work = import_runner::from_iso(), fight_source fights = fight_runner::from_iso);
     // ends a running import and writes a change of the form that is still waiting
     ~main_window() override;
 
@@ -208,6 +223,8 @@ public:
 
     // public so that the tests can import without the file dialog
     void start_import(const QString& iso);
+    // the ISO of the last import in another place goes on with the fights, another one is imported
+    void use_iso(const QString& path);
     // public for the tests like start_import, the form shows the conditions
     void start_search(const user_data::search_conditions& conditions);
     // the thresholds that can be added to these conditions, in the Extra skills tab

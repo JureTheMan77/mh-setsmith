@@ -15,7 +15,8 @@ import_runner::import_runner(import_work work, QObject* parent) : QObject(parent
 
 import_work import_runner::from_iso() {
     return [](const std::filesystem::path& iso, const std::filesystem::path& database, std::ostream& log, const std::stop_token& stop) {
-        importer::import_game(iso, database, log, stop);
+        // fight_control watches the fights after it
+        importer::import_game(iso, database, log, stop, importer::fights::later);
     };
 }
 

@@ -1,5 +1,5 @@
 //
-// An import for the window tests: it tells and stops as the importer does and writes the game data ctest has built, without the fights of the monsters, which take minutes.
+// An import for the window tests: it tells and stops as the importer does and writes the game data ctest has built, with the fights of the monsters, which take minutes.
 //
 
 #ifndef SETSMITH_QUICK_IMPORT_H
@@ -30,7 +30,7 @@ namespace gui_test {
                 if (stop.stop_requested()) {
                     throw importer::import_stopped();
                 }
-                log << "watching the monsters fight, " << done << " of " << all << "\n";
+                log << "still importing, " << done << " of " << all << "\n";
             }
             std::filesystem::create_directories(database.parent_path());
             std::filesystem::path building = database;

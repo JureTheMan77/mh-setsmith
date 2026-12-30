@@ -9,6 +9,7 @@
 #include "cost_text.h"
 #include "desktop_palette.h"
 #include "notices/limits_line.h"
+#include "fight_words.h"
 #include "notices/progress_line.h"
 #include "notices/text_of.h"
 #include "program_icon.h"
@@ -3461,6 +3462,43 @@ private Q_SLOTS:
     }
 
     // percent once the units are known, the time left after 3 s and one unit
+    void fights_are_told_in_every_state() {
+        using namespace std::chrono_literals;
+        fight_view view;
+        QCOMPARE(fight_line(view), QString());
+        view.state = fight_state::running;
+        view.monster = "Rathian";
+        view.done = 21;
+        view.all = 59;
+        QCOMPARE(fight_line(view), QString("Simulating fights: Rathian, 21 of 59 monsters done"));
+        QCOMPARE(waiting_line(view, "Rathian"), QString("Simulating fights: Rathian"));
+        view.left = 61s;
+        QCOMPARE(fight_line(view), QString("Simulating fights: Rathian, 21 of 59 monsters done, about 2 min left"));
+        view.left = 60s;
+        QCOMPARE(fight_line(view), QString("Simulating fights: Rathian, 21 of 59 monsters done, about 1 min left"));
+        view.left = 59s;
+        QCOMPARE(fight_line(view), QString("Simulating fights: Rathian, 21 of 59 monsters done, less than 1 min left"));
+        view.failed = {{"Khezu", "why"}};
+        QCOMPARE(fight_line(view), QString("Simulating fights: Rathian, 21 of 59 monsters done, 1 failed, less than 1 min left"));
+        view.piece = 18;
+        view.pieces = 43;
+        QCOMPARE(waiting_line(view, "Rathian"), QString("Simulating fights: Rathian, 18 of 43"));
+        QCOMPARE(waiting_line(view, "Khezu"), QString("Simulating Khezu failed"));
+        view = {};
+        view.state = fight_state::paused;
+        view.done = 21;
+        view.all = 59;
+        QCOMPARE(fight_line(view), QString("Fights paused, 21 of 59 monsters done"));
+        QCOMPARE(waiting_line(view, "Rathian"), QString("Fights paused, 21 of 59 monsters done"));
+        view.state = fight_state::no_iso;
+        QCOMPARE(fight_line(view), QString("Fights need the ISO, 21 of 59 monsters done"));
+        view.state = fight_state::failed;
+        view.failed = {{"Rathian", "why"}};
+        QCOMPARE(fight_line(view), QString("Simulating Rathian failed"));
+        view.failed = {{"Rathian", "why"}, {"Khezu", "why"}, {"Tigrex", "why"}};
+        QCOMPARE(fight_line(view), QString("Simulating 3 monsters failed"));
+    }
+
     void progress_line_tells_the_time() {
         using std::chrono::milliseconds;
         QCOMPARE(progress_line(0, 0, milliseconds(12'400)), "12 s");

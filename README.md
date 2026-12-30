@@ -43,7 +43,7 @@ The window keeps its files in the `data` folder, which it makes beside the AppIm
 
 ## Getting started
 
-`setsmith` is the window, and it is all you need. It keeps its files in a `data` folder beside itself and offers to import your ISO on the first start, which takes a few minutes.
+`setsmith` is the window, and it is all you need. It keeps its files in a `data` folder beside itself and offers to import your ISO on the first start. After that you can search at once. `Simulated DPM` needs the fights of each monster, which it simulates in the background for a few minutes. Pick a monster and it goes first.
 
 The command line programs are optional. They do the import and the search without the window:
 

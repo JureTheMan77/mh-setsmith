@@ -156,6 +156,11 @@ namespace user_data {
 
         [[nodiscard]] std::optional<std::string> item_name(int item_id) const;
 
+        // every item by id, also those the game only fills its table with
+        [[nodiscard]] const std::map<int, std::string>& get_item_names() const {
+            return item_names;
+        }
+
         // by its whole name
         [[nodiscard]] std::optional<int> find_item(const std::string& name) const;
 

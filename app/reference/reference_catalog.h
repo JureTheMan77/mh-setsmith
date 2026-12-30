@@ -1,0 +1,64 @@
+//
+// Everything the reference can show, by kind and by name, and the links the game data has only one way.
+//
+
+#ifndef MHFU_APP_REFERENCE_CATALOG_H
+#define MHFU_APP_REFERENCE_CATALOG_H
+
+#include <array>
+#include <map>
+#include <optional>
+#include <set>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "material_use.h"
+#include "reference_entry.h"
+#include "reference_hits.h"
+#include "reference_subject.h"
+#include "search_session/gear_ref.h"
+#include "search_session/loaded_game.h"
+
+namespace user_data {
+    class reference_catalog {
+    private:
+        //// these fields cannot be changed
+        std::array<std::vector<reference_entry>, 4> lists; // by reference_kind
+        std::set<reference_subject> known; // all of the lists
+        std::map<int, int> decorations_by_item;
+        std::map<int, std::vector<material_use>> uses; // by item id
+        std::map<int, std::vector<int>> upgrades; // weapon id -> the weapons it becomes
+        ////
+
+        // in the order of the numbers
+        void add_list(reference_kind kind, std::vector<std::pair<long, reference_entry>> numbered);
+        void add_uses(const loaded_game& game, const gear_ref& gear);
+
+    public:
+        explicit reference_catalog(const loaded_game& game);
+        // the hits point into it
+        reference_catalog(const reference_catalog&) = delete;
+        reference_catalog& operator=(const reference_catalog&) = delete;
+
+        // in the order of the game, without the items it only fills its table with
+        [[nodiscard]] const std::vector<reference_entry>& entries(reference_kind kind) const;
+
+        [[nodiscard]] bool knows(const reference_subject& subject) const;
+
+        // the decoration for an item that is one, nothing for an unknown item
+        [[nodiscard]] std::optional<reference_subject> of_item(int item_id) const;
+        [[nodiscard]] std::optional<reference_subject> of_gear(const gear_ref& gear) const;
+
+        // anywhere in the name without regard to case, a kind without a hit is left out; everything for a blank text
+        [[nodiscard]] std::vector<reference_hits> find(std::string_view text) const;
+
+        // weapons, pieces, decorations, by name within; armor upgrades are not among them
+        [[nodiscard]] const std::vector<material_use>& uses_of(int item_id) const;
+
+        // by name, empty for a weapon at the end of its line
+        [[nodiscard]] const std::vector<int>& upgrades_of(int weapon_id) const;
+    };
+} // user_data
+
+#endif //MHFU_APP_REFERENCE_CATALOG_H

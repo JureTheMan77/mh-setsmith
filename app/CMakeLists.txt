@@ -171,6 +171,15 @@ add_library(mhfu_app STATIC
         notices/problem.h
         notices/problem_of.cpp
         notices/problem_of.h
+        reference/material_use.h
+        reference/reference_catalog.cpp
+        reference/reference_catalog.h
+        reference/reference_entry.h
+        reference/reference_history.cpp
+        reference/reference_history.h
+        reference/reference_hits.h
+        reference/reference_place.h
+        reference/reference_subject.h
         save_game/aes128.cpp
         save_game/aes128.h
         save_game/box_entry.h

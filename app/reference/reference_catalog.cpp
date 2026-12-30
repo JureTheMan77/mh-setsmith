@@ -1,0 +1,178 @@
+#include "reference_catalog.h"
+
+#include <algorithm>
+#include <memory>
+#include <string>
+
+#include "common/string_tools.h"
+
+namespace {
+    using data_structures::step_kind;
+    using user_data::gear_kind;
+    using user_data::gear_ref;
+    using user_data::material_use;
+    using user_data::reference_entry;
+    using user_data::reference_kind;
+    using user_data::reference_subject;
+
+    // above every game index, so gear without one comes last
+    constexpr long NO_GAME_INDEX = 1000000;
+    constexpr long PIECE_TYPES = 5;
+    constexpr long RANGED_AFTER = 2 * NO_GAME_INDEX;
+
+    // gear of one kind by name
+    template <typename Things, typename Name>
+    std::vector<int> ids_by_name(const Things& things, const Name& name_and_id) {
+        std::vector<std::pair<std::string, int>> named;
+        std::ranges::transform(things, std::back_inserter(named), name_and_id);
+        std::ranges::sort(named);
+        std::vector<int> out;
+        std::ranges::transform(named, std::back_inserter(out), &std::pair<std::string, int>::second);
+        return out;
+    }
+}
+
+user_data::reference_catalog::reference_catalog(const loaded_game& game) {
+    const std::vector<data_structures::decoration>& decorations = game.get_data().get_decorations();
+    std::vector<std::pair<long, reference_entry>> numbered;
+    for (const data_structures::decoration& decoration : decorations) {
+        const std::optional<int> item = game.find_item(decoration.get_name());
+        if (item) {
+            decorations_by_item.emplace(*item, decoration.get_id());
+        }
+        numbered.emplace_back(item.value_or(NO_GAME_INDEX), reference_entry({reference_kind::decoration, decoration.get_id()}, decoration.get_name()));
+    }
+    add_list(reference_kind::decoration, std::move(numbered));
+
+    numbered.clear();
+    for (const auto& [item, name] : game.get_item_names()) {
+        // the game describes every item but its fillers
+        if (!decorations_by_item.contains(item) && !game.get_descriptions().of_item(item).empty()) {
+            numbered.emplace_back(item, reference_entry({reference_kind::material, item}, name));
+        }
+    }
+    add_list(reference_kind::material, std::move(numbered));
+
+    numbered.clear();
+    for (const data_structures::armor_piece_record& record : game.get_data().get_armor_pieces()) {
+        const data_structures::armor_piece& piece = *record.get_piece();
+        // the pieces of one set together
+        const long order = game.piece_game_index(piece.get_id()).value_or(NO_GAME_INDEX) * PIECE_TYPES + static_cast<long>(piece.get_type());
+        numbered.emplace_back(order, reference_entry({reference_kind::armor, piece.get_id()}, piece.get_name()));
+    }
+    add_list(reference_kind::armor, std::move(numbered));
+
+    numbered.clear();
+    const std::vector<data_structures::weapon>& weapons = game.get_weapons().get_weapons();
+    for (const data_structures::weapon& weapon : weapons) {
+        const long order = (weapon.is_ranged() ? RANGED_AFTER : 0) + game.weapon_game_index(weapon.get_id()).value_or(NO_GAME_INDEX);
+        numbered.emplace_back(order, reference_entry({reference_kind::weapon, weapon.get_id()}, weapon.get_name()));
+    }
+    add_list(reference_kind::weapon, std::move(numbered));
+
+    for (const int weapon : ids_by_name(weapons, [](const data_structures::weapon& one) { return std::pair(one.get_name(), one.get_id()); })) {
+        add_uses(game, {gear_kind::weapon, weapon});
+        if (const std::optional<weapon_upgrade_recipe>& upgrade = game.get_smithy().upgrade_to(weapon)) {
+            for (const int from : upgrade->get_from()) {
+                upgrades[from].push_back(weapon);
+            }
+        }
+    }
+    for (const int piece : ids_by_name(game.get_data().get_armor_pieces(), [](const data_structures::armor_piece_record& one) {
+             return std::pair(one.get_piece()->get_name(), one.get_piece()->get_id());
+         })) {
+        add_uses(game, {gear_kind::piece, piece});
+    }
+    for (const int decoration : ids_by_name(decorations, [](const data_structures::decoration& one) { return std::pair(one.get_name(), one.get_id()); })) {
+        add_uses(game, {gear_kind::decoration, decoration});
+    }
+}
+
+void user_data::reference_catalog::add_list(const reference_kind kind, std::vector<std::pair<long, reference_entry>> numbered) {
+    std::ranges::stable_sort(numbered, {}, &std::pair<long, reference_entry>::first);
+    std::vector<reference_entry>& list = lists.at(static_cast<std::size_t>(kind));
+    list.reserve(numbered.size());
+    for (auto& [order, entry] : numbered) {
+        known.insert(entry.get_subject());
+        list.push_back(std::move(entry));
+    }
+}
+
+void user_data::reference_catalog::add_uses(const loaded_game& game, const gear_ref& gear) {
+    const auto add = [&](const step_kind way, const std::vector<data_structures::material_amount>& materials) {
+        for (const data_structures::material_amount& material : materials) {
+            std::vector<material_use>& known_uses = uses[material.get_item_id()];
+            const material_use use(gear, way, material.get_amount());
+            // two recipes of one gear may take the same
+            if (!std::ranges::contains(known_uses, use)) {
+                known_uses.push_back(use);
+            }
+        }
+    };
+    for (const smithy_recipe& recipe : game.get_smithy().recipes_of(gear)) {
+        add(recipe.get_kind(), recipe.get_materials());
+    }
+    if (gear.get_kind() != gear_kind::weapon) {
+        return;
+    }
+    if (const std::optional<weapon_upgrade_recipe>& upgrade = game.get_smithy().upgrade_to(gear.get_id())) {
+        add(step_kind::upgrade, upgrade->get_materials());
+    }
+}
+
+const std::vector<user_data::reference_entry>& user_data::reference_catalog::entries(const reference_kind kind) const {
+    return lists.at(static_cast<std::size_t>(kind));
+}
+
+bool user_data::reference_catalog::knows(const reference_subject& subject) const {
+    return known.contains(subject);
+}
+
+std::optional<user_data::reference_subject> user_data::reference_catalog::of_item(const int item_id) const {
+    const auto decoration = decorations_by_item.find(item_id);
+    const reference_subject subject = decoration != decorations_by_item.end() ? reference_subject(reference_kind::decoration, decoration->second)
+                                                                              : reference_subject(reference_kind::material, item_id);
+    return knows(subject) ? std::optional(subject) : std::nullopt;
+}
+
+std::optional<user_data::reference_subject> user_data::reference_catalog::of_gear(const gear_ref& gear) const {
+    const auto kind = [&gear] {
+        switch (gear.get_kind()) {
+            case gear_kind::piece: return reference_kind::armor;
+            case gear_kind::weapon: return reference_kind::weapon;
+            case gear_kind::decoration: break;
+        }
+        return reference_kind::decoration;
+    }();
+    const reference_subject subject(kind, gear.get_id());
+    return knows(subject) ? std::optional(subject) : std::nullopt;
+}
+
+std::vector<user_data::reference_hits> user_data::reference_catalog::find(const std::string_view text) const {
+    const std::string wanted = util::string_tools::fold_case(util::string_tools::trim(std::string(text)));
+    std::vector<reference_hits> out;
+    for (const reference_kind kind : {reference_kind::material, reference_kind::decoration, reference_kind::armor, reference_kind::weapon}) {
+        std::vector<const reference_entry*> found;
+        for (const reference_entry& entry : entries(kind)) {
+            if (entry.get_folded_name().contains(wanted)) {
+                found.push_back(&entry);
+            }
+        }
+        if (!found.empty()) {
+            out.emplace_back(kind, std::move(found));
+        }
+    }
+    return out;
+}
+
+const std::vector<user_data::material_use>& user_data::reference_catalog::uses_of(const int item_id) const {
+    static const std::vector<material_use> none;
+    const auto found = uses.find(item_id);
+    return found != uses.end() ? found->second : none;
+}
+
+const std::vector<int>& user_data::reference_catalog::upgrades_of(const int weapon_id) const {
+    static const std::vector<int> none;
+    const auto found = upgrades.find(weapon_id);
+    return found != upgrades.end() ? found->second : none;
+}

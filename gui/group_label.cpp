@@ -4,14 +4,12 @@
 
 #include "user_data/condition_edit.h"
 
-using namespace Qt::Literals::StringLiterals;
-
 QString unnamed_group_label(const user_data::group_path& path) {
     QStringList places;
     for (const std::size_t index : path) {
         places << QString::number(index + 1);
     }
-    return places.isEmpty() ? u"group"_s : "group " + places.join('.');
+    return places.isEmpty() ? qtTrId("skills.group") : qtTrId("skills.group") + " " + places.join('.');
 }
 
 QString group_label(const user_data::condition_group& tree, const user_data::group_path& path) {

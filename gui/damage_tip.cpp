@@ -23,17 +23,17 @@ namespace {
 
     QString name_of(const damage_source source) {
         switch (source) {
-            case damage_source::attack: return "Attack";
-            case damage_source::sharpness: return "Sharpness";
-            case damage_source::critical_hits: return "Critical hits";
-            case damage_source::element: return "Element";
-            case damage_source::arrows: return "Arrows";
-            case damage_source::shells: return "Shells";
-            case damage_source::songs: return "Songs";
-            case damage_source::ammo: return "Ammo";
-            case damage_source::coatings: return "Coatings";
-            case damage_source::poison: return "Poison";
-            case damage_source::sleep: return "Sleeping monster";
+            case damage_source::attack: return qtTrId("stat.attack");
+            case damage_source::sharpness: return qtTrId("stat.sharpness");
+            case damage_source::critical_hits: return qtTrId("damage.critical-hits");
+            case damage_source::element: return qtTrId("stat.element");
+            case damage_source::arrows: return qtTrId("damage.arrows");
+            case damage_source::shells: return qtTrId("damage.shells");
+            case damage_source::songs: return qtTrId("damage.songs");
+            case damage_source::ammo: return qtTrId("damage.ammo");
+            case damage_source::coatings: return qtTrId("stat.coatings");
+            case damage_source::poison: return qtTrId("damage.poison");
+            case damage_source::sleep: return qtTrId("damage.sleeping-monster");
         }
         return {};
     }
@@ -52,7 +52,7 @@ namespace {
 damage_tip::damage_tip(const shown_damage& damage, const user_data::loaded_game* game, const std::shared_ptr<const game_icons>& icons, QWidget* parent) : tip_window(true, parent) {
     const std::vector<user_data::damage_part>& parts = damage.get_parts();
     setObjectName("damage_tip");
-    const QString text = u"Simulated DPM %1"_s.arg(user_data::total_of(parts));
+    const QString text = qtTrId("stat.simulated-dpm") + " " + QString::number(user_data::total_of(parts));
     QLabel* title = card_parts::text_label(text, this);
     QFont bold = title->font();
     bold.setBold(true);

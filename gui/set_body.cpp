@@ -19,6 +19,7 @@
 #include "damage_worker.h"
 #include "exclusion_list.h"
 #include "flow_layout.h"
+#include "hunter_kind.h"
 #include "icons.h"
 #include "monster_state.h"
 #include "owned_state.h"
@@ -80,7 +81,7 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
         const int row = static_cast<int>(index);
         const std::vector<int>& jewels = placement.get_containers().at(index);
         QLabel* icon = pixmap_label(std::bind_front(&game_icons::piece, this->icons, piece->get_type(), rarity_color(this->game->rarity_of(piece->get_id())), PIECE_ICON),
-                                    u"Rarity %1"_s.arg(this->game->rarity_of(piece->get_id())), PIECE_ICON, this);
+                                    qtTrId("set.rarity").arg(this->game->rarity_of(piece->get_id())), PIECE_ICON, this);
         show_gear(icon, user_data::gear_ref(user_data::gear_kind::piece, piece->get_id()));
         locks.emplace_back(exclusion_kind::piece, piece->get_name(), lock_on(icon, piece->get_name()), icon, icon->toolTip());
         pieces->addWidget(icon, row, ICON, 1, icon_span());
@@ -120,7 +121,7 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     weapon_toggle = new QToolButton(this);
     weapon_toggle->setObjectName("weapon_toggle");
     weapon_toggle->setText("▸");
-    weapon_toggle->setAccessibleName("Weapon details");
+    weapon_toggle->setAccessibleName(qtTrId("set.weapon-details"));
     weapon_toggle->setAutoRaise(true);
     weapon_toggle->setCursor(Qt::PointingHandCursor);
     weapon_name_row = new QWidget(this);
@@ -171,7 +172,7 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     for (const auto& [name, chip] : chips) {
         skills->addWidget(chip_label(name, chip, skills_area));
     }
-    facts->addWidget(muted_label("Skills", this), 0, 0, Qt::AlignTop);
+    facts->addWidget(muted_label(qtTrId("skills.skills"), this), 0, 0, Qt::AlignTop);
     facts->addWidget(skills_area, 0, 1);
 
     // its two rows, filled by show_weapon
@@ -186,7 +187,7 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     defence = new QLabel(this);
     defence->setObjectName("defence_line");
     defence->setTextFormat(Qt::RichText);
-    facts->addWidget(muted_label("Defence", this), 3, 0);
+    facts->addWidget(muted_label(qtTrId("stat.defence"), this), 3, 0);
     facts->addWidget(defence, 3, 1);
 
     auto* resistances = new QHBoxLayout();
@@ -206,12 +207,12 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
         resistances->addSpacing(8);
     }
     resistances->addStretch(1);
-    facts->addWidget(muted_label("Resistances", this), 4, 0);
+    facts->addWidget(muted_label(qtTrId("set.resistances"), this), 4, 0);
     facts->addLayout(resistances, 4, 1);
 
     free_label = text_label(QString(), this);
     free_label->setObjectName("free_slots");
-    facts->addWidget(muted_label("Free slots", this), 5, 0);
+    facts->addWidget(muted_label(qtTrId("set.free-slots"), this), 5, 0);
     facts->addWidget(free_label, 5, 1);
     layout->addLayout(facts);
     layout->addWidget(rule(this));
@@ -252,8 +253,8 @@ QToolButton* set_body::leave_out_button(const exclusion_kind kind, const std::st
     button->setText("⊘");
     button->setCheckable(true);
     button->setCursor(Qt::PointingHandCursor);
-    button->setToolTip("Leave out");
-    button->setAccessibleName(u"Leave out %1"_s.arg(QString::fromStdString(name)));
+    button->setToolTip(qtTrId("leave-out.leave-out"));
+    button->setAccessibleName(qtTrId("leave-out.leave-out-name").arg(QString::fromStdString(name)));
     connect(button, &QToolButton::clicked, this, [this, kind, name] {
         exclusions->toggle(kind, name);
         // a locked list keeps its names, so the check goes back
@@ -304,7 +305,7 @@ void set_body::show_locks() {
     for (const auto& [kind, name, lock, tipped, tip] : locks) {
         const bool locked = owned->is_locked(game, kind, name, sex);
         lock->setVisible(locked);
-        tipped->setToolTip(!locked ? tip : tip.isEmpty() ? u"Locked"_s : tip + ", locked");
+        tipped->setToolTip(!locked ? tip : tip.isEmpty() ? qtTrId("set.locked") : qtTrId("set.name-locked").arg(tip));
     }
 }
 
@@ -346,16 +347,18 @@ void set_body::show_weapon() {
     QStringList free;
     for (int size = 1; size <= 3; size++) {
         if (by_size.at(size) > 0) {
-            free.append(u"%1-slot ×%2"_s.arg(size).arg(by_size.at(size)));
+            free.append(qtTrId("set.free-slots-of-size").arg(size).arg(by_size.at(size)));
         }
     }
-    free_label->setText(free.isEmpty() ? u"none"_s : free.join(" · "));
+    free_label->setText(free.isEmpty() ? qtTrId("common.none") : free.join(" · "));
 
     const int from_weapon = game->weapon_defence_of(chosen ? std::optional(chosen->get_id()) : std::nullopt);
-    defence->setText(u"<b>%1</b> (base %2, pieces %3, skill %4%5)"_s.arg(get_defence())
-                         .arg(user_data::loaded_game::HUNTER_DEFENCE)
-                         .arg(set.get_sum_defence())
-                         .arg(signed_number(set.get_defence_from_skills()), from_weapon != 0 ? u", weapon %1"_s.arg(from_weapon) : QString()));
+    QStringList parts = {qtTrId("set.defence-base").arg(user_data::loaded_game::HUNTER_DEFENCE), qtTrId("set.defence-pieces").arg(set.get_sum_defence()),
+                         qtTrId("set.defence-skill").arg(signed_number(set.get_defence_from_skills()))};
+    if (from_weapon != 0) {
+        parts.append(qtTrId("set.defence-weapon").arg(from_weapon));
+    }
+    defence->setText(u"<b>%1</b> (%2)"_s.arg(get_defence()).arg(parts.join(", ")));
     if (!chosen) {
         worker->stop();
         weapon_values->clear();
@@ -401,7 +404,8 @@ int set_body::get_defence() const {
 }
 
 QString set_body::no_weapon_name() const {
-    return content.get_weapon_name().empty() ? QString(content.is_blademaster() ? "Blademaster" : "Gunner") : QString::fromStdString(content.get_weapon_name());
+    return content.get_weapon_name().empty() ? hunter_kind_name(content.is_blademaster() ? hunter_kind::blademaster : hunter_kind::gunner)
+                                             : QString::fromStdString(content.get_weapon_name());
 }
 
 QString set_body::cost_text() const {

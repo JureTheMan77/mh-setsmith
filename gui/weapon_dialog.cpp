@@ -71,7 +71,7 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
                              const user_data::owned_list& owned, const user_data::cost_choices& choices, monster_state* monster,
                              const std::optional<weapon_pick>& current, const use opened_for, QWidget* parent, const std::optional<user_data::worn_defence>& armor)
     : QDialog(parent), icons(card_parts::or_none(icons)), thresholds(thresholds), picked(current), searching(opened_for == use::search) {
-    setWindowTitle("Choose Weapon");
+    setWindowTitle(qtTrId("weapon.choose-title"));
     setAttribute(Qt::WA_DeleteOnClose);
     std::set<int> ids;
     for (const data_structures::skill_threshold& threshold : thresholds) {
@@ -107,15 +107,15 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     auto* filters = new QHBoxLayout();
     name = new QLineEdit(this);
     name->setObjectName("find_weapon");
-    name->setPlaceholderText("Find a weapon");
-    name->setAccessibleName("Find a weapon");
+    name->setPlaceholderText(qtTrId("weapon.find"));
+    name->setAccessibleName(qtTrId("weapon.find"));
     name->setClearButtonEnabled(true);
     // on a narrow screen the monster gives way first
     name->setMinimumWidth(fontMetrics().averageCharWidth() * 16);
     filters->addWidget(name, 1);
     classes = new QComboBox(this);
     classes->setObjectName("weapon_class");
-    classes->setAccessibleName("Class");
+    classes->setAccessibleName(qtTrId("weapon.class"));
     classes->setIconSize(QSize(card_parts::PIECE_ICON, card_parts::PIECE_ICON));
     for (const weapon_class kind : kinds) {
         classes->addItem(QIcon(this->icons->weapon(kind, rarity_color(1), card_parts::PIECE_ICON, devicePixelRatioF())), QString::fromStdString(user_data::class_name(kind)),
@@ -128,18 +128,18 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     filters->addWidget(classes);
     attributes = new QComboBox(this);
     attributes->setObjectName("weapon_attributes");
-    attributes->setAccessibleName("Element");
+    attributes->setAccessibleName(qtTrId("stat.element"));
     filters->addWidget(attributes);
     auto* ranks = new QComboBox(this);
     ranks->setObjectName("weapon_rank");
-    ranks->setAccessibleName("Rank of the weapon");
-    ranks->setToolTip("Rank of the weapon");
-    ranks->addItem("Any rank");
+    ranks->setAccessibleName(qtTrId("weapon.rank"));
+    ranks->setToolTip(qtTrId("weapon.rank"));
+    ranks->addItem(qtTrId("weapon.any-rank"));
     for (const hunt_rank rank : all_ranks) {
         ranks->addItem(QString::fromStdString(user_data::rank_name(rank)), std::to_underlying(rank));
     }
     filters->addWidget(ranks);
-    auto* only_owned = new QCheckBox("Owned only", this);
+    auto* only_owned = new QCheckBox(qtTrId("weapon.owned-only"), this);
     only_owned->setObjectName("owned_only");
     only_owned->setEnabled(!owned.get_weapons().empty());
     filters->addWidget(only_owned);
@@ -152,7 +152,7 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
 
     list = new QTreeView(this);
     list->setObjectName("weapon_list");
-    list->setAccessibleName("Weapons");
+    list->setAccessibleName(qtTrId("owned.weapons"));
     list->setModel(filter);
     list->setItemDelegate(new weapon_delegate(table, filter, list));
     list->setRootIsDecorated(false);
@@ -168,12 +168,12 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
     buttons->setObjectName("weapon_buttons");
-    choose = buttons->addButton("Choose", QDialogButtonBox::AcceptRole);
+    choose = buttons->addButton(qtTrId("weapon.choose"), QDialogButtonBox::AcceptRole);
     choose->setObjectName("choose_weapon");
     choose->setIcon(QIcon::fromTheme("dialog-ok-apply"));
     choose->setDefault(true);
     if (opened_for == use::card_or_none) {
-        QPushButton* none = buttons->addButton("No Weapon", QDialogButtonBox::ActionRole);
+        QPushButton* none = buttons->addButton(qtTrId("weapon.none"), QDialogButtonBox::ActionRole);
         none->setObjectName("no_weapon");
         connect(none, &QPushButton::clicked, this, [this] { take(std::nullopt); });
     }
@@ -221,7 +221,7 @@ void weapon_dialog::show_class() {
         first ? std::nullopt : std::optional(table->column_at(std::clamp(filter->sortColumn(), 0, table->columnCount({}) - 1)));
     const Qt::SortOrder order = filter->sortOrder();
     const QStringList names = names_of(thresholds, kind);
-    skills->setText("Skills: " + names.join(", "));
+    skills->setText(qtTrId("weapon.with-skills").arg(names.join(", ")));
     skills->setVisible(!names.isEmpty());
     close_coating->setVisible(kind == weapon_class::bow);
     change_rows([&] {
@@ -268,22 +268,22 @@ void weapon_dialog::show_ranks_of(const user_data::target& monster, const hunt_r
 void weapon_dialog::fill_monsters(const std::shared_ptr<const user_data::loaded_game>& game, monster_state* chosen) {
     monster_ranks = new QComboBox(this);
     monster_ranks->setObjectName("monster_rank");
-    monster_ranks->setAccessibleName("Rank of the monster");
-    monster_ranks->setToolTip("Rank of the monster");
+    monster_ranks->setAccessibleName(qtTrId("monster.rank"));
+    monster_ranks->setToolTip(qtTrId("monster.rank"));
     monster_ranks->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    monster_attacks = new QCheckBox("Monster attacks", this);
+    monster_attacks = new QCheckBox(qtTrId("monster.attacks"), this);
     monster_attacks->setObjectName("monster_attacks");
-    monster_attacks->setToolTip("Includes time spent dodging and blocking");
-    close_coating = new QCheckBox("Close Range Coating", this);
+    monster_attacks->setToolTip(qtTrId("monster.attacks-tip"));
+    close_coating = new QCheckBox(qtTrId("monster.close-coating"), this);
     close_coating->setObjectName("close_coating");
     monsters = new long_name_box(this);
     monsters->setObjectName("monster");
     monsters->setMaxVisibleItems(12);
     monsters->setIconSize(QSize(card_parts::PIECE_ICON, card_parts::PIECE_ICON));
-    monsters->setAccessibleName("Monster");
-    monsters->setToolTip("Damage against");
+    monsters->setAccessibleName(qtTrId("monster.monster"));
+    monsters->setToolTip(qtTrId("monster.damage-against"));
     monsters->setMinimumWidth(card_parts::PIECE_ICON + fontMetrics().averageCharWidth() * 14);
-    monsters->addItem("No monster");
+    monsters->addItem(qtTrId("monster.none"));
     for (const user_data::target& one : game->get_monsters()) {
         monsters->addItem(card_parts::monster_icon(*icons, one.get_icon()), QString::fromStdString(one.get_name()), QString::fromStdString(one.get_name()));
     }
@@ -324,7 +324,7 @@ void weapon_dialog::fill_attributes(const weapon_class kind) {
     const QVariant before = attributes->currentData();
     const QSignalBlocker quiet(attributes);
     attributes->clear();
-    attributes->addItem("Any element", -1);
+    attributes->addItem(qtTrId("weapon.any-element"), -1);
     for (const weapon_attribute one : {weapon_attribute::fire, weapon_attribute::water, weapon_attribute::thunder, weapon_attribute::ice, weapon_attribute::dragon,
                                        weapon_attribute::poison, weapon_attribute::paralysis, weapon_attribute::sleep}) {
         if (table->has_attribute(one)) {

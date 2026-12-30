@@ -48,14 +48,14 @@ tip_window::tip_window(const bool can_pin, QWidget* parent)
     key->setObjectName("tip_key");
     pin_button = new tip_button(tip_button::mark::pin, corner);
     pin_button->setObjectName("tip_pin");
-    pin_button->setAccessibleName("Pin");
+    pin_button->setAccessibleName(qtTrId("tip.pin"));
     connect(pin_button, &QAbstractButton::clicked, this, &tip_window::pin);
     corner->addWidget(key);
     corner->addWidget(pin_button);
     top->addWidget(corner, 0, Qt::AlignTop);
     close_button = new tip_button(tip_button::mark::close, this);
     close_button->setObjectName("tip_close");
-    close_button->setAccessibleName("Close");
+    close_button->setAccessibleName(qtTrId("common.close"));
     close_button->hide();
     connect(close_button, &QAbstractButton::clicked, this, [this] {
         hide();
@@ -68,7 +68,7 @@ tip_window::tip_window(const bool can_pin, QWidget* parent)
     foot_rows->setContentsMargins(PADDING, 0, PADDING, PADDING - 2);
     foot_rows->setSpacing(4);
     foot_rows->addWidget(rule(foot));
-    auto* hint = new tinted_label("Hold Alt to keep open", muted_colour, foot);
+    auto* hint = new tinted_label(qtTrId("tip.hold-alt"), muted_colour, foot);
     hint->setObjectName("tip_hint");
     foot_rows->addWidget(hint);
     all->addWidget(foot);

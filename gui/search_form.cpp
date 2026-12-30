@@ -29,6 +29,7 @@
 #include "group_label.h"
 #include "history_buttons.h"
 #include "name_picker.h"
+#include "notices/text_of.h"
 #include "owned_state.h"
 #include "rarity_colors.h"
 #include "weapon_dialog.h"
@@ -65,7 +66,7 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     diagram_scroll->setObjectName("diagram_scroll");
     diagram_scroll->setWidget(diagram);
     diagram_scroll->setWidgetResizable(true);
-    skills = new name_picker("Find a skill");
+    skills = new name_picker(qtTrId("skills.find"));
     skills->setObjectName("skill_picker");
     // the diagram scrolls in its own area, so that the list below never moves
     skills_splitter = new QSplitter(Qt::Vertical);
@@ -97,14 +98,14 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     // the diagram keeps its height, the buttons under it come on top
     skills_splitter->setSizes({DIAGRAM_HEIGHT + diagram_layout->spacing() + history->sizeHint().height(), DIAGRAM_HEIGHT * 2});
     connect(skills_splitter, &QSplitter::splitterMoved, this, [this] { sized_by_player = true; });
-    auto* skills_box = new QGroupBox("Skills");
+    auto* skills_box = new QGroupBox(qtTrId("skills.skills"));
     auto* skills_layout = new QVBoxLayout(skills_box);
     skills_layout->addWidget(skills_splitter);
 
-    male = new QRadioButton("Male");
+    male = new QRadioButton(qtTrId("hunter.male"));
     male->setObjectName("male_button");
     male->setChecked(true);
-    female = new QRadioButton("Female");
+    female = new QRadioButton(qtTrId("hunter.female"));
     female->setObjectName("female_button");
     auto* sex = new QButtonGroup(this);
     sex->addButton(male);
@@ -112,10 +113,10 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     weapon_button = new QPushButton;
     weapon_button->setObjectName("weapon_button");
     weapon_button->setIconSize(QSize(card_parts::JEWEL_ICON, card_parts::JEWEL_ICON));
-    weapon_button->setAccessibleDescription("Weapon");
+    weapon_button->setAccessibleDescription(qtTrId("hunter.weapon"));
     connect(weapon_button, &QPushButton::clicked, this, &search_form::open_weapons);
     weapon_slots = spin("weapon_slots", 0, 3, 0);
-    sex_source = new tinted_label("Locked to savefile", muted_colour, this);
+    sex_source = new tinted_label(qtTrId("hunter.locked-to-save"), muted_colour, this);
     sex_source->setObjectName("sex_source");
     sex_source->hide();
     auto* sex_row = new QHBoxLayout;
@@ -123,18 +124,18 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     sex_row->addWidget(female);
     sex_row->addWidget(sex_source);
     sex_row->addStretch();
-    auto* hunter_box = new QGroupBox("Hunter");
+    auto* hunter_box = new QGroupBox(qtTrId("hunter.hunter"));
     auto* hunter = new QFormLayout(hunter_box);
-    hunter->addRow("Sex", sex_row);
+    hunter->addRow(qtTrId("hunter.sex"), sex_row);
     auto* weapon_row = new QHBoxLayout;
     weapon_row->addWidget(weapon_button);
     weapon_row->addStretch();
-    hunter->addRow("Weapon", weapon_row);
-    hunter->addRow("Weapon slots", weapon_slots);
+    hunter->addRow(qtTrId("hunter.weapon"), weapon_row);
+    hunter->addRow(qtTrId("hunter.weapon-slots"), weapon_slots);
 
     max_penalties = new QComboBox;
     max_penalties->setObjectName("max_penalties");
-    max_penalties->addItem("Any", ANY_PENALTIES);
+    max_penalties->addItem(qtTrId("limits.any-penalties"), ANY_PENALTIES);
     for (int count = 0; count <= 5; count++) {
         max_penalties->addItem(QString::number(count), count);
     }
@@ -144,34 +145,34 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     max_solutions->setGroupSeparatorShown(true);
     auto* rarity_row = new QHBoxLayout;
     rarity_row->addWidget(min_rarity);
-    rarity_row->addWidget(new QLabel("to"));
+    rarity_row->addWidget(new QLabel(qtTrId("limits.rarity-to")));
     rarity_row->addWidget(max_rarity);
     rarity_row->addStretch();
-    auto* limits_box = new QGroupBox("Limits");
+    auto* limits_box = new QGroupBox(qtTrId("limits.limits"));
     auto* limits = new QFormLayout(limits_box);
-    limits->addRow("Max penalties", max_penalties);
-    limits->addRow("Rarity", rarity_row);
-    only_reachable = new QCheckBox("Only obtainable gear");
+    limits->addRow(qtTrId("limits.penalties-label"), max_penalties);
+    limits->addRow(qtTrId("stat.rarity"), rarity_row);
+    only_reachable = new QCheckBox(qtTrId("search.only-obtainable"));
     only_reachable->setObjectName("only_reachable");
     set_reach_known(false);
     limits->addRow(QString(), only_reachable);
-    limits->addRow("Max results", max_solutions);
+    limits->addRow(qtTrId("limits.results-label"), max_solutions);
 
     leave_out_summary = new QPushButton;
     leave_out_summary->setObjectName("leave_out_summary");
     leave_out_summary->setFlat(true);
     leave_out_summary->setStyleSheet("text-align: left;");
-    auto* excluded_box = new QGroupBox("Leave Out");
+    auto* excluded_box = new QGroupBox(qtTrId("leave-out.title"));
     auto* excluded_layout = new QVBoxLayout(excluded_box);
     excluded_layout->addWidget(leave_out_summary);
 
-    search_button = new QPushButton("Search");
+    search_button = new QPushButton(qtTrId("search.search"));
     search_button->setObjectName("search_button");
     search_button->setIcon(QIcon::fromTheme("edit-find"));
     search_button->setDefault(true);
     search_button->setMinimumHeight(32);
     search_button->setEnabled(false);
-    extra_button = new QPushButton("Find Extra Skills");
+    extra_button = new QPushButton(qtTrId("extra.find"));
     extra_button->setObjectName("extra_button");
     extra_button->setMinimumHeight(32);
     extra_button->setEnabled(false);
@@ -204,7 +205,7 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
         }
     });
     connect(skills, &name_picker::toggled, this, [this](const std::string& name, const bool checked) {
-        change_tree(user_data::with_leaf(tree, selected, name, checked), selected, (checked ? "add " : "remove ") + QString::fromStdString(name));
+        change_tree(user_data::with_leaf(tree, selected, name, checked), selected, (checked ? qtTrId("step.add") : qtTrId("step.remove")).arg(QString::fromStdString(name)));
     });
     connect(diagram, &condition_diagram::edited, this, &search_form::change_tree);
     connect(search_button, &QPushButton::clicked, this, &search_form::search_requested);
@@ -229,7 +230,7 @@ void search_form::set_choices(const user_data::form_choices& choices) {
     weapons = choices.get_weapons();
     threshold_levels = choices.get_threshold_levels();
     skills->set_names(choices.get_thresholds());
-    skills->set_groups("Skill group", choices.get_name_groups());
+    skills->set_groups(qtTrId("skills.skill-group"), choices.get_name_groups());
     known = {choices.get_pieces(), choices.get_decorations(), choices.get_materials()};
     for (const exclusion_kind kind : {exclusion_kind::piece, exclusion_kind::decoration, exclusion_kind::material}) {
         exclusions->replace(kind, {});
@@ -349,7 +350,7 @@ void search_form::set_reach_known(const bool is_known) {
         only_reachable->setChecked(true);
     }
     only_reachable->setEnabled(is_known);
-    only_reachable->setToolTip(is_known ? QString() : "Read the save in Owned");
+    only_reachable->setToolTip(is_known ? QString() : qtTrId("search.read-the-save"));
 }
 
 user_data::search_conditions search_form::as_filled(const user_data::search_conditions& wanted) const {
@@ -377,7 +378,7 @@ std::vector<user_data::missing_name> search_form::set_conditions(const user_data
     const user_data::search_conditions filled = as_filled(wanted);
     std::vector<user_data::missing_name> missing;
     add_missing(missing, "skill threshold", unknown_thresholds(user_data::leaf_names(wanted.get_condition())));
-    change_tree(filled.get_condition(), {}, "set skills");
+    change_tree(filled.get_condition(), {}, qtTrId("step.set-skills"));
     (filled.is_male() ? male : female)->setChecked(true);
     weapon_pick pick = filled.is_blademaster() ? hunter_kind::blademaster : hunter_kind::gunner;
     if (!filled.get_weapon_name().empty()) {
@@ -393,7 +394,7 @@ std::vector<user_data::missing_name> search_form::set_conditions(const user_data
     add_missing(missing, "armor piece", keep_known(exclusion_kind::piece, excluded.get_piece_names(), lists));
     add_missing(missing, "decoration", keep_known(exclusion_kind::decoration, excluded.get_decoration_names(), lists));
     add_missing(missing, "item", keep_known(exclusion_kind::material, excluded.get_material_names(), lists));
-    exclusions->set_all(std::move(lists), "set leave out");
+    exclusions->set_all(std::move(lists), qtTrId("step.set-leave-out"));
     // the upper bound first, so that the lower one is not pushed back
     max_rarity->setValue(10);
     min_rarity->setValue(excluded.get_min_rarity());
@@ -418,7 +419,7 @@ void search_form::add_skills(const std::vector<std::string>& thresholds) {
         added = found == top.end() ? user_data::with_leaf(added, {}, threshold, true)
                                    : user_data::with_leaf_enabled(added, {}, static_cast<std::size_t>(found - top.begin()), true);
     }
-    change_tree(added, selected, "add " + names.join(", "));
+    change_tree(added, selected, qtTrId("step.add").arg(names.join(", ")));
 }
 
 void search_form::change_tree(const user_data::condition_group& new_tree, const user_data::group_path& new_selected, const QString& step) {
@@ -445,7 +446,7 @@ void search_form::apply_skills(const skills_state& state) {
 void search_form::show_condition() {
     const std::vector<user_data::group_path> invalid = user_data::invalid_groups(tree);
     diagram->show_tree(tree, selected, invalid);
-    add_target->setText(selected.empty() ? u"Add to all"_s : "Add to " + group_label(tree, selected));
+    add_target->setText(selected.empty() ? qtTrId("skills.add-to-all") : qtTrId("skills.add-to").arg(group_label(tree, selected)));
     std::vector<std::string> checked;
     std::vector<std::string> enabled;
     for (const user_data::condition_leaf& leaf : user_data::group_at(tree, selected).get_leaves()) {
@@ -461,10 +462,10 @@ void search_form::show_condition() {
     skills->set_blocked(blocked);
     const bool ready = !user_data::wanted_names(tree).empty() && invalid.empty();
     if (user_data::wanted_names(tree).empty()) {
-        search_reason->show_reason(notices::notice_text("Pick at least one skill.", ""), notice_kind::info);
+        search_reason->show_reason(notices::just(qtTrId("search.pick-a-skill")), notice_kind::info);
     }
     else if (!invalid.empty()) {
-        search_reason->show_reason(notices::notice_text("A group asks for more skills than it has.", ""));
+        search_reason->show_reason(notices::just(qtTrId("search.group-asks-too-much")));
     }
     else {
         search_reason->clear();
@@ -489,13 +490,9 @@ std::vector<std::string> search_form::keep_known(const exclusion_kind kind, cons
 }
 
 void search_form::show_leave_out_count() {
-    const auto counted = [this](const exclusion_kind kind, const char* one, const char* many) {
-        const std::size_t count = exclusions->names(kind).size();
-        return u"%1 %2"_s.arg(count).arg(count == 1 ? one : many);
-    };
-    leave_out_summary->setText(u"%1, %2, %3"_s
-                                   .arg(counted(exclusion_kind::piece, "piece", "pieces"), counted(exclusion_kind::decoration, "decoration", "decorations"),
-                                        counted(exclusion_kind::material, "material", "materials")));
+    const auto count = [this](const exclusion_kind kind) { return static_cast<int>(exclusions->names(kind).size()); };
+    leave_out_summary->setText(QStringList{qtTrId("count.pieces", count(exclusion_kind::piece)), qtTrId("count.decorations", count(exclusion_kind::decoration)),
+                                           qtTrId("count.materials", count(exclusion_kind::material))}.join(", "));
 }
 
 void search_form::fit_diagram() {

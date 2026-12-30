@@ -11,6 +11,8 @@ using namespace gui_test;
 class pictures : public QObject {
     Q_OBJECT
 
+    const window_texts built_in;
+
     // Qt Test takes a function whose name ends in _data for the data of another one and never runs it
 private Q_SLOTS:
     // the style the window program sets

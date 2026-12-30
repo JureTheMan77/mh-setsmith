@@ -19,6 +19,7 @@
 #include "thing_look.h"
 #include "tinted_label.h"
 #include "user_data/weapon_paths.h"
+#include "way_words.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -92,8 +93,9 @@ thing_tip::thing_tip(std::shared_ptr<const user_data::loaded_game> game_arg, std
     const int* item = std::get_if<int>(&thing);
     if (item != nullptr && obtained && obtained->contains(*item)) {
         head->addSpacing(8);
-        head->addWidget(new tinted_label(u"✓ obtained"_s, good_colour, this));
-        first += u" ✓ obtained"_s;
+        const QString mark = u"✓ "_s + qtTrId("tip.obtained");
+        head->addWidget(new tinted_label(mark, good_colour, this));
+        first += u" "_s + mark;
     }
     head->addStretch(1);
     add_text_line(first);
@@ -181,7 +183,7 @@ void thing_tip::add_gear(const gear_ref& gear, const user_data::owned_list& owne
             for (const int id : upgrade->get_from()) {
                 names << QString::fromStdString(user_data::weapon_by_id(game->get_weapons(), id).get_name());
             }
-            add_heading(ways, u"Upgrade from %1"_s.arg(names.join(u" or "_s)));
+            add_heading(ways, qtTrId("cost.upgrade-from").arg(names.join(u" "_s + qtTrId("common.or") + u" "_s)));
             add_materials(ways, upgrade->get_materials(), {});
         }
         if (!draws_of(*game, gear).empty()) {
@@ -198,14 +200,14 @@ void thing_tip::add_gear(const gear_ref& gear, const user_data::owned_list& owne
 }
 
 void thing_tip::add_recipe(QBoxLayout* to, const user_data::smithy_recipe& recipe, const user_data::owned_list& owned) {
-    add_heading(to, recipe.get_kind() == step_kind::ticket ? u"Forge with a ticket"_s : u"Forge"_s);
+    add_heading(to, recipe.get_kind() == step_kind::ticket ? qtTrId("tip.forge-with-ticket") : qtTrId("cost.forge"));
     switch (recipe.get_rule()) {
         case user_data::smithy_rule::always:
-            add_heading(to, u"Always available"_s);
+            add_heading(to, qtTrId("tip.always-available"));
             break;
         case user_data::smithy_rule::last_quest: {
             const bool done = owned.get_progress().has_value() && owned.get_progress()->get_level() >= common::LAST_LEVEL;
-            const QString text = u"After %1"_s.arg(QString::fromStdString(game->quest_name(common::LAST_QUEST).value_or("the last quest")));
+            const QString text = way_words::after_last_quest(*game);
             if (done) {
                 to->addWidget(new tinted_label(u"✓ "_s + text, good_colour, this));
                 add_text_line(u"✓ "_s + text);
@@ -234,14 +236,14 @@ void thing_tip::add_materials(QBoxLayout* to, const std::vector<data_structures:
         if (is_key) {
             auto* mark = new ratio_label(&key_mark, ICON, this);
             mark->setObjectName("key_mark");
-            mark->setAccessibleName("Key material");
+            mark->setAccessibleName(qtTrId("cost.key-material"));
             mark->setFixedWidth(KEY_MARK_WIDTH);
             grid->addWidget(mark, row, 1);
         }
         grid->addWidget(entry(material.get_item_id()), row, 2);
         const QString amount = u"×%1"_s.arg(material.get_amount());
         grid->addWidget(card_parts::text_label(amount, this), row, 3, Qt::AlignRight | Qt::AlignVCenter);
-        add_text_line((had ? u"✓ "_s : QString()) + (is_key ? u"key "_s : QString()) + QString::fromStdString(material.get_item_name()) + u" "_s + amount);
+        add_text_line((had ? u"✓ "_s : QString()) + (is_key ? qtTrId("tip.key") + u" "_s : QString()) + QString::fromStdString(material.get_item_name()) + u" "_s + amount);
     }
     if (!keys.empty()) {
         // the names stay in line
@@ -255,7 +257,7 @@ void thing_tip::add_materials(QBoxLayout* to, const std::vector<data_structures:
 
 void thing_tip::add_draws(QBoxLayout* to, const shown_thing& thing) {
     const std::vector<data_structures::weapon_draw> draws = draws_of(*game, thing);
-    add_heading(to, QString::fromStdString(user_data::start_kind_text(step_kind::draw)));
+    add_heading(to, way_words::draw_name());
     const bool of_stone = std::holds_alternative<int>(thing);
     QGridLayout* grid = new_grid();
     grid->setColumnStretch(1, 1);
@@ -291,7 +293,7 @@ void thing_tip::add_combinations(const int item) {
     const user_data::item_combinations& book = game->get_combinations();
     if (const std::vector<item_combination>& made = book.making(item); !made.empty()) {
         add_rule();
-        add_heading(rows(), u"Combined from"_s);
+        add_heading(rows(), qtTrId("tip.combined-from"));
         QGridLayout* grid = new_grid();
         grid->setColumnStretch(3, 1);
         for (const item_combination& one : made) {
@@ -301,10 +303,10 @@ void thing_tip::add_combinations(const int item) {
             grid->addWidget(entry(one.get_second()), row, 2);
             QStringList more;
             if (one.is_alchemy()) {
-                more << u"alchemy"_s;
+                more << qtTrId("tip.alchemy");
             }
             if (one.get_most() > 1) {
-                more << u"makes %1"_s.arg(amount_of(one));
+                more << qtTrId("tip.makes").arg(amount_of(one));
             }
             grid->addWidget(new tinted_label(more.join(u", "_s), muted_colour, this), row, 3, Qt::AlignRight | Qt::AlignVCenter);
             const QString chance = u"%1%"_s.arg(one.get_chance());
@@ -319,7 +321,7 @@ void thing_tip::add_combinations(const int item) {
         return;
     }
     add_rule();
-    add_heading(rows(), u"Combines with"_s);
+    add_heading(rows(), qtTrId("tip.combines-with"));
     QGridLayout* grid = new_grid();
     constexpr int CELLS = 6; // of one combination, the last one keeps the next column away
     const int count = static_cast<int>(used.size());
@@ -335,14 +337,14 @@ void thing_tip::add_combinations(const int item) {
         grid->addWidget(new tinted_label(u"→"_s, muted_colour, this), row, first + 1);
         grid->addWidget(entry(one.get_result(), amount), row, first + 2);
         if (one.is_alchemy()) {
-            grid->addWidget(new tinted_label(u"alchemy"_s, muted_colour, this), row, first + 3);
+            grid->addWidget(new tinted_label(qtTrId("tip.alchemy"), muted_colour, this), row, first + 3);
         }
         grid->addWidget(card_parts::text_label(chance, this), row, first + 4, Qt::AlignRight | Qt::AlignVCenter);
         if (first > 0) {
             grid->setColumnMinimumWidth(first - 1, COLUMN_GAP - 2 * GAP);
         }
         grid->setColumnStretch(first + 3, 1);
-        add_text_line(QString::fromStdString(*game->item_name(one.other_than(item)) + " → " + *game->item_name(one.get_result())) + amount + (one.is_alchemy() ? u", alchemy"_s : QString()) + u", "_s + chance);
+        add_text_line(QString::fromStdString(*game->item_name(one.other_than(item)) + " → " + *game->item_name(one.get_result())) + amount + (one.is_alchemy() ? u", "_s + qtTrId("tip.alchemy") : QString()) + u", "_s + chance);
     }
     rows()->addLayout(grid);
 }
@@ -350,29 +352,30 @@ void thing_tip::add_combinations(const int item) {
 void thing_tip::add_uses(const int item) {
     const user_data::material_uses uses = game->get_smithy().uses_of(item);
     QStringList parts;
-    const auto count = [&parts](const int number, const QString& one, const QString& more) {
-        if (number > 0) {
-            parts << u"%1 %2"_s.arg(number).arg(number == 1 ? one : more);
-        }
-    };
-    count(uses.get_weapons(), u"weapon"_s, u"weapons"_s);
-    count(uses.get_pieces(), u"armor piece"_s, u"armor pieces"_s);
-    count(uses.get_decorations(), u"decoration"_s, u"decorations"_s);
+    if (uses.get_weapons() > 0) {
+        parts << qtTrId("count.weapons", uses.get_weapons());
+    }
+    if (uses.get_pieces() > 0) {
+        parts << qtTrId("count.armor-pieces", uses.get_pieces());
+    }
+    if (uses.get_decorations() > 0) {
+        parts << qtTrId("count.decorations", uses.get_decorations());
+    }
     if (uses.is_for_armor_upgrades()) {
-        parts << u"armor upgrades"_s;
+        parts << qtTrId("tip.armor-upgrades");
     }
     if (parts.isEmpty()) {
         return;
     }
     add_rule();
-    add_heading(rows(), u"Material for"_s);
+    add_heading(rows(), qtTrId("tip.material-for"));
     rows()->addWidget(card_parts::text_label(parts.join(u", "_s), this));
     add_text_line(parts.join(u", "_s));
 }
 
 void thing_tip::add_key_for(const std::vector<gear_ref>& gear, const QSize& room) {
     add_rule();
-    add_heading(rows(), u"Key for"_s);
+    add_heading(rows(), qtTrId("tip.key-for"));
     std::vector<QWidget*> entries;
     std::vector<int> widths;
     int height = 1;

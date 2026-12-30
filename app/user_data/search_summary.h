@@ -36,10 +36,6 @@ namespace user_data {
             return name;
         }
 
-        [[nodiscard]] std::string get_description() const {
-            return conditions.describe();
-        }
-
         [[nodiscard]] const search_conditions& get_conditions() const {
             return conditions;
         }

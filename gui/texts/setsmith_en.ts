@@ -1,0 +1,436 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<!-- the texts of the window by id; %1, %2 and %n are filled in by the program and may move within a text -->
+<!-- a text with two forms has the one for 1 first, then the one for every other number -->
+<TS version="2.1" language="en">
+<context>
+<name></name>
+
+<!-- the window and its menus -->
+<message id="window.title"><translation>MH Setsmith</translation></message>
+<message id="window.title-of-search"><translation>%1 — MH Setsmith</translation></message>
+<message id="menu.file"><translation>&amp;File</translation></message>
+<message id="menu.quit"><translation>Quit</translation></message>
+<message id="menu.help"><translation>&amp;Help</translation></message>
+<message id="about.title"><translation>About MH Setsmith</translation></message>
+<message id="about.program"><translation>MH Setsmith %1</translation></message>
+<message id="about.text"><translation>Finds armor sets for Monster Hunter Freedom Unite. The game data is read from your own FUComplete ISO.</translation></message>
+<message id="about.game-data"><translation>Game data: %1 armor pieces, %2 decorations, %3 weapons, %4 skills</translation></message>
+<message id="about.iso"><translation>ISO: %1</translation></message>
+<message id="about.imported"><translation>Imported: %1</translation></message>
+<message id="tab.sets"><translation>Sets</translation></message>
+<message id="tab.sets-count"><translation>Sets (%1)</translation></message>
+<message id="tab.searches-count"><translation>Searches (%1)</translation></message>
+<message id="tab.extra-skills"><translation>Extra Skills</translation></message>
+<message id="tab.extra-skills-count"><translation>Extra Skills (%1)</translation></message>
+<message id="tab.leave-out-count"><translation>Leave Out (%1)</translation></message>
+<message id="tab.owned"><translation>Owned</translation></message>
+<message id="tab.saved"><translation>Saved</translation></message>
+
+<!-- words used in many places -->
+<message id="common.add"><translation>Add</translation></message>
+<message id="common.close"><translation>Close</translation></message>
+<message id="common.delete"><translation>Delete</translation></message>
+<message id="common.name"><translation>Name</translation></message>
+<message id="common.none"><translation>none</translation></message>
+<message id="common.or"><translation>or</translation></message>
+<message id="common.redo"><translation>Redo</translation></message>
+<message id="common.remove"><translation>Remove</translation></message>
+<message id="common.reset"><translation>Reset</translation></message>
+<message id="common.undo"><translation>Undo</translation></message>
+<message id="count.sets" numerus="yes"><translation><numerusform>%n set</numerusform><numerusform>%n sets</numerusform></translation></message>
+<message id="count.pieces" numerus="yes"><translation><numerusform>%n piece</numerusform><numerusform>%n pieces</numerusform></translation></message>
+<message id="count.armor-pieces" numerus="yes"><translation><numerusform>%n armor piece</numerusform><numerusform>%n armor pieces</numerusform></translation></message>
+<message id="count.decorations" numerus="yes"><translation><numerusform>%n decoration</numerusform><numerusform>%n decorations</numerusform></translation></message>
+<message id="count.materials" numerus="yes"><translation><numerusform>%n material</numerusform><numerusform>%n materials</numerusform></translation></message>
+<message id="count.weapons" numerus="yes"><translation><numerusform>%n weapon</numerusform><numerusform>%n weapons</numerusform></translation></message>
+<message id="time.seconds"><translation>%1 s</translation></message>
+<message id="time.minutes"><translation>%1 min</translation></message>
+<message id="time.minutes-seconds"><translation>%1 min %2 s</translation></message>
+<message id="time.left"><translation>%1 left</translation></message>
+
+<!-- the import of the ISO -->
+<message id="welcome.text"><translation>Select the FUComplete ISO to import the game data.
+
+Supported version: 1.4.0</translation></message>
+<message id="import.choose-iso"><translation>Choose ISO…</translation></message>
+<message id="import.again"><translation>Import Again</translation></message>
+<message id="import.from-another"><translation>Import from Another ISO…</translation></message>
+<message id="import.choose-title"><translation>Choose the ISO of FUComplete</translation></message>
+<message id="import.iso-images"><translation>ISO images</translation></message>
+<message id="import.running"><translation>Importing the game data…</translation></message>
+<message id="import.starting"><translation>Starting the import of %1</translation></message>
+
+<!-- errors and notices -->
+<message id="texts.cannot-read"><translation>The texts in %1 cannot be read.</translation></message>
+<message id="notice.details"><translation>Details</translation></message>
+<message id="notice.hide-details"><translation>Hide Details</translation></message>
+<message id="notice.cannot-save-here"><translation>The program cannot save here. Move it to another folder.</translation></message>
+<message id="notice.other-version"><translation>The game data is from another version of the program. Import it again.</translation></message>
+<message id="notice.old-data-in-use"><translation>The old game data is still in use.</translation></message>
+<message id="notice.import-it-again"><translation>Import it again.</translation></message>
+<message id="notice.game-data-damaged"><translation>The game data file is damaged.</translation></message>
+<message id="notice.game-data-cannot-open"><translation>The game data file cannot be opened.</translation></message>
+<message id="notice.game-data-in-use"><translation>The game data file is in use by another program.</translation></message>
+<message id="notice.game-data-cannot-write"><translation>The game data file cannot be written.</translation></message>
+<message id="notice.game-data-cannot-read"><translation>The game data file cannot be read.</translation></message>
+<message id="notice.saved-data-damaged"><translation>The saved data file is damaged.</translation></message>
+<message id="notice.saved-data-cannot-open"><translation>The saved data file cannot be opened.</translation></message>
+<message id="notice.saved-data-in-use"><translation>The saved data file is in use by another program.</translation></message>
+<message id="notice.saved-data-cannot-write"><translation>The saved data file cannot be written.</translation></message>
+<message id="notice.saved-data-cannot-read"><translation>The saved data file cannot be read.</translation></message>
+<message id="notice.newer-file"><translation>The saved searches were written by a newer version of the program (file version %1, this program knows %2), so they are left as they are.</translation></message>
+<message id="notice.disk-full"><translation>The disk is full.</translation></message>
+<message id="notice.iso-cannot-open"><translation>The ISO cannot be opened.</translation></message>
+<message id="notice.not-iso"><translation>The file is not an ISO image.</translation></message>
+<message id="notice.not-fucomplete"><translation>This ISO is not FUComplete 1.4.0.</translation></message>
+<message id="notice.import-failed"><translation>The import failed.</translation></message>
+<message id="notice.save-cannot-read"><translation>The save file cannot be read.</translation></message>
+<message id="notice.search-failed"><translation>The search failed.</translation></message>
+<message id="save.cannot-read"><translation>Cannot read the file.</translation></message>
+<message id="save.not-a-save"><translation>Not a save file.</translation></message>
+<message id="save.damaged"><translation>Damaged save or another game.</translation></message>
+<message id="save.unknown-equipment"><translation>The save holds equipment the game data does not know.</translation></message>
+
+<!-- the search on the left -->
+<message id="search.search"><translation>Search</translation></message>
+<message id="search.stop"><translation>Stop</translation></message>
+<message id="search.stopping"><translation>Stopping</translation></message>
+<message id="search.stopped"><translation>Stopped</translation></message>
+<message id="search.searching"><translation>Searching</translation></message>
+<message id="search.failed"><translation>Failed</translation></message>
+<message id="search.name"><translation>Search name</translation></message>
+<message id="search.save"><translation>Save Search</translation></message>
+<message id="search.only-finished-saved"><translation>Only a finished search can be saved.</translation></message>
+<message id="search.many-combinations"><translation>%1 skill combinations, the search may be slow.</translation></message>
+<message id="search.only-obtainable"><translation>Only obtainable gear</translation></message>
+<message id="search.read-the-save"><translation>Read the save in Owned</translation></message>
+<message id="search.pick-a-skill"><translation>Pick at least one skill.</translation></message>
+<message id="search.group-asks-too-much"><translation>A group asks for more skills than it has.</translation></message>
+<message id="hunter.hunter"><translation>Hunter</translation></message>
+<message id="hunter.sex"><translation>Sex</translation></message>
+<message id="hunter.male"><translation>Male</translation></message>
+<message id="hunter.female"><translation>Female</translation></message>
+<message id="hunter.money"><translation>Money</translation></message>
+<message id="hunter.weapon"><translation>Weapon</translation></message>
+<message id="hunter.weapon-slots"><translation>Weapon slots</translation></message>
+<message id="hunter.blademaster"><translation>Blademaster</translation></message>
+<message id="hunter.gunner"><translation>Gunner</translation></message>
+<message id="hunter.locked-to-save"><translation>Locked to savefile</translation></message>
+<message id="limits.limits"><translation>Limits</translation></message>
+<message id="limits.penalties-label"><translation>Max penalties</translation></message>
+<message id="limits.any-penalties"><translation>Any</translation></message>
+<message id="limits.results-label"><translation>Max results</translation></message>
+<message id="limits.rarity-to"><translation>to</translation></message>
+<message id="limits.rarity"><translation>Rarity %1–%2</translation></message>
+<message id="limits.max-penalties"><translation>Max penalties %1</translation></message>
+<message id="limits.pieces" numerus="yes"><translation><numerusform>%n piece left out</numerusform><numerusform>%n pieces left out</numerusform></translation></message>
+<message id="limits.decorations" numerus="yes"><translation><numerusform>%n decoration left out</numerusform><numerusform>%n decorations left out</numerusform></translation></message>
+<message id="limits.materials" numerus="yes"><translation><numerusform>%n material left out</numerusform><numerusform>%n materials left out</numerusform></translation></message>
+
+<!-- the skills of a search -->
+<message id="skills.skills"><translation>Skills</translation></message>
+<message id="skills.find"><translation>Find a skill</translation></message>
+<message id="skills.skill-group"><translation>Skill group</translation></message>
+<message id="skills.all-of"><translation>All</translation></message>
+<message id="skills.group"><translation>group</translation></message>
+<message id="skills.add-group"><translation>Add Group</translation></message>
+<message id="skills.include"><translation>Include</translation></message>
+<message id="skills.add-to-this-group"><translation>Add skills to this group</translation></message>
+<message id="skills.add-to-all"><translation>Add to all</translation></message>
+<message id="skills.add-to"><translation>Add to %1</translation></message>
+<message id="skills.not-enough"><translation>Not enough skills</translation></message>
+<message id="skill-group.attack"><translation>Attack</translation></message>
+<message id="skill-group.survival"><translation>Survival</translation></message>
+<message id="skill-group.resistances"><translation>Resistances</translation></message>
+<message id="skill-group.blademaster"><translation>Blademaster</translation></message>
+<message id="skill-group.bowgun"><translation>Bowgun</translation></message>
+<message id="skill-group.bow"><translation>Bow</translation></message>
+<message id="skill-group.gathering"><translation>Gathering</translation></message>
+<message id="skill-group.items"><translation>Items</translation></message>
+<message id="skill-group.other"><translation>Other</translation></message>
+
+<!-- a step that Undo or Redo names -->
+<message id="step.add"><translation>add %1</translation></message>
+<message id="step.remove"><translation>remove %1</translation></message>
+<message id="step.rename"><translation>rename %1</translation></message>
+<message id="step.add-group"><translation>add group</translation></message>
+<message id="step.all-in"><translation>all in %1</translation></message>
+<message id="step.at-least-in"><translation>≥%1 in %2</translation></message>
+<message id="step.switch-on"><translation>switch on %1</translation></message>
+<message id="step.switch-off"><translation>switch off %1</translation></message>
+<message id="step.leave-out"><translation>leave out %1</translation></message>
+<message id="step.put-back"><translation>put back %1</translation></message>
+<message id="step.reset"><translation>reset</translation></message>
+<message id="step.set-skills"><translation>set skills</translation></message>
+<message id="step.set-leave-out"><translation>set leave out</translation></message>
+
+<!-- the sets found -->
+<message id="results.no-sets-found"><translation>No sets found</translation></message>
+<message id="results.no-sets-yet"><translation>No sets yet</translation></message>
+<message id="results.press-search"><translation>Press Search to find them.</translation></message>
+<message id="results.no-search-yet"><translation>No search yet</translation></message>
+<message id="results.pick-skills"><translation>Pick skills, then Search.</translation></message>
+<message id="results.show-more"><translation>Show More</translation></message>
+<message id="results.not-in-game-data"><translation>Not in the game data: %1</translation></message>
+<message id="results.summary"><translation>%1 sets · %2 s</translation></message>
+<message id="results.saved-summary"><translation>%1 sets · saved %2</translation></message>
+
+<!-- one set -->
+<message id="set.save"><translation>Save Set</translation></message>
+<message id="set.save-name"><translation>Name of the saved set</translation></message>
+<message id="set.not-saved"><translation>Not saved</translation></message>
+<message id="set.locked"><translation>Locked</translation></message>
+<message id="set.name-locked"><translation>%1, locked</translation></message>
+<message id="set.rarity"><translation>Rarity %1</translation></message>
+<message id="set.weapon-details"><translation>Weapon details</translation></message>
+<message id="set.resistances"><translation>Resistances</translation></message>
+<message id="set.free-slots"><translation>Free slots</translation></message>
+<message id="set.free-slots-of-size"><translation>%1-slot ×%2</translation></message>
+<message id="set.defence-base"><translation>base %1</translation></message>
+<message id="set.defence-pieces"><translation>pieces %1</translation></message>
+<message id="set.defence-skill"><translation>skill %1</translation></message>
+<message id="set.defence-weapon"><translation>weapon %1</translation></message>
+
+<!-- the values of weapons and pieces -->
+<message id="stat.attack"><translation>Attack</translation></message>
+<message id="stat.defence"><translation>Defence</translation></message>
+<message id="stat.sharpness"><translation>Sharpness</translation></message>
+<message id="stat.element"><translation>Element</translation></message>
+<message id="stat.status"><translation>Status</translation></message>
+<message id="stat.affinity"><translation>Affinity</translation></message>
+<message id="stat.notes"><translation>Notes</translation></message>
+<message id="stat.slots"><translation>Slots</translation></message>
+<message id="stat.coatings"><translation>Coatings</translation></message>
+<message id="stat.rapid-fire"><translation>Rapid Fire</translation></message>
+<message id="stat.shelling"><translation>Shelling</translation></message>
+<message id="stat.shots"><translation>Shots</translation></message>
+<message id="stat.reload"><translation>Reload</translation></message>
+<message id="stat.recoil"><translation>Recoil</translation></message>
+<message id="stat.rarity"><translation>Rarity</translation></message>
+<message id="stat.only-for"><translation>Only</translation></message>
+<message id="stat.fully-upgraded"><translation>Fully upgraded</translation></message>
+<message id="stat.after-quest"><translation>After %1</translation></message>
+<message id="stat.the-last-quest"><translation>the last quest</translation></message>
+<message id="stat.mod"><translation>Mod %1</translation></message>
+<message id="stat.mod-to"><translation>Mod %1 → %2</translation></message>
+<message id="stat.simulated-dpm"><translation>Simulated DPM</translation></message>
+<message id="stat.affinity-from-sharpness"><translation>+%1% from Sharpness +1</translation></message>
+<message id="sharpness.red"><translation>Red</translation></message>
+<message id="sharpness.orange"><translation>Orange</translation></message>
+<message id="sharpness.yellow"><translation>Yellow</translation></message>
+<message id="sharpness.green"><translation>Green</translation></message>
+<message id="sharpness.blue"><translation>Blue</translation></message>
+<message id="sharpness.white"><translation>White</translation></message>
+<message id="sharpness.purple"><translation>Purple</translation></message>
+<message id="attachment.silencer"><translation>Silencer</translation></message>
+<message id="attachment.long-barrel"><translation>Long Barrel</translation></message>
+<message id="attachment.power-barrel"><translation>Power Barrel</translation></message>
+<message id="attachment.shield"><translation>Shield</translation></message>
+<message id="attachment.zoom-scope"><translation>Zoom Scope</translation></message>
+
+<!-- the simulated damage -->
+<message id="damage.per-minute"><translation>Damage per minute, no monster chosen</translation></message>
+<message id="damage.per-minute-to"><translation>Damage per minute to %1</translation></message>
+<message id="damage.attacks"><translation>%1 of attacks, no monster chosen</translation></message>
+<message id="damage.attacks-low-health"><translation>%1 of attacks at 40% of your health, no monster chosen</translation></message>
+<message id="damage.attacks-on"><translation>%1 of attacks on %2</translation></message>
+<message id="damage.attacks-on-low-health"><translation>%1 of attacks on %2 at 40% of your health</translation></message>
+<message id="damage.part"><translation>Part %1</translation></message>
+<message id="damage.charge"><translation>Charge %1</translation></message>
+<message id="damage.with-coating"><translation>%1 with %2</translation></message>
+<message id="damage.critical-hits"><translation>Critical hits</translation></message>
+<message id="damage.arrows"><translation>Arrows</translation></message>
+<message id="damage.shells"><translation>Shells</translation></message>
+<message id="damage.songs"><translation>Songs</translation></message>
+<message id="damage.ammo"><translation>Ammo</translation></message>
+<message id="damage.poison"><translation>Poison</translation></message>
+<message id="damage.sleeping-monster"><translation>Sleeping monster</translation></message>
+<message id="damage.paralysed"><translation>Paralysed ×%1</translation></message>
+<message id="damage.stunned"><translation>Stunned ×%1</translation></message>
+<message id="damage.asleep"><translation>Asleep ×%1</translation></message>
+<message id="damage.enraged"><translation>Enraged %1% of the time</translation></message>
+<message id="damage.dodging"><translation>Dodging or blocking %1% of the time</translation></message>
+<message id="damage.slain"><translation>Slain ×%1</translation></message>
+<message id="damage.sharpened"><translation>Sharpened ×%1</translation></message>
+<message id="damage.reloaded"><translation>Reloaded ×%1</translation></message>
+<message id="damage.songs-again"><translation>Songs played again ×%1</translation></message>
+<message id="damage.songs-once"><translation>Songs played once</translation></message>
+<message id="damage.bounces-off"><translation>Bounces off</translation></message>
+
+<!-- the choice of a weapon -->
+<message id="weapon.choose-title"><translation>Choose Weapon</translation></message>
+<message id="weapon.choose"><translation>Choose</translation></message>
+<message id="weapon.none"><translation>No Weapon</translation></message>
+<message id="weapon.find"><translation>Find a weapon</translation></message>
+<message id="weapon.class"><translation>Class</translation></message>
+<message id="weapon.any-element"><translation>Any element</translation></message>
+<message id="weapon.rank"><translation>Rank of the weapon</translation></message>
+<message id="weapon.any-rank"><translation>Any rank</translation></message>
+<message id="weapon.owned-only"><translation>Owned only</translation></message>
+<message id="weapon.with-skills"><translation>Skills: %1</translation></message>
+<message id="monster.monster"><translation>Monster</translation></message>
+<message id="monster.none"><translation>No monster</translation></message>
+<message id="monster.damage-against"><translation>Damage against</translation></message>
+<message id="monster.rank"><translation>Rank of the monster</translation></message>
+<message id="monster.attacks"><translation>Monster attacks</translation></message>
+<message id="monster.attacks-tip"><translation>Includes time spent dodging and blocking</translation></message>
+<message id="monster.close-coating"><translation>Close Range Coating</translation></message>
+
+<!-- the weapon of a set -->
+<message id="weapon.change"><translation>Change…</translation></message>
+<message id="weapon.change-weapon"><translation>Change weapon</translation></message>
+<message id="weapon.change-start"><translation>Change start…</translation></message>
+<message id="weapon.blademaster-slots" numerus="yes"><translation><numerusform>blademaster, ≥ %n slot</numerusform><numerusform>blademaster, ≥ %n slots</numerusform></translation></message>
+<message id="weapon.gunner-slots" numerus="yes"><translation><numerusform>gunner, ≥ %n slot</numerusform><numerusform>gunner, ≥ %n slots</numerusform></translation></message>
+<message id="weapon.after-the-search"><translation>Available after the search</translation></message>
+<message id="weapon.from-start" numerus="yes"><translation><numerusform>From %1 (%2), %n step  %3</numerusform><numerusform>From %1 (%2), %n steps  %3</numerusform></translation></message>
+<message id="weapon.goal"><translation>Goal</translation></message>
+<message id="weapon.mod"><translation>Mod</translation></message>
+<message id="ways.ways"><translation>Ways to the weapon</translation></message>
+<message id="ways.start"><translation>Start</translation></message>
+<message id="ways.through"><translation>Through</translation></message>
+<message id="ways.how"><translation>How</translation></message>
+<message id="ways.steps"><translation>Steps</translation></message>
+<message id="ways.missing"><translation>Missing</translation></message>
+<message id="ways.missing-tip"><translation>Number of missing materials</translation></message>
+<message id="ways.materials-tip"><translation>Number of materials</translation></message>
+
+<!-- a way to a piece, a decoration or a weapon; alone it gets a capital letter -->
+<message id="way.owned"><translation>owned</translation></message>
+<message id="way.forge"><translation>forge</translation></message>
+<message id="way.ticket"><translation>ticket</translation></message>
+<message id="way.felyne"><translation>Felyne</translation></message>
+<message id="way.recipe"><translation>Recipe</translation></message>
+<message id="way.numbered"><translation>%1 %2</translation></message>
+<message id="way.draw"><translation>%1 (%2%)</translation></message>
+<message id="way.from" numerus="yes"><translation><numerusform>from %1, %2, %n step</numerusform><numerusform>from %1, %2, %n steps</numerusform></translation></message>
+
+<!-- the cost of a set -->
+<message id="cost.cost"><translation>Cost</translation></message>
+<message id="cost.unknown"><translation>Cost unknown</translation></message>
+<message id="cost.pieces"><translation>pieces</translation></message>
+<message id="cost.decorations"><translation>decorations</translation></message>
+<message id="cost.weapon"><translation>weapon</translation></message>
+<message id="cost.materials"><translation>Materials</translation></message>
+<message id="cost.key-material"><translation>Key material</translation></message>
+<message id="cost.upgrade"><translation>Upgrade</translation></message>
+<message id="cost.upgrade-defence"><translation>%1  defence %2 → %3</translation></message>
+<message id="cost.upgrade-from"><translation>Upgrade from %1</translation></message>
+<message id="cost.by-piece"><translation>By Piece</translation></message>
+<message id="cost.have"><translation>Have</translation></message>
+<message id="cost.way"><translation>Way</translation></message>
+<message id="cost.forge"><translation>Forge</translation></message>
+<message id="cost.level"><translation>Level</translation></message>
+<message id="cost.price"><translation>Price</translation></message>
+
+<!-- the tooltips of gear and items -->
+<message id="tip.hold-alt"><translation>Hold Alt to keep open</translation></message>
+<message id="tip.pin"><translation>Pin</translation></message>
+<message id="tip.obtained"><translation>obtained</translation></message>
+<message id="tip.key"><translation>key</translation></message>
+<message id="tip.forge-with-ticket"><translation>Forge with a ticket</translation></message>
+<message id="tip.always-available"><translation>Always available</translation></message>
+<message id="tip.combined-from"><translation>Combined from</translation></message>
+<message id="tip.combines-with"><translation>Combines with</translation></message>
+<message id="tip.alchemy"><translation>alchemy</translation></message>
+<message id="tip.makes"><translation>makes %1</translation></message>
+<message id="tip.material-for"><translation>Material for</translation></message>
+<message id="tip.key-for"><translation>Key for</translation></message>
+<message id="tip.armor-upgrades"><translation>armor upgrades</translation></message>
+
+<!-- Extra Skills -->
+<message id="extra.find"><translation>Find Extra Skills</translation></message>
+<message id="extra.for"><translation>For: %1</translation></message>
+<message id="extra.none-yet"><translation>No extra skills yet</translation></message>
+<message id="extra.none-yet-hint"><translation>Find Extra Skills shows what else fits.</translation></message>
+<message id="extra.none"><translation>No extra skills</translation></message>
+<message id="extra.summary"><translation>%1 extra skills · %2 s</translation></message>
+<message id="extra.no-new-combinations"><translation>No new combinations</translation></message>
+<message id="extra.new-summary"><translation>%1 new combinations · %2 s</translation></message>
+<message id="extra.next-for-all"><translation>+1 for All Rows (Slow)</translation></message>
+<message id="extra.next-in-every-row"><translation>Look for one more skill in every row</translation></message>
+<message id="extra.next-in-this-row"><translation>Look for one more skill in this row</translation></message>
+<message id="extra.add-tip"><translation>Add these skills to the search</translation></message>
+<message id="extra.number-of-levels"><translation>Number of skill levels</translation></message>
+<message id="extra.branches"><translation>Branches</translation></message>
+<message id="extra.branches-reached"><translation>%1 of %2</translation></message>
+<message id="extra.branch"><translation>Branch</translation></message>
+<message id="extra.no-other-skill"><translation>No other skill</translation></message>
+<message id="extra.penalties"><translation>Penalties</translation></message>
+<message id="extra.any-penalties"><translation>Any %1</translation></message>
+<message id="extra.no-penalties"><translation>None %1</translation></message>
+<message id="extra.no-penalties-unreachable"><translation>None</translation></message>
+<message id="extra.every-set-has-one"><translation>Every set has a penalty</translation></message>
+
+<!-- Leave Out -->
+<message id="leave-out.title"><translation>Leave Out</translation></message>
+<message id="leave-out.leave-out"><translation>Leave out</translation></message>
+<message id="leave-out.leave-out-name"><translation>Leave out %1</translation></message>
+<message id="leave-out.left-out"><translation>Left out</translation></message>
+<message id="leave-out.nothing"><translation>Nothing left out</translation></message>
+<message id="leave-out.click-to-put-back"><translation>Click to put back</translation></message>
+<message id="leave-out.pieces"><translation>Pieces</translation></message>
+<message id="leave-out.find-piece"><translation>Find a piece</translation></message>
+<message id="leave-out.find-decoration"><translation>Find a decoration</translation></message>
+<message id="leave-out.find-material"><translation>Find a material</translation></message>
+
+<!-- Owned -->
+<message id="owned.owned"><translation>Owned</translation></message>
+<message id="owned.save-file"><translation>Save file</translation></message>
+<message id="owned.choose"><translation>Choose…</translation></message>
+<message id="owned.choose-title"><translation>Save</translation></message>
+<message id="owned.save-files"><translation>Save</translation></message>
+<message id="owned.all-files"><translation>All files</translation></message>
+<message id="owned.read-save"><translation>Read Save</translation></message>
+<message id="owned.read-at"><translation>Read %1</translation></message>
+<message id="owned.read-successful"><translation>Read successful</translation></message>
+<message id="owned.reset-successful"><translation>Reset successful</translation></message>
+<message id="owned.no-hunter"><translation>The save has no hunter.</translation></message>
+<message id="owned.save-changed"><translation>The save changed.</translation></message>
+<message id="owned.decorations"><translation>Decorations</translation></message>
+<message id="owned.armor"><translation>Armor</translation></message>
+<message id="owned.weapons"><translation>Weapons</translation></message>
+<message id="owned.find"><translation>Find an item</translation></message>
+<message id="owned.only-owned"><translation>Only owned</translation></message>
+<message id="owned.add"><translation>Add…</translation></message>
+<message id="owned.add-armor"><translation>Add Armor</translation></message>
+<message id="owned.add-weapons"><translation>Add Weapons</translation></message>
+<message id="owned.game-order"><translation>Game order</translation></message>
+<message id="owned.count"><translation>Count</translation></message>
+<message id="owned.recipes"><translation>Recipes</translation></message>
+<message id="owned.level-of"><translation>Lv %1</translation></message>
+<message id="owned.box"><translation>Box</translation></message>
+<message id="owned.gear"><translation>Gear</translation></message>
+<message id="owned.box-and-gear"><translation>In box %1, on gear %2</translation></message>
+<message id="owned.nothing"><translation>Nothing owned</translation></message>
+<message id="owned.nothing-hint-piece"><translation>Read a save file or add a piece.</translation></message>
+<message id="owned.nothing-hint-weapon"><translation>Read a save file or add a weapon.</translation></message>
+<message id="owned.nothing-hint-item"><translation>Read a save file or untick Only owned.</translation></message>
+
+<!-- Saved -->
+<message id="saved.saved"><translation>Saved</translation></message>
+<message id="saved.open"><translation>Open</translation></message>
+<message id="saved.deleted"><translation>Deleted %1</translation></message>
+<message id="saved.replace-question"><translation>Open %1? The current search is not saved and will be replaced.</translation></message>
+<message id="saved.read-the-save"><translation>Read the save in Owned to use Only obtainable gear.</translation></message>
+<message id="saved.no-saved-sets"><translation>No saved sets</translation></message>
+<message id="saved.no-saved-sets-hint"><translation>Use Save Set on a card.</translation></message>
+<message id="saved.no-saved-searches"><translation>No saved searches</translation></message>
+<message id="saved.no-saved-searches-hint"><translation>Use Save Search above the sets.</translation></message>
+<message id="saved.done"><translation>Done</translation></message>
+<message id="saved.pieces-owned"><translation>%1/5 pieces</translation></message>
+<message id="saved.missing"><translation>%1 (missing)</translation></message>
+<message id="saved.plate-decorations"><translation>plate: %1</translation></message>
+<message id="saved.no-sets"><translation>no sets</translation></message>
+<message id="saved.blademaster"><translation>blademaster</translation></message>
+<message id="saved.gunner"><translation>gunner</translation></message>
+<message id="saved.male"><translation>male</translation></message>
+<message id="saved.female"><translation>female</translation></message>
+<message id="saved.weapon"><translation>weapon %1</translation></message>
+<message id="saved.weapon-slots" numerus="yes"><translation><numerusform>%n weapon slot</numerusform><numerusform>%n weapon slots</numerusform></translation></message>
+<message id="saved.any-penalties"><translation>any penalties</translation></message>
+<message id="saved.max-penalties"><translation>max %1 penalties</translation></message>
+<message id="saved.limits"><translation>%1, rarity %2 to %3, %4 results</translation></message>
+</context>
+</TS>

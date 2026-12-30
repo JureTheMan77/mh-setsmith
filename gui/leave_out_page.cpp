@@ -19,7 +19,7 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-    const std::array<const char*, EXCLUSION_KINDS> TITLES = {"Pieces", "Decorations", "Materials"};
+    const std::array<const char*, EXCLUSION_KINDS> TITLES = {QT_TRID_NOOP("leave-out.pieces"), QT_TRID_NOOP("owned.decorations"), QT_TRID_NOOP("cost.materials")};
     // as in the Owned tab
     constexpr int ROW_ICON = 16;
 }
@@ -28,9 +28,9 @@ leave_out_page::leave_out_page(exclusion_list* list, QWidget* parent) : QWidget(
     kinds = new QTabWidget(this);
     kinds->setObjectName("leave_out_kinds");
     pickers = {
-        new exclusion_picker(exclusion_kind::piece, list, "Find a piece", kinds),
-        new exclusion_picker(exclusion_kind::decoration, list, "Find a decoration", kinds),
-        new exclusion_picker(exclusion_kind::material, list, "Find a material", kinds),
+        new exclusion_picker(exclusion_kind::piece, list, qtTrId("leave-out.find-piece"), kinds),
+        new exclusion_picker(exclusion_kind::decoration, list, qtTrId("leave-out.find-decoration"), kinds),
+        new exclusion_picker(exclusion_kind::material, list, qtTrId("leave-out.find-material"), kinds),
     };
     pickers.at(0)->setObjectName("excluded_pieces");
     pickers.at(1)->setObjectName("excluded_decorations");
@@ -46,7 +46,7 @@ leave_out_page::leave_out_page(exclusion_list* list, QWidget* parent) : QWidget(
     auto* history = new history_buttons(list->history(), corner);
     history->setObjectName("leave_out_history");
     corner_layout->addWidget(history);
-    reset = new QPushButton("Reset", corner);
+    reset = new QPushButton(qtTrId("common.reset"), corner);
     reset->setObjectName("reset_leave_out");
     corner_layout->addWidget(reset);
     kinds->setCornerWidget(corner, Qt::TopRightCorner);
@@ -141,7 +141,7 @@ bool leave_out_page::is_default() const {
 
 void leave_out_page::show_counts() {
     for (std::size_t index = 0; index < EXCLUSION_KINDS; index++) {
-        kinds->setTabText(static_cast<int>(index), u"%1 (%2)"_s.arg(TITLES.at(index)).arg(list->names(static_cast<exclusion_kind>(index)).size()));
+        kinds->setTabText(static_cast<int>(index), u"%1 (%2)"_s.arg(qtTrId(TITLES.at(index))).arg(list->names(static_cast<exclusion_kind>(index)).size()));
     }
     reset->setEnabled(!is_default());
 }

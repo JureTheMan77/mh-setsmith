@@ -79,7 +79,7 @@ void saved_sets_page::show_last_deleted() {
         undo_bar->clear();
         return;
     }
-    undo_bar->show_notice(notice_kind::info, notices::notice_text("Deleted " + deleted.back().get_name(), ""), "Undo");
+    undo_bar->show_notice(notice_kind::info, notices::just(qtTrId("saved.deleted").arg(QString::fromStdString(deleted.back().get_name()))), qtTrId("common.undo"));
 }
 
 void saved_sets_page::restore_last() {
@@ -129,7 +129,7 @@ void saved_sets_page::follow_goals() {
         list->insertWidget(static_cast<int>(index), card);
     }
     const icon_drawer icon = game != nullptr ? icon_drawer(std::bind_front(&game_icons::piece, icons, data_structures::armor_piece_type::PLATE)) : icon_drawer();
-    empty->show_state(icon, "No saved sets", "Use Save Set on a card.");
+    empty->show_state(icon, qtTrId("saved.no-saved-sets"), qtTrId("saved.no-saved-sets-hint"));
     // without game data or with goals that cannot be built the goals are there all the same
     pages->setCurrentIndex(game != nullptr && goals->get().empty() ? 1 : 0);
 }

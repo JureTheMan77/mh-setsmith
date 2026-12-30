@@ -29,7 +29,7 @@ owned_list_view::owned_list_view(const owned_kind kind, QWidget* parent) : QWidg
     auto* bar = new QHBoxLayout();
     find = new QLineEdit(this);
     find->setObjectName("owned_find");
-    find->setPlaceholderText("Find an item");
+    find->setPlaceholderText(qtTrId("owned.find"));
     find->setClearButtonEnabled(true);
     bar->addWidget(find, 1);
     sort = new QComboBox(this);
@@ -38,13 +38,13 @@ owned_list_view::owned_list_view(const owned_kind kind, QWidget* parent) : QWidg
         sort->addItem(text, std::to_underlying(order));
     }
     bar->addWidget(sort);
-    only_owned = new QCheckBox("Only owned", this);
+    only_owned = new QCheckBox(qtTrId("owned.only-owned"), this);
     only_owned->setObjectName("owned_only");
     const bool addable = kind == owned_kind::armor || kind == owned_kind::weapon;
     only_owned->setChecked(addable);
     bar->addWidget(only_owned);
     if (addable) {
-        add = new QPushButton("Add…", this);
+        add = new QPushButton(qtTrId("owned.add"), this);
         add->setObjectName("owned_add");
         add->setIcon(QIcon::fromTheme("list-add"));
         bar->addWidget(add);
@@ -128,9 +128,9 @@ void owned_list_view::show_empty() {
         }
     }
     switch (kind) {
-        case owned_kind::armor: empty->show_state(icon, "Nothing owned", "Read a save file or add a piece.", "Add…"); break;
-        case owned_kind::weapon: empty->show_state(icon, "Nothing owned", "Read a save file or add a weapon.", "Add…"); break;
-        default: empty->show_state(icon, "Nothing owned", "Read a save file or untick Only owned."); break;
+        case owned_kind::armor: empty->show_state(icon, qtTrId("owned.nothing"), qtTrId("owned.nothing-hint-piece"), qtTrId("owned.add")); break;
+        case owned_kind::weapon: empty->show_state(icon, qtTrId("owned.nothing"), qtTrId("owned.nothing-hint-weapon"), qtTrId("owned.add")); break;
+        default: empty->show_state(icon, qtTrId("owned.nothing"), qtTrId("owned.nothing-hint-item")); break;
     }
     pages->setCurrentWidget(empty);
 }

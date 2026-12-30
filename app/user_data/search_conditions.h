@@ -94,12 +94,6 @@ namespace user_data {
         // the names added to the exclusions, one already there in any case is not repeated
         [[nodiscard]] search_conditions with_left_out(const std::vector<std::string>& pieces, const std::vector<std::string>& decorations) const;
 
-        // the thresholds, the style, the sex and the weapon in one line, for a list of saved searches
-        [[nodiscard]] std::string describe() const;
-
-        // the style, the sex and the weapon or its slots, the part of describe after the thresholds
-        [[nodiscard]] std::string hunter_text() const;
-
         // the name a new saved search is offered, condition_text of the tree
         [[nodiscard]] std::string suggested_name() const;
 

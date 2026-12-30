@@ -55,6 +55,7 @@
 #include "search_form.h"
 #include "skill_icons.h"
 #include "tinted_label.h"
+#include "window_texts.h"
 #include "search_session/form_choices.h"
 #include "user_data/threshold_choice.h"
 #include "user_data/condition_tree.h"
@@ -99,7 +100,7 @@ namespace {
 }
 
 main_window::main_window(app_files files, QSettings& settings, QWidget* parent, import_work work) : QMainWindow(parent), files(std::move(files)), settings(settings), runner(std::move(work)), icons(game_icons::none()) {
-    setWindowTitle("MH Setsmith");
+    setWindowTitle(qtTrId("window.title"));
     resize(1280, 820);
     tips = new window_tips(this);
     build_pages();
@@ -136,7 +137,7 @@ void main_window::build_pages() {
 
     welcome_page = new QWidget(pages);
     auto* welcome_layout = new QVBoxLayout(welcome_page);
-    auto* welcome_text = new QLabel("Select the FUComplete ISO to import the game data.\n\nSupported version: 1.4.0", welcome_page);
+    auto* welcome_text = new QLabel(qtTrId("welcome.text"), welcome_page);
     welcome_text->setWordWrap(true);
     welcome_text->setAlignment(Qt::AlignCenter);
     welcome_notice = new notice_bar(welcome_page);
@@ -144,7 +145,7 @@ void main_window::build_pages() {
     connect(welcome_notice, &notice_bar::action_clicked, this, &main_window::import_again);
     welcome_data_notice = new notice_bar(welcome_page);
     welcome_data_notice->setObjectName("welcome_data_notice");
-    auto* choose = new QPushButton("Choose ISO…", welcome_page);
+    auto* choose = new QPushButton(qtTrId("import.choose-iso"), welcome_page);
     connect(choose, &QPushButton::clicked, this, &main_window::choose_and_import);
     welcome_layout->addWidget(welcome_notice);
     welcome_layout->addWidget(welcome_data_notice);
@@ -160,7 +161,7 @@ void main_window::build_pages() {
     // only the fights tell how far they are, in the line below; the bar only shows that the importer works
     busy->setRange(0, 0);
     import_message = named_label("import_message", importing_page);
-    importing_layout->addWidget(new QLabel("Importing the game data…", importing_page));
+    importing_layout->addWidget(new QLabel(qtTrId("import.running"), importing_page));
     importing_layout->addWidget(busy);
     importing_layout->addWidget(import_message);
     importing_layout->addStretch();
@@ -219,14 +220,14 @@ void main_window::build_search_page() {
     progress_text = named_label("progress_text", new tinted_label(muted_colour, right));
     progress_text->setWordWrap(false);
     progress_text->hide();
-    stop_button = new QPushButton("Stop", right);
+    stop_button = new QPushButton(qtTrId("search.stop"), right);
     stop_button->setObjectName("stop_button");
     stop_button->setIcon(QIcon::fromTheme("process-stop"));
     stop_button->hide();
     connect(stop_button, &QPushButton::clicked, this, [this] {
         stop_button->setEnabled(false);
         if (session.is_searching()) {
-            results->set_state_text("Stopping");
+            results->set_state_text(qtTrId("search.stopping"));
         }
         if (session.is_extra_searching()) {
             extra_page->show_stopping();
@@ -239,16 +240,16 @@ void main_window::build_search_page() {
     save_name = new QLineEdit(right);
     save_name->setObjectName("save_name");
     save_name->setMaxLength(NAME_LENGTH);
-    save_name->setPlaceholderText("Search name");
+    save_name->setPlaceholderText(qtTrId("search.name"));
     // the window is named after the search shown
     connect(save_name, &QLineEdit::textChanged, this, [this](const QString& text) {
         const QString name = text.trimmed();
-        setWindowTitle(name.isEmpty() ? u"MH Setsmith"_s : name + u" — MH Setsmith"_s);
+        setWindowTitle(name.isEmpty() ? qtTrId("window.title") : qtTrId("window.title-of-search").arg(name));
     });
     // nothing to save before the first search
     save_name->hide();
     save_name->setMinimumWidth(260);
-    save_button = new QPushButton("Save Search", right);
+    save_button = new QPushButton(qtTrId("search.save"), right);
     save_button->setObjectName("save_button");
     save_button->setIcon(QIcon::fromTheme("document-save"));
     save_button->setEnabled(false);
@@ -274,7 +275,7 @@ void main_window::build_search_page() {
     results = new results_view(exclusions, owned_list, goal_list, right_tabs);
     results->setObjectName("results");
     connect(results, &results_view::search_again_requested, form, &search_form::request_search);
-    right_tabs->addTab(results, "Sets");
+    right_tabs->addTab(results, qtTrId("tab.sets"));
     extra_page = new extra_skills_page(right_tabs);
     extra_page->setObjectName("extra_skills_page");
     right_tabs->addTab(extra_page, QString());
@@ -305,18 +306,18 @@ void main_window::build_search_page() {
         form->set_reach_known(owned_list->get().get_progress().has_value());
     });
     connect(form, &search_form::changed, owned, [this] { owned->set_form_sex(form->sex()); });
-    right_tabs->addTab(owned, "Owned");
+    right_tabs->addTab(owned, qtTrId("tab.owned"));
     search_list = new saved_search_state(this);
     saved = new saved_page(goal_list, owned_list, search_list, right_tabs);
     saved->setObjectName("saved_page");
-    right_tabs->addTab(saved, "Saved");
+    right_tabs->addTab(saved, qtTrId("tab.saved"));
     saved_searches = saved->searches_list();
     connect(saved_searches, &saved_searches_page::open_requested, this, &main_window::ask_to_open);
     open_question = new QMessageBox(this);
     open_question->setObjectName("open_question");
-    open_question->setWindowTitle("MH Setsmith");
+    open_question->setWindowTitle(qtTrId("window.title"));
     open_question->setIcon(QMessageBox::Question);
-    QPushButton* confirm_open = open_question->addButton("Open", QMessageBox::AcceptRole);
+    QPushButton* confirm_open = open_question->addButton(qtTrId("saved.open"), QMessageBox::AcceptRole);
     open_question->addButton(QMessageBox::Cancel);
     connect(open_question, &QMessageBox::buttonClicked, this, [this, confirm_open](const QAbstractButton* button) {
         if (button == confirm_open) {
@@ -329,7 +330,7 @@ void main_window::build_search_page() {
         for (const exclusion_kind kind : {exclusion_kind::piece, exclusion_kind::decoration, exclusion_kind::material}) {
             count += exclusions->names(kind).size();
         }
-        right_tabs->setTabText(right_tabs->indexOf(leave_out), u"Leave Out (%1)"_s.arg(count));
+        right_tabs->setTabText(right_tabs->indexOf(leave_out), qtTrId("tab.leave-out-count").arg(count));
     };
     connect(exclusions, &exclusion_list::changed, this, show_leave_out_count);
     show_leave_out_count();
@@ -351,19 +352,19 @@ void main_window::build_search_page() {
 }
 
 void main_window::build_menus() {
-    QMenu* file = menuBar()->addMenu("&File");
-    action_import_again = file->addAction("Import Again", this, &main_window::import_again);
+    QMenu* file = menuBar()->addMenu(qtTrId("menu.file"));
+    action_import_again = file->addAction(qtTrId("import.again"), this, &main_window::import_again);
     action_import_again->setObjectName("action_import_again");
     action_import_again->setIcon(QIcon::fromTheme("document-import"));
-    action_import_other = file->addAction("Import from Another ISO…", this, &main_window::choose_and_import);
+    action_import_other = file->addAction(qtTrId("import.from-another"), this, &main_window::choose_and_import);
     action_import_other->setObjectName("action_import_other");
     action_import_other->setIcon(QIcon::fromTheme("document-import"));
     file->addSeparator();
-    QAction* quit = file->addAction("Quit", this, &QWidget::close);
+    QAction* quit = file->addAction(qtTrId("menu.quit"), this, &QWidget::close);
     quit->setShortcut(QKeySequence::Quit);
     quit->setIcon(QIcon::fromTheme("application-exit"));
-    QMenu* help = menuBar()->addMenu("&Help");
-    help->addAction("About MH Setsmith", this, &main_window::show_about)->setIcon(QIcon::fromTheme("help-about"));
+    QMenu* help = menuBar()->addMenu(qtTrId("menu.help"));
+    help->addAction(qtTrId("about.title"), this, &main_window::show_about)->setIcon(QIcon::fromTheme("help-about"));
 }
 
 void main_window::check_user_data() {
@@ -373,7 +374,7 @@ void main_window::check_user_data() {
     const QNtfsPermissionCheckGuard rights;
 #endif
     if (!QFileInfo(folder).isWritable()) {
-        user_data_problem = notices::notice_text("The program cannot save here. Move it to another folder.", folder.toStdString());
+        user_data_problem = notices::notice_text(qtTrId("notice.cannot-save-here").toStdString(), folder.toStdString());
         return;
     }
     try {
@@ -398,7 +399,7 @@ void main_window::show_state(const bool reload) {
             welcome_notice->show_notice(notice_kind::error, *import_problem);
         }
         else if (summary.get_state() == game_data_status::game_data_state::unreadable) {
-            welcome_notice->show_notice(notice_kind::error, summary.get_error(), "Import Again");
+            welcome_notice->show_notice(notice_kind::error, notices::text_of(summary.get_problem().value()), qtTrId("import.again"));
         }
         else {
             welcome_notice->clear();
@@ -418,7 +419,7 @@ void main_window::show_state(const bool reload) {
     const bool ready = summary.get_state() == game_data_status::game_data_state::ready;
     std::optional<notices::notice_text> game_problem;
     if (!ready) {
-        game_problem = notices::notice_text("The game data is from another version of the program. Import it again.", "");
+        game_problem = notices::just(qtTrId("notice.other-version"));
         game.reset();
         forget_extra();
     }
@@ -461,14 +462,14 @@ void main_window::show_state(const bool reload) {
     set_saved_game();
     if (game_problem && import_problem) {
         // the old game data cannot be used, the import that failed says why
-        game_notice->show_notice(notice_kind::error, *import_problem, "Import Again");
+        game_notice->show_notice(notice_kind::error, *import_problem, qtTrId("import.again"));
     }
     else if (game_problem) {
-        game_notice->show_notice(notice_kind::error, *game_problem, "Import Again");
+        game_notice->show_notice(notice_kind::error, *game_problem, qtTrId("import.again"));
     }
     else if (import_problem) {
-        const notices::notice_text kept(import_problem->get_sentence() + " The old game data is still in use.", import_problem->get_details());
-        game_notice->show_notice(notice_kind::warning, kept, "Import Again");
+        const notices::notice_text kept(import_problem->get_sentence() + " " + qtTrId("notice.old-data-in-use").toStdString(), import_problem->get_details());
+        game_notice->show_notice(notice_kind::warning, kept, qtTrId("import.again"));
     }
     else {
         game_notice->clear();
@@ -510,6 +511,15 @@ void main_window::tell_data_problem(const std::exception& failure, const notices
     data_notice->show_notice(notice_kind::error, notices::text_of(failure, notices::notice_subject::saved_data, use));
 }
 
+void main_window::tell_broken_texts() {
+    if (user_data_problem) {
+        return;
+    }
+    const notices::notice_text broken = notices::just(qtTrId("texts.cannot-read").arg(window_texts::FILE_NAME));
+    welcome_data_notice->show_notice(notice_kind::warning, broken);
+    data_notice->show_notice(notice_kind::warning, broken);
+}
+
 void main_window::update_actions() {
     const bool idle = session.idle();
     action_import_again->setEnabled(idle);
@@ -546,7 +556,7 @@ void main_window::fill_current(const user_data::form_choices& choices) {
     // the sets shown before are gone, so is what saves them
     session.forget_shown();
     result_summary->clear();
-    right_tabs->setTabText(right_tabs->indexOf(results), "Sets");
+    right_tabs->setTabText(right_tabs->indexOf(results), qtTrId("tab.sets"));
     show_whole_name(save_name, {});
     results->show_search_again();
 }
@@ -587,8 +597,8 @@ void main_window::save_current(const user_data::search_conditions& conditions) {
 
 void main_window::choose_and_import() {
     const QString remembered = settings.value(ISO_PATH).toString();
-    const QString chosen = QFileDialog::getOpenFileName(this, "Choose the ISO of FUComplete", remembered.isEmpty() ? QString() : QFileInfo(remembered).absolutePath(),
-                                                        "ISO images (*.iso *.ISO)");
+    const QString chosen = QFileDialog::getOpenFileName(this, qtTrId("import.choose-title"), remembered.isEmpty() ? QString() : QFileInfo(remembered).absolutePath(),
+                                                        qtTrId("import.iso-images") + " (*.iso *.ISO)");
     if (!chosen.isEmpty()) {
         start_import(chosen);
     }
@@ -613,7 +623,7 @@ void main_window::start_import(const QString& iso) {
     action_import_again->setEnabled(false);
     action_import_other->setEnabled(false);
     saved_searches->set_open_enabled(false);
-    import_message->setText("Starting the import of " + iso);
+    import_message->setText(qtTrId("import.starting").arg(iso));
     pages->setCurrentWidget(importing_page);
     runner.start(to_path(iso), files.get_game_data());
 }
@@ -675,9 +685,9 @@ void main_window::start_search(const user_data::search_conditions& conditions) {
     stop_button->setEnabled(true);
     stop_button->show();
     results->show_sets({}, {}, {}, shown_game, shown_icons, conditions);
-    results->set_state_text("Searching");
+    results->set_state_text(qtTrId("search.searching"));
     result_summary->clear();
-    right_tabs->setTabText(right_tabs->indexOf(results), "Sets");
+    right_tabs->setTabText(right_tabs->indexOf(results), qtTrId("tab.sets"));
     right_tabs->setCurrentWidget(results);
     save_name->show();
     save_button->show();
@@ -719,15 +729,15 @@ void main_window::search_finished(const std::shared_ptr<const search_logic::sear
             tell_branches(live->branch_count_told());
         }
         results->show_result(result, shown_game, shown_icons, *session.get_shown_conditions());
-        results->set_state_text(!result->is_complete() ? "Stopped" : "");
+        results->set_state_text(!result->is_complete() ? qtTrId("search.stopped") : QString());
         if (result->is_complete() && result->get_sets().empty()) {
             results->show_no_sets(shown_limits());
         }
-        result_summary->setText(u"%1 sets · %2 s"_s.arg(result->get_sets().size()).arg(QLocale().toString(search_time.elapsed() / 1000.0, 'f', 1)));
+        result_summary->setText(qtTrId("results.summary").arg(result->get_sets().size()).arg(QLocale().toString(search_time.elapsed() / 1000.0, 'f', 1)));
         if (!result->is_complete()) {
             tell_not_saved();
         }
-        right_tabs->setTabText(right_tabs->indexOf(results), u"Sets (%1)"_s.arg(result->get_sets().size()));
+        right_tabs->setTabText(right_tabs->indexOf(results), qtTrId("tab.sets-count").arg(result->get_sets().size()));
     }
     update_actions();
 }
@@ -735,11 +745,11 @@ void main_window::search_finished(const std::shared_ptr<const search_logic::sear
 void main_window::tell_not_saved() {
     // the reason takes the place of the name, a line of its own would move the tabs
     save_name->hide();
-    save_reason->show_reason(notices::notice_text("Only a finished search can be saved.", ""), notice_kind::info);
+    save_reason->show_reason(notices::just(qtTrId("search.only-finished-saved")), notice_kind::info);
 }
 
 QString main_window::shown_limits() const {
-    return QString::fromStdString(notices::limits_line(*session.get_shown_conditions(), leave_out->get_default_pieces()));
+    return limits_line(*session.get_shown_conditions(), leave_out->get_default_pieces());
 }
 
 void main_window::start_extra(const user_data::search_conditions& conditions) {
@@ -809,7 +819,7 @@ void main_window::show_progress(const std::size_t done, const std::size_t count)
         progress->setRange(0, static_cast<int>(count));
         progress->setValue(static_cast<int>(done));
     }
-    progress_text->setText(QString::fromStdString(notices::progress_line(done, count, std::chrono::milliseconds(search_time.elapsed()))));
+    progress_text->setText(progress_line(done, count, std::chrono::milliseconds(search_time.elapsed())));
     progress_text->show();
 }
 
@@ -819,9 +829,8 @@ void main_window::hide_progress() {
 }
 
 void main_window::tell_branches(const std::size_t count) {
-    const QString told = u"%1 skill combinations, the search may be slow."_s.arg(count);
     if (session.tell_branches(count)) {
-        run_notice->show_notice(notice_kind::info, notices::notice_text(told.toStdString(), ""));
+        run_notice->show_notice(notice_kind::info, notices::just(qtTrId("search.many-combinations").arg(count)));
     }
 }
 
@@ -851,7 +860,7 @@ void main_window::extra_finished(const std::shared_ptr<const user_data::extra_re
 
 void main_window::show_extra_count() {
     const std::optional<std::size_t> count = extra_page->found_count();
-    right_tabs->setTabText(right_tabs->indexOf(extra_page), count.has_value() ? u"Extra Skills (%1)"_s.arg(*count) : u"Extra Skills"_s);
+    right_tabs->setTabText(right_tabs->indexOf(extra_page), count.has_value() ? qtTrId("tab.extra-skills-count").arg(*count) : qtTrId("tab.extra-skills"));
 }
 
 void main_window::save_search() {
@@ -904,7 +913,7 @@ void main_window::open_saved(const int id) {
         forget_extra_of_other(effective(saved->get_conditions()));
         run_notice->clear();
         if (saved->get_conditions().is_only_reachable() && !form->conditions().is_only_reachable()) {
-            run_notice->show_notice(notice_kind::warning, notices::notice_text("Read the save in Owned to use Only obtainable gear.", ""));
+            run_notice->show_notice(notice_kind::warning, notices::just(qtTrId("saved.read-the-save")));
         }
         session.show_opened(saved->get_conditions(), resolved.get_sets());
         results->show_sets(session.get_shown_sets(), saved->get_sets(), missing, shown_game, shown_icons, saved->get_conditions());
@@ -912,7 +921,7 @@ void main_window::open_saved(const int id) {
         if (session.get_shown_sets().empty()) {
             results->show_no_sets(shown_limits());
         }
-        result_summary->setText(u"%1 sets · saved %2"_s.arg(session.get_shown_sets().size()).arg(local_time(saved->get_saved_at())));
+        result_summary->setText(qtTrId("results.saved-summary").arg(session.get_shown_sets().size()).arg(local_time(saved->get_saved_at())));
         show_whole_name(save_name, QString::fromStdString(saved->get_name()));
         save_name->setCursorPosition(0);
         // the opened search becomes the current one, with the filter as the form shows it
@@ -947,31 +956,26 @@ void main_window::ask_to_open(const int id) {
         return;
     }
     asked_id = id;
-    open_question->setText(u"Open %1? The current search is not saved and will be replaced."_s.arg(QString::fromStdString(asked->get_name())));
+    open_question->setText(qtTrId("saved.replace-question").arg(QString::fromStdString(asked->get_name())));
     open_question->open();
 }
 
 QString main_window::about_text() const {
-    QString text = "MH Setsmith " + QCoreApplication::applicationVersion() + "\n\n"
-                   "Finds armor sets for Monster Hunter Freedom Unite. The game data is read from your own FUComplete ISO.";
+    QString text = qtTrId("about.program").arg(QCoreApplication::applicationVersion()) + "\n\n" + qtTrId("about.text");
     const game_data_status::game_data_summary summary = game_data_status::inspect(files.get_game_data());
     if (summary.get_state() != game_data_status::game_data_state::ready) {
         return text;
     }
     const QString iso_path = settings.value(ISO_PATH).toString();
     const QDateTime finished = QDateTime::fromString(settings.value(FINISHED_AT).toString(), Qt::ISODate);
-    text += u"\n\nGame data: %1 armor pieces, %2 decorations, %3 weapons, %4 skills"_s
-                .arg(summary.get_armor_pieces())
-                .arg(summary.get_decorations())
-                .arg(summary.get_weapons())
-                .arg(summary.get_skills());
-    text += "\nISO: " + (iso_path.isEmpty() ? u"–"_s : iso_path);
-    text += "\nImported: " + (finished.isValid() ? QLocale().toString(finished.toLocalTime(), QLocale::ShortFormat) : u"–"_s);
+    text += "\n\n" + qtTrId("about.game-data").arg(summary.get_armor_pieces()).arg(summary.get_decorations()).arg(summary.get_weapons()).arg(summary.get_skills());
+    text += "\n" + qtTrId("about.iso").arg(iso_path.isEmpty() ? u"–"_s : iso_path);
+    text += "\n" + qtTrId("about.imported").arg(finished.isValid() ? QLocale().toString(finished.toLocalTime(), QLocale::ShortFormat) : u"–"_s);
     return text;
 }
 
 void main_window::show_about() {
-    QMessageBox::about(this, "About MH Setsmith", about_text());
+    QMessageBox::about(this, qtTrId("about.title"), about_text());
 }
 
 bool main_window::event(QEvent* event) {

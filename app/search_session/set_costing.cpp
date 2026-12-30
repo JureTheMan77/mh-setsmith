@@ -2,10 +2,8 @@
 
 #include <algorithm>
 #include <array>
-#include <format>
 #include <map>
 #include <memory>
-#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -85,23 +83,6 @@ namespace user_data {
             return best;
         }
 
-        // Forge, Forge 2, Ticket, Felyne: the number only when the kind has several recipes
-        std::string piece_label(const data_structures::piece_choice& choice, const std::vector<data_structures::piece_choice>& ways) {
-            if (choice.get_kind() == step_kind::felyne) {
-                return "Felyne";
-            }
-            const std::string kind = choice.get_kind() == step_kind::forge ? "Forge" : "Ticket";
-            std::size_t same = 0;
-            std::size_t position = 0;
-            for (const data_structures::piece_choice& way : ways) {
-                if (way.get_kind() == choice.get_kind()) {
-                    same++;
-                    position = way == choice ? same : position;
-                }
-            }
-            return same > 1 && position > 1 ? std::format("{} {}", kind, position) : kind;
-        }
-
         const owned_armor* owned_piece(const data_structures::armor_piece& piece, const owned_list& owned) {
             const std::string name = util::string_tools::fold_case(piece.get_name());
             for (const owned_armor& have : owned.get_armor()) {
@@ -155,9 +136,8 @@ namespace user_data {
                 std::optional<std::uint64_t> price = 0;
                 std::vector<material_need> materials;
                 if (!have) {
-                    const std::vector<data_structures::piece_choice> ways = armor.ways_to_get(id);
-                    for (const data_structures::piece_choice& way : ways) {
-                        options.emplace_back(way, piece_label(way, ways), armor.cost_of(way).get_price());
+                    for (const data_structures::piece_choice& way : armor.ways_to_get(id)) {
+                        options.emplace_back(way, armor.cost_of(way).get_price());
                     }
                     chosen = chosen_of(options, choices.find(cost_row_kind::piece, id));
                     price = chosen ? options.at(*chosen).get_price() : std::nullopt;
@@ -185,11 +165,9 @@ namespace user_data {
                 std::optional<std::uint64_t> price = 0;
                 std::vector<material_need> materials;
                 if (missing > 0) {
-                    const std::vector<int> variants = decorations.variants_of(id);
-                    for (const auto& [index, variant] : std::views::enumerate(variants)) {
+                    for (const int variant : decorations.variants_of(id)) {
                         const std::optional<std::uint32_t> each = decorations.price_of(id, variant);
-                        options.emplace_back(variant, variants.size() > 1 ? std::format("Recipe {}", index + 1) : "Recipe",
-                                             each ? std::optional<std::uint64_t>(std::uint64_t{*each} * static_cast<std::uint64_t>(missing)) : std::nullopt);
+                        options.emplace_back(variant, each ? std::optional<std::uint64_t>(std::uint64_t{*each} * static_cast<std::uint64_t>(missing)) : std::nullopt);
                     }
                     chosen = chosen_of(options, choices.find(cost_row_kind::decoration, id));
                     price = chosen ? options.at(*chosen).get_price() : std::nullopt;
@@ -212,8 +190,7 @@ namespace user_data {
                 std::vector<material_need> materials;
                 if (!have) {
                     for (const weapon_path& path : paths) {
-                        options.emplace_back(path, weapon_path_label(weapons, path),
-                                             weapons.cost(path.get_chain(), path.get_start_index(), path.get_start()).get_total_price());
+                        options.emplace_back(path, weapons.cost(path.get_chain(), path.get_start_index(), path.get_start()).get_total_price());
                     }
                     chosen = chosen_of(options, choices.find(cost_row_kind::weapon, id));
                     price = chosen ? options.at(*chosen).get_price() : std::nullopt;

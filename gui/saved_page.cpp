@@ -30,8 +30,8 @@ saved_page::saved_page(goal_state* goals, owned_state* owned, saved_search_state
 }
 
 void saved_page::show_counts() {
-    tabs->setTabText(tabs->indexOf(sets_page), u"Sets (%1)"_s.arg(goals->get().size()));
-    tabs->setTabText(tabs->indexOf(searches_page), u"Searches (%1)"_s.arg(searches->get().size()));
+    tabs->setTabText(tabs->indexOf(sets_page), qtTrId("tab.sets-count").arg(goals->get().size()));
+    tabs->setTabText(tabs->indexOf(searches_page), qtTrId("tab.searches-count").arg(searches->get().size()));
 }
 
 void saved_page::set_game(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons) {

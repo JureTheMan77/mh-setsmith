@@ -37,7 +37,7 @@ results_view::results_view(exclusion_list* exclusions, owned_state* owned, goal_
     list = new QVBoxLayout(inner);
     list->setContentsMargins(0, 0, 6, 0);
     list->setSpacing(8);
-    more = new QPushButton("Show More", inner);
+    more = new QPushButton(qtTrId("results.show-more"), inner);
     more->setObjectName("show_more");
     more->hide();
     list->addWidget(more, 0, Qt::AlignHCenter);
@@ -77,7 +77,7 @@ void results_view::show_missing(const std::vector<user_data::missing_name>& miss
     for (const user_data::missing_name& name : missing) {
         names.append(QString::fromStdString(name.get_name()));
     }
-    missing_notice->setText(u"Not in the game data: %1"_s.arg(names.join(", ")));
+    missing_notice->setText(qtTrId("results.not-in-game-data").arg(names.join(", ")));
     missing_notice->setVisible(!names.isEmpty());
 }
 
@@ -164,13 +164,13 @@ void results_view::show_empty() {
     const icon_drawer icon = icons != nullptr && icons->has_icons() ? icon_drawer(std::bind_front(&game_icons::piece, icons, data_structures::armor_piece_type::HELMET))
                                                                    : icon_drawer();
     if (no_sets_limits.has_value()) {
-        empty->show_state(icon, "No sets found", *no_sets_limits);
+        empty->show_state(icon, qtTrId("results.no-sets-found"), *no_sets_limits);
     }
     else if (search_again) {
-        empty->show_state(icon, "No sets yet", "Press Search to find them.", "Search");
+        empty->show_state(icon, qtTrId("results.no-sets-yet"), qtTrId("results.press-search"), qtTrId("search.search"));
     }
     else {
-        empty->show_state(icon, "No search yet", "Pick skills, then Search.");
+        empty->show_state(icon, qtTrId("results.no-search-yet"), qtTrId("results.pick-skills"));
     }
 }
 

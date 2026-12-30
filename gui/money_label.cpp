@@ -8,7 +8,7 @@
 #include "save_game/hunter_block.h"
 
 money_label::money_label(const double scale, QWidget* parent) : edit_label(QString(), parent) {
-    setAccessibleName("Money");
+    setAccessibleName(qtTrId("hunter.money"));
     QFont scaled = font();
     scaled.setBold(true);
     if (scaled.pointSizeF() > 0) {
@@ -30,7 +30,7 @@ void money_label::set_money(const std::optional<int> new_money) {
 QSpinBox* money_label::new_box(QWidget* parent) const {
     auto* made = new QSpinBox(parent);
     made->setObjectName("money_box");
-    made->setAccessibleName("Money");
+    made->setAccessibleName(qtTrId("hunter.money"));
     made->setFont(font());
     made->setRange(0, save_game::HIGHEST_MONEY);
     made->setGroupSeparatorShown(true);

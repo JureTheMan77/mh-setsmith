@@ -20,10 +20,10 @@ exclusion_picker::exclusion_picker(const exclusion_kind kind, exclusion_list* li
     names = new checked_list(placeholder, this);
     left_out = new QListWidget(this);
     left_out->setObjectName("left_out");
-    left_out->setToolTip("Click to put back");
+    left_out->setToolTip(qtTrId("leave-out.click-to-put-back"));
 
     auto* left_out_column = new QVBoxLayout;
-    left_out_column->addWidget(new QLabel("Left out", this));
+    left_out_column->addWidget(new QLabel(qtTrId("leave-out.left-out"), this));
     left_out_pages = new QStackedWidget(this);
     left_out_pages->addWidget(left_out);
     empty = new empty_state(left_out_pages);
@@ -100,5 +100,5 @@ void exclusion_picker::show_empty() {
             case exclusion_kind::material: icon = std::bind_front(&game_icons::material, icons); break;
         }
     }
-    empty->show_state(icon, "Nothing left out");
+    empty->show_state(icon, qtTrId("leave-out.nothing"));
 }

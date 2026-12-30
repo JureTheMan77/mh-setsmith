@@ -75,13 +75,16 @@ namespace {
         frame->setProperty("dimmed", dimmed);
     }
 
-    // the name of a group in the text of a step, group when it has none
+    // the text of a step
+    QString switched(const bool on, const QString& name) {
+        return (on ? qtTrId("step.switch-on") : qtTrId("step.switch-off")).arg(name);
+    }
 
     QToolButton* remove_button(QWidget* parent) {
         auto* button = new QToolButton(parent);
         button->setObjectName("node_remove");
         button->setText(u"✕"_s);
-        button->setToolTip("Remove");
+        button->setToolTip(qtTrId("common.remove"));
         button->setAutoRaise(true);
         return button;
     }
@@ -90,7 +93,7 @@ namespace {
         auto* box = new QCheckBox(parent);
         box->setObjectName("node_enabled");
         box->setChecked(enabled);
-        box->setToolTip("Include");
+        box->setToolTip(qtTrId("skills.include"));
         return box;
     }
 }
@@ -123,14 +126,14 @@ QFrame* condition_diagram::group_node(const user_data::group_path& path, const u
     // an old node may still send while it goes, it then speaks of another tree
     const std::shared_ptr<const bool> alive = live;
     if (path.empty()) {
-        layout->addWidget(new QLabel("All", frame));
+        layout->addWidget(new QLabel(qtTrId("skills.all-of"), frame));
     }
     else {
         QCheckBox* on = switch_box(group.is_enabled(), frame);
         layout->addWidget(on);
         connect(on, &QCheckBox::clicked, this, [this, path, alive](const bool checked) {
             if (*alive) {
-                tell(user_data::with_group_enabled(tree, path, checked), selected, (checked ? "switch on " : "switch off ") + group_label(tree, path));
+                tell(user_data::with_group_enabled(tree, path, checked), selected, switched(checked, group_label(tree, path)));
             }
         });
         auto* name = new QLineEdit(QString::fromStdString(group.get_name()), frame);
@@ -143,19 +146,19 @@ QFrame* condition_diagram::group_node(const user_data::group_path& path, const u
         connect(name, &QLineEdit::textEdited, this, [this, path, alive](const QString& text) {
             if (*alive) {
                 tree = user_data::with_name(tree, path, text.toStdString());
-                pending_rename = "rename " + group_label(tree, path);
+                pending_rename = qtTrId("step.rename").arg(group_label(tree, path));
             }
         });
         connect(name, &QLineEdit::editingFinished, this, [this, path, alive, name, before = group.get_name()] {
             if (*alive && name->text().toStdString() != before) {
                 tree = user_data::with_name(tree, path, name->text().toStdString());
-                tell(tree, selected, "rename " + group_label(tree, path));
+                tell(tree, selected, qtTrId("step.rename").arg(group_label(tree, path)));
             }
         });
         auto* count = new count_box(frame);
         count->setObjectName("node_at_least");
         const std::size_t children = group.get_leaves().size() + group.get_groups().size();
-        count->addItem("All", -1);
+        count->addItem(qtTrId("skills.all-of"), -1);
         for (std::size_t needed = 1; needed <= std::max(children, group.get_at_least().value_or(0)); needed++) {
             count->addItem(u"≥%1"_s.arg(needed), static_cast<int>(needed));
         }
@@ -165,21 +168,21 @@ QFrame* condition_diagram::group_node(const user_data::group_path& path, const u
             if (*alive) {
                 const int needed = count->currentData().toInt();
                 tell(user_data::with_at_least(tree, path, needed < 0 ? std::nullopt : std::optional<std::size_t>(needed)), selected,
-                     (needed < 0 ? u"all"_s : u"≥%1"_s.arg(needed)) + " in " + group_label(tree, path));
+                     needed < 0 ? qtTrId("step.all-in").arg(group_label(tree, path)) : qtTrId("step.at-least-in").arg(QString::number(needed), group_label(tree, path)));
             }
         });
         QToolButton* remove = remove_button(frame);
         layout->addWidget(remove);
         connect(remove, &QToolButton::clicked, this, [this, path, alive] {
             if (*alive) {
-                tell(user_data::without_group(tree, path), selection_without(path), "remove " + group_label(tree, path));
+                tell(user_data::without_group(tree, path), selection_without(path), qtTrId("step.remove").arg(group_label(tree, path)));
             }
         });
     }
     auto* add = new QToolButton(frame);
     add->setObjectName("diagram_add");
     add->setText("+");
-    add->setToolTip("Add skills to this group");
+    add->setToolTip(qtTrId("skills.add-to-this-group"));
     add->setAutoRaise(true);
     layout->addWidget(add);
     connect(add, &QToolButton::clicked, this, [this, path, alive] {
@@ -189,7 +192,7 @@ QFrame* condition_diagram::group_node(const user_data::group_path& path, const u
         }
     });
     if (invalid) {
-        frame->setToolTip("Not enough skills");
+        frame->setToolTip(qtTrId("skills.not-enough"));
     }
     mark_node(frame, true, path == selected, invalid, dimmed);
     // a press anywhere on the group selects it, also on its name, count or switch
@@ -212,7 +215,7 @@ QFrame* condition_diagram::leaf_node(const user_data::group_path& path, const st
     connect(on, &QCheckBox::clicked, this, [this, path, leaf, alive](const bool checked) {
         if (*alive) {
             tell(user_data::with_leaf_enabled(tree, path, leaf, checked), selected,
-                 (checked ? "switch on " : "switch off ") + QString::fromStdString(user_data::group_at(tree, path).get_leaves().at(leaf).get_name()));
+                 switched(checked, QString::fromStdString(user_data::group_at(tree, path).get_leaves().at(leaf).get_name())));
         }
     });
     layout->addWidget(new QLabel(QString::fromStdString(one.get_name()), frame));
@@ -220,7 +223,7 @@ QFrame* condition_diagram::leaf_node(const user_data::group_path& path, const st
     layout->addWidget(remove);
     connect(remove, &QToolButton::clicked, this, [this, path, alive, name = one.get_name()] {
         if (*alive) {
-            tell(user_data::with_leaf(tree, path, name, false), selected, "remove " + QString::fromStdString(name));
+            tell(user_data::with_leaf(tree, path, name, false), selected, qtTrId("step.remove").arg(QString::fromStdString(name)));
         }
     });
     mark_node(frame, false, false, false, dimmed);
@@ -269,14 +272,14 @@ void condition_diagram::show_tree(const user_data::condition_group& new_tree, co
             node = frame;
         }
         else {
-            auto* add = new QPushButton("Add Group", this);
+            auto* add = new QPushButton(qtTrId("skills.add-group"), this);
             add->setObjectName("diagram_add_group");
             const std::shared_ptr<const bool> alive = live;
             connect(add, &QPushButton::clicked, this, [this, alive] {
                 if (*alive) {
                     user_data::group_path added = selected;
                     added.push_back(user_data::group_at(tree, selected).get_groups().size());
-                    tell(user_data::with_group_added(tree, selected), added, "add group");
+                    tell(user_data::with_group_added(tree, selected), added, qtTrId("step.add-group"));
                 }
             });
             node = add;

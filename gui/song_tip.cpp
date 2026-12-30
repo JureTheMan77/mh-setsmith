@@ -13,7 +13,7 @@ using namespace Qt::Literals::StringLiterals;
 
 song_tip::song_tip(const shown_songs& songs, const std::shared_ptr<const game_icons>& icons, QWidget* parent) : tip_window(true, parent) {
     setObjectName("song_tip");
-    QLabel* title = card_parts::text_label(u"Songs"_s, this);
+    QLabel* title = card_parts::text_label(qtTrId("damage.songs"), this);
     QFont bold = title->font();
     bold.setBold(true);
     title->setFont(bold);

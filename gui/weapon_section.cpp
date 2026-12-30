@@ -31,6 +31,7 @@
 #include "user_data/weapon_paths.h"
 #include "search_session/weapon_tree_layout.h"
 #include "search_session/weapon_ways.h"
+#include "way_words.h"
 #include "weapon_dialog.h"
 #include "weapon_tree_view.h"
 #include "weapon_ways_table.h"
@@ -39,12 +40,6 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
     using data_structures::step_kind;
-
-    QString way_name(const data_structures::weapon_tree& weapons, const int weapon_id, const step_kind kind) {
-        QString text = QString::fromStdString(user_data::start_text(weapons, weapon_id, kind));
-        text[0] = text[0].toUpper();
-        return text;
-    }
 
     QLabel* bold_label(const QString& text, QWidget* parent) {
         QLabel* label = card_parts::text_label(text, parent);
@@ -76,18 +71,18 @@ weapon_section::weapon_section(cost_section* cost, std::shared_ptr<const user_da
     layout->setSpacing(6);
     auto* top = new QHBoxLayout();
     top->setSpacing(8);
-    top->addWidget(new QLabel("Weapon", this));
+    top->addWidget(new QLabel(qtTrId("hunter.weapon"), this));
     chosen = new QLabel(this);
     chosen->setObjectName("weapon_chosen");
     chosen->setTextFormat(Qt::PlainText);
     top->addWidget(chosen);
-    change = new QPushButton("Change…", this);
+    change = new QPushButton(qtTrId("weapon.change"), this);
     change->setObjectName("change_weapon");
-    change->setAccessibleName("Change weapon");
+    change->setAccessibleName(qtTrId("weapon.change-weapon"));
     connect(change, &QPushButton::clicked, this, &weapon_section::open_dialog);
     top->addWidget(change);
     top->addStretch(1);
-    auto* limits = new QLabel(u"%1, ≥ %2 %3"_s.arg(blademaster ? "blademaster" : "gunner").arg(set_slots).arg(set_slots == 1 ? "slot" : "slots"), this);
+    auto* limits = new QLabel(blademaster ? qtTrId("weapon.blademaster-slots", set_slots) : qtTrId("weapon.gunner-slots", set_slots), this);
     limits->setObjectName("weapon_limits");
     limits->setEnabled(false);
     top->addWidget(limits);
@@ -142,7 +137,7 @@ void weapon_section::open_dialog() {
 
 void weapon_section::keep_weapon() {
     change->setEnabled(false);
-    change->setToolTip("Available after the search");
+    change->setToolTip(qtTrId("weapon.after-the-search"));
 }
 
 void weapon_section::setVisible(const bool visible) {
@@ -162,7 +157,7 @@ void weapon_section::redraw() {
     table = nullptr;
     content = new QWidget(this);
     body->addWidget(content, 1, Qt::AlignTop);
-    QStringList out = {"Weapon " + chosen->text()};
+    QStringList out = {qtTrId("hunter.weapon") + " " + chosen->text()};
     const std::optional<int> weapon_id = cost->get_weapon_id();
     const user_data::cost_row* row = weapon_id ? weapon_row(cost->get_cost()) : nullptr;
     ways_open = ways_open && row != nullptr && !row->is_owned();
@@ -217,7 +212,7 @@ QVBoxLayout* weapon_section::stage_part(const user_data::weapon_tree_layout& sha
     QLabel* name = bold_label(name_of(stage), content);
     name->setObjectName("weapon_stage");
     head->addWidget(name);
-    auto* have = new QCheckBox("Owned", content);
+    auto* have = new QCheckBox(qtTrId("owned.owned"), content);
     have->setObjectName("weapon_owned");
     have->setChecked(is_owned(stage));
     have->setEnabled(owned != nullptr);
@@ -225,7 +220,7 @@ QVBoxLayout* weapon_section::stage_part(const user_data::weapon_tree_layout& sha
     head->addWidget(have);
     head->addStretch(1);
     part->addLayout(head);
-    out.append(name->text() + (have->isChecked() ? " (Owned)" : ""));
+    out.append(name->text() + (have->isChecked() ? u" (%1)"_s.arg(qtTrId("owned.owned")) : QString()));
 
     const auto add_way = [&](const QString& text, const data_structures::weapon_cost& price) {
         auto* line = new QHBoxLayout();
@@ -247,7 +242,7 @@ QVBoxLayout* weapon_section::stage_part(const user_data::weapon_tree_layout& sha
     };
 
     for (const step_kind kind : weapons.starts_of(stage)) {
-        add_way(way_name(weapons, stage, kind), weapons.cost({stage}, 0, kind));
+        add_way(way_words::start_name(weapons, stage, kind), weapons.cost({stage}, 0, kind));
     }
     QStringList parents;
     int parent = 0;
@@ -258,7 +253,7 @@ QVBoxLayout* weapon_section::stage_part(const user_data::weapon_tree_layout& sha
         }
     }
     if (!parents.empty()) {
-        add_way("Upgrade from " + parents.join(" or "), weapons.cost({parent, stage}, 0, step_kind::owned));
+        add_way(qtTrId("cost.upgrade-from").arg(parents.join(" " + qtTrId("common.or") + " ")), weapons.cost({parent, stage}, 0, step_kind::owned));
     }
     return part;
 }
@@ -270,13 +265,13 @@ QVBoxLayout* weapon_section::total_part(const user_data::cost_row& row, const st
         user_data::weapon_ways(game->get_weapons(), row, owned != nullptr ? owned->get() : user_data::owned_list({}, {}, {}, {}));
     ways_open = ways_open && ways.size() > 1;
     if (!row.is_owned()) {
-        QString text = "Cost unknown";
+        QString text = qtTrId("cost.unknown");
         const auto taken = path ? std::ranges::find(ways, *path, &user_data::weapon_way::get_path) : ways.end();
         if (taken != ways.end()) {
-            text = u"From %1 (%2), %3 %4  %5"_s
-                       .arg(QString::fromStdString(taken->get_start()), way_name(game->get_weapons(), path->get_chain().at(path->get_start_index()), path->get_start()))
-                       .arg(taken->get_steps())
-                       .arg(taken->get_steps() == 1 ? "step" : "steps", taken->get_price() ? money_text(*taken->get_price()) : u"?"_s);
+            text = qtTrId("weapon.from-start", static_cast<int>(taken->get_steps()))
+                       .arg(QString::fromStdString(taken->get_start()),
+                            way_words::start_name(game->get_weapons(), path->get_chain().at(path->get_start_index()), path->get_start()),
+                            taken->get_price() ? money_text(*taken->get_price()) : u"?"_s);
         }
         auto* line = new QHBoxLayout();
         line->setSpacing(12);
@@ -284,7 +279,7 @@ QVBoxLayout* weapon_section::total_part(const user_data::cost_row& row, const st
         total->setObjectName("weapon_total");
         line->addWidget(total);
         if (ways.size() > 1) {
-            auto* another = new QPushButton("Change start…", content);
+            auto* another = new QPushButton(qtTrId("weapon.change-start"), content);
             another->setObjectName("change_start");
             connect(another, &QPushButton::clicked, this, [this] { show_ways(!ways_open); });
             line->addWidget(another);
@@ -303,7 +298,7 @@ QVBoxLayout* weapon_section::total_part(const user_data::cost_row& row, const st
     }
     if (path && !row.is_owned() && !ways_open) {
         part->addWidget(cost_section::materials_area(row.get_materials(), game, icons, owned, content));
-        out.append("Materials " + needs_text(row.get_materials()));
+        out.append(qtTrId("cost.materials") + " " + needs_text(row.get_materials()));
     }
     return part;
 }
@@ -393,11 +388,11 @@ QHBoxLayout* weapon_section::mod_row(const int weapon_id, const user_data::bowgu
     using data_structures::bowgun_state;
     auto* mod = new QHBoxLayout();
     mod->setSpacing(8);
-    mod->addWidget(new QLabel("Mod", content));
+    mod->addWidget(new QLabel(qtTrId("weapon.mod"), content));
     auto* target = new QComboBox(content);
     target->setObjectName("mod_target");
     for (int stage = refit.get_from().get_stage(); stage <= bowgun_state::highest_stage; stage++) {
-        target->addItem(u"Mod %1"_s.arg(stage + 1), stage);
+        target->addItem(qtTrId("stat.mod").arg(stage + 1), stage);
     }
     target->setCurrentIndex(target->findData(refit.get_to().get_stage()));
     mod->addWidget(target);

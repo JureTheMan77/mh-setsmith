@@ -33,7 +33,7 @@ reason_line::reason_line(QWidget* parent) : QWidget(parent) {
 
 void reason_line::show_details(const bool open) {
     details->setVisible(open);
-    toggle->setText(open ? "Hide Details" : "Details");
+    toggle->setText(open ? qtTrId("notice.hide-details") : qtTrId("notice.details"));
 }
 
 void reason_line::show_reason(const notices::notice_text& text, const notice_kind kind) {

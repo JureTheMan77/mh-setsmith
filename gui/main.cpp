@@ -11,6 +11,7 @@
 #include "desktop_palette.h"
 #include "main_window.h"
 #include "program_icon.h"
+#include "window_texts.h"
 
 int main(int argc, char** argv) {
     QApplication application(argc, argv);
@@ -25,9 +26,14 @@ int main(int argc, char** argv) {
     QCoreApplication::setApplicationVersion(SETSMITH_VERSION);
     // portable: the game data, the saved searches and the settings stay beside the program, or beside the AppImage it runs from
     const QString appdir = QFileInfo(qEnvironmentVariable("APPDIR")).canonicalFilePath();
-    const app_files files = app_files::beside(program_directory(qEnvironmentVariable("APPIMAGE"), appdir, QCoreApplication::applicationDirPath()));
+    const QString folder = program_directory(qEnvironmentVariable("APPIMAGE"), appdir, QCoreApplication::applicationDirPath());
+    const window_texts texts(folder);
+    const app_files files = app_files::beside(folder);
     QSettings settings(to_qstring(files.get_settings()), QSettings::IniFormat);
     main_window window(files, settings);
+    if (texts.is_file_broken()) {
+        window.tell_broken_texts();
+    }
     window.show();
     return QApplication::exec();
 }

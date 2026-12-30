@@ -39,7 +39,7 @@ void exclusion_list::toggle(const exclusion_kind kind, const std::string& name) 
     if (left_out) {
         list.push_back(name);
     }
-    change(std::move(after), (left_out ? "leave out " : "put back ") + QString::fromStdString(name));
+    change(std::move(after), (left_out ? qtTrId("step.leave-out") : qtTrId("step.put-back")).arg(QString::fromStdString(name)));
 }
 
 void exclusion_list::replace(const exclusion_kind kind, std::vector<std::string> names) {
@@ -52,7 +52,7 @@ void exclusion_list::replace(const exclusion_kind kind, std::vector<std::string>
 }
 
 void exclusion_list::reset_to(exclusion_lists lists) {
-    change(std::move(lists), "reset");
+    change(std::move(lists), qtTrId("step.reset"));
 }
 
 void exclusion_list::set_all(exclusion_lists lists, const QString& step) {

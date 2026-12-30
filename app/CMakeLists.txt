@@ -161,14 +161,11 @@ add_library(mhfu_app STATIC
         game_data_status/game_data_summary.h
         game_data_status/inspect.cpp
         game_data_status/inspect.h
-        notices/limits_line.cpp
-        notices/limits_line.h
-        notices/progress_line.cpp
-        notices/progress_line.h
         notices/notice_subject.h
         notices/notice_text.h
-        notices/text_of.cpp
-        notices/text_of.h
+        notices/problem.h
+        notices/problem_of.cpp
+        notices/problem_of.h
         save_game/aes128.cpp
         save_game/aes128.h
         save_game/box_entry.h
@@ -334,7 +331,7 @@ add_library(mhfu_app STATIC
         user_data/weapon_paths.h)
 target_include_directories(mhfu_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(mhfu_app PRIVATE -Wall -Wextra)
-# only notices/text_of.cpp reads the error types of the ISO and of SQLite
+# only notices/problem_of.cpp reads the error types of the ISO and of SQLite
 target_link_libraries(mhfu_app PUBLIC mhfu_core PRIVATE mhfu_import SQLite3::SQLite3)
 target_compile_features(mhfu_app PUBLIC cxx_std_26)
 

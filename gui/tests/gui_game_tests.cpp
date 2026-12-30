@@ -70,6 +70,8 @@ using namespace Qt::Literals::StringLiterals;
 class gui_game_tests : public QObject {
     Q_OBJECT
 
+    const window_texts built_in;
+
     // Qt Test takes a function whose name ends in _data for the data of another one and never runs it
 private Q_SLOTS:
     void diagram_edits_a_group() {
@@ -1934,14 +1936,14 @@ private Q_SLOTS:
             return out.join(' ');
         };
         // only what changes the shown class is named
-        QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("With Reloading Speed +1, NormalS/RapidBow Up, Capacity Up"));
+        QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("Skills: Reloading Speed +1, NormalS/RapidBow Up, Capacity Up"));
         QCOMPARE(names(), QString("Weapon Slots Attack Simulated DPM Element Affinity Defence Shots"));
         QCOMPARE(cell(*dialog, "Hunter's Bow I", "Shots"), QString("Rapid 1 (+10%) · Rapid 1 (+10%) · Rapid 2 (+10%) · Scatter 2"));
         QVERIFY(child<QComboBox>(*dialog, "weapon_attributes")->isVisible());
         child<QComboBox>(*dialog, "weapon_attributes")->setCurrentIndex(1);
         show_weapon_class(*dialog, "Heavy Bowgun");
         QCOMPARE(names(), QString("Weapon Slots Attack (Mod 5) Simulated DPM Affinity Defence Reload Recoil"));
-        QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("With Reloading Speed +1, NormalS/RapidBow Up, Capacity Up"));
+        QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("Skills: Reloading Speed +1, NormalS/RapidBow Up, Capacity Up"));
         QVERIFY(!child<QComboBox>(*dialog, "weapon_attributes")->isVisible());
         // the element chosen for bows hides no bowgun
         QVERIFY(rows_of(*dialog)->rowCount() > 50);
@@ -6570,7 +6572,7 @@ private Q_SLOTS:
         child<exclusion_list>(window, "exclusions")->toggle(exclusion_kind::piece, "Kirin Piercing");
         QVERIFY(set_folder_writable(data, true));
         QCOMPARE(window.current_page(), QString("search"));
-        QVERIFY(notice_sentence(window, "data_notice").contains("cannot be written"));
+        QCOMPARE(notice_sentence(window, "data_notice"), QString("The program cannot save here. Move it to another folder."));
         QCOMPARE(child<search_form>(window, "search_form")->conditions().get_max_solutions(), std::uint32_t(40));
     }
 

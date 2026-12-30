@@ -72,7 +72,7 @@ void found_card::show_locks() {
     for (const auto& [name, lock] : std::views::zip(piece_names, locks)) {
         const bool locked = owned != nullptr && owned->is_locked(game, exclusion_kind::piece, name, sex);
         lock->setVisible(locked);
-        lock->parentWidget()->setToolTip(QString::fromStdString(name) + (locked ? ", locked" : ""));
+        lock->parentWidget()->setToolTip(locked ? qtTrId("set.name-locked").arg(QString::fromStdString(name)) : QString::fromStdString(name));
     }
 }
 
@@ -116,7 +116,7 @@ void found_card::build_header() {
     }
     row->addWidget(chips_area, 1, Qt::AlignVCenter);
 
-    left_out_badge = badge_label("Left out", "bad", header);
+    left_out_badge = badge_label(qtTrId("leave-out.left-out"), "bad", header);
     left_out_badge->setObjectName("left_out_badge");
     left_out_badge->hide();
     row->addWidget(left_out_badge, 0, Qt::AlignVCenter);
@@ -142,10 +142,10 @@ void found_card::body_built() {
     save_name->setObjectName("save_name");
     save_name->setMaxLength(NAME_LENGTH);
     save_name->setPlaceholderText(QString::fromStdString(user_data::goal_name(content.get_desired_thresholds(), content.get_set().get_reached_thresholds())));
-    save_name->setToolTip("Name of the saved set");
-    save_name->setAccessibleName("Name of the saved set");
+    save_name->setToolTip(qtTrId("set.save-name"));
+    save_name->setAccessibleName(qtTrId("set.save-name"));
     save_name->hide();
-    save_button = new QPushButton("Save Set", header_widget());
+    save_button = new QPushButton(qtTrId("set.save"), header_widget());
     save_button->setObjectName("save_set");
     save_button->setIcon(QIcon::fromTheme("document-save"));
     save_button->hide();
@@ -161,7 +161,7 @@ void found_card::body_built() {
     connect(save_button, &QPushButton::clicked, this, [this] {
         const QString typed = save_name->text().trimmed();
         if (!goals->add((typed.isEmpty() ? save_name->placeholderText() : typed).toStdString(), current_content())) {
-            save_button->setText("Not saved");
+            save_button->setText(qtTrId("set.not-saved"));
             save_reason->show_reason(goals->last_error());
         }
     });
@@ -207,7 +207,7 @@ void found_card::show_saved() {
     if (saved && (save_button->hasFocus() || save_name->hasFocus())) {
         setFocus();
     }
-    save_button->setText(saved ? "Saved" : "Save Set");
+    save_button->setText(saved ? qtTrId("saved.saved") : qtTrId("set.save"));
     save_button->setEnabled(!saved);
     // a saved set needs no name, another one starts again from the suggestion
     if (saved) {

@@ -10,9 +10,9 @@
 
 owned_add_dialog::owned_add_dialog(const owned_kind kind, const std::vector<std::pair<std::string, QIcon>>& missing, QWidget* parent) : QDialog(parent) {
     const bool armor = kind == owned_kind::armor;
-    setWindowTitle(armor ? "Add Armor" : "Add Weapons");
+    setWindowTitle(armor ? qtTrId("owned.add-armor") : qtTrId("owned.add-weapons"));
     setAttribute(Qt::WA_DeleteOnClose);
-    list = new checked_list(armor ? "Find a piece" : "Find a weapon", this);
+    list = new checked_list(armor ? qtTrId("leave-out.find-piece") : qtTrId("weapon.find"), this);
     std::vector<std::string> names;
     std::map<std::string, QIcon> icons;
     for (const auto& [name, icon] : missing) {
@@ -23,7 +23,7 @@ owned_add_dialog::owned_add_dialog(const owned_kind kind, const std::vector<std:
     list->set_icons([&icons](const std::string& name) { return icons.at(name); });
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
     buttons->setObjectName("add_buttons");
-    add = buttons->addButton("Add", QDialogButtonBox::AcceptRole);
+    add = buttons->addButton(qtTrId("common.add"), QDialogButtonBox::AcceptRole);
     add->setObjectName("add_chosen");
     add->setIcon(QIcon::fromTheme("list-add"));
     add->setDefault(true);

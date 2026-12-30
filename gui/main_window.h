@@ -203,6 +203,9 @@ public:
     // the version and what the program does, with game data also its counts, the ISO and the time of the import
     [[nodiscard]] QString about_text() const;
 
+    // the file of texts beside the program is not used, a problem of the user file is told before it
+    void tell_broken_texts();
+
     // public so that the tests can import without the file dialog
     void start_import(const QString& iso);
     // public for the tests like start_import, the form shows the conditions

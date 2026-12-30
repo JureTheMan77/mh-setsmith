@@ -28,7 +28,7 @@ QWidget* material_item(const user_data::material_need& material, const std::shar
     if (is_key.value_or(false)) {
         auto* mark = new ratio_label(&key_mark, ITEM_ICON, item);
         mark->setObjectName("key_mark");
-        mark->setAccessibleName("Key material");
+        mark->setAccessibleName(qtTrId("cost.key-material"));
         mark->setFixedWidth(KEY_MARK_WIDTH);
         row->addWidget(mark);
     }

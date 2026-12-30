@@ -1,7 +1,10 @@
 #include "name_picker.h"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <optional>
+#include <string_view>
 #include <utility>
 
 #include <QComboBox>
@@ -10,6 +13,26 @@
 
 #include "checked_list.h"
 #include "count_box.h"
+
+namespace {
+    // the groups of user_data::skill_groups
+    constexpr std::array<std::pair<std::string_view, const char*>, 9> GROUP_TEXTS = {{
+        {"Attack", QT_TRID_NOOP("skill-group.attack")},
+        {"Survival", QT_TRID_NOOP("skill-group.survival")},
+        {"Resistances", QT_TRID_NOOP("skill-group.resistances")},
+        {"Blademaster", QT_TRID_NOOP("skill-group.blademaster")},
+        {"Bowgun", QT_TRID_NOOP("skill-group.bowgun")},
+        {"Bow", QT_TRID_NOOP("skill-group.bow")},
+        {"Gathering", QT_TRID_NOOP("skill-group.gathering")},
+        {"Items", QT_TRID_NOOP("skill-group.items")},
+        {"Other", QT_TRID_NOOP("skill-group.other")},
+    }};
+
+    QString group_text(const std::string& name) {
+        const auto found = std::ranges::find(GROUP_TEXTS, name, &std::pair<std::string_view, const char*>::first);
+        return found != GROUP_TEXTS.end() ? qtTrId(found->second) : QString::fromStdString(name);
+    }
+}
 
 name_picker::name_picker(const QString& placeholder, QWidget* parent) : QWidget(parent) {
     group = new count_box(this);
@@ -52,9 +75,9 @@ void name_picker::set_groups(const QString& label, const std::vector<user_data::
     group->clear();
     group_names.clear();
     if (!groups.empty()) {
-        group->addItem("All");
+        group->addItem(qtTrId("skills.all-of"));
         for (const user_data::name_group& each : groups) {
-            group->addItem(QString::fromStdString(each.get_name()));
+            group->addItem(group_text(each.get_name()));
             group_names.emplace_back(each.get_names().begin(), each.get_names().end());
         }
     }

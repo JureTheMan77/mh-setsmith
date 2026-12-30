@@ -58,6 +58,11 @@ foreach (part Widgets Concurrent Test)
         list(APPEND missing_qt_parts ${part})
     endif ()
 endforeach ()
+# Qt's tool that builds the file of texts, it runs on the build machine
+find_program(SETSMITH_LRELEASE NAMES lrelease lrelease6 HINTS "${QT_HOST_PATH}/bin" "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS}")
+if (NOT SETSMITH_LRELEASE)
+    list(APPEND missing_qt_parts lrelease)
+endif ()
 if (missing_qt_parts)
     list(JOIN missing_qt_parts ", " missing_qt_text)
     message(STATUS "Qt 6 ${missing_qt_text} not found, the window program setsmith is not built")
@@ -75,6 +80,14 @@ add_test(NAME layers_user_data COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SO
 # the window sees only the narrow import header, not the model of the ISO
 add_test(NAME layers_window COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/gui "-DFORBIDDEN=import/importer.h;game/;iso/;model/;sql/;util/"
          -DROOTS=${CMAKE_CURRENT_SOURCE_DIR}/ass-db -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_includes.cmake)
+# every text the window names is in the file of texts, and none is left over
+add_test(NAME texts_complete COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/gui -DTEXTS=${CMAKE_CURRENT_SOURCE_DIR}/gui/texts/setsmith_en.ts
+         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_texts.cmake)
+# the check finds each kind of mistake
+add_test(NAME texts_check_finds COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/wrong_texts -DTEXTS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/wrong_texts/wrong.ts
+         -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_texts.cmake)
+set_tests_properties(texts_check_finds PROPERTIES
+                     PASS_REGULAR_EXPRESSION "twice in the file: page\\.twice.*no text: page\\.empty.*not in the file: page\\.missing \\(page\\.cpp\\).*not used: page\\.left-over.*4 wrong texts")
 # the check also sees an include written relative to its file
 add_test(NAME layers_check_relative COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/relative_include/user_data -DFORBIDDEN=search_session/
          -DROOTS=${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/relative_include -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_includes.cmake)

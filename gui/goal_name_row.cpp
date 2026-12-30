@@ -17,12 +17,12 @@ goal_name_row::goal_name_row(const int goal, const QString& title, std::string f
     auto* row = new QHBoxLayout(this);
     row->setContentsMargins(0, 0, 0, 0);
     row->setSpacing(8);
-    row->addWidget(card_parts::muted_label("Name", this));
+    row->addWidget(card_parts::muted_label(qtTrId("common.name"), this));
     auto* name = new QLineEdit(this);
     name->setObjectName("goal_name");
     show_whole_name(name, title);
     row->addWidget(name, 1);
-    auto* remove = new QPushButton("Delete", this);
+    auto* remove = new QPushButton(qtTrId("common.delete"), this);
     remove->setObjectName("goal_delete");
     remove->setIcon(QIcon::fromTheme("edit-delete"));
     row->addWidget(remove);

@@ -27,19 +27,23 @@ namespace {
         return time.isValid() ? QLocale().toString(time.toLocalTime(), QLocale::ShortFormat) : QString::fromStdString(utc);
     }
 
-    QString counted(const std::size_t count, const char* one, const char* many) {
-        return u"%1 %2"_s.arg(count).arg(count == 1 ? one : many);
+    QString sets_text(const std::size_t count) {
+        return count == 0 ? qtTrId("saved.no-sets") : qtTrId("count.sets", static_cast<int>(count));
     }
 
-    QString sets_text(const std::size_t count) {
-        return count == 0 ? u"no sets"_s : counted(count, "set", "sets");
+    QString hunter_text(const user_data::search_conditions& conditions) {
+        const QString weapon = conditions.get_weapon_name().empty() ? qtTrId("saved.weapon-slots", conditions.get_weapon_decoration_slots())
+                                                                    : qtTrId("saved.weapon").arg(QString::fromStdString(conditions.get_weapon_name()));
+        return QStringList{conditions.is_blademaster() ? qtTrId("saved.blademaster") : qtTrId("saved.gunner"),
+                           conditions.is_male() ? qtTrId("saved.male") : qtTrId("saved.female"), weapon}
+            .join(", ");
     }
 
     QString limits_text(const user_data::search_conditions& conditions) {
         const int penalties = conditions.get_max_negative_thresholds();
-        const QString penalty_part = penalties == user_data::ANY_PENALTIES ? u"any penalties"_s : u"max %1 penalties"_s.arg(penalties);
+        const QString penalty_part = penalties == user_data::ANY_PENALTIES ? qtTrId("saved.any-penalties") : qtTrId("saved.max-penalties").arg(penalties);
         const data_structures::exclusions& excluded = conditions.get_excluded();
-        return u"%1, rarity %2 to %3, %4 results"_s
+        return qtTrId("saved.limits")
             .arg(penalty_part)
             .arg(excluded.get_min_rarity())
             .arg(excluded.get_max_rarity())
@@ -47,9 +51,10 @@ namespace {
     }
 
     QString leave_out_text(const data_structures::exclusions& excluded) {
-        return u"%1, %2, %3"_s
-            .arg(counted(excluded.get_piece_names().size(), "piece", "pieces"), counted(excluded.get_decoration_names().size(), "decoration", "decorations"),
-                 counted(excluded.get_material_names().size(), "material", "materials"));
+        return QStringList{qtTrId("count.pieces", static_cast<int>(excluded.get_piece_names().size())),
+                           qtTrId("count.decorations", static_cast<int>(excluded.get_decoration_names().size())),
+                           qtTrId("count.materials", static_cast<int>(excluded.get_material_names().size()))}
+            .join(", ");
     }
 
     QLabel* named_label(const QString& text, const char* name, QWidget* parent) {
@@ -94,7 +99,7 @@ QWidget* search_card::build_header(const user_data::search_summary& summary) {
     count->setProperty("muted", true);
     chips->addWidget(count);
     row->addWidget(chips_area, 1);
-    open_button = new QPushButton("Open", header);
+    open_button = new QPushButton(qtTrId("saved.open"), header);
     open_button->setObjectName("search_open");
     open_button->setIcon(QIcon::fromTheme("document-open"));
     row->addWidget(open_button, 0, Qt::AlignTop);
@@ -109,11 +114,11 @@ QWidget* search_card::build_body(const user_data::search_summary& summary) {
     grid->setContentsMargins(0, 6, 0, 0);
     grid->setHorizontalSpacing(12);
     const user_data::search_conditions& conditions = summary.get_conditions();
-    const std::array<std::pair<const char*, QLabel*>, 4> rows = {{
-        {"Hunter", named_label(QString::fromStdString(conditions.hunter_text()), "search_hunter", part)},
-        {"Limits", named_label(limits_text(conditions), "search_limits", part)},
-        {"Leave out", named_label(leave_out_text(conditions.get_excluded()), "search_leave_out", part)},
-        {"Saved", named_label(local_time(summary.get_saved_at()), "search_saved", part)},
+    const std::array<std::pair<QString, QLabel*>, 4> rows = {{
+        {qtTrId("hunter.hunter"), named_label(hunter_text(conditions), "search_hunter", part)},
+        {qtTrId("limits.limits"), named_label(limits_text(conditions), "search_limits", part)},
+        {qtTrId("leave-out.leave-out"), named_label(leave_out_text(conditions.get_excluded()), "search_leave_out", part)},
+        {qtTrId("saved.saved"), named_label(local_time(summary.get_saved_at()), "search_saved", part)},
     }};
     int at = 0;
     for (const auto& [key, value] : rows) {
@@ -128,11 +133,11 @@ QWidget* search_card::build_body(const user_data::search_summary& summary) {
     name->setObjectName("search_name");
     show_whole_name(name, name_text);
     name_row->addWidget(name, 1);
-    auto* remove = new QPushButton("Delete", part);
+    auto* remove = new QPushButton(qtTrId("common.delete"), part);
     remove->setObjectName("search_delete");
     remove->setIcon(QIcon::fromTheme("edit-delete"));
     name_row->addWidget(remove);
-    grid->addWidget(new QLabel("Name", part), at, 0);
+    grid->addWidget(new QLabel(qtTrId("common.name"), part), at, 0);
     grid->addLayout(name_row, at, 1);
     grid->setColumnStretch(1, 1);
     connect(name, &QLineEdit::editingFinished, this, [this, name] {

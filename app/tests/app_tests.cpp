@@ -35,9 +35,7 @@
 #include "common/sqlite_database.h"
 #include "import/importer.h"
 #include "common/sqlite_error.h"
-#include "notices/limits_line.h"
-#include "notices/progress_line.h"
-#include "notices/text_of.h"
+#include "notices/problem_of.h"
 #include "save_game/save_error.h"
 #include "user_data/newer_file_error.h"
 #include "iso/iso_error.h"
@@ -130,6 +128,34 @@ namespace {
     }
 
 #define CHECK(expression) check((expression), #expression, __LINE__)
+
+    std::string kind_text(const data_structures::step_kind kind) {
+        switch (kind) {
+            case data_structures::step_kind::owned: return "owned";
+            case data_structures::step_kind::forge: return "forge";
+            case data_structures::step_kind::ticket: return "ticket";
+            case data_structures::step_kind::upgrade: return "upgrade";
+            case data_structures::step_kind::felyne: return "Felyne";
+            case data_structures::step_kind::draw: return "draw";
+        }
+        return "?";
+    }
+
+    // "from Bone Blade, forge, 8 steps", the steps are the upgrades after the start
+    std::string path_label(const data_structures::weapon_tree& tree, const user_data::weapon_path& path) {
+        const std::size_t steps = path.get_chain().size() - 1 - path.get_start_index();
+        return std::format("from {}, {}, {} step{}", user_data::weapon_by_id(tree, path.get_chain().at(path.get_start_index())).get_name(), kind_text(path.get_start()), steps,
+                           steps == 1 ? "" : "s");
+    }
+
+    // a path as path_label, a piece "forge 0" with the recipe from 0, a decoration the recipe alone
+    std::string way_label(const data_structures::weapon_tree& tree, const user_data::cost_way& way) {
+        if (const auto* piece = std::get_if<data_structures::piece_choice>(&way)) {
+            return std::format("{} {}", kind_text(piece->get_kind()), piece->get_variant());
+        }
+        const auto* path = std::get_if<user_data::weapon_path>(&way);
+        return path != nullptr ? path_label(tree, *path) : std::to_string(std::get<int>(way));
+    }
 
     // false when the test threw, the exception written to errors
     bool run_one(const std::string& name, const std::function<void()>& test, std::ostream& errors) {
@@ -735,20 +761,23 @@ namespace {
         return std::nullopt;
     }
 
-    // every error becomes a short sentence, the technical text goes to the details
-    // a failed import keeps the old game data, so its sentence never asks to import again
-    void text_of_import_does_not_ask_again() {
+    // every error becomes a kind of problem, the technical text goes to the details
+    // a failed import keeps the old game data, so it never asks to import again
+    void problem_of_an_import_does_not_ask_again() {
+        using enum notices::problem_kind;
         using notices::notice_subject;
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_CANTOPEN, "x"), notice_subject::iso).get_sentence() == "The game data file cannot be opened.");
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_CORRUPT, "x"), notice_subject::iso).get_sentence() == "The game data file is damaged.");
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_IOERR_WRITE, "x"), notice_subject::iso).get_sentence() == "The game data file cannot be written.");
+        using notices::problem;
+        CHECK(notices::problem_of(common::sqlite_error(SQLITE_CANTOPEN, "x"), notice_subject::iso) == problem(game_data_cannot_open, false, "x"));
+        CHECK(notices::problem_of(common::sqlite_error(SQLITE_CORRUPT, "x"), notice_subject::iso) == problem(game_data_damaged, false, "x"));
+        CHECK(notices::problem_of(common::sqlite_error(SQLITE_IOERR_WRITE, "x"), notice_subject::iso) == problem(game_data_cannot_write, false, "x"));
     }
 
-    void text_of_maps_codes() {
+    void problem_of_maps_codes() {
+        using enum notices::problem_kind;
         using notices::file_use;
         using notices::notice_subject;
-        using notices::notice_text;
-        const std::filesystem::path directory = fresh_directory("text-of");
+        using notices::problem;
+        const std::filesystem::path directory = fresh_directory("problem-of");
         std::ofstream(directory / "text.sqlite3") << std::string(4096, 'x');
         const std::optional<common::sqlite_error> notadb = sqlite_error_of([&] {
             common::sqlite_database database = common::sqlite_database::open_read_only(directory / "text.sqlite3");
@@ -756,15 +785,14 @@ namespace {
         });
         CHECK(notadb.has_value());
         if (notadb) {
-            CHECK(notices::text_of(*notadb, notice_subject::game_data).get_sentence() == "The game data file is damaged. Import it again.");
-            CHECK(notices::text_of(*notadb, notice_subject::game_data).get_details() == notadb->what());
-            CHECK(notices::text_of(*notadb, notice_subject::saved_data).get_sentence() == "The saved data file is damaged.");
+            CHECK(notices::problem_of(*notadb, notice_subject::game_data) == problem(game_data_damaged, true, notadb->what()));
+            CHECK(notices::problem_of(*notadb, notice_subject::saved_data) == problem(saved_data_damaged, false, notadb->what()));
         }
         const std::optional<common::sqlite_error> cantopen = sqlite_error_of([&] { (void) common::sqlite_database::open_read_only(directory / "none.sqlite3"); });
         CHECK(cantopen.has_value());
         if (cantopen) {
-            CHECK(notices::text_of(*cantopen, notice_subject::saved_data).get_sentence() == "The saved data file cannot be opened.");
-            CHECK(notices::text_of(*cantopen, notice_subject::game_data).get_sentence() == "The game data file cannot be opened. Import it again.");
+            CHECK(notices::problem_of(*cantopen, notice_subject::saved_data) == problem(saved_data_cannot_open, false, cantopen->what()));
+            CHECK(notices::problem_of(*cantopen, notice_subject::game_data) == problem(game_data_cannot_open, true, cantopen->what()));
         }
         common::sqlite_database holder = common::sqlite_database::open_or_create(directory / "busy.sqlite3");
         holder.execute("CREATE TABLE T (ID INTEGER); BEGIN EXCLUSIVE; INSERT INTO T VALUES (1);");
@@ -774,61 +802,32 @@ namespace {
         });
         CHECK(busy.has_value());
         if (busy) {
-            CHECK(notices::text_of(*busy, notice_subject::saved_data, file_use::write).get_sentence() == "The saved data file is in use by another program.");
-            CHECK(notices::text_of(*busy, notice_subject::game_data).get_sentence() == "The game data file is in use by another program.");
+            CHECK(notices::problem_of(*busy, notice_subject::saved_data, file_use::write) == problem(saved_data_in_use, false, busy->what()));
+            CHECK(notices::problem_of(*busy, notice_subject::game_data) == problem(game_data_in_use, false, busy->what()));
         }
         holder.execute("ROLLBACK");
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_READONLY, "x"), notice_subject::saved_data, file_use::write).get_sentence() ==
-              "The saved data file cannot be written.");
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_PERM, "x"), notice_subject::saved_data, file_use::write).get_sentence() ==
-              "The saved data file cannot be written.");
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_FULL, "x"), notice_subject::game_data, file_use::write).get_sentence() == "The disk is full.");
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_FULL, "x"), notice_subject::saved_data, file_use::write).get_sentence() == "The disk is full.");
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_IOERR_READ, "x"), notice_subject::saved_data).get_sentence() == "The saved data file cannot be read.");
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_IOERR_WRITE, "x"), notice_subject::saved_data, file_use::write).get_sentence() ==
-              "The saved data file cannot be written.");
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_IOERR_READ, "x"), notice_subject::game_data).get_sentence() ==
-              "The game data file cannot be read. Import it again.");
-        CHECK(notices::text_of(std::runtime_error("x"), notice_subject::game_data).get_sentence() == "The game data file cannot be read. Import it again.");
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_CORRUPT, "x"), notice_subject::game_data).get_sentence() ==
-              "The game data file is damaged. Import it again.");
+        const auto of_code = [](const int code, const notice_subject subject, const file_use use) { return notices::problem_of(common::sqlite_error(code, "x"), subject, use); };
+        CHECK(of_code(SQLITE_READONLY, notice_subject::saved_data, file_use::write) == problem(saved_data_cannot_write, false, "x"));
+        CHECK(of_code(SQLITE_PERM, notice_subject::saved_data, file_use::write) == problem(saved_data_cannot_write, false, "x"));
+        CHECK(of_code(SQLITE_FULL, notice_subject::game_data, file_use::write) == problem(disk_full, false, "x"));
+        CHECK(of_code(SQLITE_FULL, notice_subject::saved_data, file_use::write) == problem(disk_full, false, "x"));
+        CHECK(of_code(SQLITE_IOERR_READ, notice_subject::saved_data, file_use::read) == problem(saved_data_cannot_read, false, "x"));
+        CHECK(of_code(SQLITE_IOERR_WRITE, notice_subject::saved_data, file_use::write) == problem(saved_data_cannot_write, false, "x"));
+        CHECK(of_code(SQLITE_IOERR_READ, notice_subject::game_data, file_use::read) == problem(game_data_cannot_read, true, "x"));
+        CHECK(of_code(SQLITE_CORRUPT, notice_subject::game_data, file_use::read) == problem(game_data_damaged, true, "x"));
+        CHECK(notices::problem_of(std::runtime_error("x"), notice_subject::game_data) == problem(game_data_cannot_read, true, "x"));
         // the import
-        CHECK(notices::text_of(iso::iso_error(iso::iso_error::reason::cannot_open, "t"), notice_subject::iso).get_sentence() == "The ISO cannot be opened.");
-        CHECK(notices::text_of(iso::iso_error(iso::iso_error::reason::not_iso, "t"), notice_subject::iso).get_sentence() == "The file is not an ISO image.");
-        CHECK(notices::text_of(iso::iso_error(iso::iso_error::reason::not_fucomplete, "t"), notice_subject::iso) ==
-              notice_text("This ISO is not FUComplete 1.4.0.", "t"));
-        CHECK(notices::text_of(std::runtime_error("t"), notice_subject::iso) == notice_text("The import failed.", "t"));
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_FULL, "t"), notice_subject::iso).get_sentence() == "The disk is full.");
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_READONLY, "t"), notice_subject::iso).get_sentence() == "The game data file cannot be written.");
-        // errors that are already meant for the player
-        CHECK(notices::text_of(save_game::save_error(save_game::save_error::reason::not_a_save), notice_subject::save_file) ==
-              notice_text("Not a save file.", ""));
-        CHECK(notices::text_of(std::runtime_error("t"), notice_subject::save_file) == notice_text("The save file cannot be read.", "t"));
-        CHECK(notices::text_of(common::sqlite_error(SQLITE_READONLY, "t"), notice_subject::save_file, file_use::write).get_sentence() ==
-              "The saved data file cannot be written.");
-        const user_data::newer_file_error newer(7, 6);
-        CHECK(notices::text_of(newer, notice_subject::saved_data) == notice_text(newer.what(), ""));
+        for (const auto& [why, kind] : {std::pair(iso::iso_error::reason::cannot_open, iso_cannot_open), std::pair(iso::iso_error::reason::not_iso, not_iso),
+                                        std::pair(iso::iso_error::reason::not_fucomplete, not_fucomplete)}) {
+            CHECK(notices::problem_of(iso::iso_error(why, "t"), notice_subject::iso) == problem(kind, false, "t"));
+        }
+        CHECK(notices::problem_of(std::runtime_error("t"), notice_subject::iso) == problem(import_failed, false, "t"));
+        CHECK(of_code(SQLITE_FULL, notice_subject::iso, file_use::read) == problem(disk_full, false, "x"));
+        CHECK(of_code(SQLITE_READONLY, notice_subject::iso, file_use::read) == problem(game_data_cannot_write, false, "x"));
+        CHECK(notices::problem_of(std::runtime_error("t"), notice_subject::save_file) == problem(save_cannot_read, false, "t"));
+        CHECK(of_code(SQLITE_READONLY, notice_subject::save_file, file_use::write) == problem(saved_data_cannot_write, false, "x"));
         // a run
-        CHECK(notices::text_of(std::bad_alloc(), notice_subject::search) == notice_text("The search failed.", std::bad_alloc().what()));
-    }
-
-    data_structures::exclusions excluded(std::vector<std::string> pieces, std::vector<std::string> decorations, std::vector<std::string> materials, const int low,
-                                         const int high) {
-        return {std::move(pieces), std::move(decorations), std::move(materials), low, high};
-    }
-
-    user_data::search_conditions limited(data_structures::exclusions left_out, const int penalties) {
-        return {std::vector<std::string>{"Guts"}, true, true, 0, "", std::move(left_out), penalties, 100};
-    }
-
-    // percent once the units are known, the time left after 3 s and one unit
-    void progress_line_texts() {
-        using std::chrono::milliseconds;
-        CHECK(notices::progress_line(0, 0, milliseconds(12'400)) == "12 s");
-        CHECK(notices::progress_line(10, 40, milliseconds(2'000)) == "25% · 2 s");
-        CHECK(notices::progress_line(0, 40, milliseconds(5'000)) == "0% · 5 s");
-        CHECK(notices::progress_line(10, 40, milliseconds(12'000)) == "25% · 12 s · 36 s left");
-        CHECK(notices::progress_line(1, 2, milliseconds(65'000)) == "50% · 1 min 5 s · 1 min 5 s left");
+        CHECK(notices::problem_of(std::bad_alloc(), notice_subject::search) == problem(search_failed, false, std::bad_alloc().what()));
     }
 
     void made_up_game_loads() {
@@ -874,24 +873,6 @@ namespace {
         CHECK(sets_for({"Attack Up (Small)", "Guts"}).empty());
     }
 
-    // the line under No sets found names only the limits the player set
-    void limits_line_names_own_limits() {
-        const std::vector<std::string> defaults{"Training Helm", "Training Mail"};
-        const int any = user_data::ANY_PENALTIES;
-        CHECK(notices::limits_line(limited(excluded(defaults, {}, {}, 1, 10), any), defaults).empty());
-        CHECK(notices::limits_line(limited(excluded({"Training Helm", "Training Mail", "Leather Cap", "Bone Helm"}, {}, {}, 1, 1), 0), defaults) ==
-              "Rarity 1\u2013" "1 \u00b7 2 pieces left out \u00b7 Max penalties 0");
-        CHECK(notices::limits_line(limited(excluded({"Training Helm", "Training Mail", "Leather Cap"}, {}, {}, 1, 10), any), defaults) == "1 piece left out");
-        CHECK(notices::limits_line(limited(excluded(defaults, {"Attack Jewel"}, {}, 1, 10), any), defaults) == "1 decoration left out");
-        CHECK(notices::limits_line(limited(excluded(defaults, {}, {"Bone", "Iron Ore", "Earth Crystal"}, 1, 10), any), defaults) == "3 materials left out");
-        // a default piece taken back widens the search
-        CHECK(notices::limits_line(limited(excluded({"Training Helm"}, {}, {}, 1, 10), any), defaults).empty());
-        // names compare without case, as everywhere
-        CHECK(notices::limits_line(limited(excluded({"training helm", "TRAINING MAIL"}, {}, {}, 1, 10), any), defaults).empty());
-        CHECK(notices::limits_line(limited(excluded(defaults, {}, {}, 3, 10), 2), defaults) == "Rarity 3\u2013" "10 \u00b7 Max penalties 2");
-        CHECK(notices::limits_line(limited(excluded(defaults, {}, {}, 1, 10), 2).with_only_reachable(true), defaults) == "Max penalties 2 \u00b7 Only obtainable gear");
-    }
-
     void test_save_and_load_keep_everything() {
         const std::filesystem::path file = fresh_directory("save-and-load") / "user-data.sqlite3";
         user_data::saved_searches store = user_data::saved_searches::open(file);
@@ -927,8 +908,7 @@ namespace {
         if (listed.size() == 3) {
             CHECK(listed.at(0).get_id() == newest && listed.at(1).get_id() == same_time && listed.at(2).get_id() == oldest);
             CHECK(listed.at(0).get_saved_at() == "2026-11-09T09:00:00Z");
-            CHECK(listed.at(0).get_description() == "Guts, Focus; gunner, male, 3 weapon slots");
-            CHECK(listed.at(2).get_description() == "Guts; blademaster, female, weapon Iron Sword");
+            CHECK(listed.at(0).get_conditions() == gunner && listed.at(2).get_conditions() == named);
         }
         store.remove(oldest);
         CHECK(store.list().size() == 2);
@@ -954,13 +934,6 @@ namespace {
             CHECK(listed.at(1).get_conditions() == plain);
             CHECK(listed.at(1).get_set_count() == 0);
         }
-    }
-
-    void test_hunter_text_is_the_second_part() {
-        const user_data::search_conditions gunner({"Guts", "Focus"}, false, true, 3, "", data_structures::exclusions(), 1000, 100);
-        const user_data::search_conditions named({"Guts"}, true, false, 1, "Iron Sword", data_structures::exclusions(), 1000, 100);
-        CHECK(gunner.hunter_text() == "gunner, male, 3 weapon slots");
-        CHECK(named.hunter_text() == "blademaster, female, weapon Iron Sword");
     }
 
     void test_rename_search() {
@@ -1177,7 +1150,7 @@ namespace {
             user_data::current_search current_rows = user_data::current_search::open(file);
             const int id = searches.save("2026-11-15T10:00:00Z", "Tree", conditions, two_sets());
             CHECK(searches.load(id).has_value() && searches.load(id)->get_conditions() == conditions);
-            CHECK(searches.list().size() == 1 && searches.list().at(0).get_description().starts_with("Guts, Sharp; "));
+            CHECK(searches.list().size() == 1 && searches.list().at(0).get_conditions().suggested_name().starts_with("Guts, Sharp"));
             current_rows.save_current(conditions);
         }
         CHECK(user_data::current_search::open(file).load_current() == conditions);
@@ -1985,7 +1958,7 @@ namespace {
                                                                 resolved.get_choices(), game.get_armor_costs(false), game.get_weapons(), game.get_decoration_costs()).value();
         CHECK(cost.get_weapon_price() == 289700);
         const user_data::cost_row& weapon = cost.get_rows().back();
-        CHECK(weapon.get_chosen() && weapon.get_options().at(*weapon.get_chosen()).get_label() == "from Bone Blade, forge, 8 steps");
+        CHECK(weapon.get_chosen() && way_label(game.get_weapons(), weapon.get_options().at(*weapon.get_chosen()).get_way()) == "from Bone Blade, forge, 8 steps");
     }
 
     void resolve_goal_reports_a_missing_weapon(const std::filesystem::path& file) {
@@ -2062,7 +2035,7 @@ namespace {
         CHECK(cost.get_pieces_price() == 222220);
         CHECK(cost.get_weapon_price() == 281350);
         const user_data::cost_row& weapon = cost.get_rows().back();
-        CHECK(weapon.get_chosen() && weapon.get_options().at(*weapon.get_chosen()).get_label() == "from Fire Dragonsword, forge, 3 steps");
+        CHECK(weapon.get_chosen() && way_label(game.get_weapons(), weapon.get_options().at(*weapon.get_chosen()).get_way()) == "from Fire Dragonsword, forge, 3 steps");
         CHECK(cost.get_upgrade_price() == 347715);
         CHECK(cost.get_defence_before() == 515 && cost.get_defence_after() == 575);
         const auto fierce = std::ranges::find(cost.get_rows(), std::string("Fierce Jewel"), &user_data::cost_row::get_name);
@@ -2191,7 +2164,7 @@ namespace {
     std::vector<std::string> path_labels(const data_structures::weapon_tree& tree, const std::vector<user_data::weapon_path>& paths) {
         std::vector<std::string> out;
         for (const user_data::weapon_path& path : paths) {
-            out.push_back(user_data::weapon_path_label(tree, path));
+            out.push_back(path_label(tree, path));
         }
         return out;
     }
@@ -2225,10 +2198,7 @@ namespace {
         CHECK(tree.cost(from_two.get_chain(), from_two.get_start_index(), from_two.get_start()).get_total_price() == 3000 + 4500);
     }
 
-    void weapon_path_labels() {
-        const data_structures::weapon_tree tree = merging_tree();
-        CHECK(user_data::weapon_path_label(tree, user_data::weapon_path({1, 2, 5, 6}, 3, data_structures::step_kind::forge)) == "from Six, forge, 0 steps");
-        CHECK(user_data::weapon_path_label(tree, user_data::weapon_path({1, 2}, 0, data_structures::step_kind::owned)) == "from One, owned, 1 step");
+    void weapon_paths_are_told_apart_by_the_start() {
         CHECK(user_data::weapon_path({1, 2}, 0, data_structures::step_kind::owned) == user_data::weapon_path({1, 2}, 0, data_structures::step_kind::owned));
         CHECK(!(user_data::weapon_path({1, 2}, 0, data_structures::step_kind::owned) == user_data::weapon_path({1, 2}, 0, data_structures::step_kind::forge)));
     }
@@ -2270,10 +2240,10 @@ namespace {
         return user_data::cost_of_set(set, weapon_id, owned, choices, cost_armor(), merging_tree(), cost_decorations()).value();
     }
 
-    std::vector<std::string> option_labels(const user_data::cost_row& row) {
+    std::vector<std::string> option_labels(const user_data::cost_row& row, const data_structures::weapon_tree& tree = merging_tree()) {
         std::vector<std::string> out;
         for (const user_data::cost_option& option : row.get_options()) {
-            out.push_back(option.get_label());
+            out.push_back(way_label(tree, option.get_way()));
         }
         return out;
     }
@@ -2340,12 +2310,12 @@ namespace {
         const user_data::set_cost cost = set_cost_with(cost_set(), std::nullopt, nobody_owns);
         const user_data::cost_row& first = cost.get_rows().at(0);
         CHECK(first.get_kind() == user_data::cost_row_kind::piece && first.get_id() == 1 && first.get_name() == "piece 1");
-        CHECK(option_labels(first) == std::vector<std::string>({"Forge", "Ticket", "Felyne"}));
+        CHECK(option_labels(first) == std::vector<std::string>({"forge 0", "ticket 0", "Felyne 0"}));
         CHECK(first.get_options().at(2).get_price() == 1000);
         // forge and ticket both cost 500, forge comes first
         CHECK(first.get_chosen() == 0 && first.get_price() == 500);
         const user_data::cost_row& second = cost.get_rows().at(1);
-        CHECK(option_labels(second) == std::vector<std::string>({"Forge", "Forge 2"}));
+        CHECK(option_labels(second) == std::vector<std::string>({"forge 0", "forge 1"}));
         CHECK(second.get_chosen() == 0 && second.get_price() == 1000);
         CHECK(needs(second.get_materials()) == need_list({{100, 0, 1}}));
         CHECK(cost.get_pieces_price() == 500 + 1000 + 1500 + 2000 + 2500);
@@ -2369,7 +2339,7 @@ namespace {
             return user_data::cost_of_set(cost_set(), id, nobody_owns, choices, cost_armor(), drawing_tree(), cost_decorations()).value().get_rows().back();
         };
         const user_data::cost_row open = row_of(2, {});
-        CHECK(option_labels(open) == std::vector<std::string>({"from Rusted, Flat Ruststone (5%), 1 step"}));
+        CHECK(option_labels(open, drawing_tree()) == std::vector<std::string>({"from Rusted, draw, 1 step"}));
         CHECK(open.get_chosen() == 0 && open.get_price() == 1000 + 5000);
         const user_data::weapon_path drawn({1, 2}, 0, step_kind::draw);
         CHECK(user_data::path_from(drawing_tree(), 2, 1, step_kind::draw) == drawn);
@@ -2380,7 +2350,7 @@ namespace {
         CHECK(user_data::key_items_of(picked, user_data::smithy_book(), drawing_tree()) == std::set<int>({820}));
         // the draw is cheaper, forging is sure
         const user_data::cost_row plain = row_of(3, {});
-        CHECK(option_labels(plain) == std::vector<std::string>({"from Plain, forge, 0 steps", "from Plain, Flat Ruststone (70%), 0 steps"}));
+        CHECK(option_labels(plain, drawing_tree()) == std::vector<std::string>({"from Plain, forge, 0 steps", "from Plain, draw, 0 steps"}));
         CHECK(plain.get_chosen() == 0 && plain.get_price() == 1500);
     }
 
@@ -2416,7 +2386,7 @@ namespace {
         const user_data::cost_row& row = short_of_three.get_rows().at(5);
         CHECK(row.get_kind() == user_data::cost_row_kind::decoration && row.get_id() == 7 && row.get_name() == "Fierce Jewel");
         CHECK(row.get_have() == 2 && row.get_need() == 5);
-        CHECK(option_labels(row) == std::vector<std::string>({"Recipe 1", "Recipe 2"}));
+        CHECK(option_labels(row) == std::vector<std::string>({"0", "1"}));
         CHECK(row.get_chosen() == 0 && row.get_price() == 3 * 375);
         CHECK(needs(row.get_materials()) == need_list({{100, 0, 3}, {204, 0, 3}}));
         CHECK(short_of_three.get_decorations_price() == 3 * 375);
@@ -2470,7 +2440,7 @@ namespace {
         CHECK(cost.get_rows().size() == 8);
         const user_data::cost_row& guard = cost.get_rows().at(6);
         CHECK(guard.get_name() == "Guard Jewel" && !guard.get_price());
-        CHECK(option_labels(guard) == std::vector<std::string>({"Recipe"}));
+        CHECK(option_labels(guard) == std::vector<std::string>({"0"}));
         CHECK(needs(guard.get_materials()) == need_list({{206, 0, 4}}));
         const user_data::cost_row& old = cost.get_rows().at(7);
         CHECK(old.get_name() == "Old Jewel" && !old.get_price() && old.get_options().empty());
@@ -2602,7 +2572,7 @@ namespace {
         const user_data::set_cost cost = set_cost_with(cost_set(), 6, user_data::owned_list({}, {}, {}, {user_data::owned_weapon(false, "Two", std::nullopt)}));
         const user_data::cost_row& weapon = cost.get_rows().back();
         CHECK(weapon.get_options().at(0).get_price() == weapon.get_options().at(1).get_price());
-        CHECK(weapon.get_chosen() == 1 && weapon.get_options().at(1).get_label() == "from Two, owned, 2 steps");
+        CHECK(weapon.get_chosen() == 1 && option_labels(weapon).at(1) == "from Two, owned, 2 steps");
         CHECK(weapon.get_price() == 7500 && weapon.get_materials().empty());
     }
 
@@ -2612,7 +2582,7 @@ namespace {
         const user_data::set_cost six = set_cost_with(cost_set(), 6, nobody_owns);
         const user_data::cost_row& weapon = six.get_rows().back();
         CHECK(weapon.get_kind() == user_data::cost_row_kind::weapon && weapon.get_id() == 6 && weapon.get_name() == "Six");
-        CHECK(weapon.get_options().size() == 5 && weapon.get_chosen() == 0 && weapon.get_options().at(0).get_label() == "from Five, forge, 1 step");
+        CHECK(weapon.get_options().size() == 5 && weapon.get_chosen() == 0 && option_labels(weapon).at(0) == "from Five, forge, 1 step");
         CHECK(weapon.get_price() == 7500 && six.get_weapon_price() == 7500 && !weapon.get_upgrade());
         CHECK(needs(weapon.get_materials()) == need_list({{100, 0, 1}}));
         const user_data::set_cost have = set_cost_with(cost_set(), 6, user_data::owned_list({}, {}, {}, {user_data::owned_weapon(false, "six", std::nullopt)}));
@@ -3000,7 +2970,7 @@ namespace {
             starts.insert(way.get_start());
         }
         CHECK(starts.size() == 9);
-        CHECK(pincer.front().get_start() == "Violet Pincer" && pincer.front().get_how() == "forge" && pincer.front().get_steps() == 1);
+        CHECK(pincer.front().get_start() == "Violet Pincer" && pincer.front().get_path().get_start() == data_structures::step_kind::forge && pincer.front().get_steps() == 1);
         CHECK(pincer.front().get_price() == 200000 && pincer.front().get_through().empty());
         CHECK(std::ranges::any_of(pincer, [](const user_data::weapon_way& way) { return !way.get_through().empty(); }));
         CHECK(pincer.front().count_missing() == static_cast<int>(pincer.front().get_materials().size()) && !pincer.front().get_materials().empty());
@@ -3016,18 +2986,18 @@ namespace {
             several += ways.size() > 1 ? 1 : 0;
             CHECK(ways.front().get_path() == std::get<user_data::weapon_path>(row.get_options().at(row.get_chosen().value()).get_way()));
             CHECK(ways.front().get_materials().size() == row.get_materials().size());
-            std::set<std::tuple<std::string, std::string, std::string>> seen;
-            std::map<std::pair<std::string, std::string>, int> same;
+            std::set<std::tuple<std::string, std::string, data_structures::step_kind>> seen;
+            std::map<std::pair<std::string, data_structures::step_kind>, int> same;
             bool drawn = false;
             for (const user_data::weapon_way& way : ways) {
-                CHECK(seen.emplace(way.get_start(), way.get_through(), way.get_how()).second);
-                same[{way.get_start(), way.get_how()}]++;
+                CHECK(seen.emplace(way.get_start(), way.get_through(), way.get_path().get_start()).second);
+                same[{way.get_start(), way.get_path().get_start()}]++;
                 const bool draw = way.get_path().get_start() == data_structures::step_kind::draw;
                 CHECK(draw || !drawn);
                 drawn = draw;
             }
             for (const user_data::weapon_way& way : ways) {
-                CHECK(way.get_through().empty() == (same.at({way.get_start(), way.get_how()}) == 1));
+                CHECK(way.get_through().empty() == (same.at({way.get_start(), way.get_path().get_start()}) == 1));
             }
         }
         CHECK(several == 793);
@@ -3035,7 +3005,7 @@ namespace {
         // a weapon on the way starts it for less, the weapon itself leaves nothing to choose
         const user_data::owned_list half({}, {}, {}, {user_data::owned_weapon(false, "Violet Pincer", std::nullopt)});
         const std::vector<user_data::weapon_way> from_half = user_data::weapon_ways(tree, row_of(id_of("Grand Pincer"), half), half);
-        CHECK(from_half.size() == 20 && from_half.front().get_how() == "owned" && from_half.front().get_start() == "Violet Pincer");
+        CHECK(from_half.size() == 20 && from_half.front().get_path().get_start() == data_structures::step_kind::owned && from_half.front().get_start() == "Violet Pincer");
         const user_data::owned_list whole({}, {}, {}, {user_data::owned_weapon(false, "Grand Pincer", std::nullopt)});
         CHECK(user_data::weapon_ways(tree, row_of(id_of("Grand Pincer"), whole), whole).empty());
     }
@@ -3612,13 +3582,13 @@ namespace {
         std::ofstream(directory / "garbage.sqlite3") << "not a database";
         const game_data_status::game_data_summary garbage = game_data_status::inspect(directory / "garbage.sqlite3");
         CHECK(garbage.get_state() == game_data_status::game_data_state::unreadable);
-        CHECK(!garbage.get_error().get_sentence().empty());
+        CHECK(garbage.get_problem().has_value() && garbage.get_problem()->get_kind() == notices::problem_kind::game_data_damaged);
 
         // a file cut to nothing opens as an empty SQLite database, it is unreadable all the same
         std::ofstream(directory / "zero.sqlite3").close();
         const game_data_status::game_data_summary zero = game_data_status::inspect(directory / "zero.sqlite3");
         CHECK(zero.get_state() == game_data_status::game_data_state::unreadable);
-        CHECK(!zero.get_error().get_sentence().empty());
+        CHECK(zero.get_problem() == std::optional(notices::problem(notices::problem_kind::game_data_cannot_read, true, "the file holds no game data")));
 
         write_empty_game_data(directory / "other.sqlite3", 2);
         const game_data_status::game_data_summary other = game_data_status::inspect(directory / "other.sqlite3");
@@ -4706,16 +4676,13 @@ int main(const int argc, char** argv) {
     RUN(hunter_block_reads_entries);
     RUN(bowgun_state_from_field);
     RUN(import_errors_have_reasons);
-    RUN(text_of_import_does_not_ask_again);
-    RUN(text_of_maps_codes);
-    RUN(limits_line_names_own_limits);
-    RUN(progress_line_texts);
+    RUN(problem_of_an_import_does_not_ask_again);
+    RUN(problem_of_maps_codes);
     RUN(made_up_game_loads);
     RUN(made_up_game_has_one_set_per_skill);
     RUN(test_save_and_load_keep_everything);
     RUN(test_list_and_remove);
     RUN(test_summary_has_conditions_and_count);
-    RUN(test_hunter_text_is_the_second_part);
     RUN(test_rename_search);
     RUN(test_user_file_versions);
     RUN(test_records_refuse_a_newer_file);
@@ -4762,7 +4729,7 @@ int main(const int argc, char** argv) {
     RUN(overview_names_penalties_and_extras);
     RUN(weapon_paths_in_order);
     RUN(weapon_paths_start_at_owned);
-    RUN(weapon_path_labels);
+    RUN(weapon_paths_are_told_apart_by_the_start);
     RUN(drawn_way_is_the_last_choice);
     RUN(cost_of_unknown_piece_is_a_gap);
     RUN(cost_of_unknown_decoration_is_a_gap);

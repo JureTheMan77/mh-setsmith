@@ -8,30 +8,6 @@
 #include "common/string_tools.h"
 
 namespace user_data {
-    std::string start_kind_text(const data_structures::step_kind kind) {
-        switch (kind) {
-            case data_structures::step_kind::owned:
-                return "owned";
-            case data_structures::step_kind::forge:
-                return "forge";
-            case data_structures::step_kind::ticket:
-                return "ticket";
-            case data_structures::step_kind::felyne:
-                return "Felyne";
-            case data_structures::step_kind::draw:
-                return "??????";
-            case data_structures::step_kind::upgrade:
-                break;
-        }
-        throw std::invalid_argument("A path cannot start with an upgrade");
-    }
-
-    std::string start_text(const data_structures::weapon_tree& weapons, const int weapon_id, const data_structures::step_kind kind) {
-        const std::string text = start_kind_text(kind);
-        const std::optional<data_structures::weapon_draw> draw = kind == data_structures::step_kind::draw ? weapons.draw_of(weapon_id) : std::nullopt;
-        return draw ? std::format("{} ({}%)", draw->get_stone().get_item_name(), draw->get_chance()) : text;
-    }
-
     const data_structures::weapon& weapon_by_id(const data_structures::weapon_tree& weapons, const int weapon_id) {
         const std::vector<data_structures::weapon>& all = weapons.get_weapons();
         const auto found = std::ranges::lower_bound(all, weapon_id, {}, &data_structures::weapon::get_id);
@@ -74,12 +50,5 @@ namespace user_data {
             }
         }
         return out;
-    }
-
-    std::string weapon_path_label(const data_structures::weapon_tree& weapons, const weapon_path& path) {
-        const std::size_t steps = path.get_chain().size() - 1 - path.get_start_index();
-        const int start_id = path.get_chain().at(path.get_start_index());
-        return std::format("from {}, {}, {} step{}", weapon_by_id(weapons, start_id).get_name(), start_text(weapons, start_id, path.get_start()), steps,
-                           steps == 1 ? "" : "s");
     }
 } // user_data

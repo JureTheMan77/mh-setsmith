@@ -69,7 +69,7 @@ notice_bar::notice_bar(QWidget* parent) : QFrame(parent) {
 
 void notice_bar::show_details(const bool open) {
     details->setVisible(open);
-    toggle->setText(open ? "Hide Details" : "Details");
+    toggle->setText(open ? qtTrId("notice.hide-details") : qtTrId("notice.details"));
 }
 
 void notice_bar::show_notice(const notice_kind kind, const notices::notice_text& text, const QString& action_text) {

@@ -43,19 +43,19 @@ namespace {
         switch (item.get_kind()) {
             case owned_kind::material: return QString::number(item.get_count());
             case owned_kind::decoration: return u"%1 + %2"_s.arg(item.get_count()).arg(item.get_attached());
-            case owned_kind::armor: return item.is_owned() ? u"Lv %1"_s.arg(item.get_level() + 1) : QString();
-            case owned_kind::weapon: return item.is_owned() && item.get_bowgun().has_value() ? u"Mod %1"_s.arg(item.get_bowgun()->get_stage() + 1) : QString();
+            case owned_kind::armor: return item.is_owned() ? qtTrId("owned.level-of").arg(item.get_level() + 1) : QString();
+            case owned_kind::weapon: return item.is_owned() && item.get_bowgun().has_value() ? qtTrId("stat.mod").arg(item.get_bowgun()->get_stage() + 1) : QString();
         }
         return {};
     }
 
     QString attachment_name(const data_structures::bowgun_attachment attachment) {
         switch (attachment) {
-            case data_structures::bowgun_attachment::silencer: return "Silencer";
-            case data_structures::bowgun_attachment::long_barrel: return "Long Barrel";
-            case data_structures::bowgun_attachment::power_barrel: return "Power Barrel";
-            case data_structures::bowgun_attachment::shield: return "Shield";
-            case data_structures::bowgun_attachment::zoom_scope: return "Zoom Scope";
+            case data_structures::bowgun_attachment::silencer: return qtTrId("attachment.silencer");
+            case data_structures::bowgun_attachment::long_barrel: return qtTrId("attachment.long-barrel");
+            case data_structures::bowgun_attachment::power_barrel: return qtTrId("attachment.power-barrel");
+            case data_structures::bowgun_attachment::shield: return qtTrId("attachment.shield");
+            case data_structures::bowgun_attachment::zoom_scope: return qtTrId("attachment.zoom-scope");
         }
         return {};
     }
@@ -65,13 +65,17 @@ owned_model::owned_model(const owned_kind kind, QObject* parent) : QAbstractList
 }
 
 std::vector<std::pair<QString, owned_model::order>> owned_model::orders(const owned_kind kind) {
+    std::vector<std::pair<QString, order>> out = {{qtTrId("owned.game-order"), order::game}, {qtTrId("common.name"), order::name}};
     switch (kind) {
-        case owned_kind::material: return {{"Game order", order::game}, {"Name", order::name}, {"Count", order::count}, {"Recipes", order::recipes}};
-        case owned_kind::decoration: return {{"Game order", order::game}, {"Name", order::name}, {"Count", order::count}};
-        case owned_kind::armor: return {{"Game order", order::game}, {"Name", order::name}, {"Level", order::count}};
-        case owned_kind::weapon: return {{"Game order", order::game}, {"Name", order::name}};
+        case owned_kind::material:
+            out.emplace_back(qtTrId("owned.count"), order::count);
+            out.emplace_back(qtTrId("owned.recipes"), order::recipes);
+            break;
+        case owned_kind::decoration: out.emplace_back(qtTrId("owned.count"), order::count); break;
+        case owned_kind::armor: out.emplace_back(qtTrId("cost.level"), order::count); break;
+        case owned_kind::weapon: break;
     }
-    return {};
+    return out;
 }
 
 void owned_model::set_items(std::vector<owned_item> new_items, std::shared_ptr<const game_icons> new_icons) {
@@ -195,7 +199,7 @@ QVariant owned_model::data(const QModelIndex& index, const int role) const {
         case Qt::CheckStateRole: return checkable ? QVariant(it.is_owned() ? Qt::Checked : Qt::Unchecked) : QVariant();
         case Qt::ToolTipRole: {
             if (kind == owned_kind::decoration) {
-                return u"In box %1, on gear %2"_s.arg(it.get_count()).arg(it.get_attached());
+                return qtTrId("owned.box-and-gear").arg(it.get_count()).arg(it.get_attached());
             }
             if (!it.get_bowgun().has_value() || it.get_bowgun()->get_attachments().empty()) {
                 return {};

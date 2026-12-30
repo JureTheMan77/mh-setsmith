@@ -7,6 +7,8 @@
 
 #include <variant>
 
+#include <QString>
+
 #include "data_structures/weapon_class.h"
 
 enum class hunter_kind { blademaster, gunner };
@@ -16,8 +18,8 @@ inline constexpr int HUNTER_KINDS = 2;
 // the id of a weapon, or the kind alone
 using weapon_pick = std::variant<int, hunter_kind>;
 
-[[nodiscard]] constexpr const char* hunter_kind_name(const hunter_kind kind) {
-    return kind == hunter_kind::blademaster ? "Blademaster" : "Gunner";
+[[nodiscard]] inline QString hunter_kind_name(const hunter_kind kind) {
+    return kind == hunter_kind::blademaster ? qtTrId("hunter.blademaster") : qtTrId("hunter.gunner");
 }
 
 // the class whose icon stands for the kind

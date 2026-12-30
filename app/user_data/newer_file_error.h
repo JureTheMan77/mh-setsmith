@@ -12,15 +12,19 @@ namespace user_data {
     class newer_file_error : public std::runtime_error {
     private:
         int version;
+        int supported;
 
     public:
         newer_file_error(const int version, const int supported)
-            : std::runtime_error(std::format("The saved searches were written by a newer version of the program (file version {}, this program knows {}), so they are left as they are.", version, supported)),
-              version(version) {
+            : std::runtime_error(std::format("the file has version {}, this program knows {}", version, supported)), version(version), supported(supported) {
         }
 
         [[nodiscard]] int get_version() const {
             return version;
+        }
+
+        [[nodiscard]] int get_supported() const {
+            return supported;
         }
     };
 } // user_data

@@ -70,7 +70,7 @@ QFrame* weapon_tree_view::node_of(const int weapon_id, const bool owned, const b
     layout->addWidget(new ratio_label(std::bind_front(&game_icons::weapon, icons, weapon.get_class(), rarity_color(game->weapon_rarity_of(weapon_id)), ICON),
                                       ICON, frame));
     layout->addWidget(new QLabel(QString::fromStdString(weapon.get_name()), frame));
-    const QStringList marks = (owned ? QStringList{"Owned"} : QStringList()) + (target ? QStringList{"Goal"} : QStringList());
+    const QStringList marks = (owned ? QStringList{qtTrId("owned.owned")} : QStringList()) + (target ? QStringList{qtTrId("weapon.goal")} : QStringList());
     if (!marks.empty()) {
         auto* word = new QLabel(u"(%1)"_s.arg(marks.join(", ")), frame);
         word->setObjectName("node_mark");

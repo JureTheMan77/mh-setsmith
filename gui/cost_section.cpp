@@ -51,7 +51,7 @@ namespace {
         return area;
     }
 
-    QString part_text(const char* name, const std::uint64_t price, const bool unknown) {
+    QString part_text(const QString& name, const std::uint64_t price, const bool unknown) {
         return u"%1 %2%3"_s.arg(name, money_text(price), unknown ? " + ?" : "");
     }
 }
@@ -75,7 +75,7 @@ void cost_section::refresh() {
     if (!computed) {
         // data the costs do not know, the card stays usable
         last.reset();
-        put(plain("Cost unknown", this, true), "Cost unknown");
+        put(plain(qtTrId("cost.unknown"), this, true), qtTrId("cost.unknown"));
         Q_EMIT this->computed();
         return;
     }
@@ -91,10 +91,10 @@ void cost_section::refresh() {
     facts->setColumnStretch(1, 1);
     QStringList out;
 
-    QStringList parts = {part_text("pieces", cost.get_pieces_price(), cost.has_unknown(cost_row_kind::piece)),
-                         part_text("decorations", cost.get_decorations_price(), cost.has_unknown(cost_row_kind::decoration))};
+    QStringList parts = {part_text(qtTrId("cost.pieces"), cost.get_pieces_price(), cost.has_unknown(cost_row_kind::piece)),
+                         part_text(qtTrId("cost.decorations"), cost.get_decorations_price(), cost.has_unknown(cost_row_kind::decoration))};
     if (weapon_id) {
-        parts.append(part_text("weapon", cost.get_weapon_price(), cost.has_unknown(cost_row_kind::weapon)));
+        parts.append(part_text(qtTrId("cost.weapon"), cost.get_weapon_price(), cost.has_unknown(cost_row_kind::weapon)));
     }
     auto* money = new QHBoxLayout();
     money->setSpacing(10);
@@ -109,12 +109,12 @@ void cost_section::refresh() {
     // read from a save or typed, here too, bold in the tone of what it pays for
     QString held;
     if (owned != nullptr) {
-        money->addWidget(plain("· Money", fresh, true));
+        money->addWidget(plain("· " + qtTrId("hunter.money"), fresh, true));
         auto* hunter_money = new money_label(1, fresh);
         hunter_money->setObjectName("hunter_money");
         if (const std::optional<int> known = owned->get().get_money()) {
             const auto amount = static_cast<std::uint64_t>(*known);
-            held = "· Money " + money_text(amount);
+            held = "· " + qtTrId("hunter.money") + " " + money_text(amount);
             const bool unknown = cost.has_unknown(cost_row_kind::piece) || cost.has_unknown(cost_row_kind::decoration) ||
                                  (weapon_id.has_value() && cost.has_unknown(cost_row_kind::weapon));
             hunter_money->setProperty("tone", money_tone(amount, cost.get_total_price(), unknown));
@@ -125,28 +125,28 @@ void cost_section::refresh() {
         money->addWidget(hunter_money);
     }
     money->addStretch(1);
-    facts->addWidget(plain("Cost", fresh, true), 0, 0);
+    facts->addWidget(plain(qtTrId("cost.cost"), fresh, true), 0, 0);
     facts->addLayout(money, 0, 1);
-    out.append(u"Cost %1  %2"_s.arg(total->text(), detail) + (held.isEmpty() ? QString() : "  " + held));
+    out.append(qtTrId("cost.cost") + " " + total->text() + "  " + detail + (held.isEmpty() ? QString() : "  " + held));
 
-    facts->addWidget(plain("Materials", fresh, true), 1, 0, Qt::AlignTop);
+    facts->addWidget(plain(qtTrId("cost.materials"), fresh, true), 1, 0, Qt::AlignTop);
     facts->addWidget(needs_area(cost.get_materials(), game, icons, material_writer(owned), fresh), 1, 1);
-    out.append("Materials " + needs_text(cost.get_materials()));
+    out.append(qtTrId("cost.materials") + " " + needs_text(cost.get_materials()));
 
     // from the defence the card shows
     const int beside_pieces = set.get_defence_from_skills() + game->defence_beside_armor(weapon_id);
-    const QString upgrade = u"%1  defence %2 → %3"_s.arg(money_text(cost.get_upgrade_price())).arg(cost.get_defence_before() + beside_pieces)
+    const QString upgrade = qtTrId("cost.upgrade-defence").arg(money_text(cost.get_upgrade_price())).arg(cost.get_defence_before() + beside_pieces)
                                 .arg(cost.get_defence_after() + beside_pieces);
-    facts->addWidget(plain("Upgrade", fresh, true), 2, 0);
+    facts->addWidget(plain(qtTrId("cost.upgrade"), fresh, true), 2, 0);
     facts->addWidget(plain(upgrade, fresh), 2, 1);
     facts->addWidget(needs_area(cost.get_upgrade_materials(), game, icons, material_writer(owned), fresh), 3, 1);
-    out.append("Upgrade " + upgrade);
+    out.append(qtTrId("cost.upgrade") + " " + upgrade);
     out.append(needs_text(cost.get_upgrade_materials()));
     box->addLayout(facts);
 
     auto* by_piece = new QToolButton(fresh);
     by_piece->setObjectName("by_piece");
-    by_piece->setText(table_open ? "By Piece ▾" : "By Piece ▸");
+    by_piece->setText(qtTrId("cost.by-piece") + (table_open ? " ▾" : " ▸"));
     by_piece->setAutoRaise(true);
     by_piece->setCursor(Qt::PointingHandCursor);
     connect(by_piece, &QToolButton::clicked, this, [this] {

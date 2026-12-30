@@ -54,8 +54,9 @@ namespace {
     }
 
     QString colour_name(const int colour) {
-        constexpr std::array names = {"Red", "Orange", "Yellow", "Green", "Blue", "White", "Purple"};
-        return colour < 0 ? QString() : QString(names.at(static_cast<std::size_t>(colour)));
+        constexpr std::array names = {QT_TRID_NOOP("sharpness.red"),   QT_TRID_NOOP("sharpness.orange"), QT_TRID_NOOP("sharpness.yellow"), QT_TRID_NOOP("sharpness.green"),
+                                      QT_TRID_NOOP("sharpness.blue"), QT_TRID_NOOP("sharpness.white"),  QT_TRID_NOOP("sharpness.purple")};
+        return colour < 0 ? QString() : qtTrId(names.at(static_cast<std::size_t>(colour)));
     }
 }
 
@@ -196,7 +197,7 @@ std::vector<cell_piece> weapon_table_model::pieces_of(const QModelIndex& index) 
         std::vector<cell_piece> out;
         // the header names the highest stage
         if (data_structures::is_bowgun(one.get_weapon().get_class()) && one.get_state().get_stage() != data_structures::bowgun_state::highest_stage) {
-            out.emplace_back(u"(Mod %1)"_s.arg(one.get_state().get_stage() + 1), look::muted);
+            out.emplace_back(u"(%1)"_s.arg(qtTrId("stat.mod").arg(one.get_state().get_stage() + 1)), look::muted);
         }
         out.emplace_back(QString::number(now.get_attack()), tone(now.get_attack(), plain.get_attack()));
         return out;
@@ -299,7 +300,7 @@ QVariant weapon_table_model::kind_data(const hunter_kind kind, const column of, 
     switch (role) {
     case Qt::DisplayRole:
     case Qt::AccessibleTextRole:
-        return QString(hunter_kind_name(kind));
+        return hunter_kind_name(kind);
     case Qt::DecorationRole:
         return card_parts::weapon_icon(*icons, icon_class_of(kind), rarity_color(1));
     default:
@@ -370,10 +371,12 @@ QVariant weapon_table_model::headerData(const int section, const Qt::Orientation
     if (role != Qt::DisplayRole) {
         return {};
     }
-    constexpr std::array names = {"Weapon", "Slots", "Attack", "Simulated DPM", "Notes", "Element", "Affinity", "Defence", "Sharpness", "Shots", "Reload", "Recoil"};
+    constexpr std::array names = {QT_TRID_NOOP("hunter.weapon"),  QT_TRID_NOOP("stat.slots"),    QT_TRID_NOOP("stat.attack"),   QT_TRID_NOOP("stat.simulated-dpm"),
+                                  QT_TRID_NOOP("stat.notes"),     QT_TRID_NOOP("stat.element"),  QT_TRID_NOOP("stat.affinity"), QT_TRID_NOOP("stat.defence"),
+                                  QT_TRID_NOOP("stat.sharpness"), QT_TRID_NOOP("stat.shots"),    QT_TRID_NOOP("stat.reload"),   QT_TRID_NOOP("stat.recoil")};
     // the bowgun columns are the ones with the reload
     if (column_at(section) == column::attack && section_of(column::reload)) {
-        return u"Attack (Mod %1)"_s.arg(data_structures::bowgun_state::highest_stage + 1);
+        return u"%1 (%2)"_s.arg(qtTrId("stat.attack"), qtTrId("stat.mod").arg(data_structures::bowgun_state::highest_stage + 1));
     }
-    return QString(names.at(static_cast<std::size_t>(std::to_underlying(column_at(section)))));
+    return qtTrId(names.at(static_cast<std::size_t>(std::to_underlying(column_at(section)))));
 }

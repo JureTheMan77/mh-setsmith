@@ -6,7 +6,7 @@
 
 sharpness_bar::sharpness_bar(QWidget* parent) : QWidget(parent) {
     setFixedSize(sharpness_size());
-    setAccessibleName("Sharpness");
+    setAccessibleName(qtTrId("stat.sharpness"));
 }
 
 void sharpness_bar::set_sharpness(const std::array<int, 7>& new_lengths, const int new_change) {

@@ -150,6 +150,7 @@
 #include "weapon_facts.h"
 #include "weapon_table_model.h"
 #include "weapon_tree_view.h"
+#include "window_texts.h"
 #include "search_session/decoration_placement.h"
 #include "search_session/goal_progress.h"
 #include "search_session/live_results.h"

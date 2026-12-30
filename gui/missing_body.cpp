@@ -52,7 +52,7 @@ missing_body::missing_body(const user_data::saved_set& set, const std::vector<st
                                        QString(), PIECE_ICON, this),
                           row, 0);
         const bool missing = std::ranges::contains(missing_names, name);
-        pieces->addWidget(missing ? chip_label(u"%1 (missing)"_s.arg(QString::fromStdString(name)), "penalty", this) : text_label(QString::fromStdString(name), this),
+        pieces->addWidget(missing ? chip_label(qtTrId("saved.missing").arg(QString::fromStdString(name)), "penalty", this) : text_label(QString::fromStdString(name), this),
                           row, 1, Qt::AlignLeft);
     }
     layout->addLayout(pieces);
@@ -62,16 +62,16 @@ missing_body::missing_body(const user_data::saved_set& set, const std::vector<st
     facts->setColumnStretch(1, 1);
     QString jewels = saved_jewels_text(set.get_equipped_decorations());
     if (!set.get_plate_decorations().empty()) {
-        jewels += u"%1plate: %2"_s.arg(jewels.isEmpty() ? "" : " · ", saved_jewels_text(set.get_plate_decorations()));
+        jewels += (jewels.isEmpty() ? QString() : u" · "_s) + qtTrId("saved.plate-decorations").arg(saved_jewels_text(set.get_plate_decorations()));
     }
-    facts->addWidget(muted_label("Decorations", this), 0, 0);
-    facts->addWidget(text_label(jewels.isEmpty() ? u"none"_s : jewels, this), 0, 1);
+    facts->addWidget(muted_label(qtTrId("owned.decorations"), this), 0, 0);
+    facts->addWidget(text_label(jewels.isEmpty() ? qtTrId("common.none") : jewels, this), 0, 1);
     auto* skills_area = new QWidget(this);
     auto* skills = new flow_layout(6, skills_area);
     for (const std::string& name : set.get_reached_thresholds()) {
         skills->addWidget(chip_label(QString::fromStdString(name), std::ranges::contains(missing_names, name) ? "penalty" : "wanted", skills_area));
     }
-    facts->addWidget(muted_label("Skills", this), 1, 0, Qt::AlignTop);
+    facts->addWidget(muted_label(qtTrId("skills.skills"), this), 1, 0, Qt::AlignTop);
     facts->addWidget(skills_area, 1, 1);
     layout->addLayout(facts);
 }

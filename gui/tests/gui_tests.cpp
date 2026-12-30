@@ -8,9 +8,15 @@
 
 #include "cost_text.h"
 #include "desktop_palette.h"
+#include "notices/limits_line.h"
+#include "notices/progress_line.h"
 #include "notices/text_of.h"
 #include "program_icon.h"
+#include "save_game/save_error.h"
+#include "search_card.h"
+#include "user_data/newer_file_error.h"
 #include "test_support.h"
+#include "way_words.h"
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -79,6 +85,8 @@ namespace {
 
 class gui_tests : public QObject {
     Q_OBJECT
+
+    const window_texts built_in;
 
     // Qt Test takes a function whose name ends in _data for the data of another one and never runs it
 private Q_SLOTS:
@@ -3419,6 +3427,158 @@ private Q_SLOTS:
         for (const int side : {16, 24, 32, 48, 64, 128, 256}) {
             QVERIFY(icon.availableSizes().contains(QSize(side, side)));
         }
+    }
+
+    // every problem has its sentence, the technical text goes to the details
+    void problems_have_sentences() {
+        using enum notices::problem_kind;
+        const std::vector<std::pair<notices::problem_kind, std::string>> sentences = {
+            {game_data_damaged, "The game data file is damaged."}, {game_data_cannot_open, "The game data file cannot be opened."},
+            {game_data_in_use, "The game data file is in use by another program."}, {game_data_cannot_write, "The game data file cannot be written."},
+            {game_data_cannot_read, "The game data file cannot be read."}, {saved_data_damaged, "The saved data file is damaged."},
+            {saved_data_cannot_open, "The saved data file cannot be opened."}, {saved_data_in_use, "The saved data file is in use by another program."},
+            {saved_data_cannot_write, "The saved data file cannot be written."}, {saved_data_cannot_read, "The saved data file cannot be read."},
+            {disk_full, "The disk is full."}, {iso_cannot_open, "The ISO cannot be opened."}, {not_iso, "The file is not an ISO image."},
+            {not_fucomplete, "This ISO is not FUComplete 1.4.0."}, {import_failed, "The import failed."}, {save_cannot_read, "The save file cannot be read."},
+            {search_failed, "The search failed."}};
+        for (const auto& [kind, sentence] : sentences) {
+            QVERIFY(notices::text_of(notices::problem(kind, false, "t")) == notices::notice_text(sentence, "t"));
+        }
+        QVERIFY(notices::text_of(notices::problem(game_data_damaged, true, "t")) == notices::notice_text("The game data file is damaged. Import it again.", "t"));
+    }
+
+    // these say all, there is nothing for Details
+    void errors_for_the_player_have_no_details() {
+        using enum save_game::save_error::reason;
+        for (const auto& [why, sentence] : {std::pair(unreadable, "Cannot read the file."), std::pair(not_a_save, "Not a save file."),
+                                            std::pair(damaged, "Damaged save or another game."),
+                                            std::pair(unknown_equipment, "The save holds equipment the game data does not know.")}) {
+            QVERIFY(notices::text_of(save_game::save_error(why), notices::notice_subject::save_file) == notices::notice_text(sentence, ""));
+        }
+        QVERIFY(notices::text_of(user_data::newer_file_error(7, 6), notices::notice_subject::saved_data) ==
+                notices::notice_text("The saved searches were written by a newer version of the program (file version 7, this program knows 6), so they are left as they are.", ""));
+        QVERIFY(notices::text_of(std::bad_alloc(), notices::notice_subject::search) == notices::notice_text("The search failed.", std::bad_alloc().what()));
+    }
+
+    // percent once the units are known, the time left after 3 s and one unit
+    void progress_line_tells_the_time() {
+        using std::chrono::milliseconds;
+        QCOMPARE(progress_line(0, 0, milliseconds(12'400)), "12 s");
+        QCOMPARE(progress_line(10, 40, milliseconds(2'000)), "25% · 2 s");
+        QCOMPARE(progress_line(0, 40, milliseconds(5'000)), "0% · 5 s");
+        QCOMPARE(progress_line(10, 40, milliseconds(12'000)), "25% · 12 s · 36 s left");
+        QCOMPARE(progress_line(1, 2, milliseconds(65'000)), "50% · 1 min 5 s · 1 min 5 s left");
+    }
+
+    // the line under No sets found names only the limits the player set
+    void limits_line_names_own_limits() {
+        const std::vector<std::string> defaults{"Training Helm", "Training Mail"};
+        const int any = user_data::ANY_PENALTIES;
+        using names = std::vector<std::string>;
+        const auto line = [&](const names& pieces, const names& decorations, const names& materials, const int low, const int high, const int penalties, const bool reachable) {
+            return limits_line(user_data::search_conditions({"Guts"}, true, true, 0, "", data_structures::exclusions(pieces, decorations, materials, low, high), penalties, 100)
+                                   .with_only_reachable(reachable), defaults);
+        };
+        QCOMPARE(line(defaults, {}, {}, 1, 10, any, false), "");
+        QCOMPARE(line({"Training Helm", "Training Mail", "Leather Cap", "Bone Helm"}, {}, {}, 1, 1, 0, false), "Rarity 1–1 · 2 pieces left out · Max penalties 0");
+        QCOMPARE(line({"Training Helm", "Training Mail", "Leather Cap"}, {}, {}, 1, 10, any, false), "1 piece left out");
+        QCOMPARE(line(defaults, {"Attack Jewel"}, {}, 1, 10, any, false), "1 decoration left out");
+        QCOMPARE(line(defaults, {}, {"Bone", "Iron Ore", "Earth Crystal"}, 1, 10, any, false), "3 materials left out");
+        // a default piece taken back widens the search
+        QCOMPARE(line({"Training Helm"}, {}, {}, 1, 10, any, false), "");
+        // names compare without case, as everywhere
+        QCOMPARE(line({"training helm", "TRAINING MAIL"}, {}, {}, 1, 10, any, false), "");
+        QCOMPARE(line(defaults, {}, {}, 3, 10, 2, false), "Rarity 3–10 · Max penalties 2");
+        QCOMPARE(line(defaults, {}, {}, 1, 10, 2, true), "Max penalties 2 · Only obtainable gear");
+    }
+
+    // Rusted comes only from a stone and upgrades into Restored
+    void ways_are_named() {
+        using data_structures::piece_choice;
+        using data_structures::step_kind;
+        using user_data::cost_row_kind;
+        using user_data::weapon_path;
+        const auto blade = [](const int id, const std::string& name) {
+            return data_structures::weapon(id, name, false, 1000, 0, data_structures::weapon_class::great_sword);
+        };
+        const data_structures::weapon_tree tree({blade(1, "Rusted"), blade(2, "Restored")}, {{1, 2}}, {{{2, step_kind::forge}, {{100, "Ore", 1}}}}, {},
+                                                {{1, {820, "Flat Ruststone", 1}, 5}});
+        const auto names = [&](const cost_row_kind kind, const std::vector<user_data::cost_way>& ways) {
+            std::vector<user_data::cost_option> options;
+            for (const user_data::cost_way& way : ways) {
+                options.emplace_back(way, 1000);
+            }
+            const user_data::cost_row row(kind, 1, "One", false, 0, 1, 0, options, 0, 1000, {}, 0, std::nullopt, std::nullopt);
+            QStringList out;
+            for (std::size_t index = 0; index < options.size(); index++) {
+                out << way_words::option_name(tree, row, index);
+            }
+            return out;
+        };
+        QCOMPARE(names(cost_row_kind::piece, {piece_choice(1, step_kind::forge, 0), piece_choice(1, step_kind::ticket, 0), piece_choice(1, step_kind::forge, 1),
+                                              piece_choice(1, step_kind::felyne, 0)}),
+                 QStringList({"Forge", "Ticket", "Forge 2", "Felyne"}));
+        QCOMPARE(names(cost_row_kind::decoration, {0}), QStringList({"Recipe"}));
+        QCOMPARE(names(cost_row_kind::decoration, {0, 1}), QStringList({"Recipe 1", "Recipe 2"}));
+        QCOMPARE(names(cost_row_kind::weapon, {weapon_path({1, 2}, 1, step_kind::forge), weapon_path({1, 2}, 0, step_kind::owned), weapon_path({1, 2}, 0, step_kind::draw)}),
+                 QStringList({"from Restored, forge, 0 steps", "from Rusted, owned, 1 step", "from Rusted, Flat Ruststone (5%), 1 step"}));
+        QCOMPARE(way_words::start_name(tree, 2, step_kind::forge), "Forge");
+        QCOMPARE(way_words::start_name(tree, 1, step_kind::draw), "Flat Ruststone (5%)");
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, (void) way_words::start_text(tree, 2, step_kind::upgrade));
+    }
+
+    void a_saved_search_tells_its_conditions() {
+        const auto texts = [](const user_data::search_conditions& conditions, const std::size_t sets) {
+            const search_card card(user_data::search_summary(1, "2026-11-09T11:00:00Z", "Test", conditions, sets), nullptr);
+            QStringList out;
+            for (const char* name : {"search_hunter", "search_limits", "search_leave_out", "search_count"}) {
+                out << card.findChild<QLabel*>(name)->text();
+            }
+            return out;
+        };
+        const data_structures::exclusions nothing;
+        QCOMPARE(texts(user_data::search_conditions({"Guts", "Focus"}, false, true, 3, "", nothing, user_data::ANY_PENALTIES, 100), 0),
+                 QStringList({"gunner, male, 3 weapon slots", "any penalties, rarity 1 to 10, 100 results", "0 pieces, 0 decorations, 0 materials", "no sets"}));
+        QCOMPARE(texts(user_data::search_conditions({"Guts"}, true, false, 1, "Iron Sword", nothing, 2, 100), 1),
+                 QStringList({"blademaster, female, weapon Iron Sword", "max 2 penalties, rarity 1 to 10, 100 results", "0 pieces, 0 decorations, 0 materials", "1 set"}));
+        QCOMPARE(texts(user_data::search_conditions({"Guts"}, true, true, 1, "", nothing, 2, 100), 2).first(), "blademaster, male, 1 weapon slot");
+    }
+
+    void a_file_beside_the_program_changes_texts() {
+        static constexpr unsigned char other_texts[] = {
+#embed "other_texts.qm"
+        };
+        QCOMPARE(qtTrId("results.no-sets-yet"), "No sets yet");
+        QTemporaryDir directory;
+        const QString path = directory.filePath(window_texts::FILE_NAME);
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(reinterpret_cast<const char*>(other_texts), sizeof other_texts) > 0);
+        file.close();
+        {
+            const window_texts changed(directory.path());
+            QVERIFY(!changed.is_file_broken());
+            QCOMPARE(qtTrId("results.no-sets-yet"), "Nothing here");
+            // a text the file does not have comes from the program
+            QCOMPARE(qtTrId("results.press-search"), "Press Search to find them.");
+        }
+        QCOMPARE(qtTrId("results.no-sets-yet"), "No sets yet");
+    }
+
+    void a_broken_file_of_texts_is_told() {
+        QTemporaryDir directory;
+        QVERIFY(!window_texts(directory.path()).is_file_broken());
+        QFile file(directory.filePath(window_texts::FILE_NAME));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("x") == 1);
+        file.close();
+        const window_texts broken(directory.path());
+        QVERIFY(broken.is_file_broken());
+        QCOMPARE(qtTrId("results.no-sets-yet"), "No sets yet");
+
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(app_files::in(directory.filePath("data")), settings);
+        window.tell_broken_texts();
+        QCOMPARE(notice_sentence(window, "welcome_data_notice"), "The texts in setsmith_en.qm cannot be read.");
+        QCOMPARE(notice_sentence(window, "data_notice"), "The texts in setsmith_en.qm cannot be read.");
     }
 };
 

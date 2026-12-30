@@ -19,6 +19,7 @@
 #include "material_item.h"
 #include "search_session/key_items.h"
 #include "shown_gear.h"
+#include "way_words.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -69,7 +70,7 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
     grid->setHorizontalSpacing(12);
     grid->setVerticalSpacing(4);
     grid->setColumnStretch(4, 1);
-    const QStringList heads = {"Have", "", "Way", "Forge", "Materials", "Level", "Price", "Defence"};
+    const QStringList heads = {qtTrId("cost.have"), "", qtTrId("cost.way"), qtTrId("cost.forge"), qtTrId("cost.materials"), qtTrId("cost.level"), qtTrId("cost.price"), qtTrId("stat.defence")};
     for (int column = 0; column < heads.size(); column++) {
         grid->addWidget(cell(heads.at(column), this, true), 0, column);
     }
@@ -87,7 +88,7 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
             const QString have = u"%1/%2"_s.arg(row.get_have()).arg(row.get_need());
             if (on_decoration) {
                 auto* count = new have_label(have, QString(), row.get_have(), row.get_need(), row.get_attached(), this);
-                count->setAccessibleName("Have " + QString::fromStdString(row.get_name()) + " " + have);
+                count->setAccessibleName(qtTrId("cost.have") + " " + QString::fromStdString(row.get_name()) + " " + have);
                 connect(count, &have_label::have_changed, this, [on_decoration, name = row.get_name()](const int changed) { on_decoration(name, changed); });
                 grid->addWidget(count, line, 0, Qt::AlignTop);
             }
@@ -99,7 +100,7 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
         else {
             auto* box = new QCheckBox(this);
             box->setChecked(row.is_owned());
-            box->setAccessibleName("Have " + QString::fromStdString(row.get_name()));
+            box->setAccessibleName(qtTrId("cost.have") + " " + QString::fromStdString(row.get_name()));
             box->setEnabled(on_have != nullptr);
             connect(box, &QCheckBox::toggled, this, [on_have, row](const bool checked) { on_have(row, checked); });
             grid->addWidget(box, line, 0, Qt::AlignTop);
@@ -115,8 +116,8 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
         if (options.size() > 1 && row.get_kind() != user_data::cost_row_kind::weapon) {
             auto* way = new QComboBox(this);
             way->setObjectName(way_object_name(row));
-            for (const user_data::cost_option& option : options) {
-                way->addItem(QString::fromStdString(option.get_label()));
+            for (std::size_t index = 0; index < options.size(); index++) {
+                way->addItem(way_words::option_name(game->get_weapons(), row, index));
             }
             way->setCurrentIndex(static_cast<int>(row.get_chosen().value_or(0)));
             connect(way, &QComboBox::currentIndexChanged, this, [on_way, row](const int index) {
@@ -128,7 +129,7 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
             parts.append(way->currentText());
         }
         else {
-            const QString way = row.get_chosen() ? QString::fromStdString(options.at(*row.get_chosen()).get_label()) : u"–"_s;
+            const QString way = row.get_chosen() ? way_words::option_name(game->get_weapons(), row, *row.get_chosen()) : u"–"_s;
             grid->addWidget(cell(way, this, !row.get_chosen()), line, 2, Qt::AlignTop);
             parts.append(way);
         }
@@ -175,10 +176,10 @@ cost_table::cost_table(const user_data::set_cost& cost, const std::shared_ptr<co
         else if (const std::optional<user_data::bowgun_upgrade>& refit = row.get_refit()) {
             // the game shows stage s as Mod s + 1
             if (refit->get_price() == 0) {
-                level = u"Mod %1"_s.arg(refit->get_to().get_stage() + 1);
+                level = qtTrId("stat.mod").arg(refit->get_to().get_stage() + 1);
             }
             else {
-                level = u"Mod %1 → %2"_s.arg(refit->get_from().get_stage() + 1).arg(refit->get_to().get_stage() + 1);
+                level = qtTrId("stat.mod-to").arg(refit->get_from().get_stage() + 1).arg(refit->get_to().get_stage() + 1);
                 upgrade_price = money_text(refit->get_price());
                 upgraded = true;
             }

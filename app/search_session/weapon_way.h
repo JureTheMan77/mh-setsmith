@@ -21,15 +21,14 @@ namespace user_data {
         //// these fields cannot be changed
         weapon_path path;
         std::string start;
-        std::string through; // the weapons that tell it from the other ways with this start and how, empty for the only one
-        std::string how;
+        std::string through; // the weapons that tell it from the other ways that start the same, empty for the only one
         std::optional<std::uint64_t> price; // nullopt when the game has no price
         std::vector<material_need> materials;
         ////
 
     public:
-        weapon_way(weapon_path path, std::string start, std::string through, std::string how, const std::optional<std::uint64_t> price, std::vector<material_need> materials)
-            : path(std::move(path)), start(std::move(start)), through(std::move(through)), how(std::move(how)), price(price), materials(std::move(materials)) {
+        weapon_way(weapon_path path, std::string start, std::string through, const std::optional<std::uint64_t> price, std::vector<material_need> materials)
+            : path(std::move(path)), start(std::move(start)), through(std::move(through)), price(price), materials(std::move(materials)) {
         }
 
         [[nodiscard]] const weapon_path& get_path() const {
@@ -42,10 +41,6 @@ namespace user_data {
 
         [[nodiscard]] const std::string& get_through() const {
             return through;
-        }
-
-        [[nodiscard]] const std::string& get_how() const {
-            return how;
         }
 
         // the upgrades after the start

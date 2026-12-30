@@ -10,7 +10,6 @@
 
 #include "card_colours.h"
 #include "card_parts.h"
-#include "common/felyne_quests.h"
 #include "game_icons.h"
 #include "icons.h"
 #include "named_item.h"
@@ -25,6 +24,7 @@
 #include "tinted_label.h"
 #include "tip_window.h"
 #include "user_data/weapon_paths.h"
+#include "way_words.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -47,10 +47,10 @@ namespace {
     QString wearers(const data_structures::armor_piece_record& record) {
         QStringList out;
         if (record.is_blademaster() != record.is_gunner()) {
-            out << (record.is_blademaster() ? u"Blademaster"_s : u"Gunner"_s);
+            out << (record.is_blademaster() ? qtTrId("hunter.blademaster") : qtTrId("hunter.gunner"));
         }
         if (record.is_male() != record.is_female()) {
-            out << (record.is_male() ? u"Male"_s : u"Female"_s);
+            out << (record.is_male() ? qtTrId("hunter.male") : qtTrId("hunter.female"));
         }
         return out.join(u", "_s);
     }
@@ -108,12 +108,12 @@ void gear_stats::add_attribute(const user_data::weapon_attribute kind, const int
 
 void gear_stats::add_slots(const int count) {
     if (count == 0) {
-        add(u"Slots"_s, u"–"_s);
+        add(qtTrId("stat.slots"), u"–"_s);
         return;
     }
     auto* row = new slot_row(count, {}, icons, this);
     row->setFixedWidth(row->width() * count / 3);
-    add(u"Slots"_s, row, QString::number(count));
+    add(qtTrId("stat.slots"), row, QString::number(count));
 }
 
 void gear_stats::add_skills(const user_data::loaded_game& game, const std::map<int, int>& points) {
@@ -132,7 +132,7 @@ void gear_stats::add_songs(const user_data::loaded_game& game, const int id) {
     if (!songs) {
         return;
     }
-    add(u"Notes"_s, new notes_label(songs->get_notes(), icons, this), QString::number(songs->get_notes().size()));
+    add(qtTrId("stat.notes"), new notes_label(songs->get_notes(), icons, this), QString::number(songs->get_notes().size()));
     for (const shown_song& song : songs->get_songs()) {
         QStringList notes;
         std::ranges::transform(song.get_notes(), std::back_inserter(notes), [](const QColor& note) { return note.name(); });
@@ -156,7 +156,7 @@ void gear_stats::add_coatings(const user_data::loaded_game& game, const user_dat
         told++;
     }
     if (told > 0) {
-        add(u"Coatings"_s, all, text);
+        add(qtTrId("stat.coatings"), all, text);
     }
     else {
         delete all;
@@ -177,7 +177,7 @@ void gear_stats::add_ammo(const user_data::loaded_game& game, const user_data::b
         }
     }
     if (!rapid.isEmpty()) {
-        add(u"Rapid Fire"_s, all, rapid.join('\n'));
+        add(qtTrId("stat.rapid-fire"), all, rapid.join('\n'));
     }
     else {
         delete all;
@@ -197,13 +197,13 @@ void gear_stats::add_weapon(const user_data::loaded_game& game, const int id) {
     const user_data::weapon_stats& stats = game.weapon_stats_of(id);
     const user_data::weapon_in_set worn = user_data::weapon_with_skills(stats, {}, {});
     const user_data::weapon_values& values = worn.get_plain();
-    add(u"Attack"_s, QString::number(values.get_attack()));
+    add(qtTrId("stat.attack"), QString::number(values.get_attack()));
     for (const user_data::attribute_value& one : values.get_attributes()) {
         add_attribute(one.get_kind(), one.get_value());
     }
-    add(u"Affinity"_s, percent(values.get_affinity()));
+    add(qtTrId("stat.affinity"), percent(values.get_affinity()));
     if (values.get_defence() != 0) {
-        add(u"Defence"_s, card_parts::signed_number(values.get_defence()));
+        add(qtTrId("stat.defence"), card_parts::signed_number(values.get_defence()));
     }
     if (values.get_sharpness()) {
         auto* bar = new sharpness_bar(this);
@@ -212,43 +212,43 @@ void gear_stats::add_weapon(const user_data::loaded_game& game, const int id) {
         bar->set_sharpness(*values.get_sharpness(), 0);
         QStringList lengths;
         std::ranges::transform(*values.get_sharpness(), std::back_inserter(lengths), [](const int length) { return QString::number(length); });
-        add(u"Sharpness"_s, bar, lengths.join(' '));
+        add(qtTrId("stat.sharpness"), bar, lengths.join(' '));
     }
     add_songs(game, id);
     if (const std::optional<user_data::weapon_shells>& shells = stats.get_shells()) {
-        add(u"Shelling"_s, QString::fromStdString(user_data::shelling_name(shells->get_kind(), shells->get_level())));
+        add(qtTrId("stat.shelling"), QString::fromStdString(user_data::shelling_name(shells->get_kind(), shells->get_level())));
     }
     int charge = 0;
     for (const user_data::bow_shot& shot : stats.get_shots()) {
         charge++;
         if (!shot.is_from_skill()) {
-            add(u"Charge %1"_s.arg(charge), QString::fromStdString(user_data::shot_name(shot.get_kind())));
+            add(qtTrId("damage.charge").arg(charge), QString::fromStdString(user_data::shot_name(shot.get_kind())));
         }
     }
     add_coatings(game, stats.get_coatings());
     if (const std::optional<user_data::bowgun_stats>& bowgun = stats.get_bowgun()) {
-        add(u"Reload"_s, QString::fromStdString(user_data::reload_name(*values.get_reload())));
-        add(u"Recoil"_s, QString::fromStdString(user_data::recoil_name(*values.get_recoil())));
+        add(qtTrId("stat.reload"), QString::fromStdString(user_data::reload_name(*values.get_reload())));
+        add(qtTrId("stat.recoil"), QString::fromStdString(user_data::recoil_name(*values.get_recoil())));
         add_ammo(game, *bowgun);
     }
     add_slots(user_data::weapon_by_id(game.get_weapons(), id).get_decoration_slots());
-    add(u"Rarity"_s, QString::number(game.weapon_rarity_of(id)));
+    add(qtTrId("stat.rarity"), QString::number(game.weapon_rarity_of(id)));
 }
 
 void gear_stats::add_piece(const user_data::loaded_game& game, const int id) {
     const auto& records = game.get_data().get_armor_pieces();
     const auto record = std::ranges::find_if(records, [id](const data_structures::armor_piece_record& one) { return one.get_piece()->get_id() == id; });
     const data_structures::armor_piece& piece = *record->get_piece();
-    add(u"Defence"_s, QString::number(piece.get_defence()));
+    add(qtTrId("stat.defence"), QString::number(piece.get_defence()));
     // the levels are the same for both sexes
     const data_structures::armor_costs& costs = game.get_armor_costs(false);
     const int usual = costs.upgrade_of(id, 0, false).get_max_defence();
     const int highest = costs.upgrade_of(id, 0, true).get_max_defence();
     if (usual > piece.get_defence()) {
-        add(u"Fully upgraded"_s, QString::number(usual));
+        add(qtTrId("stat.fully-upgraded"), QString::number(usual));
     }
     if (highest > usual) {
-        add(u"After %1"_s.arg(QString::fromStdString(game.quest_name(common::LAST_QUEST).value_or("the last quest"))), QString::number(highest));
+        add(way_words::after_last_quest(game), QString::number(highest));
     }
     using enum user_data::weapon_attribute;
     add_attribute(fire, piece.get_fire_resistance());
@@ -257,9 +257,9 @@ void gear_stats::add_piece(const user_data::loaded_game& game, const int id) {
     add_attribute(ice, piece.get_ice_resistance());
     add_attribute(dragon, piece.get_dragon_resistance());
     add_slots(piece.get_decoration_slots());
-    add(u"Rarity"_s, QString::number(record->get_rarity()));
+    add(qtTrId("stat.rarity"), QString::number(record->get_rarity()));
     if (const QString only = wearers(*record); !only.isEmpty()) {
-        add(u"Only"_s, only);
+        add(qtTrId("stat.only-for"), only);
     }
     add_skills(game, piece.get_skills_with_points());
 }

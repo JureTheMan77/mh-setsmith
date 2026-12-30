@@ -57,7 +57,7 @@ namespace user_data {
         for (std::size_t index = 0; index < paths.size(); index++) {
             const weapon_path& path = paths.at(index);
             const int start = steps_of(path).front();
-            out.emplace_back(path, weapon_by_id(weapons, start).get_name(), through_of(weapons, path, paths), start_text(weapons, start, path.get_start()),
+            out.emplace_back(path, weapon_by_id(weapons, start).get_name(), through_of(weapons, path, paths),
                              row.get_options().at(index).get_price(),
                              needs_of(weapons.cost(path.get_chain(), path.get_start_index(), path.get_start()).get_total_materials(), owned));
         }

@@ -13,15 +13,10 @@
 #include "rarity_colors.h"
 #include "shown_gear.h"
 #include "user_data/weapon_paths.h"
+#include "way_words.h"
 
 namespace {
     enum column { start, through, how, steps, price, materials, column_count };
-
-    QString sentence(const std::string& text) {
-        QString out = QString::fromStdString(text);
-        out[0] = out[0].toUpper();
-        return out;
-    }
 
     QString materials_tip(const user_data::weapon_way& way) {
         QStringList lines;
@@ -36,10 +31,11 @@ weapon_ways_table::weapon_ways_table(std::vector<user_data::weapon_way> all, con
                                      const user_data::loaded_game& game, const game_icons& icons, QWidget* parent)
     : QTreeWidget(parent), ways(std::move(all)) {
     setObjectName("weapon_ways");
-    setAccessibleName("Ways to the weapon");
+    setAccessibleName(qtTrId("ways.ways"));
     setColumnCount(column_count);
-    setHeaderLabels({"Start", "Through", "How", "Steps", "Price", counts_missing ? "Missing" : "Materials"});
-    headerItem()->setToolTip(materials, counts_missing ? "Number of missing materials" : "Number of materials");
+    setHeaderLabels({qtTrId("ways.start"), qtTrId("ways.through"), qtTrId("ways.how"), qtTrId("ways.steps"), qtTrId("cost.price"),
+                     counts_missing ? qtTrId("ways.missing") : qtTrId("cost.materials")});
+    headerItem()->setToolTip(materials, counts_missing ? qtTrId("ways.missing-tip") : qtTrId("ways.materials-tip"));
     setRootIsDecorated(false);
     setAllColumnsShowFocus(true);
     setAlternatingRowColors(true);
@@ -57,7 +53,7 @@ weapon_ways_table::weapon_ways_table(std::vector<user_data::weapon_way> all, con
         const QString names = QString::fromStdString(way.get_through());
         row->setText(through, QString(names).replace(", ", ",\n"));
         row->setToolTip(through, names);
-        row->setText(how, sentence(way.get_how()));
+        row->setText(how, way_words::start_name(game.get_weapons(), id, way.get_path().get_start()));
         row->setText(steps, QString::number(way.get_steps()));
         row->setText(price, way.get_price() ? money_text(*way.get_price()) : QString("?"));
         row->setText(materials, QString::number(counts_missing ? way.count_missing() : static_cast<int>(way.get_materials().size())));
@@ -100,7 +96,7 @@ int weapon_ways_table::needed_width() const {
         }
         const int whole = std::max(sizeHintForColumn(one), header()->sectionSizeHint(one));
         // the names of a draw are cut, the others are not
-        width += one == how ? std::min(whole, fontMetrics().horizontalAdvance("Felyne") + 16) : whole;
+        width += one == how ? std::min(whole, fontMetrics().horizontalAdvance(qtTrId("way.felyne")) + 16) : whole;
     }
     return width;
 }

@@ -41,7 +41,7 @@ namespace missing_parts {
         auto* chips_area = new QWidget(header);
         auto* chips = new flow_layout(6, chips_area);
         for (const std::string& name : missing_names) {
-            const QString text = u"%1 (missing)"_s.arg(QString::fromStdString(name));
+            const QString text = qtTrId("saved.missing").arg(QString::fromStdString(name));
             chips->addWidget(card_parts::chip_label(text, "penalty", chips_area));
             texts.append(text);
         }

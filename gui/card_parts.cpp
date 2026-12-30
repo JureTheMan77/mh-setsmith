@@ -110,7 +110,7 @@ namespace card_parts {
     }
 
     QString decos_text(const int count) {
-        return count == 1 ? u"1 decoration"_s : u"%1 decorations"_s.arg(count);
+        return qtTrId("count.decorations", count);
     }
 
     QFrame* rule(QWidget* parent) {

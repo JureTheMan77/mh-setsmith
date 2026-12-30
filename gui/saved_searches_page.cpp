@@ -12,6 +12,7 @@
 #include "empty_state.h"
 #include "game_icons.h"
 #include "notice_bar.h"
+#include "notices/text_of.h"
 #include "saved_search_state.h"
 #include "search_card.h"
 #include "set_card.h"
@@ -77,7 +78,7 @@ void saved_searches_page::show_last_deleted() {
         undo_bar->clear();
         return;
     }
-    undo_bar->show_notice(notice_kind::info, notices::notice_text("Deleted " + deleted.back().get_name(), ""), "Undo");
+    undo_bar->show_notice(notice_kind::info, notices::just(qtTrId("saved.deleted").arg(QString::fromStdString(deleted.back().get_name()))), qtTrId("common.undo"));
 }
 
 void saved_searches_page::restore_last() {
@@ -115,6 +116,6 @@ void saved_searches_page::follow_searches() {
         list->insertWidget(static_cast<int>(index), card);
     }
     const icon_drawer icon = game != nullptr ? icon_drawer(std::bind_front(&game_icons::piece, icons, data_structures::armor_piece_type::HELMET)) : icon_drawer();
-    empty->show_state(icon, "No saved searches", "Use Save Search above the sets.");
+    empty->show_state(icon, qtTrId("saved.no-saved-searches"), qtTrId("saved.no-saved-searches-hint"));
     pages->setCurrentIndex(searches->get().empty() ? 1 : 0);
 }

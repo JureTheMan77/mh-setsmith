@@ -89,6 +89,12 @@ add_library(setsmith_window STATIC
         notice_colours.cpp
         notice_colours.h
         notice_kind.h
+        notices/limits_line.cpp
+        notices/limits_line.h
+        notices/progress_line.cpp
+        notices/progress_line.h
+        notices/text_of.cpp
+        notices/text_of.h
         program_icon.cpp
         program_icon.h
         reason_line.cpp
@@ -224,7 +230,28 @@ add_library(setsmith_window STATIC
         missing_card.cpp
         missing_card.h
         goal_card.cpp
-        goal_card.h)
+        goal_card.h
+        way_words.cpp
+        way_words.h
+        window_texts.cpp
+        window_texts.h)
+
+# lrelease before Qt 6.12 has to be told that the texts have ids, a later one warns about it
+set(texts_have_ids)
+if (Qt6_VERSION VERSION_LESS 6.12)
+    set(texts_have_ids -idbased)
+endif ()
+# builds texts to the file #embed takes them from, and lets source embed it
+function(embed_texts target source texts name)
+    set(built ${CMAKE_CURRENT_BINARY_DIR}/texts/${name}.qm)
+    add_custom_command(OUTPUT ${built} COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/texts
+                       COMMAND ${SETSMITH_LRELEASE} -silent ${texts_have_ids} ${CMAKE_CURRENT_SOURCE_DIR}/${texts} -qm ${built}
+                       DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${texts} VERBATIM)
+    target_sources(${target} PRIVATE ${built})
+    set_property(SOURCE ${source} APPEND PROPERTY OBJECT_DEPENDS ${built})
+    set_property(SOURCE ${source} APPEND PROPERTY COMPILE_OPTIONS --embed-dir=${CMAKE_CURRENT_BINARY_DIR}/texts)
+endfunction()
+embed_texts(setsmith_window window_texts.cpp texts/setsmith_en.ts setsmith_en)
 target_include_directories(setsmith_window PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # the window code writes Q_SIGNALS, Q_SLOTS and Q_EMIT, the plain names stay free for other code
 target_compile_definitions(setsmith_window PUBLIC QT_NO_KEYWORDS)
@@ -252,6 +279,7 @@ endif ()
 add_executable(setsmith_gui_tests tests/gui_tests.cpp tests/test_support.h)
 target_compile_options(setsmith_gui_tests PRIVATE -Wall -Wextra ${TEST_OPTIMIZATION})
 target_link_libraries(setsmith_gui_tests PRIVATE setsmith_window mhfu_test_support Qt6::Test)
+embed_texts(setsmith_gui_tests tests/gui_tests.cpp tests/other_texts.ts other_texts)
 add_test(NAME setsmith_gui_tests COMMAND setsmith_gui_tests)
 set_tests_properties(setsmith_gui_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen ENVIRONMENT_MODIFICATION SETSMITH_DB=unset:)
 

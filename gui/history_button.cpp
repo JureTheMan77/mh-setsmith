@@ -56,7 +56,7 @@ void history_button::show_step() {
     const bool undo = direction == history_direction::undo;
     const bool can = undo ? stack->canUndo() : stack->canRedo();
     const QString step = undo ? stack->undoText() : stack->redoText();
-    const QString name(undo ? "Undo" : "Redo");
+    const QString name = undo ? qtTrId("common.undo") : qtTrId("common.redo");
     if (!can || step.isEmpty()) {
         setText(name);
         setToolTip(QString());

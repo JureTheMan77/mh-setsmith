@@ -23,9 +23,6 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-    // the longer label of the two rows
-    const QString PENALTIES = u"Penalties"_s;
-
     // more branches, or one with a longer text, are a list to choose from
     constexpr std::size_t MOST_BRANCH_BUTTONS = 6;
     constexpr qsizetype LONGEST_BRANCH_BUTTON = 50;
@@ -51,7 +48,8 @@ QPushButton[choice="true"]:disabled { color: %3; }
     // the choices of both rows start at the same place
     QLabel* choice_label(const QString& text, QWidget* parent) {
         QLabel* label = card_parts::muted_label(text, parent);
-        label->setMinimumWidth(label->fontMetrics().horizontalAdvance(PENALTIES));
+        const QFontMetrics metrics = label->fontMetrics();
+        label->setMinimumWidth(std::max(metrics.horizontalAdvance(qtTrId("extra.penalties")), metrics.horizontalAdvance(qtTrId("extra.branch"))));
         return label;
     }
 
@@ -78,7 +76,7 @@ extra_sets_panel::extra_sets_panel(card_context context, extra_sets_queue* queue
     rows = new QVBoxLayout(this);
     build_branches(branch_names);
     build_penalties();
-    waiting = new tinted_label("Searching", muted_colour, this);
+    waiting = new tinted_label(qtTrId("search.searching"), muted_colour, this);
     waiting->setObjectName("extra_waiting");
     waiting->hide();
     rows->addWidget(waiting);
@@ -102,7 +100,7 @@ void extra_sets_panel::build_branches(const std::vector<std::string>& branch_nam
         }
         const auto at = static_cast<std::size_t>(index);
         // a branch without skills of its own asks only for the ones on the top
-        const QString name = branch_names.at(at).empty() ? u"No other skill"_s : QString::fromStdString(branch_names.at(at));
+        const QString name = branch_names.at(at).empty() ? qtTrId("extra.no-other-skill") : QString::fromStdString(branch_names.at(at));
         // the name of a skill may end with a number
         reached.emplace_back(at, u"%1 · %2"_s.arg(name).arg(*defence + defence_beside_armor()));
     }
@@ -112,7 +110,7 @@ void extra_sets_panel::build_branches(const std::vector<std::string>& branch_nam
 }
 
 QWidget* extra_sets_panel::branch_buttons(const std::vector<std::pair<std::size_t, QString>>& reached) {
-    const auto [line, buttons] = choice_row("Branch", this);
+    const auto [line, buttons] = choice_row(qtTrId("extra.branch"), this);
     auto* group = new QButtonGroup(this);
     for (const auto& [at, text] : reached) {
         QPushButton* button = choice_button("extra_branch", group, line);
@@ -128,7 +126,7 @@ QWidget* extra_sets_panel::branch_list(const std::vector<std::pair<std::size_t, 
     auto* line = new QWidget(this);
     auto* layout = new QHBoxLayout(line);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(choice_label("Branch", line));
+    layout->addWidget(choice_label(qtTrId("extra.branch"), line));
     auto* branches = new count_box(line);
     branches->setObjectName("extra_branches");
     // as wide as the panel, not as its longest text
@@ -146,7 +144,7 @@ QWidget* extra_sets_panel::branch_list(const std::vector<std::pair<std::size_t, 
 }
 
 void extra_sets_panel::build_penalties() {
-    const auto [line, buttons] = choice_row(PENALTIES, this);
+    const auto [line, buttons] = choice_row(qtTrId("extra.penalties"), this);
     penalties = line;
     auto* group = new QButtonGroup(this);
     any_button = choice_button("extra_any_penalties", group, line);
@@ -225,10 +223,10 @@ void extra_sets_panel::show_chosen() {
         const user_data::extra_sets& sets = *found->second;
         const std::optional<data_structures::armor_set>& without = sets.get_without_penalties();
         if (offer) {
-            any_button->setText(u"Any %1"_s.arg(sets.get_best()->get_final_defence() + defence_beside_armor()));
-            none_button->setText(without.has_value() ? u"None %1"_s.arg(without->get_final_defence() + defence_beside_armor()) : u"None"_s);
+            any_button->setText(qtTrId("extra.any-penalties").arg(sets.get_best()->get_final_defence() + defence_beside_armor()));
+            none_button->setText(without.has_value() ? qtTrId("extra.no-penalties").arg(without->get_final_defence() + defence_beside_armor()) : qtTrId("extra.no-penalties-unreachable"));
             none_button->setEnabled(without.has_value());
-            none_button->setToolTip(without.has_value() ? QString() : u"Every set has a penalty"_s);
+            none_button->setToolTip(without.has_value() ? QString() : qtTrId("extra.every-set-has-one"));
             (clean ? none_button : any_button)->setChecked(true);
         }
         shown = card_for(sets, clean ? *without : *sets.get_best());

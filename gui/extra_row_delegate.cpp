@@ -5,7 +5,7 @@
 #include "card_colours.h"
 #include "extra_row.h"
 
-extra_row_delegate::extra_row_delegate(QObject* parent) : QStyledItemDelegate(parent), row_height(QPushButton("Add").sizeHint().height()) {
+extra_row_delegate::extra_row_delegate(QObject* parent) : QStyledItemDelegate(parent), row_height(QPushButton(qtTrId("common.add")).sizeHint().height()) {
 }
 
 QSize extra_row_delegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const {

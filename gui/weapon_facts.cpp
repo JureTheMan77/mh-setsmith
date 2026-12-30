@@ -92,10 +92,10 @@ namespace {
             attack.muted_value("weapon_attack_change", u"(%1)"_s.arg(signed_number(more)));
         }
         if (stage) {
-            attack.muted_value("weapon_mod", u"(Mod %1)"_s.arg(*stage + 1));
+            attack.muted_value("weapon_mod", u"(%1)"_s.arg(qtTrId("stat.mod").arg(*stage + 1)));
         }
         const part damage(row);
-        damage.name("Simulated DPM");
+        damage.name(qtTrId("stat.simulated-dpm"));
         if (done == nullptr) {
             damage.muted_value("weapon_damage", u"…"_s);
         } else {
@@ -109,7 +109,7 @@ namespace {
         }
         if (songs) {
             const part notes(row);
-            notes.name("Notes");
+            notes.name(qtTrId("stat.notes"));
             auto* label = new notes_label(songs->get_notes(), icons, notes.widget());
             label->setObjectName("weapon_notes");
             notes.add(label);
@@ -117,7 +117,7 @@ namespace {
         }
         for (const auto& [value, before] : std::views::zip(now.get_attributes(), plain.get_attributes())) {
             const part one(row);
-            one.name(user_data::is_status(value.get_kind()) ? "Status" : "Element");
+            one.name(user_data::is_status(value.get_kind()) ? qtTrId("stat.status") : qtTrId("stat.element"));
             QLabel* icon = icon_label(attribute_icon(value.get_kind(), *icons), QString::fromStdString(user_data::attribute_name(value.get_kind())), one.widget());
             icon->setObjectName("weapon_attribute_icon");
             one.add(icon);
@@ -127,7 +127,7 @@ namespace {
             }
         }
         const part affinity(row);
-        affinity.name("Affinity");
+        affinity.name(qtTrId("stat.affinity"));
         const int percent = now.get_affinity();
         set_tone(affinity.value("weapon_affinity", percent < 0 ? u"−%1%"_s.arg(-percent) : u"%1%"_s.arg(percent)), percent, plain.get_affinity());
         if (const int more = percent - plain.get_affinity(); more != 0) {
@@ -167,7 +167,7 @@ namespace {
         const part reload(row);
         set_tone(reload.value("weapon_reload", QString::fromStdString(user_data::reload_name(*now.get_reload()))), *now.get_reload(), *plain.get_reload());
         const part recoil(row);
-        recoil.name("Recoil");
+        recoil.name(qtTrId("stat.recoil"));
         set_tone(recoil.value("weapon_recoil", QString::fromStdString(user_data::recoil_name(*now.get_recoil()))), *now.get_recoil(), *plain.get_recoil());
         return row;
     }
@@ -201,15 +201,15 @@ void weapon_facts::show(const user_data::weapon_in_set& weapon, const user_data:
                         const std::optional<shown_songs>& songs) {
     clear();
     const user_data::weapon_values& now = weapon.get_with_skills();
-    add_row("Attack", attack_row(weapon, damage, monster, stage, songs, icons, parent));
+    add_row(qtTrId("stat.attack"), attack_row(weapon, damage, monster, stage, songs, icons, parent));
     if (now.get_sharpness()) {
         auto* bar = new sharpness_bar(parent);
         bar->setObjectName("weapon_sharpness");
         bar->set_sharpness(*now.get_sharpness(), weapon.sharpness_change());
-        add_row("Sharpness", bar);
+        add_row(qtTrId("stat.sharpness"), bar);
     } else if (!now.get_shots().empty()) {
-        add_row("Shots", shots_row(now.get_shots(), parent));
+        add_row(qtTrId("stat.shots"), shots_row(now.get_shots(), parent));
     } else if (now.get_reload() && now.get_recoil()) {
-        add_row("Reload", handling_row(now, weapon.get_plain(), parent));
+        add_row(qtTrId("stat.reload"), handling_row(now, weapon.get_plain(), parent));
     }
 }

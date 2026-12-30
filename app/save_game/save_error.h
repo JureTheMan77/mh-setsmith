@@ -1,5 +1,5 @@
 //
-// Why a save could not be read, with the text the window shows.
+// Why a save could not be read; the window tells the reason in its own words.
 //
 
 #ifndef MHFU_APP_SAVE_ERROR_H

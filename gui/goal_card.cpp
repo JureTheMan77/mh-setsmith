@@ -116,12 +116,12 @@ void goal_card::show_progress(const std::optional<user_data::set_cost>& computed
         const user_data::goal_progress done = user_data::progress_of(*computed);
         have = done.get_pieces_owned();
         weapon_have = done.get_weapon_owned().value_or(false);
-        progress->setText(done.is_done() ? u"Done"_s
-                                         : u"%1/5 pieces  %2%3"_s.arg(done.get_owned_count()).arg(money_text(done.get_price()), done.has_unknown() ? " + ?" : ""));
+        progress->setText(done.is_done() ? qtTrId("saved.done")
+                                         : u"%1  %2%3"_s.arg(qtTrId("saved.pieces-owned").arg(done.get_owned_count())).arg(money_text(done.get_price()), done.has_unknown() ? " + ?" : ""));
         progress->setProperty("tone", done.is_done() ? u"good"_s : QString());
     }
     else {
-        progress->setText("Cost unknown");
+        progress->setText(qtTrId("cost.unknown"));
         progress->setProperty("tone", QString());
     }
     // the card style sheet colours by the property, which it reads only when it polishes

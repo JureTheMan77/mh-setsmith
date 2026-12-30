@@ -116,11 +116,11 @@ QWidget* owned_delegate::createEditor(QWidget* parent, const QStyleOptionViewIte
             editor->setFocusProxy(add_count("owned_count", 0, HIGHEST_COUNT, QString()));
             break;
         case owned_kind::decoration:
-            editor->setFocusProxy(add_count("owned_count", 0, HIGHEST_COUNT, "Box "));
-            (void) add_count("owned_attached", 0, HIGHEST_COUNT, "Gear ");
+            editor->setFocusProxy(add_count("owned_count", 0, HIGHEST_COUNT, qtTrId("owned.box") + u' '));
+            (void) add_count("owned_attached", 0, HIGHEST_COUNT, qtTrId("owned.gear") + u' ');
             break;
         case owned_kind::armor:
-            editor->setFocusProxy(add_count("owned_level", 1, index.data(owned_model::highest_level_role).toInt() + 1, "Lv "));
+            editor->setFocusProxy(add_count("owned_level", 1, index.data(owned_model::highest_level_role).toInt() + 1, qtTrId("owned.level-of").arg(QString())));
             break;
         case owned_kind::weapon: {
             // the model lets only a bowgun be edited
@@ -128,7 +128,7 @@ QWidget* owned_delegate::createEditor(QWidget* parent, const QStyleOptionViewIte
             if (!weapon_class.isValid()) {
                 break;
             }
-            editor->setFocusProxy(add_count("owned_stage", 1, data_structures::bowgun_state::highest_stage + 1, "Mod "));
+            editor->setFocusProxy(add_count("owned_stage", 1, data_structures::bowgun_state::highest_stage + 1, qtTrId("stat.mod").arg(QString())));
             std::vector<QCheckBox*> boxes;
             for (const auto& [text, attachment] : bowgun_attachment_boxes(static_cast<data_structures::weapon_class>(weapon_class.toInt()))) {
                 auto* box = new QCheckBox(text, editor);

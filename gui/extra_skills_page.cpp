@@ -32,9 +32,9 @@ namespace {
     enum column : int { skills_column = 0, defence_column, branches_column, next_column, add_column, count_column };
 
     // the tooltips of the round buttons
-    constexpr const char* ALL_ROWS = "Look for one more skill in every row";
-    constexpr const char* ONE_ROW = "Look for one more skill in this row";
-    constexpr const char* NOTHING_LEFT = "No new combinations";
+    constexpr const char* ALL_ROWS = QT_TRID_NOOP("extra.next-in-every-row");
+    constexpr const char* ONE_ROW = QT_TRID_NOOP("extra.next-in-this-row");
+    constexpr const char* NOTHING_LEFT = QT_TRID_NOOP("extra.no-new-combinations");
 
     // the rows above and below the view that have their buttons already when they scroll in
     constexpr int ROWS_AROUND = 10;
@@ -76,16 +76,16 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent), queue(t
     for_label->setObjectName("extra_for");
     state = new tinted_label(muted_colour, this);
     state->setObjectName("extra_state");
-    next_all = new QPushButton("+1 for All Rows (Slow)", this);
+    next_all = new QPushButton(qtTrId("extra.next-for-all"), this);
     next_all->setObjectName("extra_next_all");
-    next_all->setToolTip(ALL_ROWS);
+    next_all->setToolTip(qtTrId(ALL_ROWS));
     next_all->setEnabled(false);
     list = new QTreeWidget(this);
     list->setObjectName("extra_list");
-    list->setHeaderLabels({"Skills", "Defence", "Branches", "", "", "+"});
+    list->setHeaderLabels({qtTrId("skills.skills"), qtTrId("stat.defence"), qtTrId("extra.branches"), "", "", "+"});
     // shown right after the skills
     list->header()->moveSection(count_column, skills_column + 1);
-    list->headerItem()->setToolTip(count_column, "Number of skill levels");
+    list->headerItem()->setToolTip(count_column, qtTrId("extra.number-of-levels"));
     list->setRootIsDecorated(false);
     list->setAlternatingRowColors(true);
     // a double click adds, the click before it opened the row
@@ -184,12 +184,12 @@ void extra_skills_page::set_icons(std::shared_ptr<const game_icons> new_icons) {
 
 void extra_skills_page::show_empty() {
     const icon_drawer icon = icons != nullptr && icons->has_icons() ? icon_drawer(std::bind_front(&game_icons::decoration, icons)) : icon_drawer();
-    empty->show_state(icon, "No extra skills yet", "Find Extra Skills shows what else fits.");
+    empty->show_state(icon, qtTrId("extra.none-yet"), qtTrId("extra.none-yet-hint"));
 }
 
 void extra_skills_page::show_running(const std::string& condition) {
-    for_label->setText("For: " + QString::fromStdString(condition));
-    state->setText("Searching");
+    for_label->setText(qtTrId("extra.for").arg(QString::fromStdString(condition)));
+    state->setText(qtTrId("search.searching"));
     clear_rows();
     pages->setCurrentWidget(list);
     has_run = true;
@@ -250,7 +250,7 @@ void extra_skills_page::show_branches(QTreeWidgetItem* item) const {
         return;
     }
     const auto reached = static_cast<int>(std::ranges::count_if(defences, [](const std::optional<int>& defence) { return defence.has_value(); }));
-    item->setText(branches_column, u"%1 of %2"_s.arg(reached).arg(defences.size()));
+    item->setText(branches_column, qtTrId("extra.branches-reached").arg(reached).arg(defences.size()));
     item->setData(branches_column, extra_row::SORT_ROLE, reached);
     item->setData(branches_column, extra_row::MUTED_ROLE, static_cast<std::size_t>(reached) == defences.size());
 }
@@ -284,13 +284,13 @@ QIcon extra_skills_page::icon_of(const std::vector<std::string>& skills) const {
 }
 
 void extra_skills_page::begin_round() {
-    state->setText("Searching");
+    state->setText(qtTrId("search.searching"));
     shown = 0;
     first_round = false;
 }
 
 void extra_skills_page::show_stopping() {
-    state->setText("Stopping");
+    state->setText(qtTrId("search.stopping"));
 }
 
 QTreeWidgetItem* extra_skills_page::make_row(const user_data::extra_combination& combination) {
@@ -375,9 +375,9 @@ void extra_skills_page::dress_row(QTreeWidgetItem* item) {
     connect(next, &QPushButton::clicked, this, [this, item] { Q_EMIT next_round_requested(combination_of(item)); });
     list->setItemWidget(item, next_column, next);
     update_next_button(item);
-    auto* add = new QPushButton("Add");
+    auto* add = new QPushButton(qtTrId("common.add"));
     add->setObjectName("extra_add");
-    add->setToolTip("Add these skills to the search");
+    add->setToolTip(qtTrId("extra.add-tip"));
     add->setEnabled(can_add);
     connect(add, &QPushButton::clicked, this, [this, item] { choose(item); });
     list->setItemWidget(item, add_column, add);
@@ -517,22 +517,22 @@ void extra_skills_page::show_finished(const user_data::extra_result& result, con
     const std::size_t count = result.get_found().size();
     const QString time = QLocale().toString(seconds, 'f', 1);
     if (!result.is_complete()) {
-        state->setText("Stopped");
+        state->setText(qtTrId("search.stopped"));
     }
     else if (!result.has_base_sets()) {
-        state->setText("No sets found");
+        state->setText(qtTrId("results.no-sets-found"));
     }
     else if (first_round) {
-        state->setText(count == 0 ? u"No extra skills"_s : u"%1 extra skills · %2 s"_s.arg(count).arg(time));
+        state->setText(count == 0 ? qtTrId("extra.none") : qtTrId("extra.summary").arg(count).arg(time));
     }
     else {
-        state->setText(count == 0 ? u"No new combinations"_s : u"%1 new combinations · %2 s"_s.arg(count).arg(time));
+        state->setText(count == 0 ? qtTrId("extra.no-new-combinations") : qtTrId("extra.new-summary").arg(count).arg(time));
     }
 }
 
 void extra_skills_page::show_failed(const std::vector<user_data::extra_combination>& found) {
     show_found(found);
-    state->setText("Failed");
+    state->setText(qtTrId("search.failed"));
 }
 
 void extra_skills_page::set_adding_enabled(const bool enabled) {
@@ -561,7 +561,7 @@ void extra_skills_page::update_round_buttons(const user_data::combination_book* 
         any = has_next_round(list->topLevelItem(row));
     }
     next_all->setEnabled(any);
-    next_all->setToolTip(can_extend && !any ? NOTHING_LEFT : ALL_ROWS);
+    next_all->setToolTip(qtTrId(can_extend && !any ? NOTHING_LEFT : ALL_ROWS));
 }
 
 bool extra_skills_page::has_next_round(QTreeWidgetItem* item) const {
@@ -583,7 +583,7 @@ void extra_skills_page::update_next_button(QTreeWidgetItem* item) {
         take_focus_from(next);
     }
     next->setEnabled(enabled);
-    next->setToolTip(left ? ONE_ROW : NOTHING_LEFT);
+    next->setToolTip(qtTrId(left ? ONE_ROW : NOTHING_LEFT));
 }
 
 std::optional<std::size_t> extra_skills_page::found_count() const {

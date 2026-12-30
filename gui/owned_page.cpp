@@ -57,20 +57,20 @@ namespace {
 owned_page::owned_page(owned_state* shared, QWidget* parent) : QWidget(parent), state(shared != nullptr ? shared : new owned_state(this)) {
     auto* layout = new QVBoxLayout(this);
     auto* top = new QHBoxLayout();
-    top->addWidget(new QLabel("Save file", this));
+    top->addWidget(new QLabel(qtTrId("owned.save-file"), this));
     save_path = new QLineEdit(this);
     save_path->setObjectName("save_path");
     save_path->setReadOnly(true);
     save_path->setPlaceholderText("MHP2NDG.BIN");
     top->addWidget(save_path, 1);
-    choose_save_file = new QPushButton("Choose…", this);
+    choose_save_file = new QPushButton(qtTrId("owned.choose"), this);
     choose_save_file->setObjectName("choose_save_file");
     top->addWidget(choose_save_file);
     hunter = new QComboBox(this);
     hunter->setObjectName("hunter");
     hunter->setMinimumContentsLength(10);
     top->addWidget(hunter);
-    read_button = new QPushButton("Read Save", this);
+    read_button = new QPushButton(qtTrId("owned.read-save"), this);
     read_button->setObjectName("read_save");
     read_button->setIcon(QIcon::fromTheme("document-open"));
     top->addWidget(read_button);
@@ -79,12 +79,12 @@ owned_page::owned_page(owned_state* shared, QWidget* parent) : QWidget(parent), 
     top->addWidget(read_at);
     layout->addLayout(top);
     auto* hunter_row = new QHBoxLayout();
-    hunter_row->addWidget(new tinted_label("Money", muted_colour, this));
+    hunter_row->addWidget(new tinted_label(qtTrId("hunter.money"), muted_colour, this));
     money = new money_label(1.5, this);
     money->setObjectName("owned_money");
     hunter_row->addWidget(money);
     hunter_row->addSpacing(24);
-    sex_caption = new tinted_label("Sex", muted_colour, this);
+    sex_caption = new tinted_label(qtTrId("hunter.sex"), muted_colour, this);
     hunter_row->addWidget(sex_caption);
     sex_value = new QLabel(this);
     sex_value->setObjectName("owned_sex");
@@ -104,7 +104,7 @@ owned_page::owned_page(owned_state* shared, QWidget* parent) : QWidget(parent), 
         connect(list->model(), &owned_model::added, this, &owned_page::write);
     }
     // away from Read Save, in the corner like the Reset of Leave Out
-    auto* reset_button = new QPushButton("Reset", kinds);
+    auto* reset_button = new QPushButton(qtTrId("common.reset"), kinds);
     reset_button->setObjectName("owned_reset");
     reset_button->setIcon(QIcon::fromTheme("edit-clear"));
     kinds->setCornerWidget(reset_button, Qt::TopRightCorner);
@@ -112,7 +112,7 @@ owned_page::owned_page(owned_state* shared, QWidget* parent) : QWidget(parent), 
 
     connect(choose_save_file, &QPushButton::clicked, this, [this] {
         const QString start = save_path->text().isEmpty() ? QString() : QFileInfo(save_path->text()).absolutePath();
-        const QString chosen = QFileDialog::getOpenFileName(this, "Save", start, "Save (*.BIN);;All files (*)");
+        const QString chosen = QFileDialog::getOpenFileName(this, qtTrId("owned.choose-title"), start, u"%1 (*.BIN);;%2 (*)"_s.arg(qtTrId("owned.save-files"), qtTrId("owned.all-files")));
         if (!chosen.isEmpty()) {
             choose_save(chosen);
         }
@@ -291,7 +291,7 @@ void owned_page::read_save() {
             block = std::ranges::find_if(hunters, [](const save_game::hunter_block& found) { return !found.get_name().empty(); });
         }
         if (block == hunters.end()) {
-            show_error(notices::notice_text("The save has no hunter.", ""));
+            show_error(notices::just(qtTrId("owned.no-hunter")));
             return;
         }
         const user_data::owned_list owned = save_game::owned_from(*block, *game);
@@ -308,7 +308,7 @@ void owned_page::read_save() {
                 return;
             }
             before = std::move(point);
-            error->show_notice(notice_kind::info, notices::notice_text("Read successful", ""), "Undo");
+            error->show_notice(notice_kind::info, notices::just(qtTrId("owned.read-successful")), qtTrId("common.undo"));
             shown_action = notice_action::undo;
         }
         else {
@@ -392,14 +392,14 @@ void owned_page::fill(const user_data::owned_list& owned) {
     lists[3]->model()->set_items(std::move(weapons), icons);
     money->set_money(game != nullptr ? owned.get_money() : std::nullopt);
     const bool sex_known = game != nullptr && owned.get_sex().has_value();
-    sex_value->setText(sex_known && *owned.get_sex() == search_logic::hunter_sex::female ? "Female" : "Male");
+    sex_value->setText(sex_known && *owned.get_sex() == search_logic::hunter_sex::female ? qtTrId("hunter.female") : qtTrId("hunter.male"));
     sex_caption->setVisible(sex_known);
     sex_value->setVisible(sex_known);
     show_counts();
 }
 
 void owned_page::show_counts() {
-    const std::array<QString, 4> names = {"Materials", "Decorations", "Armor", "Weapons"};
+    const std::array<QString, 4> names = {qtTrId("cost.materials"), qtTrId("owned.decorations"), qtTrId("owned.armor"), qtTrId("owned.weapons")};
     for (std::size_t kind = 0; kind < lists.size(); kind++) {
         kinds->setTabText(static_cast<int>(kind), u"%1 (%2)"_s.arg(names.at(kind)).arg(lists.at(kind)->model()->owned_count()));
     }
@@ -409,7 +409,7 @@ void owned_page::show_read_at(const std::string& read_at_utc) {
     last_read_at = read_at_utc;
     read_file_time.reset();
     const QDateTime when = QDateTime::fromString(QString::fromStdString(read_at_utc), Qt::ISODate);
-    read_at->setText(when.isValid() ? "Read " + QLocale().toString(when.toLocalTime(), QLocale::ShortFormat) : QString());
+    read_at->setText(when.isValid() ? qtTrId("owned.read-at").arg(QLocale().toString(when.toLocalTime(), QLocale::ShortFormat)) : QString());
 }
 
 void owned_page::show_error(const std::optional<notices::notice_text>& text) {
@@ -470,7 +470,7 @@ void owned_page::reset() {
     hunter->clear();
     show_read_at("");
     before = std::move(point);
-    error->show_notice(notice_kind::info, notices::notice_text("Reset successful", ""), "Undo");
+    error->show_notice(notice_kind::info, notices::just(qtTrId("owned.reset-successful")), qtTrId("common.undo"));
     shown_action = notice_action::undo;
 }
 
@@ -512,7 +512,7 @@ void owned_page::check_save() {
     const bool changed = read_file_time.has_value() ? file.lastModified() != *read_file_time
                                                     : file.lastModified().toSecsSinceEpoch() > read.toSecsSinceEpoch();
     if (read.isValid() && file.exists() && changed && closed_file_time != file.lastModified()) {
-        error->show_notice(notice_kind::info, notices::notice_text("The save changed.", ""), "Read Save");
+        error->show_notice(notice_kind::info, notices::just(qtTrId("owned.save-changed")), qtTrId("owned.read-save"));
         shown_action = notice_action::read_again;
     }
 }

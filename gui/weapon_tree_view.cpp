@@ -220,7 +220,14 @@ QSize weapon_tree_view::sizeHint() const {
 }
 
 bool weapon_tree_view::eventFilter(QObject* watched, QEvent* event) {
-    if (event->type() == QEvent::MouseButtonRelease && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton) {
+    if (event->type() == QEvent::MouseButtonPress) {
+        held_at = static_cast<QMouseEvent*>(event)->globalPosition().toPoint();
+        pulled = false;
+    }
+    if (event->type() == QEvent::MouseMove) {
+        pulled = pulled || (static_cast<QMouseEvent*>(event)->globalPosition().toPoint() - held_at).manhattanLength() >= QApplication::startDragDistance();
+    }
+    if (event->type() == QEvent::MouseButtonRelease && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton && !pulled) {
         const auto* widget = qobject_cast<const QWidget*>(watched);
         for (const auto& [id, frame] : nodes) {
             if (frame == watched || (widget != nullptr && frame->isAncestorOf(widget))) {

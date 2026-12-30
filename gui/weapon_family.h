@@ -27,6 +27,8 @@ private:
     // where the background is held
     std::optional<int> held;
 
+    void let_go();
+
 protected:
     void resizeEvent(QResizeEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;

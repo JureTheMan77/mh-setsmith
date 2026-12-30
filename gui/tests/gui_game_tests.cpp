@@ -4861,10 +4861,10 @@ private Q_SLOTS:
         const app_files files = copied_game_data(directory);
         main_window window(files, settings);
         const auto* tabs = child<QTabWidget>(window, "right_tabs");
-        QCOMPARE(tabs->count(), 5);
-        QCOMPARE(tabs->tabText(4), QString("Saved"));
+        QCOMPARE(tabs->count(), 6);
+        QCOMPARE(tabs->tabText(5), QString("Saved"));
         const auto* saved = child<QTabWidget>(window, "saved_tabs");
-        QVERIFY(tabs->widget(4)->isAncestorOf(saved));
+        QVERIFY(tabs->widget(5)->isAncestorOf(saved));
         QCOMPARE(saved->count(), 2);
         QCOMPARE(saved->tabText(saved->indexOf(child<QWidget>(window, "saved_sets_page"))), QString("Sets (0)"));
         QCOMPARE(saved->tabText(saved->indexOf(child<QWidget>(window, "saved_searches_page"))), QString("Searches (0)"));
@@ -8072,6 +8072,89 @@ private Q_SLOTS:
         QTest::mouseMove(area->viewport(), start - QPoint(60, 0));
         QTest::mouseRelease(area->viewport(), Qt::LeftButton, {}, start - QPoint(60, 0));
         QCOMPARE(area->horizontalScrollBar()->value(), before + 60);
+    }
+
+    // held by a weapon the tree is pulled too, only a click opens it
+    void pulling_by_a_weapon_opens_nothing() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto& weapons = reference()->game->get_weapons();
+        page.open(shown_thing(user_data::gear_ref(user_data::gear_kind::weapon, weapons.find("Bone Blade")->get_id())));
+        QCoreApplication::processEvents();
+        const auto* area = panel->findChild<weapon_family*>();
+        const auto node = [&](const char* name) { return area->findChild<QFrame*>(QString("weapon_node_%1").arg(weapons.find(name)->get_id())); };
+        const auto move = [&](QWidget* widget, const QEvent::Type type, const QPoint& global) {
+            const Qt::MouseButton button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+            const Qt::MouseButtons buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+            QMouseEvent event(type, widget->mapFromGlobal(QPointF(global)), global, button, buttons, Qt::NoModifier);
+            QApplication::sendEvent(widget, &event);
+        };
+        for (const char* name : {"Bone Blade+", "Bone Blade"}) {
+            QFrame* held = node(name);
+            const int before = area->horizontalScrollBar()->value();
+            const QPoint start = held->mapToGlobal(held->rect().center());
+            move(held, QEvent::MouseButtonPress, start);
+            QCOMPARE(area->viewport()->cursor().shape(), Qt::ClosedHandCursor);
+            for (const int step : {20, 60, 100}) {
+                move(held, QEvent::MouseMove, start - QPoint(step, 0));
+            }
+            QCOMPARE(area->horizontalScrollBar()->value(), before + 100);
+            move(held, QEvent::MouseButtonRelease, start - QPoint(100, 0));
+            QCOMPARE(reference_choice(page), QString("Bone Blade"));
+            QCOMPARE(area->viewport()->cursor().shape(), Qt::OpenHandCursor);
+            // the pull is over
+            move(held, QEvent::MouseMove, start);
+            QCOMPARE(area->horizontalScrollBar()->value(), before + 100);
+        }
+        // a click on its own weapon leaves the open hand, one on another opens it, a small tremble does not matter
+        QTest::mouseClick(node("Bone Blade"), Qt::LeftButton);
+        QCOMPARE(area->viewport()->cursor().shape(), Qt::OpenHandCursor);
+        QFrame* other = node("Bone Blade+");
+        const QPoint start = other->mapToGlobal(other->rect().center());
+        move(other, QEvent::MouseButtonPress, start);
+        move(other, QEvent::MouseMove, start + QPoint(2, 0));
+        move(other, QEvent::MouseButtonRelease, start + QPoint(2, 0));
+        QCOMPARE(reference_choice(page), QString("Bone Blade+"));
+    }
+
+    // the first thing asked for from a card is the first of the history, and stands in the middle of the list
+    void first_shift_click_starts_the_history() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        window.resize(1500, 1000);
+        window.show();
+        auto* place = new QLabel("place", child<QTabWidget>(window, "right_tabs")->currentWidget());
+        show_gear(place, shown_thing(*reference()->game->find_item("Machalite Ore")));
+        place->show();
+        QTest::mouseClick(place, Qt::LeftButton, Qt::ShiftModifier);
+        QCoreApplication::processEvents();
+        const auto& page = *child<reference_page>(window, "reference_page");
+        QCOMPARE(reference_choice(page), QString("Machalite Ore"));
+        QVERIFY(!child<QToolButton>(page, "reference_back")->isEnabled());
+        const auto* list = child<QListView>(page, "reference_list");
+        const int middle = list->visualRect(list->currentIndex()).center().y();
+        QVERIFY2(std::abs(middle - list->viewport()->height() / 2) < 40, qPrintable(QString::number(middle)));
+    }
+
+    void wheel_over_a_count_scrolls_the_add_list() {
+        QTemporaryDir directory;
+        owned_page owned;
+        open_owned_page(owned, directory);
+        owned.show();
+        child<QPushButton>(*child<QTabWidget>(owned, "owned_kinds")->widget(0), "owned_add")->click();
+        auto* dialog = child<QDialog>(owned, "owned_add_dialog");
+        auto* names = child<QListWidget>(*dialog, "names");
+        QTest::mouseClick(names->viewport(), Qt::LeftButton, {}, names->visualItemRect(names->item(1)).center());
+        auto* count = names->itemWidget(names->item(1))->findChild<QSpinBox*>();
+        count->setValue(5);
+        QVERIFY(names->verticalScrollBar()->maximum() > 0);
+        QTest::wheelEvent(dialog->windowHandle(), count->mapTo(dialog, count->rect().center()), QPoint(0, -120));
+        QCoreApplication::processEvents();
+        QCOMPARE(count->value(), 5);
+        QVERIFY(names->verticalScrollBar()->value() > 0);
+        dialog->reject();
     }
 
     // no two nodes over each other, and a line is shared only by weapons that become the same ones

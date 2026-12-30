@@ -44,6 +44,9 @@ private:
     };
     std::map<std::pair<int, int>, route> routes;
     QSize content;
+    // where a node is held; a pull that began on it is no click
+    QPoint held_at;
+    bool pulled = false;
 
     // new nodes for the layout, all in their places
     void fill(const user_data::weapon_tree_layout& layout, const std::function<QFrame*(const user_data::weapon_tree_node&)>& made);

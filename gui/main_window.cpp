@@ -327,9 +327,9 @@ void main_window::build_search_page() {
     right_tabs->addTab(reference, qtTrId("tab.reference"));
     const auto* opener = new reference_opener(this, reference, [this](const shown_thing& thing) { return reference->knows(thing); });
     connect(opener, &reference_opener::requested, this, [this](const shown_thing& thing) {
-        // first the tab, so the list knows its height
-        right_tabs->setCurrentWidget(reference);
+        // first the thing, a page shown empty would open one of its own
         reference->open(thing);
+        right_tabs->setCurrentWidget(reference);
     });
     search_list = new saved_search_state(this);
     saved = new saved_page(goal_list, owned_list, search_list, right_tabs);

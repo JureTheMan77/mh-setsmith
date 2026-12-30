@@ -158,6 +158,8 @@ add_library(setsmith_window STATIC
         owned_list_view.h
         owned_model.cpp
         owned_model.h
+        amount_box.cpp
+        amount_box.h
         card_colours.cpp
         card_column.cpp
         card_column.h

@@ -147,6 +147,9 @@ void reference_page::showEvent(QShowEvent* event) {
         show_kind();
     }
     QWidget::showEvent(event);
+    if (std::exchange(centre_later, false)) {
+        list->scrollTo(list->currentIndex(), QAbstractItemView::PositionAtCenter);
+    }
 }
 
 void reference_page::need_data() {
@@ -225,6 +228,7 @@ void reference_page::select_shown() {
     // the list itself would bring it only to the edge
     const bool in_view = row.isValid() && list->viewport()->rect().contains(list->visualRect(row));
     list->setCurrentIndex(row);
+    centre_later = !list->isVisible();
     if (row.isValid() && !in_view) {
         list->scrollTo(row, QAbstractItemView::PositionAtCenter);
     }

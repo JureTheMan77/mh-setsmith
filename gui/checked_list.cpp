@@ -11,6 +11,8 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include "amount_box.h"
+
 checked_list::checked_list(const QString& placeholder, QWidget* parent) : QWidget(parent) {
     filter = new QLineEdit(this);
     filter->setObjectName("filter");
@@ -136,7 +138,7 @@ void checked_list::show_count(QListWidgetItem* item) {
     auto* over = new QWidget();
     auto* layout = new QHBoxLayout(over);
     layout->setContentsMargins(0, 0, 0, 0);
-    auto* count = new QSpinBox(over);
+    auto* count = new amount_box(over);
     count->setRange(1, highest);
     layout->addWidget(count, 0, Qt::AlignRight | Qt::AlignVCenter);
     names->setItemWidget(item, over);

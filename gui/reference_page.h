@@ -33,6 +33,8 @@ private:
     QSplitter* split = nullptr;
     // the user set the width of the list
     bool split_moved = false;
+    // a hidden list does not know its height yet
+    bool centre_later = false;
     std::shared_ptr<const user_data::loaded_game> game;
     std::shared_ptr<const game_icons> icons;
     // made when the page is first needed

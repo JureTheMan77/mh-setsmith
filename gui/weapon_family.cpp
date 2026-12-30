@@ -20,6 +20,8 @@ weapon_family::weapon_family(const std::shared_ptr<const reference_data>& data, 
     setFixedHeight(tree->height());
     connect(horizontalScrollBar(), &QScrollBar::actionTriggered, this, [this] { scrolled = true; });
     connect(tree, &weapon_tree_view::clicked, this, [this](const int id) {
+        // the node took the end of the press
+        let_go();
         if (id != this->weapon) {
             Q_EMIT clicked(id);
         }
@@ -65,6 +67,12 @@ void weapon_family::mouseReleaseEvent(QMouseEvent* event) {
         QScrollArea::mouseReleaseEvent(event);
         return;
     }
-    held.reset();
-    viewport()->setCursor(Qt::OpenHandCursor);
+    let_go();
+}
+
+void weapon_family::let_go() {
+    if (held) {
+        held.reset();
+        viewport()->setCursor(Qt::OpenHandCursor);
+    }
 }

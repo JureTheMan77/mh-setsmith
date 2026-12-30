@@ -373,9 +373,9 @@ foreach (part RANGE 1 ${APP_GAME_TEST_PARTS})
     set_tests_properties(mhfu_app_game_tests_${part} PROPERTIES FIXTURES_REQUIRED game_data ENVIRONMENT SETSMITH_DB=${GAME_DATA_FOR_TESTS} SKIP_RETURN_CODE 77)
 endforeach ()
 
-# the damage against a monster
+# the damage against a monster, optimized: with LTO its game tests take half as long again with -O0
 add_executable(mhfu_damage_tests tests/damage_tests.cpp)
-target_compile_options(mhfu_damage_tests PRIVATE -Wall -Wextra ${TEST_OPTIMIZATION})
+target_compile_options(mhfu_damage_tests PRIVATE -Wall -Wextra)
 target_link_libraries(mhfu_damage_tests PRIVATE mhfu_app mhfu_test_support)
 add_test(NAME mhfu_damage_tests COMMAND mhfu_damage_tests)
 set(DAMAGE_GAME_TEST_PARTS 32)

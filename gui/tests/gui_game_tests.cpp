@@ -7938,6 +7938,165 @@ private Q_SLOTS:
         QVERIFY(compared >= 200);
     }
 
+    // the family of a weapon as a tree, a click on a node opens it
+    void panel_draws_the_upgrades() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto& weapons = reference()->game->get_weapons();
+        const auto id_of = [&](const char* name) { return weapons.find(name)->get_id(); };
+        const auto open = [&](const char* name) { page.open(shown_thing(user_data::gear_ref(user_data::gear_kind::weapon, id_of(name)))); };
+        const auto node = [&](const char* name) { return panel->findChild<QFrame*>(QString("weapon_node_%1").arg(id_of(name))); };
+        open("Buster Blade");
+        QVERIFY(panel->text_lines().contains("Upgrades"));
+        QVERIFY(panel->text_lines().contains("Buster Blade → Ravager Blade"));
+        QVERIFY(panel->text_lines().contains("Buster Sword+ → Buster Blade"));
+        for (const char* name : {"Buster Sword", "Buster Sword+", "Buster Blade", "Cat's Soul", "Ravager Blade", "Lacerator Blade"}) {
+            QVERIFY2(node(name) != nullptr, name);
+        }
+        QVERIFY(node("Buster Sword")->y() < node("Buster Sword+")->y() && node("Buster Sword+")->y() < node("Buster Blade")->y());
+        QVERIFY(node("Buster Blade")->y() < node("Ravager Blade")->y() && node("Cat's Soul")->y() == node("Ravager Blade")->y());
+        // only the weapon itself stands out, the word Goal belongs to a card
+        QVERIFY(node("Buster Blade")->styleSheet().contains(highlight_colour(QApplication::palette()).name()));
+        QVERIFY(!node("Ravager Blade")->styleSheet().contains(highlight_colour(QApplication::palette()).name()));
+        QVERIFY(node("Buster Blade")->findChild<QLabel*>("node_mark") == nullptr);
+        QTest::mouseClick(node("Buster Blade"), Qt::LeftButton);
+        QCOMPARE(reference_choice(page), QString("Buster Blade"));
+        QTest::mouseClick(node("Ravager Blade"), Qt::LeftButton);
+        QCOMPARE(reference_choice(page), QString("Ravager Blade"));
+        // no upgrades, no tree
+        const auto lone = std::ranges::find_if(weapons.get_weapons(), [&](const data_structures::weapon& one) {
+            return weapons.chains_to(one.get_id()).front().size() == 1 && user_data::reference_catalog(*reference()->game).upgrades_of(one.get_id()).empty();
+        });
+        open(lone->get_name().c_str());
+        QVERIFY(!panel->text_lines().contains("Upgrades"));
+        QVERIFY(panel->findChild<weapon_family*>() == nullptr);
+    }
+
+    // the widest one: the weapon in the middle, children below their own parent, no two nodes over each other
+    void panel_draws_a_wide_family() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto& weapons = reference()->game->get_weapons();
+        const int blade = weapons.find("Bone Blade")->get_id();
+        page.open(shown_thing(user_data::gear_ref(user_data::gear_kind::weapon, blade)));
+        QCoreApplication::processEvents();
+        const auto* area = panel->findChild<weapon_family*>();
+        const auto* tree = area->findChild<weapon_tree_view*>();
+        QVERIFY(tree->width() > area->viewport()->width());
+        QVERIFY(area->width() <= panel->viewport()->width());
+        QVERIFY(panel->horizontalScrollBar()->maximum() == 0);
+        QCOMPARE(area->verticalScrollBar()->maximum(), 0);
+        const auto* own = tree->findChild<QFrame*>(QString("weapon_node_%1").arg(blade));
+        const auto off_centre = [&] { return own->mapTo(area->viewport(), own->rect().center()).x() - area->viewport()->width() / 2; };
+        QVERIFY2(std::abs(off_centre()) <= 2, qPrintable(QString::number(off_centre())));
+        // a wider window keeps it there, until the user scrolls
+        page.resize(page.width() + 200, page.height());
+        QCoreApplication::processEvents();
+        QVERIFY2(std::abs(off_centre()) <= 2, qPrintable(QString::number(off_centre())));
+        area->horizontalScrollBar()->triggerAction(QAbstractSlider::SliderToMinimum);
+        page.resize(page.width() - 200, page.height());
+        QCoreApplication::processEvents();
+        QCOMPARE(area->horizontalScrollBar()->value(), 0);
+        const QList<QFrame*> nodes = tree->findChildren<QFrame*>(QRegularExpression("^weapon_node_"));
+        QCOMPARE(nodes.size(), 92);
+        // the background pulls it sideways
+        const int before = area->horizontalScrollBar()->value();
+        const QPoint start(area->viewport()->width() / 2, 2);
+        QVERIFY(tree->childAt(tree->mapFrom(area->viewport(), start)) == nullptr);
+        QTest::mousePress(area->viewport(), Qt::LeftButton, {}, start);
+        QTest::mouseMove(area->viewport(), start - QPoint(60, 0));
+        QTest::mouseRelease(area->viewport(), Qt::LeftButton, {}, start - QPoint(60, 0));
+        QCOMPARE(area->horizontalScrollBar()->value(), before + 60);
+    }
+
+    // no two nodes over each other, and a line is shared only by weapons that become the same ones
+    void every_family_is_drawn_clearly() {
+        const auto& weapons = reference()->game->get_weapons();
+        const user_data::reference_catalog catalog(*reference()->game);
+        const auto next = [&](const int id) -> const std::vector<int>& { return catalog.upgrades_of(id); };
+        weapon_tree_view view(reference()->game, reference()->icons);
+        struct run {
+            bool level;
+            double at;
+            double first;
+            double last;
+            int from;
+            std::set<int> targets;
+        };
+        QStringList bad;
+        for (const data_structures::weapon& weapon : weapons.get_weapons()) {
+            const user_data::weapon_tree_layout layout = user_data::layout_around(weapons.chains_to(weapon.get_id()), next);
+            view.show_family(layout, weapon.get_id());
+            bool good = true;
+            std::vector<QRect> nodes;
+            for (const user_data::weapon_tree_node& node : layout.get_nodes()) {
+                nodes.push_back(view.findChild<QFrame*>(QString("weapon_node_%1").arg(node.get_weapon_id()))->geometry());
+                good = good && view.rect().contains(nodes.back());
+                good = good && std::ranges::none_of(nodes | std::views::take(nodes.size() - 1), [&](const QRect& other) { return other.intersects(nodes.back()); });
+            }
+            std::vector<run> runs;
+            const auto paths = view.edge_paths();
+            for (const auto& [edge, line] : paths) {
+                std::set<int> targets;
+                for (const auto& [other, unused] : paths) {
+                    if (other.first == edge.first) {
+                        targets.insert(other.second);
+                    }
+                }
+                for (int index = 1; index < line.elementCount(); index++) {
+                    const QPointF one = line.elementAt(index - 1);
+                    const QPointF two = line.elementAt(index);
+                    // a line does not go through a node
+                    const QRectF box = QRectF(one, two).normalized().adjusted(-0.5, -0.5, 0.5, 0.5);
+                    good = good && std::ranges::none_of(nodes, [&](const QRect& node) { return QRectF(node).adjusted(1, 1, -1, -1).intersects(box); });
+                    // past the first turn a line belongs to its target alone
+                    const std::set<int> ends = index <= 2 ? targets : std::set{edge.second};
+                    if (one.y() == two.y() && one.x() != two.x()) {
+                        // a step of a pixel looks crooked
+                        good = good && std::abs(one.x() - two.x()) > 2;
+                        runs.emplace_back(true, one.y(), std::min(one.x(), two.x()), std::max(one.x(), two.x()), edge.first, ends);
+                    }
+                    else if (one.y() != two.y()) {
+                        runs.emplace_back(false, one.x(), std::min(one.y(), two.y()), std::max(one.y(), two.y()), edge.first, ends);
+                    }
+                }
+            }
+            for (const run& one : runs) {
+                for (const run& other : runs) {
+                    good = good && (one.from == other.from || one.targets == other.targets || one.level != other.level || one.at != other.at || one.last < other.first || other.last < one.first);
+                }
+            }
+            if (!good) {
+                bad << QString::fromStdString(weapon.get_name());
+            }
+        }
+        QVERIFY2(bad.isEmpty(), qPrintable(QString::number(bad.size()) + ": " + bad.mid(0, 5).join(", ")));
+    }
+
+    // two weapons that become each other
+    void panel_draws_an_upgrade_back() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto& weapons = reference()->game->get_weapons();
+        for (const char* name : {"Azure Ogre Sword", "Ultimus Heaven&Earth"}) {
+            page.open(shown_thing(user_data::gear_ref(user_data::gear_kind::weapon, weapons.find(name)->get_id())));
+            QVERIFY(panel->text_lines().contains("Azure Ogre Sword → Ultimus Heaven&Earth"));
+            QVERIFY(panel->text_lines().contains("Ultimus Heaven&Earth → Azure Ogre Sword"));
+            QVERIFY(panel->text_lines().contains("Ultimus Heaven&Earth → Dual Dragon Ultimus+"));
+            const auto* tree = panel->findChild<weapon_tree_view*>();
+            const QRectF ground = tree->rect();
+            for (const auto& [edge, line] : tree->edge_paths()) {
+                // a straight line has no width
+                QVERIFY(ground.contains(line.boundingRect().adjusted(-0.5, 0, 0.5, 0)));
+            }
+            // one line with an arrow at each end
+            QCOMPARE(static_cast<qsizetype>(tree->edge_paths().size()), panel->text_lines().filter(" → ").size() - 1);
+        }
+    }
+
     void panel_links_go_everywhere() {
         reference_page page;
         open_reference_page(page);
@@ -7956,11 +8115,8 @@ private Q_SLOTS:
         QCOMPARE(reference_choice(page), QString("Buster Blade"));
         QCOMPARE(panel->text_lines().value(0), QString("Buster Blade"));
         QCOMPARE(panel->scroll(), 0);
-        QVERIFY(panel->text_lines().contains("Upgrades to"));
-        QTest::mouseClick(reference_link_to(page, "Ravager Blade"), Qt::LeftButton);
-        QCOMPARE(reference_choice(page), QString("Ravager Blade"));
-        // the way back is a link too
-        QVERIFY(reference_link_to(page, "Buster Blade") != nullptr);
+        QTest::mouseClick(reference_link_to(page, "Buster Sword+"), Qt::LeftButton);
+        QCOMPARE(reference_choice(page), QString("Buster Sword+"));
         auto* back = child<QToolButton>(page, "reference_back");
         back->click();
         QCOMPARE(panel->text_lines().value(0), QString("Buster Blade"));

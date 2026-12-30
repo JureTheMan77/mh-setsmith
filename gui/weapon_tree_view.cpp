@@ -30,21 +30,24 @@ namespace {
     // room for a line around the outer nodes
     constexpr int MARGIN = NODE_GAP / 2 + 2;
     constexpr int LEVEL_GAP = 22;
+    // between two lines that run side by side in one gap
+    constexpr int TRACK_GAP = 6;
     constexpr int ICON = 24;
     constexpr int ARROW = 4;
 
-    enum class mark { start, target, path, other };
+    enum class mark { start, target, path, other, plain };
 
     void style_node(QFrame* frame, const mark how) {
         const QPalette palette = QApplication::palette();
         const QColor border = how == mark::start || how == mark::path ? highlight_colour(palette) : how == mark::target ? good_colour(palette) : line_colour(palette);
+        // only the ways not taken are pale
         const QColor text = how == mark::other ? palette.color(QPalette::Disabled, QPalette::WindowText) : palette.color(QPalette::WindowText);
         QColor tint = highlight_colour(palette);
         tint.setAlphaF(frame->property("selected").toBool() ? 0.22F : 0.0F);
         frame->setStyleSheet(u"QFrame#%1 { border: %2px solid %3; border-radius: 4px; background: %5; } QLabel { color: %4; background: transparent; border: none; }"
                              " QLabel#node_mark { color: %6; }"_s
                                  .arg(frame->objectName())
-                                 .arg(how == mark::other ? 1 : 2)
+                                 .arg(how == mark::other || how == mark::plain ? 1 : 2)
                                  .arg(border.name())
                                  .arg(text.name(), tint.name(QColor::HexArgb), muted_colour(palette).name()));
         frame->setProperty("mark", std::to_underlying(how));
@@ -84,6 +87,32 @@ QFrame* weapon_tree_view::node_of(const int weapon_id, const bool owned, const b
 }
 
 void weapon_tree_view::show_tree(const user_data::weapon_tree_layout& layout, const int start_id, const std::vector<int>& path_ids, const std::set<int>& owned_ids, const int selected_id) {
+    fill(layout, [&](const user_data::weapon_tree_node& node) {
+        const int id = node.get_weapon_id();
+        const bool target = node.get_level() == layout.get_target_level();
+        QFrame* frame = node_of(id, owned_ids.contains(id), target);
+        frame->setProperty("selected", id == selected_id);
+        style_node(frame, target ? mark::target : id == start_id ? mark::start : std::ranges::contains(path_ids, id) ? mark::path : mark::other);
+        return frame;
+    });
+}
+
+void weapon_tree_view::show_family(const user_data::weapon_tree_layout& layout, const int weapon_id) {
+    fill(layout, [&](const user_data::weapon_tree_node& node) {
+        const bool own = node.get_weapon_id() == weapon_id;
+        QFrame* frame = node_of(node.get_weapon_id(), false, false);
+        frame->setProperty("selected", own);
+        style_node(frame, own ? mark::start : mark::plain);
+        return frame;
+    });
+}
+
+int weapon_tree_view::centre_of(const int weapon_id) const {
+    const auto found = nodes.find(weapon_id);
+    return found != nodes.end() ? found->second->geometry().center().x() : 0;
+}
+
+void weapon_tree_view::fill(const user_data::weapon_tree_layout& layout, const std::function<QFrame*(const user_data::weapon_tree_node&)>& made) {
     // an old node may be in the middle of its click, so it goes later
     for (const auto& [id, frame] : nodes) {
         frame->hide();
@@ -91,55 +120,96 @@ void weapon_tree_view::show_tree(const user_data::weapon_tree_layout& layout, co
         frame->deleteLater();
     }
     nodes.clear();
-    rows.clear();
+    rows.assign(static_cast<std::size_t>(layout.get_levels()), {});
     spans.clear();
     level_of.clear();
     edges = layout.get_edges();
-    std::vector<std::vector<QFrame*>> levels(layout.get_levels());
-    int target = -1;
     for (const user_data::weapon_tree_node& node : layout.get_nodes()) {
-        const bool last = node.get_level() == layout.get_levels() - 1;
-        QFrame* frame = node_of(node.get_weapon_id(), owned_ids.contains(node.get_weapon_id()), last);
-        frame->setProperty("selected", node.get_weapon_id() == selected_id);
+        QFrame* frame = made(node);
         nodes.emplace(node.get_weapon_id(), frame);
-        levels.at(node.get_level()).push_back(frame);
+        rows.at(static_cast<std::size_t>(node.get_level())).push_back(frame);
         level_of.emplace(node.get_weapon_id(), node.get_level());
-        target = last ? node.get_weapon_id() : target;
-    }
-    for (const auto& [id, frame] : nodes) {
-        const mark how = id == target ? mark::target : id == start_id ? mark::start : std::ranges::contains(path_ids, id) ? mark::path : mark::other;
-        style_node(frame, how);
     }
 
-    // every level centred, as high as its highest node
+    // the left edge of every node, the levels down to the weapon centred
+    std::map<const QFrame*, int> lefts;
+    const std::size_t upper = static_cast<std::size_t>(layout.get_target_level()) + 1;
     std::vector<int> widths;
-    int widest = 0;
-    for (const std::vector<QFrame*>& level : levels) {
-        int width = 0;
+    for (const std::vector<QFrame*>& level : rows | std::views::take(upper)) {
+        widths.push_back(-NODE_GAP);
         for (const QFrame* frame : level) {
-            width += frame->sizeHint().width() + (width > 0 ? NODE_GAP : 0);
+            widths.back() += frame->sizeHint().width() + NODE_GAP;
         }
-        widths.push_back(width);
-        widest = std::max(widest, width);
     }
+    const int upper_width = std::ranges::max(widths);
+    for (const auto& [level, width] : std::views::zip(rows, widths)) {
+        int left = (upper_width - width) / 2;
+        for (const QFrame* frame : level) {
+            lefts.emplace(frame, left);
+            left += frame->sizeHint().width() + NODE_GAP;
+        }
+    }
+    // below it each weapon stands over its own upgrades, one with two parents under the first
+    std::map<int, std::vector<int>> below;
+    std::set<int> placed;
+    for (const auto& [from, to] : edges) {
+        if (level_of.at(to) > layout.get_target_level() && level_of.at(to) == level_of.at(from) + 1 && placed.insert(to).second) {
+            below[from].push_back(to);
+        }
+    }
+    // one that comes only from a weapon higher up stands under the first of the level above
+    for (const user_data::weapon_tree_node& node : layout.get_nodes()) {
+        if (node.get_level() > layout.get_target_level() && !placed.contains(node.get_weapon_id())) {
+            below[std::ranges::find(layout.get_nodes(), node.get_level() - 1, &user_data::weapon_tree_node::get_level)->get_weapon_id()].push_back(node.get_weapon_id());
+        }
+    }
+    const auto children_width = [&](const auto& self, const int id) -> int {
+        int out = -NODE_GAP;
+        for (const int child : below[id]) {
+            out += std::max(nodes.at(child)->sizeHint().width(), self(self, child)) + NODE_GAP;
+        }
+        return out;
+    };
+    const auto place_below = [&](const auto& self, const int id) -> void {
+        int left = lefts.at(nodes.at(id)) + (nodes.at(id)->sizeHint().width() - children_width(children_width, id)) / 2;
+        for (const int child : below[id]) {
+            const int own = nodes.at(child)->sizeHint().width();
+            const int whole = std::max(own, children_width(children_width, child));
+            lefts.emplace(nodes.at(child), left + (whole - own) / 2);
+            self(self, child);
+            left += whole + NODE_GAP;
+        }
+    };
+    for (const auto& [id, level] : level_of) {
+        if (level == layout.get_target_level()) {
+            place_below(place_below, id);
+        }
+    }
+
+    const int first = std::ranges::min(lefts | std::views::values);
+    int right = 0;
+    for (const auto& [id, frame] : nodes) {
+        const int left = MARGIN + lefts.at(frame) - first;
+        frame->setGeometry(QRect(QPoint(left, 0), frame->sizeHint()));
+        right = std::max(right, left + frame->width());
+    }
+    const std::vector<int> tracks = route_edges();
     int top = MARGIN;
-    for (const auto& [level, width] : std::views::zip(levels, widths)) {
-        int left = MARGIN + (widest - width) / 2;
+    int bottom = 0;
+    for (const auto& [level, count] : std::views::zip(rows, tracks)) {
         int height = 0;
         for (const QFrame* frame : level) {
             height = std::max(height, frame->sizeHint().height());
         }
         for (QFrame* frame : level) {
-            const QSize size = frame->sizeHint();
-            frame->setGeometry(left, top + (height - size.height()) / 2, size.width(), size.height());
+            frame->move(frame->x(), top + (height - frame->height()) / 2);
             frame->show();
-            left += size.width() + NODE_GAP;
         }
         spans.emplace_back(top, top + height - 1);
-        top += height + LEVEL_GAP;
+        bottom = top + height;
+        top = bottom + LEVEL_GAP + TRACK_GAP * std::max(0, count - 1);
     }
-    rows = std::move(levels);
-    content = QSize(widest + 2 * MARGIN, top - LEVEL_GAP + MARGIN);
+    content = QSize(right + MARGIN, bottom + MARGIN);
     setFixedSize(content);
     updateGeometry();
     update();
@@ -189,26 +259,97 @@ qreal weapon_tree_view::free_lane(const int first, const int last, const qreal w
     return best;
 }
 
+std::vector<int> weapon_tree_view::route_edges() {
+    // lines that lead to the same weapons share a track, all others keep apart
+    struct bundle {
+        qreal left;
+        qreal right;
+        std::vector<int*> tracks;
+    };
+    std::vector<std::map<std::set<int>, bundle>> gaps(rows.size());
+    const auto run = [&gaps](const int gap, const std::set<int>& targets, const qreal from, const qreal to, int& track) {
+        const auto [place, fresh] = gaps.at(gap).try_emplace(targets, std::min(from, to), std::max(from, to));
+        place->second.left = std::min({place->second.left, from, to});
+        place->second.right = std::max({place->second.right, from, to});
+        place->second.tracks.push_back(&track);
+    };
+    std::map<int, std::set<int>> targets;
+    for (const auto& [from, to] : edges) {
+        if (level_of.at(to) > level_of.at(from)) {
+            targets[from].insert(to);
+            if (std::ranges::contains(edges, std::pair(to, from))) {
+                targets[from].insert(from);
+            }
+        }
+    }
+    routes.clear();
+    for (const auto& [from, to] : edges) {
+        const int upper = level_of.at(from);
+        const int lower = level_of.at(to);
+        if (lower <= upper) {
+            continue;
+        }
+        const qreal start = nodes.at(from)->geometry().center().x();
+        const qreal end = nodes.at(to)->geometry().center().x();
+        // a step of a pixel or two would only look crooked
+        const qreal wanted = std::abs(start - end) <= 2 ? start : end;
+        route& way = routes[{from, to}];
+        way.lane = lower > upper + 1 ? free_lane(upper + 1, lower - 1, wanted) : wanted;
+        run(upper, targets.at(from), start, way.lane, way.below);
+        if (lower > upper + 1) {
+            run(lower - 1, {to}, way.lane, end, way.above);
+        }
+        else {
+            way.above = -1;
+        }
+    }
+    std::vector<int> out;
+    for (std::map<std::set<int>, bundle>& gap : gaps) {
+        std::vector<bundle*> order;
+        for (auto& [ends, one] : gap) {
+            order.push_back(&one);
+        }
+        std::ranges::sort(order, {}, &bundle::left);
+        std::vector<qreal> reached; // the right end of the last line on every track
+        for (const bundle* one : order) {
+            const auto free = std::ranges::find_if(reached, [&](const qreal end) { return end + TRACK_GAP <= one->left; });
+            const auto track = static_cast<int>(free - reached.begin());
+            if (free == reached.end()) {
+                reached.push_back(one->right);
+            }
+            else {
+                *free = one->right;
+            }
+            for (int* place : one->tracks) {
+                *place = track;
+            }
+        }
+        out.push_back(static_cast<int>(reached.size()));
+    }
+    return out;
+}
+
 std::vector<std::pair<std::pair<int, int>, QPainterPath>> weapon_tree_view::edge_paths() const {
     std::vector<std::pair<std::pair<int, int>, QPainterPath>> out;
     for (const auto& [from_id, to_id] : edges) {
-        if (!nodes.contains(from_id) || !nodes.contains(to_id)) {
+        if (level_of.at(to_id) <= level_of.at(from_id)) {
             continue;
         }
         const QRect from = nodes.at(from_id)->geometry();
         const QRect to = nodes.at(to_id)->geometry();
         const int from_level = level_of.at(from_id);
-        const int to_level = level_of.at(to_id);
         // down into the gap below the weapon, along a free lane past the levels between, then into the gap above the next one
-        const qreal below = spans.at(from_level).second + 1 + LEVEL_GAP / 2.0;
-        const qreal above = spans.at(to_level).first - LEVEL_GAP / 2.0;
-        const qreal lane = to_level > from_level + 1 ? free_lane(from_level + 1, to_level - 1, to.center().x()) : to.center().x();
+        const route& way = routes.at({from_id, to_id});
+        const auto height = [this](const int gap, const int track) { return spans.at(gap).second + 1 + LEVEL_GAP / 2.0 + TRACK_GAP * track; };
         QPainterPath line(QPointF(from.center().x(), from.bottom() + 1));
-        line.lineTo(from.center().x(), below);
-        line.lineTo(lane, below);
-        line.lineTo(lane, above);
-        line.lineTo(to.center().x(), above);
-        line.lineTo(to.center().x(), to.top() - ARROW);
+        line.lineTo(from.center().x(), height(from_level, way.below));
+        line.lineTo(way.lane, height(from_level, way.below));
+        if (way.above >= 0) {
+            const qreal above = height(level_of.at(to_id) - 1, way.above);
+            line.lineTo(way.lane, above);
+            line.lineTo(to.center().x(), above);
+        }
+        line.lineTo(line.currentPosition().x(), to.top() - ARROW);
         out.emplace_back(std::make_pair(from_id, to_id), line);
     }
     return out;
@@ -229,10 +370,19 @@ void weapon_tree_view::paintEvent(QPaintEvent*) {
     for (const auto& [edge, line] : edge_paths()) {
         painter.drawPath(line);
         const QRect to = nodes.at(edge.second)->geometry();
-        QPainterPath head(QPointF(to.center().x(), to.top() - 1));
-        head.lineTo(to.center().x() - ARROW, to.top() - 1 - ARROW);
-        head.lineTo(to.center().x() + ARROW, to.top() - 1 - ARROW);
+        const qreal end = line.currentPosition().x();
+        QPainterPath head(QPointF(end, to.top() - 1));
+        head.lineTo(end - ARROW, to.top() - 1 - ARROW);
+        head.lineTo(end + ARROW, to.top() - 1 - ARROW);
         head.closeSubpath();
         painter.fillPath(head, colour);
+        if (std::ranges::contains(edges, std::pair(edge.second, edge.first))) {
+            const QRect from = nodes.at(edge.first)->geometry();
+            QPainterPath tail(QPointF(from.center().x(), from.bottom() + 1));
+            tail.lineTo(from.center().x() - ARROW, from.bottom() + 1 + ARROW);
+            tail.lineTo(from.center().x() + ARROW, from.bottom() + 1 + ARROW);
+            tail.closeSubpath();
+            painter.fillPath(tail, colour);
+        }
     }
 }

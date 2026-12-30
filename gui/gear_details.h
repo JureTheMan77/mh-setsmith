@@ -19,6 +19,8 @@ private:
     void add_recipe(QBoxLayout* to, const user_data::smithy_recipe& recipe);
     void add_materials(QBoxLayout* to, const std::vector<data_structures::material_amount>& materials, const std::vector<int>& keys);
     void add_weapon_ways(QBoxLayout* to, int weapon);
+    // the tree of its upgrades, nothing for a weapon without any
+    void add_family(int weapon);
 
 public:
     gear_details(std::shared_ptr<const reference_data> data, const user_data::reference_subject& subject, const user_data::gear_ref& gear, QWidget* parent);

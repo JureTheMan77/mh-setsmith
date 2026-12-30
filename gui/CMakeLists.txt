@@ -226,6 +226,8 @@ add_library(setsmith_window STATIC
         reference_row_delegate.h
         reference_thing.cpp
         reference_thing.h
+        weapon_family.cpp
+        weapon_family.h
         thing_details.cpp
         thing_details.h
         owned_page.cpp

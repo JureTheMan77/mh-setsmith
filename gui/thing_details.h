@@ -39,6 +39,10 @@ protected:
         return *data;
     }
 
+    [[nodiscard]] const std::shared_ptr<const reference_data>& share_data() const {
+        return data;
+    }
+
     [[nodiscard]] QVBoxLayout* rows() const {
         return body;
     }

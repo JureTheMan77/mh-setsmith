@@ -2627,6 +2627,22 @@ namespace {
         CHECK(layout.get_edges().empty() && layout.get_levels() == 1 && layout.get_widest() == 1);
     }
 
+    // 5 becomes 6 and 8, both become 9, 6 also becomes 10; 8 goes back into 5 and 5 back into 4, which also becomes 12
+    void layout_around_a_weapon() {
+        const std::map<int, std::vector<int>> upgrades = {{4, {5, 12}}, {5, {6, 8, 4}}, {6, {9, 10}}, {8, {5, 11}}, {11, {9}}};
+        const std::vector<int> none;
+        const user_data::weapon_tree_layout layout = user_data::layout_around({{1, 2, 5}, {4, 5}}, [&](const int id) -> const std::vector<int>& {
+            const auto found = upgrades.find(id);
+            return found != upgrades.end() ? found->second : none;
+        });
+        CHECK(layout.get_target_level() == 2 && layout.get_levels() == 6 && layout.get_widest() == 3);
+        CHECK(node_places(layout) == (std::vector<std::tuple<int, int, int>>{{1, 0, 0}, {2, 1, 0}, {4, 1, 1}, {5, 2, 0}, {6, 3, 0}, {8, 3, 1}, {12, 3, 2}, {10, 4, 0}, {11, 4, 1}, {9, 5, 0}}));
+        CHECK(layout.get_edges() == (std::vector<std::pair<int, int>>{{1, 2}, {2, 5}, {4, 5}, {5, 6}, {6, 9}, {6, 10}, {5, 8}, {8, 5}, {8, 11}, {11, 9}, {5, 4}, {4, 12}}));
+        const user_data::weapon_tree_layout lone = user_data::layout_around({{7}}, [&](int) -> const std::vector<int>& { return none; });
+        CHECK(lone.get_nodes().size() == 1 && lone.get_target_level() == 0 && lone.get_edges().empty());
+        CHECK(user_data::layout_chains({{1, 2, 3}, {4, 3}}).get_target_level() == 2);
+    }
+
     void swap_list_by_kind_and_slots() {
         const auto weapon = [](const int id, const std::string& name, const bool ranged, const int slots) {
             return data_structures::weapon(id, name, ranged, 1000, slots, ranged ? data_structures::weapon_class::bow : data_structures::weapon_class::hammer);
@@ -2692,6 +2708,64 @@ namespace {
         }
         CHECK(bad == 0);
         std::cout << "highest weapon tree: " << highest.second << ", " << highest.first << " levels; widest: " << widest.second << ", " << widest.first << " nodes\n";
+    }
+
+    // every edge among the ancestors and the descendants once, by the tables; an edge goes up only beside its reverse
+    void every_weapon_family_lays_out(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::reference_catalog catalog(game);
+        std::map<int, std::set<int>> above;
+        std::map<int, std::set<int>> below;
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        common::sqlite_statement rows = database.prepare("SELECT FROM_ID, TO_ID FROM WEAPON_UPGRADE");
+        while (rows.step()) {
+            below[rows.column_int(0)].insert(rows.column_int(1));
+            above[rows.column_int(1)].insert(rows.column_int(0));
+        }
+        const auto reached = [](const std::map<int, std::set<int>>& steps, const int from) {
+            std::set<int> out = {from};
+            std::vector<int> open = {from};
+            while (!open.empty()) {
+                const int id = open.back();
+                open.pop_back();
+                if (const auto found = steps.find(id); found != steps.end()) {
+                    for (const int other : found->second) {
+                        if (out.insert(other).second) {
+                            open.push_back(other);
+                        }
+                    }
+                }
+            }
+            return out;
+        };
+        int bad = 0;
+        std::size_t largest = 0;
+        for (const data_structures::weapon& weapon : game.get_weapons().get_weapons()) {
+            const int id = weapon.get_id();
+            const user_data::weapon_tree_layout layout =
+                user_data::layout_around(game.get_weapons().chains_to(id), [&](const int one) -> const std::vector<int>& { return catalog.upgrades_of(one); });
+            std::set<int> expected = reached(above, id);
+            expected.merge(reached(below, id));
+            std::set<int> shown;
+            for (const user_data::weapon_tree_node& node : layout.get_nodes()) {
+                shown.insert(node.get_weapon_id());
+            }
+            bool good = shown == expected && shown.size() == layout.get_nodes().size() && layout.find(id)->get_level() == layout.get_target_level();
+            const std::set<std::pair<int, int>> edges(layout.get_edges().begin(), layout.get_edges().end());
+            good = good && edges.size() == layout.get_edges().size();
+            for (const int one : reached(below, id)) {
+                for (const int next : below.contains(one) ? below.at(one) : std::set<int>()) {
+                    good = good && edges.contains({one, next});
+                }
+            }
+            for (const auto& [from, to] : edges) {
+                good = good && below.at(from).contains(to) && (layout.find(from)->get_level() < layout.find(to)->get_level() || edges.contains({to, from}));
+            }
+            bad += good ? 0 : 1;
+            largest = std::max(largest, shown.size());
+        }
+        CHECK(bad == 0);
+        CHECK(largest == 92);
     }
 
     // Seven costs 1000, a tenth is 100: level ups 200, 300, 800, 1500, silencer 300, zoom scope 100
@@ -5048,6 +5122,7 @@ int game_part() {
         RUN_CHOSEN(bowgun_refit_on_real_data, database);
         RUN_CHOSEN(knockout_tree_on_real_data, database);
         RUN_CHOSEN(every_weapon_tree_lays_out, database);
+        RUN_CHOSEN(every_weapon_family_lays_out, database);
         RUN_CHOSEN(every_reference_set_is_placed, database);
         RUN_CHOSEN(default_excluded_pieces_are_the_training_piercings, database);
         RUN_CHOSEN(placement_leaves_the_searchers_free_slots, database);
@@ -5236,6 +5311,7 @@ int main(const int argc, char** argv) {
     RUN(layout_of_merging_chains);
     RUN(layout_of_uneven_chains);
     RUN(layout_of_a_lone_weapon);
+    RUN(layout_around_a_weapon);
     RUN(swap_list_by_kind_and_slots);
     RUN(path_from_takes_the_first_chain);
     RUN(placement_fills_the_big_slots_first_when_needed);

@@ -152,6 +152,7 @@
 #include "notes_label.h"
 #include "sharpness_drawing.h"
 #include "weapon_dialog.h"
+#include "weapon_family.h"
 #include "weapon_facts.h"
 #include "weapon_table_model.h"
 #include "weapon_tree_view.h"

@@ -10,6 +10,7 @@
 #include "gear_stats.h"
 #include "user_data/weapon_paths.h"
 #include "way_words.h"
+#include "weapon_family.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -44,6 +45,9 @@ gear_details::gear_details(std::shared_ptr<const reference_data> data_arg, const
         add_weapon_ways(ways, gear.get_id());
     }
     ways->addStretch(1);
+    if (gear.get_kind() == gear_kind::weapon) {
+        add_family(gear.get_id());
+    }
     rows()->addStretch(1);
 }
 
@@ -94,12 +98,20 @@ void gear_details::add_weapon_ways(QBoxLayout* to, const int weapon) {
     }
     const std::optional<data_structures::weapon_draw> draw = game.get_weapons().draw_of(weapon);
     add_draws(to, draw ? std::vector{*draw} : std::vector<data_structures::weapon_draw>(), false);
-    if (const std::vector<int>& next = get_data().get_catalog().upgrades_of(weapon); !next.empty()) {
-        add_heading(to, qtTrId("reference.upgrades-to"));
-        add_text_line(qtTrId("reference.upgrades-to"));
-        for (const int one : next) {
-            to->addWidget(link(gear_ref(gear_kind::weapon, one)));
-            add_text_line(name_of(gear_ref(gear_kind::weapon, one)));
-        }
+}
+
+void gear_details::add_family(const int weapon) {
+    const reference_data& data = get_data();
+    const std::vector<std::vector<int>> chains = data.get_game().get_weapons().chains_to(weapon);
+    if (chains.front().size() == 1 && data.get_catalog().upgrades_of(weapon).empty()) {
+        return;
+    }
+    add_heading(rows(), qtTrId("reference.upgrades"));
+    add_text_line(qtTrId("reference.upgrades"));
+    auto* family = new weapon_family(share_data(), weapon, this);
+    connect(family, &weapon_family::clicked, this, [this](const int id) { Q_EMIT link_clicked({user_data::reference_kind::weapon, id}); });
+    rows()->addWidget(family);
+    for (const auto& [from, to] : family->edges()) {
+        add_text_line(name_of(gear_ref(gear_kind::weapon, from)) + u" → "_s + name_of(gear_ref(gear_kind::weapon, to)));
     }
 }

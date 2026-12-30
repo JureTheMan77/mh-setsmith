@@ -5,8 +5,8 @@
 #include <ranges>
 
 namespace user_data {
-    weapon_tree_layout::weapon_tree_layout(std::vector<weapon_tree_node> nodes, std::vector<std::pair<int, int>> edges, const int levels, const int widest)
-        : nodes(std::move(nodes)), edges(std::move(edges)), levels(levels), widest(widest) {
+    weapon_tree_layout::weapon_tree_layout(std::vector<weapon_tree_node> nodes, std::vector<std::pair<int, int>> edges, const int levels, const int widest, const int target_level)
+        : nodes(std::move(nodes)), edges(std::move(edges)), levels(levels), widest(widest), target_level(target_level) {
     }
 
     const weapon_tree_node* weapon_tree_layout::find(const int weapon_id) const {
@@ -46,6 +46,54 @@ namespace user_data {
             }
             widest = std::max(widest, static_cast<int>(row.size()));
         }
-        return {std::move(nodes), std::move(edges), static_cast<int>(rows.size()), widest};
+        return {std::move(nodes), std::move(edges), static_cast<int>(rows.size()), widest, static_cast<int>(rows.size()) - 1};
+    }
+
+    weapon_tree_layout layout_around(const std::vector<std::vector<int>>& chains, std::function_ref<const std::vector<int>&(int)> next) {
+        const weapon_tree_layout above = layout_chains(chains);
+        const int target = chains.front().back();
+        std::vector<std::pair<int, int>> edges = above.get_edges();
+        std::vector<int> order; // as they are first met, so that the upgrades of one weapon stand together
+        std::map<int, int> distance;
+        std::vector<int> path = {target};
+        const auto descend = [&](const auto& self, const int from, const int depth) -> void {
+            for (const int to : next(from)) {
+                if (!std::ranges::contains(edges, std::pair(from, to))) {
+                    edges.emplace_back(from, to);
+                }
+                if (std::ranges::contains(path, to)) {
+                    continue;
+                }
+                // a weapon above keeps its place
+                const bool back = above.find(to) != nullptr;
+                const int away = back ? depth : depth + 1;
+                if (!back) {
+                    const auto [place, fresh] = distance.try_emplace(to, away);
+                    if (fresh) {
+                        order.push_back(to);
+                    }
+                    else if (place->second >= away) {
+                        continue;
+                    }
+                    place->second = away;
+                }
+                path.push_back(to);
+                self(self, to, away);
+                path.pop_back();
+            }
+        };
+        descend(descend, target, 0);
+        std::vector<weapon_tree_node> nodes = above.get_nodes();
+        int widest = above.get_widest();
+        int levels = above.get_levels();
+        std::map<int, int> counts;
+        for (const int id : order) {
+            const int level = above.get_target_level() + distance.at(id);
+            nodes.emplace_back(id, level, counts[level]++);
+            widest = std::max(widest, counts[level]);
+            levels = std::max(levels, level + 1);
+        }
+        std::ranges::stable_sort(nodes, {}, &weapon_tree_node::get_level);
+        return {std::move(nodes), std::move(edges), levels, widest, above.get_target_level()};
     }
 } // user_data

@@ -80,7 +80,7 @@ Without `SETSMITH_ISO` the tests that need game data are skipped and the others 
 
 ### The texts of the window
 
-All of them are in `gui/texts/setsmith_en.ts`. To change some without building the program, edit a copy of that file, run `lrelease setsmith_en.ts` (before Qt 6.12 with `-idbased`) and put the `setsmith_en.qm` it writes beside the program. A text that is not in it stays as it is.
+All of them are in `gui/texts/setsmith_en.ts`, without the names and terms of the game. To change some without building the program, edit a copy of that file, run `lrelease setsmith_en.ts` (before Qt 6.12 with `-idbased`) and put the `setsmith_en.qm` it writes beside the program. A text that is not in it stays as it is.
 
 ## Building a release
 

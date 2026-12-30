@@ -40,6 +40,8 @@ add_library(mhfu_app STATIC
         damage/bomb_flight.h
         damage/bomb_landing.cpp
         damage/bomb_landing.h
+        damage/body_part.cpp
+        damage/body_part.h
         damage/body_motion.h
         damage/body_sphere.h
         damage/body_stance.h
@@ -113,8 +115,6 @@ add_library(mhfu_app STATIC
         damage/named_moves.h
         damage/point.h
         damage/part_break.h
-        damage/part_names.cpp
-        damage/part_names.h
         damage/poison.cpp
         damage/poison.h
         damage/rank_effect.h

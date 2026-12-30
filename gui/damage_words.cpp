@@ -9,6 +9,7 @@
 #include <QStringList>
 
 #include "damage/damage_parts.h"
+#include "part_words.h"
 #include "search_session/weapon_words.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -137,8 +138,8 @@ static QString part_of(const user_data::damage_result& result, const user_data::
     if (monster.get_parts().size() < 2) {
         return {};
     }
-    const std::string name = monster.get_part_name(static_cast<std::size_t>(result.get_part()));
-    return !name.empty() ? QString::fromStdString(name) : qtTrId("damage.part").arg(result.get_part() + 1);
+    const std::optional<user_data::body_part> part = monster.get_body_part(static_cast<std::size_t>(result.get_part()));
+    return part ? part_word(*part) : qtTrId("damage.part").arg(result.get_part() + 1);
 }
 
 shown_damage damage_of(const user_data::damage_result& result, const user_data::target& monster, const bool low_health) {

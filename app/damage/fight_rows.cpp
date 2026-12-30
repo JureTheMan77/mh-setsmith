@@ -13,7 +13,6 @@
 #include <utility>
 
 #include "common/sqlite_statement.h"
-#include "part_names.h"
 #include "search_session/attribute_name.h"
 
 namespace user_data {
@@ -355,7 +354,7 @@ namespace user_data {
             out.emplace_back(rows.column_text(1), std::move(parts[rows.column_int(0)]), poison != poisons.end() ? std::optional(poison->second) : std::nullopt,
                              rows.column_int(2), std::move(bodies[rows.column_int(0)]), std::move(ranks[rows.column_int(0)]));
             const auto rage = rages.find(rows.column_int(0));
-            out.back() = out.back().with_statuses(std::move(statuses[rows.column_int(0)]), rage != rages.end() ? std::optional(rage->second) : std::nullopt).with_part_names(part_names_of(rows.column_int(0)));
+            out.back() = out.back().with_statuses(std::move(statuses[rows.column_int(0)]), rage != rages.end() ? std::optional(rage->second) : std::nullopt).with_body_parts(body_parts_of(rows.column_int(0)));
             if (!simulated.contains(rows.column_int(0))) {
                 out.back() = out.back().without_fights();
             }

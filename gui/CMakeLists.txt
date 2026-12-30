@@ -185,6 +185,8 @@ add_library(setsmith_window STATIC
         damage_worker.h
         damage_tip.h
         song_tip.h
+        part_words.cpp
+        part_words.h
         plain_tip.cpp
         plain_tip.h
         key_cap.cpp

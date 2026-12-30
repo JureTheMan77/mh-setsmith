@@ -197,7 +197,7 @@ private Q_SLOTS:
         QCOMPARE(plain.get_about(), QString("5 min of attacks on Rathian"));
         // the monster of the tests has no names for its parts
         QCOMPARE(plain.get_part(), QString("Part 2"));
-        const user_data::target named = user_data::target("Rathian", {{100, 100, 100, 0, 0, 0, 0, 0}, {50, 50, 50, 0, 0, 0, 0, 0}}, std::nullopt).with_part_names({"Head", "Front legs"});
+        const user_data::target named = user_data::target("Rathian", {{100, 100, 100, 0, 0, 0, 0, 0}, {50, 50, 50, 0, 0, 0, 0, 0}}, std::nullopt).with_body_parts({user_data::body_part::head, user_data::body_part::front_legs});
         QCOMPARE(damage_of({blade, {}, 1, 0, false}, named).get_part(), QString("Front legs"));
         QCOMPARE(plain.get_chain(), QString("Pound"));
         QVERIFY(plain.get_notes().isEmpty());

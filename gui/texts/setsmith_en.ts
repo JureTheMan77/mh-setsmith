@@ -277,6 +277,29 @@ Supported version: 1.4.0</translation></message>
 <message id="monster.attacks-tip"><translation>Includes time spent dodging and blocking</translation></message>
 <message id="monster.close-coating"><translation>Close Range Coating</translation></message>
 
+<!-- the parts of the monsters, the game has no names for them -->
+<message id="part.head"><translation>Head</translation></message>
+<message id="part.neck"><translation>Neck</translation></message>
+<message id="part.back"><translation>Back</translation></message>
+<message id="part.belly"><translation>Belly</translation></message>
+<message id="part.tail"><translation>Tail</translation></message>
+<message id="part.wings"><translation>Wings</translation></message>
+<message id="part.legs"><translation>Legs</translation></message>
+<message id="part.back-and-tail-fin"><translation>Back and tail fin</translation></message>
+<message id="part.fins"><translation>Fins</translation></message>
+<message id="part.body"><translation>Body</translation></message>
+<message id="part.back-and-tail"><translation>Back and tail</translation></message>
+<message id="part.feet"><translation>Feet</translation></message>
+<message id="part.shell"><translation>Shell</translation></message>
+<message id="part.claws"><translation>Claws</translation></message>
+<message id="part.arms"><translation>Arms</translation></message>
+<message id="part.front-legs"><translation>Front legs</translation></message>
+<message id="part.hind-legs"><translation>Hind legs</translation></message>
+<message id="part.horn"><translation>Horn</translation></message>
+<message id="part.front-tentacles"><translation>Front tentacles</translation></message>
+<message id="part.side-tentacles"><translation>Side tentacles</translation></message>
+<message id="part.blades"><translation>Blades</translation></message>
+
 <!-- the fights of the monsters after the import -->
 <message id="fights.running"><translation>Simulating fights: %1, %2 of %3 monsters done</translation></message>
 <message id="fights.starting"><translation>Simulating fights: %1</translation></message>

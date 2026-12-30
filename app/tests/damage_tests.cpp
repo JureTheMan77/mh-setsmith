@@ -1985,8 +1985,9 @@ namespace {
             };
             const double hits = hits_on(false);
             const double broken = hits / (1 + hits / user_data::fight_frames * 200 / 100);
-            // a blade can give up some hits for the poison in one of the two, less than what a part broken by the poison too would cost
-            near(hits_on(true), broken, broken * (blade ? 0.05 : 1e-9), "only the hits break the part: " + name);
+            // the hammer gives up some hits for the poison in one of the two, less than what a part broken by the poison too would cost
+            const double other_chain = name == "Graviton Hammer" ? 0.05 : blade ? 0.003 : 1e-9;
+            near(hits_on(true), broken, broken * other_chain, "only the hits break the part: " + name);
         }
         const attacker hammer = weapon("Graviton Hammer");
         const auto raised = [&](const int low) { return damage(hammer, only(one_part(0, false).get_parts().front().raised_to(low), one_part(0, false).get_poison())); };
@@ -2000,41 +2001,43 @@ namespace {
         near(damage(lance, game.monster_named("Lao-Shan Lung").in_rank(hunt_rank::low)), damage(lance, game.monster_named("Lao-Shan Lung").in_rank(hunt_rank::g)), 0, "Lao-Shan Lung is the same in every rank");
     }
 
-    void names_of_parts(const user_data::loaded_game& game) {
-        const auto is_one_of = [](const std::string& name, const std::vector<std::string>& words) { return std::ranges::any_of(words, [&](const std::string& word) { return name.contains(word); }); };
+    void parts_of_bodies(const user_data::loaded_game& game) {
+        using enum user_data::body_part;
+        using place = std::optional<user_data::body_part>;
+        const auto is_one_of = [](const place& part, const std::vector<user_data::body_part>& others) { return part && std::ranges::contains(others, *part); };
         std::map<std::string, std::string> unnamed;
         for (const user_data::target& monster : game.get_monsters()) {
-            const std::vector<user_data::body_sphere>& body = monster.get_aims().get_body();
+            const std::vector<user_data::body_sphere>& body_of = monster.get_aims().get_body();
             const std::string& name = monster.get_name();
             if (monster.get_parts().size() == 1) {
-                check(monster.get_part_name(0).empty(), name + " is one part");
+                check(!monster.get_body_part(0), name + " is one part");
                 continue;
             }
-            std::set<std::string> known;
+            std::set<user_data::body_part> known;
             for (std::size_t part = 0; part < monster.get_parts().size(); part++) {
-                const std::string called = monster.get_part_name(part);
+                const place called = monster.get_body_part(part);
                 if (!monster.get_aims().can_hit(part)) {
-                    check(called.empty(), std::format("part {} of {} has no body", part, name));
+                    check(!called, std::format("part {} of {} has no body", part, name));
                 }
-                else if (called.empty()) {
+                else if (!called) {
                     unnamed[name] += std::to_string(part);
                 }
                 else {
-                    check(known.insert(called).second, std::format("{} has {} twice", name, called));
+                    check(known.insert(*called).second, std::format("{} has part {} twice", name, part));
                 }
             }
-            // where the names have to be on the body, it looks along z
-            const auto part_at = [&](const auto& place) { return monster.get_part_name(static_cast<std::size_t>(std::ranges::max_element(body, {}, place)->get_part())); };
-            const std::string front = part_at([](const user_data::body_sphere& one) { return std::max(one.get_from()[2], one.get_to()[2]) + one.get_radius(); });
-            const std::string rear = part_at([](const user_data::body_sphere& one) { return one.get_radius() - std::min(one.get_from()[2], one.get_to()[2]); });
-            const std::string lowest = part_at([](const user_data::body_sphere& one) { return one.get_radius() - std::min(one.get_from()[1], one.get_to()[1]); });
-            check(is_one_of(front, {"Head", "Horn", "Claws", "Front tentacles", "Front legs"}), std::format("{} has its {} in front", name, front));
+            // where they have to be on the body, it looks along z
+            const auto part_at = [&](const auto& where) { return monster.get_body_part(static_cast<std::size_t>(std::ranges::max_element(body_of, {}, where)->get_part())); };
+            const place front = part_at([](const user_data::body_sphere& one) { return std::max(one.get_from()[2], one.get_to()[2]) + one.get_radius(); });
+            const place rear = part_at([](const user_data::body_sphere& one) { return one.get_radius() - std::min(one.get_from()[2], one.get_to()[2]); });
+            const place lowest = part_at([](const user_data::body_sphere& one) { return one.get_radius() - std::min(one.get_from()[1], one.get_to()[1]); });
+            check(is_one_of(front, {head, horn, claws, front_tentacles, front_legs}), name + " has the right part in front");
             // the plates of Basarios go to the end of its tail
-            check(!known.contains("Tail") || is_one_of(rear, {"Tail", "tail fin", "Blades"}) || (name == "Basarios" && rear == "Back"), std::format("{} has its {} behind", name, rear));
-            check(is_one_of(lowest, {"legs", "Legs", "Feet", "Body", "Claws", "tentacles"}), std::format("{} stands on its {}", name, lowest));
+            check(!known.contains(tail) || is_one_of(rear, {tail, back_and_tail_fin, blades}) || (name == "Basarios" && rear == back), name + " has the right part behind");
+            check(is_one_of(lowest, {legs, front_legs, hind_legs, feet, body, claws, front_tentacles, side_tentacles}), name + " stands on the right part");
         }
         check(unnamed == std::map<std::string, std::string>{{"Ash Lao-Shan Lung", "2"}, {"Lao-Shan Lung", "2"}, {"Shen Gaoren", "6"}, {"Ukanlos", "5"}, {"Yama Tsukami", "0124"}}, "the parts that are no single place");
-        check(game.monster_named("Kirin").get_part_name(2) == "Horn" && game.monster_named("Tigrex").get_part_name(3) == "Back", "seen in the game");
+        check(game.monster_named("Kirin").get_body_part(2) == horn && game.monster_named("Tigrex").get_body_part(3) == back, "seen in the game");
     }
 
     void close_parts_are_searched(const user_data::loaded_game& game) {
@@ -3356,7 +3359,7 @@ namespace {
             {"data", [&] { data_of_the_game(game); }}, {"attacks of the game", [&] { attacks_of_the_game(game); }}, {"hits below a part", [&] { hits_below_a_part(book); }}, {"two hits at once", [&] { two_hits_at_once(book); }}, {"parts in the air", [&] { parts_in_the_air(game); }}, {"targets of the game", [&] { targets_of_the_game(game); }}, {"courses of the game", [&] { courses_of_the_game(game); }}, {"statuses of blades", [&] { statuses_of_blades(game); }}, {"statuses of shots", [&] { statuses_of_shots(game); }}, {"close range coating", [&] { close_range_coating(game); }}, {"fights of monsters", [&] { fights_of_monsters(game); }}, {"chains", [&] { chains_of_the_game(book); }}, {"whetstone stops", [&] { whetstone_stops(book); }}, {"price of the bar", [&] { price_of_the_bar(book); }}, {"wear between whetstones", [&] { wear_between_whetstones(book); }}, {"gauges", [&] { gauges_of_the_game(book); }}, {"shells", [&] { shells_of_the_game(book); }},
             {"gauge kept level", [&] { gauge_kept_level(game); }}, {"whole fights", [&] { fights_take_five_minutes(game); }}, {"demon mode", [&] { demon_mode(book); }}, {"sharpening", [&] { sharpening(game); }}, {"drawn slashes", [&] { drawn_slashes(game); }}, {"drawn attacks", [&] { drawn_attacks(game); }}, {"effects of songs", [&] { effects_of_songs(book); }},
             {"recitals", [&] { recitals(book); }}, {"lengths of songs", [&] { lengths_of_songs(book); }}, {"songs in a fight", [&] { songs_in_a_fight(game); }}, {"bows", [&] { bows_of_the_game(game); }},
-            {"shots at monsters", [&] { shots_at_monsters(game); }}, {"names of parts", [&] { names_of_parts(game); }}, {"close parts", [&] { close_parts_are_searched(game); }}, {"ammo", [&] { ammo_of_the_game(book); }}, {"bowguns", [&] { bowguns_of_the_game(game); }}, {"deviation", [&] { deviation_of_the_game(game); }},{"amounts of poison", [&] { amounts_of_poison(game); }}, {"damage in a set", [&] { damage_in_a_set(game); }},
+            {"shots at monsters", [&] { shots_at_monsters(game); }}, {"parts of bodies", [&] { parts_of_bodies(game); }}, {"close parts", [&] { close_parts_are_searched(game); }}, {"ammo", [&] { ammo_of_the_game(book); }}, {"bowguns", [&] { bowguns_of_the_game(game); }}, {"deviation", [&] { deviation_of_the_game(game); }},{"amounts of poison", [&] { amounts_of_poison(game); }}, {"damage in a set", [&] { damage_in_a_set(game); }},
             {"songs of every horn", [&] { songs_of_every_horn(game); }}, {"blunt blades", [&] { blunt_blades_are_sharpened(game); }}});
         for (std::size_t group = 0; group < monster_groups; group++) {
             tests.emplace_back(std::format("ammo at every monster {}/{}", group + 1, monster_groups), [&, group] { ammo_at_every_monster(game, group); });

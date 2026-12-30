@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "aim_book.h"
+#include "body_part.h"
 #include "body_sphere.h"
 #include "monster_poison.h"
 #include "monster_rage.h"
@@ -34,7 +35,7 @@ namespace user_data {
         rank_effect chosen;
         std::vector<monster_status> statuses{};
         std::optional<monster_rage> rage{};
-        std::vector<std::string> part_names{};
+        std::vector<std::optional<body_part>> body_parts{};
         bool attacks = true;
         bool simulated = true;
         ////
@@ -69,16 +70,16 @@ namespace user_data {
             return poison.transform([&](const monster_poison& one) { return one.stronger(1 / chosen.get_damage()).with_growths(chosen.get_growths()); });
         }
 
-        // the same monster whose parts are called so
-        [[nodiscard]] target with_part_names(std::vector<std::string> names) const {
+        // the same monster whose parts are these
+        [[nodiscard]] target with_body_parts(std::vector<std::optional<body_part>> its_parts) const {
             target out = *this;
-            out.part_names = std::move(names);
+            out.body_parts = std::move(its_parts);
             return out;
         }
 
-        // empty when it has none
-        [[nodiscard]] std::string get_part_name(const std::size_t part) const {
-            return part < part_names.size() ? part_names.at(part) : std::string();
+        // nothing for one that is no single place of the body
+        [[nodiscard]] std::optional<body_part> get_body_part(const std::size_t part) const {
+            return part < body_parts.size() ? body_parts.at(part) : std::nullopt;
         }
 
         // the same monster that something can stop and that may get angry

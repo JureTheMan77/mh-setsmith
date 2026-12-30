@@ -61,7 +61,7 @@ namespace {
     }
 }
 
-owned_model::owned_model(const owned_kind kind, QObject* parent) : QAbstractListModel(parent), kind(kind), only_owned(kind == owned_kind::armor || kind == owned_kind::weapon) {
+owned_model::owned_model(const owned_kind kind, QObject* parent) : QAbstractListModel(parent), kind(kind) {
 }
 
 std::vector<std::pair<QString, owned_model::order>> owned_model::orders(const owned_kind kind) {
@@ -87,11 +87,19 @@ void owned_model::set_items(std::vector<owned_item> new_items, std::shared_ptr<c
     endResetModel();
 }
 
-void owned_model::set_filter(const QString& new_find, const order new_sort, const bool new_only_owned) {
+void owned_model::set_filter(const QString& new_find, const order new_sort) {
     beginResetModel();
     find = util::string_tools::fold_case(new_find.toStdString());
     sort = new_sort;
-    only_owned = new_only_owned;
+    refilter();
+    endResetModel();
+}
+
+void owned_model::drop_lost() {
+    if (std::ranges::all_of(shown, [this](const std::size_t item) { return items[item].is_owned(); })) {
+        return;
+    }
+    beginResetModel();
     refilter();
     endResetModel();
 }
@@ -99,7 +107,7 @@ void owned_model::set_filter(const QString& new_find, const order new_sort, cons
 void owned_model::refilter() {
     shown.clear();
     for (std::size_t item = 0; item < items.size(); item++) {
-        if ((!only_owned || items[item].is_owned()) && items[item].get_folded_name().contains(find)) {
+        if (items[item].is_owned() && items[item].get_folded_name().contains(find)) {
             shown.push_back(item);
         }
     }
@@ -136,18 +144,25 @@ std::vector<std::pair<std::string, QIcon>> owned_model::missing() const {
     return out;
 }
 
-QModelIndex owned_model::add_owned(const std::vector<std::string>& names) {
-    const std::set<std::string> wanted(names.begin(), names.end());
+QModelIndex owned_model::add_owned(const std::vector<std::pair<std::string, int>>& names) {
+    const std::map<std::string, int> wanted(names.begin(), names.end());
     std::vector<owned_item> changed;
     beginResetModel();
     for (owned_item& item : items) {
-        if (!item.is_owned() && wanted.contains(item.get_name())) {
+        const auto amount = wanted.find(item.get_name());
+        if (item.is_owned() || amount == wanted.end()) {
+            continue;
+        }
+        if (kind == owned_kind::material || kind == owned_kind::decoration) {
+            item.set_count(amount->second);
+        }
+        else {
             // as the smithy makes it, also when an earlier level or stage of this run is still kept
             item.set_level(0);
             item.set_bowgun(item.is_bowgun() ? std::optional(data_structures::bowgun_state()) : std::nullopt);
             item.set_owned(true);
-            changed.push_back(item);
         }
+        changed.push_back(item);
     }
     refilter();
     endResetModel();

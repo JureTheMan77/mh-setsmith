@@ -5,6 +5,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <QAbstractListModel>
@@ -44,7 +45,6 @@ private:
     mutable std::map<std::size_t, QIcon> drawn;
     std::string find;
     order sort = order::game;
-    bool only_owned = false;
 
     void refilter();
     [[nodiscard]] QIcon icon_of(std::size_t item) const;
@@ -57,8 +57,11 @@ public:
 
     void set_items(std::vector<owned_item> items, std::shared_ptr<const game_icons> icons);
 
-    // shows the rows anew, also the ones whose mark was removed
-    void set_filter(const QString& find, order sort, bool only_owned);
+    // shows the owned rows anew, one whose mark or count was removed goes
+    void set_filter(const QString& find, order sort);
+
+    // the same without a change of the filter, nothing when every shown row is still owned
+    void drop_lost();
 
     // of all items, shown or not
     [[nodiscard]] int owned_count() const;
@@ -66,8 +69,8 @@ public:
     // the items not owned in game order, each with its icon, none without icons
     [[nodiscard]] std::vector<std::pair<std::string, QIcon>> missing() const;
 
-    // owns the items of these names and shows the rows anew, returns the first of them in the list
-    QModelIndex add_owned(const std::vector<std::string>& names);
+    // owns the items of these names, so many of a material or decoration, and shows the rows anew, returns the first of them in the list
+    QModelIndex add_owned(const std::vector<std::pair<std::string, int>>& names);
 
     // all items, shown or not, none without game data
     [[nodiscard]] std::size_t item_count() const {

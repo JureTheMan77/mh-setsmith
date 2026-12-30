@@ -8,6 +8,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QScopedValueRollback>
+#include <QSpinBox>
 #include <QVBoxLayout>
 
 checked_list::checked_list(const QString& placeholder, QWidget* parent) : QWidget(parent) {
@@ -101,6 +102,46 @@ std::vector<std::string> checked_list::set_checked(const std::vector<std::string
     return missing;
 }
 
+void checked_list::set_counted(const int most) {
+    const QScopedValueRollback quiet(filling, true);
+    highest = most;
+    // room for the box, so that no row changes its height when checked
+    const int height = std::max(names->sizeHintForRow(0), QSpinBox().sizeHint().height());
+    for (int row = 0; row < names->count(); row++) {
+        QListWidgetItem* item = names->item(row);
+        item->setSizeHint(QSize(0, height));
+        show_count(item);
+    }
+}
+
+int checked_list::count_of(const std::string& name) const {
+    for (QListWidgetItem* item : names->findItems(QString::fromStdString(name), Qt::MatchExactly)) {
+        if (const QWidget* over = names->itemWidget(item); over != nullptr) {
+            return over->findChild<QSpinBox*>()->value();
+        }
+    }
+    return 1;
+}
+
+void checked_list::show_count(QListWidgetItem* item) {
+    const bool wanted = highest > 0 && item->checkState() == Qt::Checked;
+    if (wanted == (names->itemWidget(item) != nullptr)) {
+        return;
+    }
+    if (!wanted) {
+        names->removeItemWidget(item);
+        return;
+    }
+    // the rest of the row stays free for a click
+    auto* over = new QWidget();
+    auto* layout = new QHBoxLayout(over);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* count = new QSpinBox(over);
+    count->setRange(1, highest);
+    layout->addWidget(count, 0, Qt::AlignRight | Qt::AlignVCenter);
+    names->setItemWidget(item, over);
+}
+
 void checked_list::set_blocked(const std::set<std::string>& blocked) {
     // new flags also report the row as changed, which is no new choice
     const QScopedValueRollback quiet(filling, true);
@@ -153,6 +194,9 @@ void checked_list::apply_filter() {
 }
 
 void checked_list::item_changed(QListWidgetItem* item) {
+    if (highest > 0) {
+        show_count(item);
+    }
     if (filling) {
         return;
     }

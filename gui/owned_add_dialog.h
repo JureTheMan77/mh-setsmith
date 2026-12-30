@@ -1,5 +1,5 @@
 //
-// Add… of the owned page: the pieces or weapons the hunter lacks, to tick and add.
+// Add… of the owned page: what the hunter lacks, to tick and add, materials and decorations with a count.
 //
 
 #ifndef SETSMITH_OWNED_ADD_DIALOG_H
@@ -25,11 +25,11 @@ private:
     QPushButton* add = nullptr;
 
 public:
-    // armor or weapons, each name with its icon in the order of the list
+    // each name with its icon in the order of the list
     owned_add_dialog(owned_kind kind, const std::vector<std::pair<std::string, QIcon>>& missing, QWidget* parent = nullptr);
 
-    // the ticked names in the order of the list
-    [[nodiscard]] std::vector<std::string> chosen() const;
+    // the ticked names in the order of the list with their counts, 1 for armor and weapons
+    [[nodiscard]] std::vector<std::pair<std::string, int>> chosen() const;
 };
 
 #endif //SETSMITH_OWNED_ADD_DIALOG_H

@@ -704,7 +704,25 @@ namespace gui_test {
         return found.isEmpty() ? QModelIndex() : found.front();
     }
 
-    // clicks Add… of a list on the owned page, 2 armor or 3 weapons, and returns the dialog it opens
+    // the hunter gets one of each of these, as with Add…
+    inline void own(const owned_page& page, const int kind, const QStringList& names) {
+        std::vector<std::pair<std::string, int>> wanted;
+        for (const QString& name : names) {
+            wanted.emplace_back(name.toStdString(), 1);
+        }
+        qobject_cast<owned_model*>(owned_view(page, kind)->model())->add_owned(wanted);
+    }
+
+    // one of everything the list can hold
+    inline void own_all(const owned_page& page, const int kind) {
+        QStringList names;
+        for (const auto& [name, icon] : qobject_cast<owned_model*>(owned_view(page, kind)->model())->missing()) {
+            names.append(QString::fromStdString(name));
+        }
+        own(page, kind, names);
+    }
+
+    // clicks Add… of a list on the owned page and returns the dialog it opens
     inline QDialog* open_add_dialog(const owned_page& page, const int kind) {
         child<QPushButton>(*child<QTabWidget>(page, "owned_kinds")->widget(kind), "owned_add")->click();
         return child<QDialog>(page, "owned_add_dialog");
@@ -1132,12 +1150,16 @@ namespace gui_test {
     }
 
 
-    // the editor of a row, opened as by a double click, every kind shown with or without a mark
+    // the editor of a row, opened as by a double click; what the hunter lacks gets a row with nothing in it first
     inline QWidget* open_owned_editor(owned_page& page, const int kind, const QString& name) {
         auto* kinds = child<QTabWidget>(page, "owned_kinds");
         kinds->setCurrentIndex(kind);
-        child<QCheckBox>(*kinds->widget(kind), "owned_only")->setChecked(false);
         QListView* view = owned_view(page, kind);
+        if (!owned_row(page, kind, name).isValid()) {
+            own(page, kind, {name});
+            const QModelIndex added = owned_row(page, kind, name);
+            kind < 2 ? view->model()->setData(added, 0, owned_model::count_role) : view->model()->setData(added, Qt::Unchecked, Qt::CheckStateRole);
+        }
         const QModelIndex row = owned_row(page, kind, name);
         view->setCurrentIndex(row);
         view->edit(row);

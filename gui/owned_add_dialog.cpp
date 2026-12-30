@@ -7,12 +7,20 @@
 #include <QVBoxLayout>
 
 #include "checked_list.h"
+#include "owned_item.h"
 
 owned_add_dialog::owned_add_dialog(const owned_kind kind, const std::vector<std::pair<std::string, QIcon>>& missing, QWidget* parent) : QDialog(parent) {
-    const bool armor = kind == owned_kind::armor;
-    setWindowTitle(armor ? qtTrId("owned.add-armor") : qtTrId("owned.add-weapons"));
+    QString title;
+    QString hint;
+    switch (kind) {
+        case owned_kind::material: title = qtTrId("owned.add-materials"), hint = qtTrId("leave-out.find-material"); break;
+        case owned_kind::decoration: title = qtTrId("owned.add-decorations"), hint = qtTrId("leave-out.find-decoration"); break;
+        case owned_kind::armor: title = qtTrId("owned.add-armor"), hint = qtTrId("leave-out.find-piece"); break;
+        case owned_kind::weapon: title = qtTrId("owned.add-weapons"), hint = qtTrId("weapon.find"); break;
+    }
+    setWindowTitle(title);
     setAttribute(Qt::WA_DeleteOnClose);
-    list = new checked_list(armor ? qtTrId("leave-out.find-piece") : qtTrId("weapon.find"), this);
+    list = new checked_list(hint, this);
     std::vector<std::string> names;
     std::map<std::string, QIcon> icons;
     for (const auto& [name, icon] : missing) {
@@ -20,6 +28,9 @@ owned_add_dialog::owned_add_dialog(const owned_kind kind, const std::vector<std:
         icons.emplace(name, icon);
     }
     list->set_names(names);
+    if (kind == owned_kind::material || kind == owned_kind::decoration) {
+        list->set_counted(HIGHEST_COUNT);
+    }
     list->set_icons([&icons](const std::string& name) { return icons.at(name); });
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
     buttons->setObjectName("add_buttons");
@@ -40,6 +51,10 @@ owned_add_dialog::owned_add_dialog(const owned_kind kind, const std::vector<std:
     list->focus_filter();
 }
 
-std::vector<std::string> owned_add_dialog::chosen() const {
-    return list->checked();
+std::vector<std::pair<std::string, int>> owned_add_dialog::chosen() const {
+    std::vector<std::pair<std::string, int>> out;
+    for (const std::string& name : list->checked()) {
+        out.emplace_back(name, list->count_of(name));
+    }
+    return out;
 }

@@ -5,7 +5,6 @@
 
 #include "owned_kind.h"
 
-class QCheckBox;
 class QComboBox;
 class QLineEdit;
 class QListView;
@@ -25,8 +24,6 @@ private:
     owned_model* items = nullptr;
     QLineEdit* find = nullptr;
     QComboBox* sort = nullptr;
-    QCheckBox* only_owned = nullptr;
-    // armor and weapons
     QPushButton* add = nullptr;
     QScrollArea* scroll = nullptr;
     QListView* list = nullptr;
@@ -39,13 +36,15 @@ private:
     void refilter();
     // the height that gives the list as many columns as its width holds
     void lay_out();
-    // Nothing owned in place of the list when only owned leaves no row
+    // Nothing owned in place of the list
     void show_empty();
     // the dialog of the items not owned, the ticked ones become owned
     void open_add();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    // what the hunter no longer has is left out the next time the list is shown
+    void showEvent(QShowEvent* event) override;
 
 public:
     owned_list_view(owned_kind kind, QWidget* parent = nullptr);

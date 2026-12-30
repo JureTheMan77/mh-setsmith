@@ -433,8 +433,9 @@ Supported version: 1.4.0</translation></message>
 <message id="owned.armor"><translation>Armor</translation></message>
 <message id="owned.weapons"><translation>Weapons</translation></message>
 <message id="owned.find"><translation>Find an item</translation></message>
-<message id="owned.only-owned"><translation>Only owned</translation></message>
 <message id="owned.add"><translation>Add…</translation></message>
+<message id="owned.add-materials"><translation>Add Materials</translation></message>
+<message id="owned.add-decorations"><translation>Add Decorations</translation></message>
 <message id="owned.add-armor"><translation>Add Armor</translation></message>
 <message id="owned.add-weapons"><translation>Add Weapons</translation></message>
 <message id="owned.game-order"><translation>Game order</translation></message>
@@ -447,7 +448,7 @@ Supported version: 1.4.0</translation></message>
 <message id="owned.nothing"><translation>Nothing owned</translation></message>
 <message id="owned.nothing-hint-piece"><translation>Read a save file or add a piece.</translation></message>
 <message id="owned.nothing-hint-weapon"><translation>Read a save file or add a weapon.</translation></message>
-<message id="owned.nothing-hint-item"><translation>Read a save file or untick Only owned.</translation></message>
+<message id="owned.nothing-hint-item"><translation>Read a save file or add an item.</translation></message>
 
 <!-- Saved -->
 <message id="saved.saved"><translation>Saved</translation></message>

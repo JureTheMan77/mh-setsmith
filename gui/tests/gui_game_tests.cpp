@@ -3719,7 +3719,7 @@ private Q_SLOTS:
         const auto image = [](const QIcon& icon) { return icon.pixmap(QSize(16, 16), 1.0).toImage().convertToFormat(QImage::Format_ARGB32); };
         for (const auto& [picker_name, kind, item] : {std::tuple<const char*, int, QString>("excluded_pieces", 2, "Fatalis Head Z"),
                                                      {"excluded_decorations", 1, "Fierce Jewel"}, {"excluded_materials", 0, "Firestone"}}) {
-            child<QCheckBox>(*child<QTabWidget>(owned, "owned_kinds")->widget(kind), "owned_only")->setChecked(false);
+            own(owned, kind, {item});
             const QImage expected = image(owned_row(owned, kind, item).data(Qt::DecorationRole).value<QIcon>());
             QVERIFY(has_drawn_pixels(expected));
             const auto* picker = child<exclusion_picker>(page, picker_name);
@@ -7686,6 +7686,7 @@ private Q_SLOTS:
         QTemporaryDir directory;
         owned_page page;
         open_owned_page(page, directory);
+        own_all(page, 0);
         QCOMPARE(owned_names(page, 0).size(), 744);
         QTest::keyClicks(child<QLineEdit>(*child<QTabWidget>(page, "owned_kinds")->widget(0), "owned_find"), "ore");
         const QStringList names = owned_names(page, 0);
@@ -7743,7 +7744,7 @@ private Q_SLOTS:
         QCOMPARE(kinds->tabText(2), QString("Armor (0)"));
     }
 
-    // only owned of a list with nothing owned says so, the full list does not
+    // a list with nothing owned says so and offers Add…
     void owned_nothing_owned() {
         QTemporaryDir directory;
         const auto helmet = std::ranges::find_if(reference()->game->get_data().get_armor_pieces(), [](const data_structures::armor_piece_record& record) {
@@ -7767,22 +7768,16 @@ private Q_SLOTS:
         settle();
         QVERIFY(dialog.isNull());
         QCOMPARE(empty_line(*kinds->widget(3), "owned_empty"), QString("Read a save file or add a weapon."));
-        // materials list every item, only owned is off
-        QVERIFY(empty_title(*kinds->widget(0), "owned_empty").isEmpty());
-        auto* only_materials = child<QCheckBox>(*kinds->widget(0), "owned_only");
-        only_materials->setChecked(true);
-        QCOMPARE(empty_line(*kinds->widget(0), "owned_empty"), QString("Read a save file or untick Only owned."));
-        QVERIFY(!child<QPushButton>(*child<empty_state>(*kinds->widget(0), "owned_empty"), "empty_action")->isVisibleTo(kinds->widget(0)));
-        auto* only_owned = child<QCheckBox>(*armor, "owned_only");
-        only_owned->setChecked(false);
-        QVERIFY(empty_title(*armor, "owned_empty").isEmpty());
-        only_owned->setChecked(true);
-        QCOMPARE(empty_title(*armor, "owned_empty"), QString("Nothing owned"));
+        for (const int items : {0, 1}) {
+            QCOMPARE(empty_title(*kinds->widget(items), "owned_empty"), QString("Nothing owned"));
+            QCOMPARE(empty_line(*kinds->widget(items), "owned_empty"), QString("Read a save file or add an item."));
+            QVERIFY(child<QPushButton>(*child<empty_state>(*kinds->widget(items), "owned_empty"), "empty_action")->isVisibleTo(kinds->widget(items)));
+        }
         state.set_armor(1, helmet->get_piece()->get_name(), true);
         QVERIFY(empty_title(*armor, "owned_empty").isEmpty());
     }
 
-    // without a save Add… and the full armor list offer what the sex of the form wears
+    // without a save Add… of armor offers what the sex of the form wears
     void owned_armor_fits_the_sex() {
         using search_logic::hunter_sex;
         QTemporaryDir directory;
@@ -7795,12 +7790,11 @@ private Q_SLOTS:
         QVERIFY(!male_only.isEmpty());
         QVERIFY(!addable_armor(page).contains(female_only));
         QVERIFY(addable_armor(page).contains(male_only));
-        child<QCheckBox>(*child<QTabWidget>(page, "owned_kinds")->widget(2), "owned_only")->setChecked(false);
-        QCOMPARE(owned_names(page, 2).size(), pieces_for(hunter_sex::male));
+        QCOMPARE(addable_armor(page).size(), pieces_for(hunter_sex::male));
         page.set_form_sex(hunter_sex::female);
         QVERIFY(addable_armor(page).contains(female_only));
         QVERIFY(!addable_armor(page).contains(male_only));
-        QCOMPARE(owned_names(page, 2).size(), pieces_for(hunter_sex::female));
+        QCOMPARE(addable_armor(page).size(), pieces_for(hunter_sex::female));
         QVERIFY(pieces_for(hunter_sex::female) < static_cast<qsizetype>(reference()->game->get_data().get_armor_pieces().size()));
     }
 
@@ -7847,17 +7841,22 @@ private Q_SLOTS:
         open_owned_page(page, directory);
         state.set_armor(1, "Fatalis Head Z", true);
         const auto* kinds = child<QTabWidget>(page, "owned_kinds");
-        QVERIFY(kinds->widget(0)->findChild<QPushButton*>("owned_add") == nullptr);
-        QVERIFY(kinds->widget(1)->findChild<QPushButton*>("owned_add") == nullptr);
-        QCOMPARE(child<QPushButton>(*kinds->widget(2), "owned_add")->text(), QString("Add…"));
+        for (int kind = 0; kind < 4; kind++) {
+            QCOMPARE(child<QPushButton>(*kinds->widget(kind), "owned_add")->text(), QString("Add…"));
+        }
         QDialog* dialog = open_add_dialog(page, 2);
         QVERIFY(dialog->isVisible());
         QCOMPARE(dialog->windowTitle(), QString("Add Armor"));
         QCOMPARE(child<QLineEdit>(*dialog, "filter")->placeholderText(), QString("Find a piece"));
-        child<QCheckBox>(*kinds->widget(2), "owned_only")->setChecked(false);
+        const auto* names = child<QListWidget>(*dialog, "names");
+        const auto wearable = std::ranges::count_if(reference()->game->get_data().get_armor_pieces(), [](const data_structures::armor_piece_record& record) {
+            return search_logic::fits_sex(record, search_logic::hunter_sex::male);
+        });
+        QCOMPARE(names->count(), static_cast<int>(wearable) - 1);
+        // in the order the list has them
+        own_all(page, 2);
         QStringList missing = owned_names(page, 2);
         missing.removeOne("Fatalis Head Z");
-        const auto* names = child<QListWidget>(*dialog, "names");
         QCOMPARE(shown_names(names), missing);
         const auto image = [](const QIcon& icon) { return icon.pixmap(QSize(16, 16), 1.0).toImage().convertToFormat(QImage::Format_ARGB32); };
         const QImage expected = image(owned_row(page, 2, "Fatalis Hide Z").data(Qt::DecorationRole).value<QIcon>());
@@ -7877,13 +7876,10 @@ private Q_SLOTS:
         owned_page page(&state);
         open_owned_page(page, directory);
         // a level kept from an earlier tick of this run is not added
-        auto* only_owned = child<QCheckBox>(*child<QTabWidget>(page, "owned_kinds")->widget(2), "owned_only");
-        only_owned->setChecked(false);
+        own(page, 2, {"Fatalis Head Z"});
         QAbstractItemModel* model = owned_view(page, 2)->model();
-        QVERIFY(model->setData(owned_row(page, 2, "Fatalis Head Z"), Qt::Checked, Qt::CheckStateRole));
         QVERIFY(model->setData(owned_row(page, 2, "Fatalis Head Z"), 3, owned_model::level_role));
         QVERIFY(model->setData(owned_row(page, 2, "Fatalis Head Z"), Qt::Unchecked, Qt::CheckStateRole));
-        only_owned->setChecked(true);
         QSignalSpy changed(&state, &owned_state::changed);
         QPointer<QDialog> dialog = open_add_dialog(page, 2);
         auto* add = child<QPushButton>(*dialog, "add_chosen");
@@ -7905,6 +7901,119 @@ private Q_SLOTS:
         tick_to_add(*dialog, {"Fatalis Hide Z"});
         row_named(child<QListWidget>(*dialog, "names"), "Fatalis Hide Z")->setCheckState(Qt::Unchecked);
         QVERIFY(!child<QPushButton>(*dialog, "add_chosen")->isEnabled());
+    }
+
+    void owned_shows_only_what_the_hunter_has() {
+        QTemporaryDir directory;
+        owned_state state;
+        owned_page page(&state);
+        open_owned_page(page, directory);
+        QVERIFY(page.findChild<QCheckBox*>("owned_only") == nullptr);
+        QVERIFY(state.write([](user_data::owned_records& store) {
+            store.set_material("Machalite Ore", 3);
+            // only in the equipment
+            store.set_decoration("Guts Jewel", 0, 1);
+        }));
+        QCOMPARE(owned_names(page, 0), QStringList{"Machalite Ore"});
+        QCOMPARE(owned_names(page, 1), QStringList{"Guts Jewel"});
+    }
+
+    // materials and decorations get the count of their box, 1 where it was left alone, in one write
+    void owned_add_writes_items_with_counts() {
+        const std::array<std::array<QString, 5>, 2> kinds = {{{"Add Materials", "Find a material", "Iron Ore", "Machalite Ore", "material Iron Ore 1|material Machalite Ore 7"},
+                                                             {"Add Decorations", "Find a decoration", "Fierce Jewel", "Guts Jewel", "decoration Fierce Jewel 1 0|decoration Guts Jewel 7 0"}}};
+        for (int kind = 0; kind < 2; kind++) {
+            const auto& [title, hint, first, second, lines] = kinds.at(kind);
+            QTemporaryDir directory;
+            owned_state state;
+            owned_page page(&state);
+            open_owned_page(page, directory);
+            QSignalSpy changed(&state, &owned_state::changed);
+            QPointer<QDialog> dialog = open_add_dialog(page, kind);
+            QCOMPARE(dialog->windowTitle(), title);
+            QCOMPARE(child<QLineEdit>(*dialog, "filter")->placeholderText(), hint);
+            auto* names = child<QListWidget>(*dialog, "names");
+            QCOMPARE(names->findChildren<QSpinBox*>().size(), 0);
+            tick_to_add(*dialog, {first, second});
+            const auto count_of = [&](const QString& name) { return names->itemWidget(row_named(names, name))->findChild<QSpinBox*>(); };
+            QCOMPARE(names->findChildren<QSpinBox*>().size(), 2);
+            QCOMPARE(count_of(first)->value(), 1);
+            QCOMPARE(count_of(first)->minimum(), 1);
+            QCOMPARE(count_of(first)->maximum(), HIGHEST_COUNT);
+            // the box is typed into, Enter adds
+            count_of(second)->selectAll();
+            QTest::keyClicks(count_of(second), "7");
+            QTest::keyClick(count_of(second), Qt::Key_Return);
+            settle();
+            QVERIFY(dialog.isNull());
+            QCOMPARE(changed.count(), 1);
+            std::vector<std::string> stored = owned_lines(state.get());
+            std::ranges::sort(stored);
+            const QStringList want = lines.split('|');
+            QCOMPARE(QString::fromStdString(stored.at(0)), want.at(0));
+            QCOMPARE(QString::fromStdString(stored.at(1)), want.at(1));
+            QCOMPARE(stored.size(), std::size_t(2));
+            dialog = open_add_dialog(page, kind);
+            names = child<QListWidget>(*dialog, "names");
+            QVERIFY(row_named(names, first) == nullptr);
+            QVERIFY(row_named(names, second) == nullptr);
+        }
+    }
+
+    // a click beside the count takes the mark off, a click on the count does not, and a new mark starts at 1
+    void owned_add_click_beside_the_count_unticks() {
+        QTemporaryDir directory;
+        owned_state state;
+        owned_page page(&state);
+        open_owned_page(page, directory);
+        QDialog* dialog = open_add_dialog(page, 0);
+        QVERIFY(QTest::qWaitForWindowExposed(dialog));
+        auto* names = child<QListWidget>(*dialog, "names");
+        QListWidgetItem* row = names->item(2);
+        const auto click_name = [&] { QTest::mouseClick(names->viewport(), Qt::LeftButton, Qt::NoModifier, names->visualItemRect(row).topLeft() + QPoint(60, 6)); };
+        click_name();
+        QCOMPARE(row->checkState(), Qt::Checked);
+        QPointer<QSpinBox> box = names->itemWidget(row)->findChild<QSpinBox*>();
+        QVERIFY(names->visualItemRect(row).contains(QRect(box->mapTo(names->viewport(), QPoint()), box->size())));
+        box->setValue(5);
+        QTest::mouseClick(box, Qt::LeftButton, Qt::NoModifier, QPoint(5, box->height() / 2));
+        QCOMPARE(row->checkState(), Qt::Checked);
+        // the name through the widget that lies over the row
+        QWidget* over = names->viewport()->childAt(names->visualItemRect(row).topLeft() + QPoint(60, 6));
+        QTest::mouseClick(over != nullptr ? over : names->viewport(), Qt::LeftButton, Qt::NoModifier,
+                          (over != nullptr ? over : names->viewport())->mapFrom(names->viewport(), names->visualItemRect(row).topLeft() + QPoint(60, 6)));
+        QCOMPARE(row->checkState(), Qt::Unchecked);
+        settle();
+        QVERIFY(box.isNull());
+        click_name();
+        QCOMPARE(names->itemWidget(row)->findChild<QSpinBox*>()->value(), 1);
+    }
+
+    // a wrong 0 is no loss while the list is open, the next time it is shown the row is gone
+    void owned_zero_stays_until_the_list_is_shown_again() {
+        QTemporaryDir directory;
+        owned_state state;
+        owned_page page(&state);
+        open_owned_page(page, directory);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+        own(page, 0, {"Iron Ore", "Machalite Ore"});
+        QListView* view = owned_view(page, 0);
+        view->setCurrentIndex(owned_row(page, 0, "Machalite Ore"));
+        auto* kinds = child<QTabWidget>(page, "owned_kinds");
+        // nothing lost, the current row stays
+        kinds->setCurrentIndex(1);
+        kinds->setCurrentIndex(0);
+        QCOMPARE(view->currentIndex().data().toString(), QString("Machalite Ore"));
+        for (const QString name : {"Iron Ore", "Machalite Ore"}) {
+            QVERIFY(view->model()->setData(owned_row(page, 0, name), 0, owned_model::count_role));
+        }
+        QCOMPARE(owned_names(page, 0).size(), 2);
+        QCOMPARE(kinds->tabText(0), QString("Materials (0)"));
+        kinds->setCurrentIndex(1);
+        kinds->setCurrentIndex(0);
+        QCOMPARE(owned_names(page, 0), QStringList());
+        QCOMPARE(empty_title(*kinds->widget(0), "owned_empty"), QString("Nothing owned"));
     }
 
     // Cancel and Escape write nothing
@@ -7938,10 +8047,9 @@ private Q_SLOTS:
         const auto melee = std::ranges::find_if(all, [](const data_structures::weapon& weapon) { return !weapon.is_ranged(); });
         const auto bowgun = std::ranges::find_if(all, [](const data_structures::weapon& weapon) { return data_structures::is_bowgun(weapon.get_class()); });
         // a stage kept from an earlier tick of this run is not added
-        child<QCheckBox>(*child<QTabWidget>(page, "owned_kinds")->widget(3), "owned_only")->setChecked(false);
         QAbstractItemModel* model = owned_view(page, 3)->model();
         const QString bowgun_name = QString::fromStdString(bowgun->get_name());
-        QVERIFY(model->setData(owned_row(page, 3, bowgun_name), Qt::Checked, Qt::CheckStateRole));
+        own(page, 3, {bowgun_name});
         QVERIFY(model->setData(owned_row(page, 3, bowgun_name), 2, owned_model::stage_role));
         QVERIFY(model->setData(owned_row(page, 3, bowgun_name), Qt::Unchecked, Qt::CheckStateRole));
         QDialog* dialog = open_add_dialog(page, 3);
@@ -7958,6 +8066,7 @@ private Q_SLOTS:
         owned_page page(&state);
         open_owned_page(page, directory);
         const QString user_file = directory.filePath("user-data.sqlite3");
+        own(page, 0, {"Iron Ore"});
         QAbstractItemModel* model = owned_view(page, 0)->model();
         const QModelIndex row = model->index(0, 0);
         QVERIFY(QFile::setPermissions(user_file, QFileDevice::ReadOwner));
@@ -7985,6 +8094,7 @@ private Q_SLOTS:
         open_owned_page(page, directory);
         page.show();
         QVERIFY(QTest::qWaitForWindowExposed(&page));
+        own_all(page, 0);
         const auto columns = [&](const int width) {
             page.resize(width, 600);
             QApplication::processEvents();
@@ -8544,11 +8654,11 @@ private Q_SLOTS:
                                                                  {"Chrome Metal Boots", "Forge with a ticket"}, {"Buster Blade G", "After Absolute Zero"}};
         for (int kind = 0; kind < 4; kind++) {
             kinds->setCurrentIndex(kind);
-            child<QCheckBox>(*kinds->widget(kind), "owned_only")->setChecked(false);
+            own(*owned, kind, {rows.at(kind).first});
             const QStringList lines = tip_over(*owned_view(*owned, kind), owned_row(*owned, kind, rows.at(kind).first));
             QVERIFY2(lines.size() > 1 && lines.at(0) == rows.at(kind).first && lines.contains(rows.at(kind).second), qPrintable(lines.join(" | ")));
             // what the row said before is the last line
-            QCOMPARE(lines.back() == "In box 0, on gear 0", kind == 1);
+            QCOMPARE(lines.back() == "In box 1, on gear 0", kind == 1);
         }
         // Leave Out: both lists of each kind
         show_page("leave_out_page");
@@ -9082,7 +9192,7 @@ private Q_SLOTS:
         const QString name = QString::fromStdString(sword->get_name());
         auto* kinds = child<QTabWidget>(page, "owned_kinds");
         kinds->setCurrentIndex(3);
-        child<QCheckBox>(*kinds->widget(3), "owned_only")->setChecked(false);
+        own(page, 3, {name});
         const QModelIndex row = owned_row(page, 3, name);
         QVERIFY(row.isValid());
         QVERIFY(!(row.flags() & Qt::ItemIsEditable));
@@ -9125,20 +9235,12 @@ private Q_SLOTS:
             QCOMPARE(panel.left(), std::min(row.left(), seen.right() + 1 - panel.width()));
         };
         // a bowgun of every place of the list: the first, the last and those between
+        own_all(page, 3);
         QStringList bowguns;
         for (int row = 0; row < view->model()->rowCount(); row++) {
             const QModelIndex index = view->model()->index(row, 0);
             if (index.data(owned_model::weapon_class_role).isValid()) {
                 bowguns.append(index.data().toString());
-            }
-        }
-        if (bowguns.isEmpty()) {
-            child<QCheckBox>(*child<QTabWidget>(page, "owned_kinds")->widget(3), "owned_only")->setChecked(false);
-            for (int row = 0; row < view->model()->rowCount(); row++) {
-                const QModelIndex index = view->model()->index(row, 0);
-                if (index.data(owned_model::weapon_class_role).isValid()) {
-                    bowguns.append(index.data().toString());
-                }
             }
         }
         QVERIFY(bowguns.size() > 20);
@@ -9173,7 +9275,6 @@ private Q_SLOTS:
         const QString bowgun = QString::fromStdString(std::ranges::find(weapons, data_structures::weapon_class::heavy_bowgun, &data_structures::weapon::get_class)->get_name());
         auto* list = child<QTabWidget>(page, "owned_kinds")->widget(3);
         child<QSpinBox>(*open_owned_editor(page, 3, bowgun), "owned_stage")->setValue(2);
-        child<QCheckBox>(*list, "owned_only")->setChecked(true);
         QListView* view = owned_view(page, 3);
         QCOMPARE(view->model()->rowCount(), 1);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -9306,6 +9407,7 @@ private Q_SLOTS:
         page.resize(1000, 500);
         page.show();
         QVERIFY(QTest::qWaitForWindowExposed(&page));
+        own_all(page, 0);
         QListView* view = owned_view(page, 0);
         view->setCurrentIndex(view->model()->index(0, 0));
         view->setFocus();
@@ -9339,6 +9441,7 @@ private Q_SLOTS:
         owned_page page;
         open_owned_page(page, directory);
         QCOMPARE(child<QComboBox>(*child<QTabWidget>(page, "owned_kinds")->widget(0), "owned_sort")->currentText(), QString("Game order"));
+        own_all(page, 0);
         const auto lowest = std::ranges::min(reference()->game->get_materials(), {}, &user_data::material_entry::get_item_id);
         QCOMPARE(owned_names(page, 0).front(), QString::fromStdString(lowest.get_name()));
     }

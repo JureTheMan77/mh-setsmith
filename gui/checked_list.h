@@ -28,10 +28,14 @@ private:
     QListWidget* names = nullptr;
     std::optional<std::set<std::string>> narrowed;
     bool filling = false;
+    // the most a row can count, 0 for rows without a count
+    int highest = 0;
 
     void apply_filter();
     void item_changed(QListWidgetItem* item);
     void toggle(QListWidgetItem* item);
+    // the count of a checked row, none for another
+    void show_count(QListWidgetItem* item);
 
 public:
     explicit checked_list(const QString& placeholder, QWidget* parent = nullptr);
@@ -52,6 +56,12 @@ public:
 
     // checks these and nothing else without telling, returns the ones the list does not have
     std::vector<std::string> set_checked(const std::vector<std::string>& wanted);
+
+    // from now on every checked row has a box for its count, 1 at first
+    void set_counted(int highest);
+
+    // 1 for a row without a box
+    [[nodiscard]] int count_of(const std::string& name) const;
 
     // these cannot be checked, the others can, without telling
     void set_blocked(const std::set<std::string>& blocked);

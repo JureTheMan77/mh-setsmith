@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <utility>
 
-#include <QCheckBox>
 #include <QComboBox>
 #include <QEvent>
 #include <QKeyEvent>
@@ -13,6 +12,7 @@
 #include <QListView>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QShowEvent>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 
@@ -38,18 +38,11 @@ owned_list_view::owned_list_view(const owned_kind kind, QWidget* parent) : QWidg
         sort->addItem(text, std::to_underlying(order));
     }
     bar->addWidget(sort);
-    only_owned = new QCheckBox(qtTrId("owned.only-owned"), this);
-    only_owned->setObjectName("owned_only");
-    const bool addable = kind == owned_kind::armor || kind == owned_kind::weapon;
-    only_owned->setChecked(addable);
-    bar->addWidget(only_owned);
-    if (addable) {
-        add = new QPushButton(qtTrId("owned.add"), this);
-        add->setObjectName("owned_add");
-        add->setIcon(QIcon::fromTheme("list-add"));
-        bar->addWidget(add);
-        connect(add, &QPushButton::clicked, this, &owned_list_view::open_add);
-    }
+    add = new QPushButton(qtTrId("owned.add"), this);
+    add->setObjectName("owned_add");
+    add->setIcon(QIcon::fromTheme("list-add"));
+    bar->addWidget(add);
+    connect(add, &QPushButton::clicked, this, &owned_list_view::open_add);
     layout->addLayout(bar);
 
     // the list is as high as its columns, the area around it scrolls
@@ -84,7 +77,6 @@ owned_list_view::owned_list_view(const owned_kind kind, QWidget* parent) : QWidg
     connect(empty, &empty_state::action_clicked, this, &owned_list_view::open_add);
     connect(find, &QLineEdit::textChanged, this, &owned_list_view::refilter);
     connect(sort, &QComboBox::currentIndexChanged, this, &owned_list_view::refilter);
-    connect(only_owned, &QCheckBox::toggled, this, &owned_list_view::refilter);
     connect(items, &owned_model::modelReset, this, &owned_list_view::lay_out);
     connect(items, &owned_model::modelReset, this, &owned_list_view::show_empty);
     // the keys move the current row, the area follows it
@@ -96,7 +88,7 @@ owned_list_view::owned_list_view(const owned_kind kind, QWidget* parent) : QWidg
 }
 
 void owned_list_view::refilter() {
-    items->set_filter(find->text(), static_cast<owned_model::order>(sort->currentData().toInt()), only_owned->isChecked());
+    items->set_filter(find->text(), static_cast<owned_model::order>(sort->currentData().toInt()));
 }
 
 void owned_list_view::lay_out() {
@@ -113,7 +105,7 @@ void owned_list_view::lay_out() {
 }
 
 void owned_list_view::show_empty() {
-    if (!only_owned->isChecked() || items->owned_count() > 0 || items->item_count() == 0) {
+    if (items->owned_count() > 0 || items->item_count() == 0) {
         pages->setCurrentWidget(scroll);
         return;
     }
@@ -127,11 +119,13 @@ void owned_list_view::show_empty() {
             case owned_kind::weapon: icon = std::bind_front(&game_icons::weapon, icons, data_structures::weapon_class::great_sword); break;
         }
     }
+    QString hint;
     switch (kind) {
-        case owned_kind::armor: empty->show_state(icon, qtTrId("owned.nothing"), qtTrId("owned.nothing-hint-piece"), qtTrId("owned.add")); break;
-        case owned_kind::weapon: empty->show_state(icon, qtTrId("owned.nothing"), qtTrId("owned.nothing-hint-weapon"), qtTrId("owned.add")); break;
-        default: empty->show_state(icon, qtTrId("owned.nothing"), qtTrId("owned.nothing-hint-item")); break;
+        case owned_kind::armor: hint = qtTrId("owned.nothing-hint-piece"); break;
+        case owned_kind::weapon: hint = qtTrId("owned.nothing-hint-weapon"); break;
+        default: hint = qtTrId("owned.nothing-hint-item"); break;
     }
+    empty->show_state(icon, qtTrId("owned.nothing"), hint, qtTrId("owned.add"));
     pages->setCurrentWidget(empty);
 }
 
@@ -145,6 +139,14 @@ void owned_list_view::open_add() {
         }
     });
     dialog->open();
+}
+
+void owned_list_view::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    // a window brought back from the task bar is not a new look at the list
+    if (!event->spontaneous()) {
+        items->drop_lost();
+    }
 }
 
 bool owned_list_view::eventFilter(QObject* watched, QEvent* event) {

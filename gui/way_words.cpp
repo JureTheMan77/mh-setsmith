@@ -73,6 +73,10 @@ QString way_words::option_name(const data_structures::weapon_tree& weapons, cons
     return row.get_options().size() > 1 ? qtTrId("way.numbered").arg(recipe).arg(index + 1) : recipe;
 }
 
+QString way_words::made_amount(const user_data::item_combination& one) {
+    return one.get_least() == one.get_most() ? QString::number(one.get_most()) : QStringLiteral("%1–%2").arg(one.get_least()).arg(one.get_most());
+}
+
 QString way_words::after_last_quest(const user_data::loaded_game& game) {
     const std::optional<std::string> name = game.quest_name(common::LAST_QUEST);
     return qtTrId("stat.after-quest").arg(name ? QString::fromStdString(*name) : qtTrId("stat.the-last-quest"));

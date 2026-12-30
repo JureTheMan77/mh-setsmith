@@ -10,20 +10,20 @@
 
 #include <QWidget>
 
-#include "reference/reference_catalog.h"
 #include "reference/reference_history.h"
+#include "reference_data.h"
 #include "search_session/loaded_game.h"
 #include "shown_gear.h"
 
 class QLineEdit;
 class QListView;
-class QScrollArea;
 class QStackedWidget;
 class QTabBar;
 class QToolButton;
 class empty_state;
 class game_icons;
 class reference_list_model;
+class reference_panel;
 
 class reference_page : public QWidget {
     Q_OBJECT
@@ -32,7 +32,7 @@ private:
     std::shared_ptr<const user_data::loaded_game> game;
     std::shared_ptr<const game_icons> icons;
     // made when the page is first needed
-    std::shared_ptr<const user_data::reference_catalog> catalog;
+    std::shared_ptr<const reference_data> data;
     user_data::reference_history history;
     std::optional<user_data::reference_subject> shown;
     QToolButton* back = nullptr;
@@ -43,11 +43,11 @@ private:
     QStackedWidget* list_pages = nullptr;
     empty_state* nothing = nullptr;
     reference_list_model* rows = nullptr;
-    QScrollArea* panel = nullptr;
+    reference_panel* panel = nullptr;
     // the page itself moves the tab or the row
     bool moving = false;
 
-    void need_catalog();
+    void need_data();
     [[nodiscard]] std::optional<user_data::reference_subject> subject_of(const shown_thing& thing);
     [[nodiscard]] user_data::reference_kind chosen_kind() const;
     // the whole list of the chosen tab, its first one unless one of the kind is shown

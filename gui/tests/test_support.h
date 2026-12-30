@@ -135,7 +135,10 @@
 #include "weapon_section.h"
 #include "owned_state.h"
 #include "reference_list_model.h"
+#include "reference_link.h"
 #include "reference_page.h"
+#include "reference_panel.h"
+#include "reference_thing.h"
 #include "saved_sets_page.h"
 #include "search_card.h"
 #include "search_form.h"
@@ -716,6 +719,16 @@ namespace gui_test {
     inline void click_reference_tab(const reference_page& page, const int tab) {
         auto* kinds = child<QTabBar>(page, "reference_kinds");
         QTest::mouseClick(kinds, Qt::LeftButton, {}, kinds->tabRect(tab).center());
+    }
+
+    // the first link to this name in the panel
+    inline reference_link* reference_link_to(const reference_page& page, const QString& name) {
+        for (reference_link* link : child<reference_panel>(page, "reference_panel")->findChildren<reference_link*>()) {
+            if (link->get_name() == name) {
+                return link;
+            }
+        }
+        qFatal("no link to %s", qPrintable(name));
     }
 
     inline void open_reference_page(reference_page& page) {

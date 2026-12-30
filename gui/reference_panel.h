@@ -1,0 +1,43 @@
+//
+// The right side of the reference with the details of one thing
+//
+
+#ifndef SETSMITH_REFERENCE_PANEL_H
+#define SETSMITH_REFERENCE_PANEL_H
+
+#include <memory>
+
+#include <QScrollArea>
+#include <QStringList>
+
+#include "reference/reference_subject.h"
+#include "reference_data.h"
+
+class thing_details;
+
+class reference_panel : public QScrollArea {
+    Q_OBJECT
+
+private:
+    std::shared_ptr<const reference_data> data;
+    thing_details* details = nullptr;
+
+public:
+    explicit reference_panel(QWidget* parent = nullptr);
+
+    // empties the panel, may be null
+    void set_data(std::shared_ptr<const reference_data> new_data);
+
+    void show_subject(const user_data::reference_subject& subject, int scroll = 0);
+
+    // how far down it is read
+    [[nodiscard]] int scroll() const;
+
+    // what it says, line by line
+    [[nodiscard]] QStringList text_lines() const;
+
+Q_SIGNALS:
+    void link_clicked(const user_data::reference_subject& subject);
+};
+
+#endif //SETSMITH_REFERENCE_PANEL_H

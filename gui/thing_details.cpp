@@ -1,0 +1,133 @@
+#include "thing_details.h"
+
+#include <algorithm>
+#include <utility>
+
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QVBoxLayout>
+
+#include "card_colours.h"
+#include "card_parts.h"
+#include "icons.h"
+#include "ratio_label.h"
+#include "reference_link.h"
+#include "reference_thing.h"
+#include "thing_look.h"
+#include "tinted_label.h"
+#include "way_words.h"
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+    constexpr int MARGIN = 16;
+    constexpr int HEAD_ICON = 48;
+    constexpr qreal HEAD_SIZE = 1.5; // of the font
+    constexpr int KEY_ICON = 16;
+    // a longer line is hard to read
+    constexpr int DESCRIPTION_WIDTH = 560;
+}
+
+thing_details::thing_details(std::shared_ptr<const reference_data> data_arg, const user_data::reference_subject& subject, const QString& description, QWidget* parent)
+    : QWidget(parent), data(std::move(data_arg)), body(new QVBoxLayout(this)) {
+    body->setContentsMargins(MARGIN, MARGIN, MARGIN, MARGIN);
+    body->setSpacing(ROW_GAP);
+    const thing_look look(data->get_game(), data->get_icons(), thing_of(subject));
+    auto* head = new QHBoxLayout();
+    head->setSpacing(12);
+    head->addWidget(new ratio_label([look](const qreal ratio) { return look.draw(HEAD_ICON, ratio); }, HEAD_ICON, this));
+    QLabel* title = card_parts::text_label(look.get_name(), this);
+    title->setObjectName("reference_title");
+    QFont big = title->font();
+    big.setPointSizeF(big.pointSizeF() * HEAD_SIZE);
+    big.setBold(true);
+    title->setFont(big);
+    head->addWidget(title, 1);
+    body->addLayout(head);
+    lines << look.get_name();
+    if (!description.isEmpty()) {
+        auto* told = new tinted_label(description, muted_colour, this);
+        told->setTextFormat(Qt::PlainText);
+        told->setWordWrap(true);
+        told->setMaximumWidth(DESCRIPTION_WIDTH);
+        QFont italic = told->font();
+        italic.setItalic(true);
+        told->setFont(italic);
+        body->addSpacing(ROW_GAP);
+        body->addWidget(told);
+        lines << description;
+    }
+}
+
+void thing_details::add_text_line(const QString& line) {
+    lines << line;
+}
+
+void thing_details::add_heading(QBoxLayout* to, const QString& words) {
+    if (to == body || to->count() > 0) {
+        to->addSpacing(PART_GAP);
+    }
+    QLabel* heading = card_parts::text_label(words, this);
+    QFont bold = heading->font();
+    bold.setBold(true);
+    heading->setFont(bold);
+    to->addWidget(heading);
+}
+
+QGridLayout* thing_details::add_grid(QBoxLayout* to, const int wide_column) {
+    auto* grid = new QGridLayout();
+    grid->setHorizontalSpacing(GAP);
+    grid->setVerticalSpacing(ROW_GAP);
+    grid->setColumnStretch(wide_column, 1);
+    to->addLayout(grid);
+    return grid;
+}
+
+QString thing_details::name_of(const shown_thing& thing) const {
+    return thing_look(data->get_game(), data->get_icons(), thing).get_name();
+}
+
+QWidget* thing_details::link(const shown_thing& thing) {
+    const int* item = std::get_if<int>(&thing);
+    const auto subject = item != nullptr ? data->get_catalog().of_item(*item) : data->get_catalog().of_gear(std::get<user_data::gear_ref>(thing));
+    if (!subject) {
+        return text(name_of(thing));
+    }
+    auto* out = new reference_link(*data, *subject, this);
+    connect(out, &reference_link::clicked, this, &thing_details::link_clicked);
+    return out;
+}
+
+QWidget* thing_details::text(const QString& words) {
+    return card_parts::text_label(words, this);
+}
+
+QWidget* thing_details::quiet(const QString& words) {
+    return new tinted_label(words, muted_colour, this);
+}
+
+QWidget* thing_details::key_sign() {
+    auto* mark = new ratio_label(&key_mark, KEY_ICON, this);
+    mark->setObjectName("key_mark");
+    mark->setToolTip(qtTrId("cost.key-material"));
+    mark->setFixedWidth(KEY_MARK_WIDTH);
+    return mark;
+}
+
+void thing_details::add_draws(QBoxLayout* to, const std::vector<data_structures::weapon_draw>& draws, const bool of_stone) {
+    if (draws.empty()) {
+        return;
+    }
+    add_heading(to, way_words::draw_name());
+    add_text_line(way_words::draw_name());
+    QGridLayout* grid = add_grid(to, 2);
+    for (const data_structures::weapon_draw& draw : draws) {
+        const shown_thing other = of_stone ? shown_thing(user_data::gear_ref(user_data::gear_kind::weapon, draw.get_weapon_id())) : shown_thing(draw.get_stone().get_item_id());
+        const QString chance = u"%1%"_s.arg(draw.get_chance());
+        const int row = grid->rowCount();
+        grid->addWidget(link(other), row, 0);
+        grid->addWidget(text(chance), row, 1, Qt::AlignRight);
+        add_text_line(name_of(other) + u" "_s + chance);
+    }
+}

@@ -1,0 +1,115 @@
+#include "item_details.h"
+
+#include <algorithm>
+#include <utility>
+
+#include <QGridLayout>
+#include <QVBoxLayout>
+
+#include "way_words.h"
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+    using data_structures::step_kind;
+    using user_data::item_combination;
+
+    QString way_name(const step_kind way) {
+        switch (way) {
+            case step_kind::ticket: return qtTrId("tip.forge-with-ticket");
+            case step_kind::upgrade: return qtTrId("cost.upgrade");
+            default: return qtTrId("cost.forge");
+        }
+    }
+}
+
+item_details::item_details(std::shared_ptr<const reference_data> data_arg, const int item, QWidget* parent)
+    : thing_details(data_arg, {user_data::reference_kind::material, item}, QString::fromStdString(data_arg->get_game().get_descriptions().of_item(item)), parent) {
+    add_combinations(item);
+    add_draws(rows(), get_data().get_game().get_weapons().draws_from(item), true);
+    add_uses(item);
+    rows()->addStretch(1);
+}
+
+void item_details::add_combinations(const int item) {
+    const user_data::item_combinations& book = get_data().get_game().get_combinations();
+    const auto add_end = [this](QGridLayout* grid, const int row, const int column, const QStringList& notes, const item_combination& one) {
+        const QString chance = u"%1%"_s.arg(one.get_chance());
+        grid->addWidget(text(chance), row, column, Qt::AlignRight);
+        grid->addWidget(quiet(notes.join(u", "_s)), row, column + 1);
+        return chance;
+    };
+    if (const std::vector<item_combination>& made = book.making(item); !made.empty()) {
+        add_heading(rows(), qtTrId("tip.combined-from"));
+        add_text_line(qtTrId("tip.combined-from"));
+        QGridLayout* grid = add_grid(rows(), 4);
+        for (const item_combination& one : made) {
+            QStringList notes;
+            if (one.is_alchemy()) {
+                notes << qtTrId("tip.alchemy");
+            }
+            if (one.get_most() > 1) {
+                notes << qtTrId("tip.makes").arg(way_words::made_amount(one));
+            }
+            const int row = grid->rowCount();
+            grid->addWidget(link(one.get_first()), row, 0);
+            grid->addWidget(quiet(u"+"_s), row, 1);
+            grid->addWidget(link(one.get_second()), row, 2);
+            const QString chance = add_end(grid, row, 3, notes, one);
+            add_text_line(name_of(one.get_first()) + u" + "_s + name_of(one.get_second()) + u", "_s + (notes << chance).join(u", "_s));
+        }
+    }
+    const std::vector<item_combination>& used = book.using_item(item);
+    if (used.empty()) {
+        return;
+    }
+    add_heading(rows(), qtTrId("tip.combines-with"));
+    add_text_line(qtTrId("tip.combines-with"));
+    QGridLayout* grid = add_grid(rows(), 5);
+    for (const item_combination& one : used) {
+        const QString amount = one.get_most() > 1 ? u" ×%1"_s.arg(way_words::made_amount(one)) : QString();
+        const QStringList notes = one.is_alchemy() ? QStringList(qtTrId("tip.alchemy")) : QStringList();
+        const int row = grid->rowCount();
+        grid->addWidget(link(one.other_than(item)), row, 0);
+        grid->addWidget(quiet(u"→"_s), row, 1);
+        grid->addWidget(link(one.get_result()), row, 2);
+        grid->addWidget(text(amount.trimmed()), row, 3);
+        const QString chance = add_end(grid, row, 4, notes, one);
+        add_text_line(name_of(one.other_than(item)) + u" → "_s + name_of(one.get_result()) + amount + u", "_s + (QStringList(notes) << chance).join(u", "_s));
+    }
+}
+
+void item_details::add_uses(const int item) {
+    const user_data::smithy_book& smithy = get_data().get_game().get_smithy();
+    const std::vector<user_data::material_use>& uses = get_data().get_catalog().uses_of(item);
+    const bool for_levels = smithy.uses_of(item).is_for_armor_upgrades();
+    if (uses.empty() && !for_levels) {
+        return;
+    }
+    const QString heading = uses.empty() ? qtTrId("reference.used-for") : qtTrId("reference.hits").arg(qtTrId("reference.used-for")).arg(uses.size());
+    add_heading(rows(), heading);
+    add_text_line(heading);
+    if (for_levels) {
+        rows()->addWidget(text(qtTrId("reference.armor-upgrades")));
+        add_text_line(qtTrId("reference.armor-upgrades"));
+    }
+    if (uses.empty()) {
+        return;
+    }
+    const std::vector<user_data::gear_ref>& key_for = smithy.key_for(item);
+    QGridLayout* grid = add_grid(rows(), 4);
+    grid->setHorizontalSpacing(2 * GAP);
+    for (const user_data::material_use& use : uses) {
+        const int row = grid->rowCount();
+        // an upgrade shows once the weapon is there, only a forge waits for the key
+        const bool is_key = use.get_way() != step_kind::upgrade && std::ranges::contains(key_for, use.get_gear());
+        if (is_key) {
+            grid->addWidget(key_sign(), row, 0);
+        }
+        const QString amount = u"×%1"_s.arg(use.get_amount());
+        grid->addWidget(link(use.get_gear()), row, 1);
+        grid->addWidget(quiet(way_name(use.get_way())), row, 2);
+        grid->addWidget(text(amount), row, 3, Qt::AlignRight);
+        add_text_line((is_key ? qtTrId("tip.key") + u" "_s : QString()) + QStringList({name_of(use.get_gear()), way_name(use.get_way()), amount}).join(u" | "_s));
+    }
+}

@@ -9,8 +9,6 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QScopedValueRollback>
-#include <QScrollArea>
-#include <QScrollBar>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTabBar>
@@ -20,6 +18,7 @@
 #include "empty_state.h"
 #include "game_icons.h"
 #include "reference_list_model.h"
+#include "reference_panel.h"
 #include "reference_row_delegate.h"
 
 namespace {
@@ -84,7 +83,7 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
     nothing->setObjectName("reference_nothing");
     list_pages->addWidget(nothing);
     split->addWidget(list_pages);
-    panel = new QScrollArea(split);
+    panel = new reference_panel(split);
     panel->setObjectName("reference_panel");
     split->addWidget(panel);
     split->setStretchFactor(0, 0);
@@ -111,6 +110,7 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
             open(*subject);
         }
     });
+    connect(panel, &reference_panel::link_clicked, this, qOverload<const reference_subject&>(&reference_page::open));
     setEnabled(false);
 }
 
@@ -122,9 +122,10 @@ void reference_page::set_game(std::shared_ptr<const user_data::loaded_game> new_
     icons = std::move(new_icons);
     history.clear();
     shown.reset();
-    // the rows point into the old catalog
-    rows->set_catalog(nullptr, nullptr, nullptr);
-    catalog.reset();
+    // the rows point into the old data
+    rows->set_data(nullptr);
+    panel->set_data(nullptr);
+    data.reset();
     {
         const QScopedValueRollback quiet(moving, true);
         find->clear();
@@ -134,35 +135,36 @@ void reference_page::set_game(std::shared_ptr<const user_data::loaded_game> new_
     forward->setEnabled(false);
     setEnabled(game != nullptr);
     if (isVisible() && game != nullptr) {
-        need_catalog();
+        need_data();
         show_kind();
     }
 }
 
 void reference_page::showEvent(QShowEvent* event) {
     if (game != nullptr && !shown) {
-        need_catalog();
+        need_data();
         show_kind();
     }
     QWidget::showEvent(event);
 }
 
-void reference_page::need_catalog() {
-    if (catalog != nullptr || game == nullptr) {
+void reference_page::need_data() {
+    if (data != nullptr || game == nullptr) {
         return;
     }
-    catalog = std::make_shared<const user_data::reference_catalog>(*game);
-    rows->set_catalog(game, icons, catalog);
+    data = std::make_shared<const reference_data>(game, icons);
+    rows->set_data(data);
+    panel->set_data(data);
     rows->show_kind(chosen_kind());
 }
 
 std::optional<reference_subject> reference_page::subject_of(const shown_thing& thing) {
-    need_catalog();
-    if (catalog == nullptr) {
+    need_data();
+    if (data == nullptr) {
         return std::nullopt;
     }
     const int* item = std::get_if<int>(&thing);
-    return item != nullptr ? catalog->of_item(*item) : catalog->of_gear(std::get<user_data::gear_ref>(thing));
+    return item != nullptr ? data->get_catalog().of_item(*item) : data->get_catalog().of_gear(std::get<user_data::gear_ref>(thing));
 }
 
 reference_kind reference_page::chosen_kind() const {
@@ -170,7 +172,7 @@ reference_kind reference_page::chosen_kind() const {
 }
 
 void reference_page::show_kind() {
-    if (catalog == nullptr) {
+    if (data == nullptr) {
         return;
     }
     {
@@ -182,13 +184,13 @@ void reference_page::show_kind() {
     if (shown && shown->get_kind() == chosen_kind()) {
         select_shown();
     }
-    else if (const auto& entries = catalog->entries(chosen_kind()); !entries.empty()) {
+    else if (const auto& entries = data->get_catalog().entries(chosen_kind()); !entries.empty()) {
         open(entries.front().get_subject());
     }
 }
 
 void reference_page::search() {
-    if (moving || catalog == nullptr) {
+    if (moving || data == nullptr) {
         return;
     }
     const std::string text = find->text().toStdString();
@@ -196,7 +198,7 @@ void reference_page::search() {
         rows->show_kind(chosen_kind());
     }
     else {
-        rows->show_hits(catalog->find(text));
+        rows->show_hits(data->get_catalog().find(text));
     }
     if (rows->rowCount() == 0) {
         nothing->show_state(icons->has_icons() ? icon_drawer(std::bind_front(&game_icons::material, icons)) : icon_drawer(), qtTrId("reference.nothing"));
@@ -211,9 +213,11 @@ void reference_page::search() {
 void reference_page::select_shown() {
     const QScopedValueRollback quiet(moving, true);
     const QModelIndex row = shown ? rows->row_of(*shown) : QModelIndex();
+    // the list itself would bring it only to the edge
+    const bool in_view = row.isValid() && list->viewport()->rect().contains(list->visualRect(row));
     list->setCurrentIndex(row);
-    if (row.isValid()) {
-        list->scrollTo(row);
+    if (row.isValid() && !in_view) {
+        list->scrollTo(row, QAbstractItemView::PositionAtCenter);
     }
 }
 
@@ -230,12 +234,13 @@ void reference_page::show_place(const reference_place& place) {
         }
     }
     select_shown();
+    panel->show_subject(subject, place.get_scroll());
     back->setEnabled(history.can_go_back());
     forward->setEnabled(history.can_go_forward());
 }
 
 void reference_page::go(std::optional<reference_place> (reference_history::*step)()) {
-    history.keep_scroll(panel->verticalScrollBar()->value());
+    history.keep_scroll(panel->scroll());
     if (const std::optional<reference_place> place = (history.*step)()) {
         show_place(*place);
     }
@@ -252,11 +257,11 @@ void reference_page::open(const shown_thing& thing) {
 }
 
 void reference_page::open(const reference_subject& subject) {
-    need_catalog();
-    if (catalog == nullptr || !catalog->knows(subject)) {
+    need_data();
+    if (data == nullptr || !data->get_catalog().knows(subject)) {
         return;
     }
-    history.keep_scroll(panel->verticalScrollBar()->value());
+    history.keep_scroll(panel->scroll());
     history.visit(subject);
     show_place(reference_place(subject));
 }

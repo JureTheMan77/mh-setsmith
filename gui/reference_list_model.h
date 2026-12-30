@@ -15,10 +15,7 @@
 #include <QIcon>
 #include <QString>
 
-#include "reference/reference_catalog.h"
-#include "search_session/loaded_game.h"
-
-class game_icons;
+#include "reference_data.h"
 
 class reference_list_model : public QAbstractListModel {
     Q_OBJECT
@@ -27,9 +24,7 @@ private:
     // the text of a heading, or an entry of the catalog
     using list_row = std::variant<QString, const user_data::reference_entry*>;
 
-    std::shared_ptr<const user_data::loaded_game> game;
-    std::shared_ptr<const game_icons> icons;
-    std::shared_ptr<const user_data::reference_catalog> catalog;
+    std::shared_ptr<const reference_data> source;
     std::vector<list_row> rows;
     std::map<int, QString> piece_types; // by the id of the piece
     mutable std::map<user_data::reference_subject, QIcon> drawn;
@@ -49,8 +44,8 @@ public:
     // the name of a kind as its tab has it
     [[nodiscard]] static QString kind_name(user_data::reference_kind kind);
 
-    // empties the list, nothing for no game
-    void set_catalog(std::shared_ptr<const user_data::loaded_game> new_game, std::shared_ptr<const game_icons> new_icons, std::shared_ptr<const user_data::reference_catalog> new_catalog);
+    // empties the list, may be null
+    void set_data(std::shared_ptr<const reference_data> new_source);
 
     void show_kind(user_data::reference_kind kind);
     void show_hits(const std::vector<user_data::reference_hits>& hits);

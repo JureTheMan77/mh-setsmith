@@ -34,17 +34,14 @@ QString reference_list_model::kind_name(const reference_kind kind) {
     return {};
 }
 
-void reference_list_model::set_catalog(std::shared_ptr<const user_data::loaded_game> new_game, std::shared_ptr<const game_icons> new_icons,
-                                       std::shared_ptr<const user_data::reference_catalog> new_catalog) {
+void reference_list_model::set_data(std::shared_ptr<const reference_data> new_source) {
     beginResetModel();
     rows.clear();
     drawn.clear();
     piece_types.clear();
-    game = std::move(new_game);
-    icons = std::move(new_icons);
-    catalog = std::move(new_catalog);
-    if (game != nullptr) {
-        for (const data_structures::armor_piece_record& record : game->get_data().get_armor_pieces()) {
+    source = std::move(new_source);
+    if (source != nullptr) {
+        for (const data_structures::armor_piece_record& record : source->get_game().get_data().get_armor_pieces()) {
             piece_types.emplace(record.get_piece()->get_id(), type_name(record.get_piece()->get_type()));
         }
     }
@@ -54,8 +51,8 @@ void reference_list_model::set_catalog(std::shared_ptr<const user_data::loaded_g
 void reference_list_model::show_kind(const reference_kind kind) {
     beginResetModel();
     rows.clear();
-    if (catalog != nullptr) {
-        for (const reference_entry& entry : catalog->entries(kind)) {
+    if (source != nullptr) {
+        for (const reference_entry& entry : source->get_catalog().entries(kind)) {
             rows.emplace_back(&entry);
         }
     }
@@ -119,7 +116,7 @@ QIcon reference_list_model::icon_of(const reference_subject& subject) const {
     if (const auto kept = drawn.find(subject); kept != drawn.end()) {
         return kept->second;
     }
-    const thing_look look(*game, icons, thing_of(subject));
+    const thing_look look(source->get_game(), source->get_icons(), thing_of(subject));
     QIcon icon;
     for (const qreal ratio : {1.0, 2.0}) {
         icon.addPixmap(look.draw(ICON_SIZE, ratio));

@@ -7817,6 +7817,22 @@ private Q_SLOTS:
         QCOMPARE(reference_choice(page), QString("Guts Jewel"));
     }
 
+    // a thing opened from elsewhere stands in the middle of the list, a click moves nothing
+    void reference_shows_the_opened_row() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* list = child<QListView>(page, "reference_list");
+        const auto place = [&] { return list->visualRect(list->currentIndex()).center().y(); };
+        page.open(shown_thing(*reference()->game->find_item("Iron Ore")));
+        const int middle = list->viewport()->height() / 2;
+        QVERIFY2(std::abs(place() - middle) < 40, qPrintable(QString::number(place())));
+        const int before = list->verticalScrollBar()->value();
+        const QModelIndex next = list->model()->index(list->currentIndex().row() + 3, 0);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(next).center());
+        QCOMPARE(list->currentIndex(), next);
+        QCOMPARE(list->verticalScrollBar()->value(), before);
+    }
+
     // the first thing opened from elsewhere is no second step after a first material
     void reference_opens_before_it_is_shown() {
         reference_page page;
@@ -7856,6 +7872,144 @@ private Q_SLOTS:
         QVERIFY(!back->isEnabled());
         QCOMPARE(child<QLineEdit>(page, "reference_find")->text(), QString());
         QCOMPARE(reference_choice(page), first);
+    }
+
+    void panel_tells_a_material() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::loaded_game& game = *reference()->game;
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const int horn = *game.find_item("HrdFatlisCrmHorn");
+        page.open(shown_thing(horn));
+        const QStringList lines = panel->text_lines();
+        QCOMPARE(lines.value(0), QString("HrdFatlisCrmHorn"));
+        QCOMPARE(lines.value(1), QString::fromStdString(game.get_descriptions().of_item(horn)));
+        QVERIFY(lines.contains("Used for (10)"));
+        // from the tables themselves
+        const common::sqlite_database database = common::sqlite_database::open_read_only(to_path(qEnvironmentVariable("SETSMITH_DB")));
+        common::sqlite_statement upgrades = database.prepare("SELECT W.NAME, M.AMOUNT FROM WEAPON_MATERIALS M JOIN WEAPON W ON W.ID = M.WEAPON_ID WHERE M.KIND = 'upgrade' AND M.ITEM_ID = " + std::to_string(horn));
+        int count = 0;
+        while (upgrades.step()) {
+            const QString line = QString("%1 | Upgrade | ×%2").arg(QString::fromStdString(upgrades.column_text(0))).arg(upgrades.column_int(1));
+            QVERIFY2(lines.contains(line), qPrintable(line));
+            count++;
+        }
+        QCOMPARE(count, 3);
+        QCOMPARE(lines.filter(" | Forge | ×").size(), 7);
+        page.open(shown_thing(*game.find_item("Armor Sphere")));
+        QVERIFY(panel->text_lines().contains("Used for"));
+        QVERIFY(panel->text_lines().contains("Armor upgrades"));
+        QVERIFY(panel->text_lines().filter(" | Forge").isEmpty());
+    }
+
+    // values, recipes, combinations and draws, evenly over the lists
+    void panel_tells_the_same_as_the_tip() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::loaded_game& game = *reference()->game;
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const user_data::reference_catalog catalog(game);
+        const user_data::owned_list nothing({}, {}, {}, {});
+        int compared = 0;
+        for (const user_data::reference_kind kind : {user_data::reference_kind::material, user_data::reference_kind::decoration, user_data::reference_kind::armor, user_data::reference_kind::weapon}) {
+            const std::vector<user_data::reference_entry>& entries = catalog.entries(kind);
+            for (std::size_t place = 0; place < entries.size(); place += entries.size() / 50) {
+                const shown_thing thing = thing_of(entries.at(place).get_subject());
+                page.open(entries.at(place).get_subject());
+                const QStringList lines = panel->text_lines();
+                const thing_tip tip(reference()->game, reference()->icons, thing, nothing, QString(), QSize(1920, 1080), nullptr);
+                QStringList expected = tip.text_lines();
+                // the panel lists what the tip only counts, and marks there what an item is the key for
+                if (const qsizetype counted = expected.indexOf("Material for"); counted >= 0) {
+                    expected.remove(counted, 2);
+                }
+                if (const qsizetype keys = expected.indexOf("Key for"); keys >= 0) {
+                    for (const QString& gear : expected.mid(keys + 1)) {
+                        QVERIFY2(!lines.filter(QRegularExpression("^key " + QRegularExpression::escape(gear) + " \\| Forge")).isEmpty(), qPrintable(expected.front() + ": " + gear));
+                    }
+                    expected.resize(keys);
+                }
+                for (const QString& line : expected) {
+                    QVERIFY2(lines.contains(line), qPrintable(expected.front() + ": " + line));
+                }
+                compared++;
+            }
+        }
+        QVERIFY(compared >= 200);
+    }
+
+    void panel_links_go_everywhere() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::loaded_game& game = *reference()->game;
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        // the most used one
+        QElapsedTimer timer;
+        timer.start();
+        page.open(shown_thing(*game.find_item("Machalite Ore")));
+        page.grab();
+        qInfo("the longest panel is drawn in %lld ms", timer.elapsed());
+        QVERIFY(panel->text_lines().contains("Used for (261)"));
+        panel->verticalScrollBar()->setValue(2000);
+        QCOMPARE(panel->scroll(), 2000);
+        QTest::mouseClick(reference_link_to(page, "Buster Blade"), Qt::LeftButton);
+        QCOMPARE(reference_choice(page), QString("Buster Blade"));
+        QCOMPARE(panel->text_lines().value(0), QString("Buster Blade"));
+        QCOMPARE(panel->scroll(), 0);
+        QVERIFY(panel->text_lines().contains("Upgrades to"));
+        QTest::mouseClick(reference_link_to(page, "Ravager Blade"), Qt::LeftButton);
+        QCOMPARE(reference_choice(page), QString("Ravager Blade"));
+        // the way back is a link too
+        QVERIFY(reference_link_to(page, "Buster Blade") != nullptr);
+        auto* back = child<QToolButton>(page, "reference_back");
+        back->click();
+        QCOMPARE(panel->text_lines().value(0), QString("Buster Blade"));
+        back->click();
+        QCOMPARE(panel->text_lines().value(0), QString("Machalite Ore"));
+        QCOMPARE(panel->scroll(), 2000);
+        // a press that leaves the link opens nothing
+        reference_link* link = reference_link_to(page, "Buster Blade");
+        QTest::mousePress(link, Qt::LeftButton);
+        QTest::mouseRelease(link, Qt::LeftButton, {}, QPoint(-20, -20));
+        QTest::mouseClick(link, Qt::RightButton);
+        QCOMPARE(reference_choice(page), QString("Machalite Ore"));
+    }
+
+    void every_thing_can_be_opened() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_catalog catalog(*reference()->game);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        int opened = 0;
+        int links = 0;
+        for (const user_data::reference_kind kind : {user_data::reference_kind::material, user_data::reference_kind::decoration, user_data::reference_kind::armor, user_data::reference_kind::weapon}) {
+            for (const user_data::reference_entry& entry : catalog.entries(kind)) {
+                page.open(entry.get_subject());
+                QCOMPARE(panel->text_lines().value(0), QString::fromStdString(entry.get_name()));
+                for (const reference_link* link : panel->widget()->findChildren<reference_link*>()) {
+                    QVERIFY2(catalog.knows(link->get_subject()), entry.get_name().c_str());
+                    links++;
+                }
+                opened++;
+            }
+            // the old panels go
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+        QCOMPARE(opened, 4835);
+        QVERIFY(links > 20000);
+    }
+
+    void panel_follows_the_colours() {
+        const auto light = picture_palette_scope(false);
+        reference_page page;
+        open_reference_page(page);
+        page.open(shown_thing(*reference()->game->find_item("Machalite Ore")));
+        const reference_link* link = reference_link_to(page, "Buster Blade");
+        QCOMPARE(link->palette().color(QPalette::WindowText), link_colour(picture_palette(false)));
+        const auto dark = picture_palette_scope(true);
+        recolour_tree(&page);
+        QCOMPARE(link->palette().color(QPalette::WindowText), link_colour(picture_palette(true)));
+        QVERIFY(link_colour(picture_palette(true)) != link_colour(picture_palette(false)));
     }
 
     void main_window_has_reference_before_saved() {

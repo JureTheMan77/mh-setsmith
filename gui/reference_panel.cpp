@@ -1,0 +1,52 @@
+#include "reference_panel.h"
+
+#include <utility>
+
+#include <QLayout>
+#include <QScrollBar>
+
+#include "gear_details.h"
+#include "item_details.h"
+#include "reference_thing.h"
+
+reference_panel::reference_panel(QWidget* parent) : QScrollArea(parent) {
+    setWidgetResizable(true);
+}
+
+void reference_panel::set_data(std::shared_ptr<const reference_data> new_data) {
+    if (QWidget* old = takeWidget()) {
+        old->deleteLater();
+    }
+    details = nullptr;
+    data = std::move(new_data);
+}
+
+void reference_panel::show_subject(const user_data::reference_subject& subject, const int scroll) {
+    if (data == nullptr) {
+        return;
+    }
+    // a link that was clicked is a part of the old one
+    if (QWidget* old = takeWidget()) {
+        old->hide();
+        old->deleteLater();
+    }
+    const shown_thing thing = thing_of(subject);
+    if (const int* item = std::get_if<int>(&thing)) {
+        details = new item_details(data, *item, nullptr);
+    }
+    else {
+        details = new gear_details(data, subject, std::get<user_data::gear_ref>(thing), nullptr);
+    }
+    connect(details, &thing_details::link_clicked, this, &reference_panel::link_clicked);
+    setWidget(details);
+    details->layout()->activate();
+    verticalScrollBar()->setValue(scroll);
+}
+
+int reference_panel::scroll() const {
+    return verticalScrollBar()->value();
+}
+
+QStringList reference_panel::text_lines() const {
+    return details != nullptr ? details->text_lines() : QStringList();
+}

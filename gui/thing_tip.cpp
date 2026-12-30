@@ -70,11 +70,6 @@ namespace {
         grid->setVerticalSpacing(2);
         return grid;
     }
-
-    // 3 or 1–3
-    QString amount_of(const item_combination& one) {
-        return one.get_least() == one.get_most() ? QString::number(one.get_most()) : u"%1–%2"_s.arg(one.get_least()).arg(one.get_most());
-    }
 }
 
 thing_tip::thing_tip(std::shared_ptr<const user_data::loaded_game> game_arg, std::shared_ptr<const game_icons> icons_arg, const shown_thing& thing,
@@ -306,7 +301,7 @@ void thing_tip::add_combinations(const int item) {
                 more << qtTrId("tip.alchemy");
             }
             if (one.get_most() > 1) {
-                more << qtTrId("tip.makes").arg(amount_of(one));
+                more << qtTrId("tip.makes").arg(way_words::made_amount(one));
             }
             grid->addWidget(new tinted_label(more.join(u", "_s), muted_colour, this), row, 3, Qt::AlignRight | Qt::AlignVCenter);
             const QString chance = u"%1%"_s.arg(one.get_chance());
@@ -331,7 +326,7 @@ void thing_tip::add_combinations(const int item) {
         const item_combination& one = used.at(static_cast<std::size_t>(index));
         const int row = index % in_column;
         const int first = index / in_column * CELLS;
-        const QString amount = one.get_most() > 1 ? u" ×%1"_s.arg(amount_of(one)) : QString();
+        const QString amount = one.get_most() > 1 ? u" ×%1"_s.arg(way_words::made_amount(one)) : QString();
         const QString chance = u"%1%"_s.arg(one.get_chance());
         grid->addWidget(entry(one.other_than(item)), row, first);
         grid->addWidget(new tinted_label(u"→"_s, muted_colour, this), row, first + 1);

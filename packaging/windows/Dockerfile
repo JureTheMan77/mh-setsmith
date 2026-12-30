@@ -105,6 +105,10 @@ RUN curl -fsSL -o /tmp/cmake-windows.zip https://github.com/Kitware/CMake/releas
 # the notices of the code of others in Qt, which the Linux image gathers from the same sources
 COPY --from=setsmith-build-linux /opt/licenses/qt /opt/licenses/qt
 
+# the compiler of the texts, from the Linux image like the other tools of Qt
+COPY --from=setsmith-build-linux /opt/lrelease /opt/lrelease
+RUN /opt/lrelease/lrelease -version
+
 # the source comes in on stdin and the build tree stays in the container; both are written by the host's uid
 RUN mkdir -m 1777 /src /build
 ARG SETSMITH_LTO=ON

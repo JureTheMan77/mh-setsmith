@@ -9,6 +9,7 @@ tar -x -C /src
 cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release \
     -DSETSMITH_LTO="$SETSMITH_LTO" -DSETSMITH_NATIVE="$SETSMITH_NATIVE" \
     -DCMAKE_PREFIX_PATH=/opt/qt \
+    -DSETSMITH_LRELEASE=/opt/lrelease/lrelease \
     -DSQLite3_INCLUDE_DIR=/opt/sqlite/include -DSQLite3_LIBRARY=/opt/sqlite/lib/libsqlite3.a \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON | tee /tmp/configure.log
 if [[ $SETSMITH_LTO == ON ]] && ! grep -qx -- '-- LTO: on' /tmp/configure.log; then

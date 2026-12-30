@@ -179,6 +179,22 @@ RUN dnf -y --enablerepo=crb install gtk3-devel-3.24.31-11.el9 && dnf clean all \
     && { test -f /opt/qgtk3/plugins/platformthemes/libqgtk3.so || { echo "the GTK plugin is not installed" >&2; exit 1; }; } \
     && cd / && rm -r /tmp/qgtk3
 
+# lrelease, which compiles the texts of the window, from the sources of Qt's tools; it runs only during the build;
+# apart from /opt/qt as the GTK plugin, and with the path to Qt in both images
+RUN mkdir -p /tmp/qttools /opt/lrelease && cd /tmp/qttools \
+    && curl -fsSL -O https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qttools-everywhere-src-6.12.1.tar.xz \
+    && echo "0d3d1a7eba32d1477f36211fb527c2c75f60cb10f3ddc41fdb804fd94147b640  qttools-everywhere-src-6.12.1.tar.xz" | sha256sum -c - \
+    && tar -xJf qttools-everywhere-src-6.12.1.tar.xz \
+    && cmake -S qttools-everywhere-src-6.12.1 -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/opt/qt \
+        -DCMAKE_BUILD_RPATH="/opt/qt/lib;/opt/qt-host/lib" \
+        -DFEATURE_assistant=OFF -DFEATURE_designer=OFF -DFEATURE_distancefieldgenerator=OFF -DFEATURE_kmap2qmap=OFF \
+        -DFEATURE_pixeltool=OFF -DFEATURE_qdbus=OFF -DFEATURE_qdoc=OFF -DFEATURE_qev=OFF -DFEATURE_qtdiag=OFF \
+        -DFEATURE_qtplugininfo=OFF \
+    && cmake --build build --target lrelease \
+    && cp build/bin/lrelease /opt/lrelease/ \
+    && /opt/lrelease/lrelease -version \
+    && cd / && rm -r /tmp/qttools
+
 # the source comes in on stdin and the build tree stays in the container; both are written by the host's uid
 RUN mkdir -m 1777 /src /build
 ENV SETSMITH_LTO=$SETSMITH_LTO \

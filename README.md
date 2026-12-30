@@ -58,7 +58,7 @@ setsmith-search --db=setsmith.sqlite3 --desired-skill-thresholds="Attack Up (Med
 
 ## Building on Linux
 
-It needs GCC 16 (C++26), CMake 4.1 and SQLite 3. The window needs Qt 6 (Widgets, Concurrent and Test), without Qt the command line programs still build.
+It needs GCC 16 (C++26), CMake 4.1 and SQLite 3. The window needs Qt 6 (Widgets, Concurrent and Test) and its `lrelease`, which is in `qt6-tools` on Arch and in `dev-qt/qttools` with `USE=linguist` on Gentoo. Without them the command line programs still build.
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -77,6 +77,10 @@ SETSMITH_ISO=<ISO> ctest --test-dir build -j
 ```
 
 Without `SETSMITH_ISO` the tests that need game data are skipped and the others still run.
+
+### The texts of the window
+
+All of them are in `gui/texts/setsmith_en.ts`. To change some without building the program, edit a copy of that file, run `lrelease setsmith_en.ts` (before Qt 6.12 with `-idbased`) and put the `setsmith_en.qm` it writes beside the program. A text that is not in it stays as it is.
 
 ## Building a release
 

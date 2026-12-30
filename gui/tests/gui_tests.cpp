@@ -197,8 +197,8 @@ private Q_SLOTS:
         QVERIFY(damage_of({blade, {}, 0, 0, false}, user_data::target::none()).get_part().isEmpty());
         user_data::damage_split horn = blade;
         horn.add(user_data::damage_source::songs, 20);
-        QCOMPARE(told(horn, {"Pound"}, 1, false, 2).get_notes(), QStringList({"Sharpened ×1", "Songs repeated ×2"}));
-        QCOMPARE(told(horn, {"Pound"}, 0, false, 0).get_notes(), QStringList({"Songs not repeated"}));
+        QCOMPARE(told(horn, {"Pound"}, 1, false, 2).get_notes(), QStringList({"Sharpened ×1", "Songs played again ×2"}));
+        QCOMPARE(told(horn, {"Pound"}, 0, false, 0).get_notes(), QStringList({"Songs played once"}));
 
         QCOMPARE(told(blade, {}, 0, false, 0, {{"Pierce S Lv1", 0, 60, blade}}, 12).get_notes(), QStringList({"Reloaded ×12"}));
         QVERIFY(told(blade, {}, 0, false, 0, {{"Pierce S Lv1", 0, 60, blade}}, 12).get_chain().isEmpty());
@@ -222,7 +222,7 @@ private Q_SLOTS:
         // not a whole one, and too short to tell
         QCOMPARE(after_fight(300, {0, 1, 0}, 0.004, 0.99).get_notes(), QStringList({"Sharpened ×2", "Stunned ×1"}));
         QCOMPARE(after_fight(300, {}, 0.005, 1).get_notes(), QStringList({"Sharpened ×2", "Enraged 1% of the time", "Slain ×1"}));
-        QCOMPARE(after_fight(300, {}, 0.376, 1, 0.214).get_notes(), QStringList({"Sharpened ×2", "Enraged 38% of the time", "Held up by attacks 21% of the time", "Slain ×1"}));
+        QCOMPARE(after_fight(300, {}, 0.376, 1, 0.214).get_notes(), QStringList({"Sharpened ×2", "Enraged 38% of the time", "Dodging or blocking 21% of the time", "Slain ×1"}));
         QCOMPARE(after_fight(300, {}, 0, 0, 0.004).get_notes(), QStringList({"Sharpened ×2"}));
     }
 
@@ -232,7 +232,8 @@ private Q_SLOTS:
         QCOMPARE(about(500.4), QString("8 min 20 s of attacks on Rathian"));
         QCOMPARE(about(359.7), QString("6 min of attacks on Rathian"));
         QCOMPARE(about(3000), QString("50 min of attacks on Rathian"));
-        QCOMPARE(damage_header(user_data::target::none()), QString("Damage per minute to a target without resistances"));
+        QCOMPARE(damage_header(user_data::target::none()), QString("Damage per minute, no monster chosen"));
+        QCOMPARE(damage_of(user_data::damage_result({}, {}, 0, 0, false), user_data::target::none(), true).get_about(), QString("5 min of attacks at 40% of your health, no monster chosen"));
     }
 
     void pinned_tip_moves_and_closes() {
@@ -1238,7 +1239,7 @@ private Q_SLOTS:
         (void) form.set_conditions(user_data::search_conditions(tree, true, true, 0, "", data_structures::exclusions(), 1000, 100));
         const reason_line* reason = form.findChild<reason_line*>("search_reason");
         QVERIFY(!reason->isHidden());
-        QCOMPARE(reason->findChild<QLabel*>("reason_sentence")->text(), QString("A group has fewer skills than it needs."));
+        QCOMPARE(reason->findChild<QLabel*>("reason_sentence")->text(), QString("A group asks for more skills than it has."));
         QVERIFY(!form.findChild<QPushButton*>("search_button")->isEnabled());
     }
 
@@ -2157,7 +2158,7 @@ private Q_SLOTS:
     void extra_empty_before_run() {
         extra_skills_page page;
         QCOMPARE(empty_title(page, "extra_empty"), QString("No extra skills yet"));
-        QCOMPARE(empty_line(page, "extra_empty"), QString("Find Extra Skills looks for one skill more."));
+        QCOMPARE(empty_line(page, "extra_empty"), QString("Find Extra Skills shows what else fits."));
         page.show_running({"Guts"});
         QVERIFY(empty_title(page, "extra_empty").isEmpty());
         page.show_finished(user_data::extra_result({{{"Focus"}, 250, {}}}, {}, true, true), 0.5);
@@ -2306,7 +2307,7 @@ private Q_SLOTS:
         notice_bar bar;
         bar.show();
         QSignalSpy closed(&bar, &notice_bar::closed);
-        bar.show_notice(notice_kind::info, notices::notice_text("36 branches in the condition, the search can take long.", ""));
+        bar.show_notice(notice_kind::info, notices::notice_text("36 skill combinations, the search may be slow.", ""));
         bar.findChild<QToolButton*>("notice_close")->click();
         QVERIFY(!bar.isVisible());
         QCOMPARE(closed.count(), 1);
@@ -2437,7 +2438,7 @@ private Q_SLOTS:
         state.resize(800, 600);
         state.show();
         QVERIFY(QTest::qWaitForWindowExposed(&state));
-        state.show_state({}, "No saved sets", "Save Set on a card keeps it here.");
+        state.show_state({}, "No saved sets", "Use Save Set on a card.");
         QApplication::processEvents();
         const QLabel* title = state.findChild<QLabel*>("empty_title");
         const QPoint centre = title->mapTo(&state, title->rect().center());
@@ -2879,8 +2880,8 @@ private Q_SLOTS:
         list->sortByColumn(1, Qt::DescendingOrder);
         QVERIFY(next_button(list, 0) != nullptr);
         QCOMPARE(next_button(list, 0)->objectName(), QString("extra_next"));
-        QCOMPARE(next_button(list, 0)->toolTip(), QString("Run Find Extra Skills again on this row"));
-        QCOMPARE(child<QPushButton>(page, "extra_next_all")->toolTip(), QString("Run Find Extra Skills again on every row"));
+        QCOMPARE(next_button(list, 0)->toolTip(), QString("Look for one more skill in this row"));
+        QCOMPARE(child<QPushButton>(page, "extra_next_all")->toolTip(), QString("Look for one more skill in every row"));
     }
 
     void extra_rows_show_branches() {
@@ -3209,7 +3210,7 @@ private Q_SLOTS:
         auto* list = child<QTreeWidget>(page, "extra_list");
         auto* all = child<QPushButton>(page, "extra_next_all");
         const QString none = "No new combinations";
-        const QString again = "Run Find Extra Skills again on this row";
+        const QString again = "Look for one more skill in this row";
         const auto enabled = [&] {
             return QList<bool>({next_button(list, 0)->isEnabled(), next_button(list, 1)->isEnabled(), next_button(list, 2)->isEnabled(), all->isEnabled()});
         };
@@ -3246,7 +3247,7 @@ private Q_SLOTS:
         page.update_round_buttons(&other, true);
         QCOMPARE(next_button(list, 0)->isEnabled(), true);
         QCOMPARE(all->isEnabled(), true);
-        QCOMPARE(all->toolTip(), QString("Run Find Extra Skills again on every row"));
+        QCOMPARE(all->toolTip(), QString("Look for one more skill in every row"));
     }
 
     void extra_add_adds_the_whole_combination() {
@@ -3337,7 +3338,7 @@ private Q_SLOTS:
         const main_window window(files, settings);
         QVERIFY(set_folder_writable(data, true));
         QCOMPARE(window.current_page(), QString("welcome"));
-        QCOMPARE(notice_sentence(window, "welcome_data_notice"), QString("The data folder cannot be written. Move the program to a folder you can write to."));
+        QCOMPARE(notice_sentence(window, "welcome_data_notice"), QString("The program cannot save here. Move it to another folder."));
         // a long path goes to the details, which wrap
         QCOMPARE(notice_details(window, "welcome_data_notice"), data);
     }

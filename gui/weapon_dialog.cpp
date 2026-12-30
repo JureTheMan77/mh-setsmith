@@ -221,7 +221,7 @@ void weapon_dialog::show_class() {
         first ? std::nullopt : std::optional(table->column_at(std::clamp(filter->sortColumn(), 0, table->columnCount({}) - 1)));
     const Qt::SortOrder order = filter->sortOrder();
     const QStringList names = names_of(thresholds, kind);
-    skills->setText("With " + names.join(", "));
+    skills->setText("Skills: " + names.join(", "));
     skills->setVisible(!names.isEmpty());
     close_coating->setVisible(kind == weapon_class::bow);
     change_rows([&] {
@@ -273,7 +273,7 @@ void weapon_dialog::fill_monsters(const std::shared_ptr<const user_data::loaded_
     monster_ranks->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     monster_attacks = new QCheckBox("Monster attacks", this);
     monster_attacks->setObjectName("monster_attacks");
-    monster_attacks->setToolTip("Time to dodge and block counts");
+    monster_attacks->setToolTip("Includes time spent dodging and blocking");
     close_coating = new QCheckBox("Close Range Coating", this);
     close_coating->setObjectName("close_coating");
     monsters = new long_name_box(this);

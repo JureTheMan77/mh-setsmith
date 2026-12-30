@@ -32,8 +32,8 @@ namespace {
     enum column : int { skills_column = 0, defence_column, branches_column, next_column, add_column, count_column };
 
     // the tooltips of the round buttons
-    constexpr const char* ALL_ROWS = "Run Find Extra Skills again on every row";
-    constexpr const char* ONE_ROW = "Run Find Extra Skills again on this row";
+    constexpr const char* ALL_ROWS = "Look for one more skill in every row";
+    constexpr const char* ONE_ROW = "Look for one more skill in this row";
     constexpr const char* NOTHING_LEFT = "No new combinations";
 
     // the rows above and below the view that have their buttons already when they scroll in
@@ -184,7 +184,7 @@ void extra_skills_page::set_icons(std::shared_ptr<const game_icons> new_icons) {
 
 void extra_skills_page::show_empty() {
     const icon_drawer icon = icons != nullptr && icons->has_icons() ? icon_drawer(std::bind_front(&game_icons::decoration, icons)) : icon_drawer();
-    empty->show_state(icon, "No extra skills yet", "Find Extra Skills looks for one skill more.");
+    empty->show_state(icon, "No extra skills yet", "Find Extra Skills shows what else fits.");
 }
 
 void extra_skills_page::show_running(const std::string& condition) {

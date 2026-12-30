@@ -373,7 +373,7 @@ void main_window::check_user_data() {
     const QNtfsPermissionCheckGuard rights;
 #endif
     if (!QFileInfo(folder).isWritable()) {
-        user_data_problem = notices::notice_text("The data folder cannot be written. Move the program to a folder you can write to.", folder.toStdString());
+        user_data_problem = notices::notice_text("The program cannot save here. Move it to another folder.", folder.toStdString());
         return;
     }
     try {
@@ -819,7 +819,7 @@ void main_window::hide_progress() {
 }
 
 void main_window::tell_branches(const std::size_t count) {
-    const QString told = u"%1 branches in the condition, the search can take long."_s.arg(count);
+    const QString told = u"%1 skill combinations, the search may be slow."_s.arg(count);
     if (session.tell_branches(count)) {
         run_notice->show_notice(notice_kind::info, notices::notice_text(told.toStdString(), ""));
     }
@@ -904,7 +904,7 @@ void main_window::open_saved(const int id) {
         forget_extra_of_other(effective(saved->get_conditions()));
         run_notice->clear();
         if (saved->get_conditions().is_only_reachable() && !form->conditions().is_only_reachable()) {
-            run_notice->show_notice(notice_kind::warning, notices::notice_text("Only gear the hunter can get is off, read the save in Owned.", ""));
+            run_notice->show_notice(notice_kind::warning, notices::notice_text("Read the save in Owned to use Only obtainable gear.", ""));
         }
         session.show_opened(saved->get_conditions(), resolved.get_sets());
         results->show_sets(session.get_shown_sets(), saved->get_sets(), missing, shown_game, shown_icons, saved->get_conditions());
@@ -953,7 +953,7 @@ void main_window::ask_to_open(const int id) {
 
 QString main_window::about_text() const {
     QString text = "MH Setsmith " + QCoreApplication::applicationVersion() + "\n\n"
-                   "Finds armor sets for Monster Hunter Freedom Unite. The game data is read from the player's own ISO of FUComplete.";
+                   "Finds armor sets for Monster Hunter Freedom Unite. The game data is read from your own FUComplete ISO.";
     const game_data_status::game_data_summary summary = game_data_status::inspect(files.get_game_data());
     if (summary.get_state() != game_data_status::game_data_state::ready) {
         return text;

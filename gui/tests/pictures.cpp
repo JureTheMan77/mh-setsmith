@@ -532,7 +532,7 @@ private Q_SLOTS:
             thing_tip pinned(reference()->game, reference()->icons, piece_ref("Chrome Metal Boots"), owned, QString(), QSize(1366, 768), nullptr);
             pinned.pin();
             save(pinned, "pinned");
-            plain_tip plain("After the search", nullptr);
+            plain_tip plain("Available after the search", nullptr);
             save(plain, "plain");
         }
     }

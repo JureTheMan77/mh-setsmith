@@ -14,9 +14,13 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-    QString name_of(const user_data::target& monster) {
-        const QString name = monster.get_name().empty() ? u"a target without resistances"_s : QString::fromStdString(monster.get_name());
-        return monster.get_ranks().empty() ? name : u"%1 %2"_s.arg(QString::fromStdString(user_data::rank_name(monster.get_rank().get_rank())), name);
+    // the preposition goes only before a monster
+    QString against(const QString& preposition, const user_data::target& monster) {
+        if (monster.get_name().empty()) {
+            return u", no monster chosen"_s;
+        }
+        const QString name = QString::fromStdString(monster.get_name());
+        return u" %1 "_s.arg(preposition) + (monster.get_ranks().empty() ? name : u"%1 %2"_s.arg(QString::fromStdString(user_data::rank_name(monster.get_rank().get_rank())), name));
     }
 
     QString time_text(const double frames) {
@@ -25,7 +29,9 @@ namespace {
     }
 
     QString about(const user_data::damage_result& result, const user_data::target& monster, const bool low_health) {
-        return (low_health ? u"%1 of attacks on %2 at 40% of your health"_s : u"%1 of attacks on %2"_s).arg(time_text(result.get_frames()), name_of(monster));
+        const QString attacks = u"%1 of attacks"_s.arg(time_text(result.get_frames()));
+        const QString health = low_health ? u" at 40% of your health"_s : QString();
+        return monster.get_name().empty() ? attacks + health + against({}, monster) : attacks + against(u"on"_s, monster) + health;
     }
 
     // the line may wrap only at the arrows
@@ -88,7 +94,7 @@ namespace {
             out << u"Enraged %1% of the time"_s.arg(enraged);
         }
         if (const int lost = static_cast<int>(std::lround(course.get_lost() * 100)); lost > 0) {
-            out << u"Held up by attacks %1% of the time"_s.arg(lost);
+            out << u"Dodging or blocking %1% of the time"_s.arg(lost);
         }
         if (const int slain = static_cast<int>(course.get_monsters()); slain > 0) {
             out << u"Slain ×%1"_s.arg(slain);
@@ -105,10 +111,10 @@ namespace {
             out << u"Reloaded ×%1"_s.arg(result.get_reloads());
         }
         if (result.get_recitals() > 0) {
-            out << u"Songs repeated ×%1"_s.arg(result.get_recitals());
+            out << u"Songs played again ×%1"_s.arg(result.get_recitals());
         }
         else if (result.get_damage().get(user_data::damage_source::songs) > 0) {
-            out << u"Songs not repeated"_s;
+            out << u"Songs played once"_s;
         }
         if (result.is_bouncing()) {
             out << u"Bounces off"_s;
@@ -121,7 +127,7 @@ namespace {
 }
 
 QString damage_header(const user_data::target& monster) {
-    return u"Damage per minute to %1"_s.arg(name_of(monster));
+    return u"Damage per minute"_s + against(u"to"_s, monster);
 }
 
 QString chain_text(const std::vector<std::string>& moves) {

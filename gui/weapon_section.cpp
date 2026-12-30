@@ -142,7 +142,7 @@ void weapon_section::open_dialog() {
 
 void weapon_section::keep_weapon() {
     change->setEnabled(false);
-    change->setToolTip("After the search");
+    change->setToolTip("Available after the search");
 }
 
 void weapon_section::setVisible(const bool visible) {

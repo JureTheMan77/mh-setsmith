@@ -21,7 +21,7 @@ namespace search_logic {
 
         // the condition has more branches than the search handles quickly, before any work
         virtual void many_branches(const std::size_t count) {
-            message(std::format("{} branches in the condition, the search can take long.", count));
+            message(std::format("{} skill combinations, the search may be slow.", count));
         }
 
         // every set the workers find, from several threads at once; note is "no decorations", "torso inc" or empty

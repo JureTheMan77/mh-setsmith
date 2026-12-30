@@ -291,7 +291,7 @@ void owned_page::read_save() {
             block = std::ranges::find_if(hunters, [](const save_game::hunter_block& found) { return !found.get_name().empty(); });
         }
         if (block == hunters.end()) {
-            show_error(notices::notice_text("The save holds no hunter.", ""));
+            show_error(notices::notice_text("The save has no hunter.", ""));
             return;
         }
         const user_data::owned_list owned = save_game::owned_from(*block, *game);

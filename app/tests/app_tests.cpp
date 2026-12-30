@@ -889,7 +889,7 @@ namespace {
         // names compare without case, as everywhere
         CHECK(notices::limits_line(limited(excluded({"training helm", "TRAINING MAIL"}, {}, {}, 1, 10), any), defaults).empty());
         CHECK(notices::limits_line(limited(excluded(defaults, {}, {}, 3, 10), 2), defaults) == "Rarity 3\u2013" "10 \u00b7 Max penalties 2");
-        CHECK(notices::limits_line(limited(excluded(defaults, {}, {}, 1, 10), 2).with_only_reachable(true), defaults) == "Max penalties 2 \u00b7 Only gear the hunter can get");
+        CHECK(notices::limits_line(limited(excluded(defaults, {}, {}, 1, 10), 2).with_only_reachable(true), defaults) == "Max penalties 2 \u00b7 Only obtainable gear");
     }
 
     void test_save_and_load_keep_everything() {

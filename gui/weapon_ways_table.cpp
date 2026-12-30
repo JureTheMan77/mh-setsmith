@@ -39,7 +39,7 @@ weapon_ways_table::weapon_ways_table(std::vector<user_data::weapon_way> all, con
     setAccessibleName("Ways to the weapon");
     setColumnCount(column_count);
     setHeaderLabels({"Start", "Through", "How", "Steps", "Price", counts_missing ? "Missing" : "Materials"});
-    headerItem()->setToolTip(materials, counts_missing ? "Kinds of materials the hunter has too few of" : "Kinds of materials");
+    headerItem()->setToolTip(materials, counts_missing ? "Number of missing materials" : "Number of materials");
     setRootIsDecorated(false);
     setAllColumnsShowFocus(true);
     setAlternatingRowColors(true);

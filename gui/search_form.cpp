@@ -151,7 +151,7 @@ search_form::search_form(exclusion_list* exclusions, QWidget* parent) : QWidget(
     auto* limits = new QFormLayout(limits_box);
     limits->addRow("Max penalties", max_penalties);
     limits->addRow("Rarity", rarity_row);
-    only_reachable = new QCheckBox("Only gear the hunter can get");
+    only_reachable = new QCheckBox("Only obtainable gear");
     only_reachable->setObjectName("only_reachable");
     set_reach_known(false);
     limits->addRow(QString(), only_reachable);
@@ -464,7 +464,7 @@ void search_form::show_condition() {
         search_reason->show_reason(notices::notice_text("Pick at least one skill.", ""), notice_kind::info);
     }
     else if (!invalid.empty()) {
-        search_reason->show_reason(notices::notice_text("A group has fewer skills than it needs.", ""));
+        search_reason->show_reason(notices::notice_text("A group asks for more skills than it has.", ""));
     }
     else {
         search_reason->clear();

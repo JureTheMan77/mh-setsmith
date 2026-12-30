@@ -805,7 +805,7 @@ private Q_SLOTS:
     void weapon_dialog_shows_the_values_of_the_set() {
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {"Sharpness +1", "Attack Up (Medium)", "Guts"}, "Knockout Dragonsword");
         QCOMPARE(dialog->windowTitle(), QString("Choose Weapon"));
-        QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("With Sharpness +1, Attack Up (Medium)"));
+        QCOMPARE(child<QLabel>(*dialog, "weapon_skills")->text(), QString("Skills: Sharpness +1, Attack Up (Medium)"));
         QCOMPARE(child<QComboBox>(*dialog, "weapon_class")->currentText(), QString("Long Sword"));
         const user_data::loaded_game& game = *reference()->game;
         const QAbstractItemModel* model = rows_of(*dialog);
@@ -931,7 +931,7 @@ private Q_SLOTS:
         QCOMPARE(cell(*plain, "Teostra del Sol", "Simulated DPM"), QString("…"));
         wait_for_damage(*plain);
         QCOMPARE(cell(*plain, "Teostra del Sol", "Simulated DPM"), damage_text("Teostra del Sol", {}));
-        QCOMPARE(tip_of(*plain), QString("Damage per minute to a target without resistances"));
+        QCOMPARE(tip_of(*plain), QString("Damage per minute, no monster chosen"));
         const std::unique_ptr<weapon_dialog> sharp = made_dialog(true, {"Sharpness +1"}, "Teostra del Sol");
         // sorted before the numbers are known
         const int section = section_of(*sharp, "Simulated DPM");
@@ -1202,7 +1202,7 @@ private Q_SLOTS:
         wait_for_damage(*dialog);
         QCOMPARE(cell(*dialog, "Teostra del Sol", "Simulated DPM"), damage_text("Teostra del Sol", {}));
         QCOMPARE(rows_of(*dialog)->headerData(section_of(*dialog, "Simulated DPM"), Qt::Horizontal, Qt::ToolTipRole).toString(),
-                 QString("Damage per minute to a target without resistances"));
+                 QString("Damage per minute, no monster chosen"));
     }
 
     // of a bow without skills
@@ -1289,7 +1289,7 @@ private Q_SLOTS:
         (new window_tips(dialog.get()))->set_game(reference()->game, reference()->icons);
         auto* attacks = child<QCheckBox>(*dialog, "monster_attacks");
         QCOMPARE(attacks->text(), QString("Monster attacks"));
-        QCOMPARE(attacks->toolTip(), QString("Time to dodge and block counts"));
+        QCOMPARE(attacks->toolTip(), QString("Includes time spent dodging and blocking"));
         // no monster attacks nobody
         QVERIFY(attacks->isVisible() && !attacks->isEnabled() && attacks->isChecked());
         child<QComboBox>(*dialog, "monster")->setCurrentText("Tigrex");
@@ -1297,7 +1297,7 @@ private Q_SLOTS:
         wait_for_damage(*dialog);
         const auto damage = [&] { return cell(*dialog, QString::fromStdString(blade), "Simulated DPM"); };
         const auto tip = [&] {
-            return tip_over(*child<QTreeView>(*dialog, "weapon_list"), weapon_row(*dialog, QString::fromStdString(blade), Qt::DisplayRole).siblingAtColumn(section_of(*dialog, "Simulated DPM"))).filter("Held up by attacks ");
+            return tip_over(*child<QTreeView>(*dialog, "weapon_list"), weapon_row(*dialog, QString::fromStdString(blade), Qt::DisplayRole).siblingAtColumn(section_of(*dialog, "Simulated DPM"))).filter("Dodging or blocking ");
         };
         const auto expected = [&](const user_data::hunted_monster& monster) { return QString::number(shot_at(blade, monster).get_per_minute()); };
         const QString attacked = damage();
@@ -1492,7 +1492,7 @@ private Q_SLOTS:
         QVERIFY(!row.data(DAMAGE_ROLE).isValid());
         wait_for_damage(*dialog);
         const QStringList lines = tip_over(*list, row);
-        QCOMPARE(lines.mid(0, 2), QStringList({"Simulated DPM " + damage_text("Teostra del Sol", {29}), "5 min of attacks on a target without resistances"}));
+        QCOMPARE(lines.mid(0, 2), QStringList({"Simulated DPM " + damage_text("Teostra del Sol", {29}), "5 min of attacks, no monster chosen"}));
         QVERIFY(lines.size() > 3);
     }
 
@@ -2465,7 +2465,7 @@ private Q_SLOTS:
         QCOMPARE(tip_of(weapon("Rusted Great Sword")).last(2), QStringList({"??????", "Flat Ruststone 5%"}));
         // the recipe of its own stays first
         const QStringList buster = tip_of(weapon("Buster Sword"));
-        QCOMPARE(buster.last(5), QStringList({"Forge", "Always in the smithy", "Iron Ore ×3", "??????", "Flat Ruststone 70%"}));
+        QCOMPARE(buster.last(5), QStringList({"Forge", "Always available", "Iron Ore ×3", "??????", "Flat Ruststone 70%"}));
         QTemporaryDir directory;
         const std::filesystem::path file = to_path(directory.filePath("user-data.sqlite3"));
         user_data::owned_records::open(file).replace_owned(
@@ -3792,8 +3792,8 @@ private Q_SLOTS:
         user_data::current_search::open(files.get_user_data()).save_current(user_data::search_conditions({"Guts"}, true, true, 3, "", data_structures::exclusions(), 1000, 100));
         main_window window(files, settings);
         auto* results = child<results_view>(window, "results");
-        QCOMPARE(empty_title(*results, "results_empty"), QString("No sets shown"));
-        QCOMPARE(empty_line(*results, "results_empty"), QString("Search again to see the sets of the current search."));
+        QCOMPARE(empty_title(*results, "results_empty"), QString("No sets yet"));
+        QCOMPARE(empty_line(*results, "results_empty"), QString("Press Search to find them."));
         auto* action = results->findChild<QPushButton*>("empty_action");
         QVERIFY(action != nullptr && action->isVisibleTo(results));
         QCOMPARE(action->text(), QString("Search"));
@@ -4818,7 +4818,7 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(child<QPushButton>(window, "save_button")->isEnabled(), 300000);
         window.start_import(iso);
         QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), longest_import);
-        QCOMPARE(empty_title(window, "results_empty"), QString("No sets shown"));
+        QCOMPARE(empty_title(window, "results_empty"), QString("No sets yet"));
         QVERIFY(!child<QPushButton>(window, "save_button")->isEnabled());
         QCOMPARE(label_text(window, "result_summary"), QString());
         QCOMPARE(tab_text(window, "results"), QString("Sets"));
@@ -4833,11 +4833,11 @@ private Q_SLOTS:
         user_data::current_search::open(files.get_user_data())
             .save_current(user_data::search_conditions(std::vector<std::string>{}, true, true, 0, "", data_structures::exclusions(), 1000, 100));
         main_window window(files, settings);
-        QCOMPARE(empty_title(window, "results_empty"), QString("No sets shown"));
+        QCOMPARE(empty_title(window, "results_empty"), QString("No sets yet"));
         QVERIFY(!child<QPushButton>(window, "search_button")->isEnabled());
         child<QPushButton>(*child<empty_state>(window, "results_empty"), "empty_action")->click();
         QVERIFY(!child<QPushButton>(window, "stop_button")->isEnabled() || child<QPushButton>(window, "stop_button")->isHidden());
-        QCOMPARE(empty_title(window, "results_empty"), QString("No sets shown"));
+        QCOMPARE(empty_title(window, "results_empty"), QString("No sets yet"));
     }
 
     void welcome_page_has_the_plain_title() {
@@ -5078,7 +5078,7 @@ private Q_SLOTS:
         main_window window(copied_game_data(directory), settings);
         window.show();
         window.start_search(one_of_three_groups(found->game->get_data(), 7));
-        QTRY_VERIFY_WITH_TIMEOUT(notice_sentence(window, "run_notice").contains("2187 branches in the condition, the search can take long."), 300000);
+        QTRY_VERIFY_WITH_TIMEOUT(notice_sentence(window, "run_notice").contains("2187 skill combinations, the search may be slow."), 300000);
         QCOMPARE(shown_notice(window, "run_notice")->kind(), notice_kind::info);
         // a closed message stays closed on the next ticks of the same search
         child<QToolButton>(*shown_notice(window, "run_notice"), "notice_close")->click();
@@ -7484,7 +7484,7 @@ private Q_SLOTS:
         main_window window(files, settings);
         auto* form = child<search_form>(window, "search_form");
         auto* box = child<QCheckBox>(*form, "only_reachable");
-        QCOMPARE(box->text(), QString("Only gear the hunter can get"));
+        QCOMPARE(box->text(), QString("Only obtainable gear"));
         QVERIFY(!box->isEnabled() && !box->isChecked());
         QCOMPARE(box->toolTip(), QString("Read the save in Owned"));
         auto* owned = child<owned_page>(window, "owned_page");
@@ -7599,7 +7599,7 @@ private Q_SLOTS:
         main_window window(files, settings);
         window.show();
         click_open(window, 0);
-        QCOMPARE(notice_sentence(window, "run_notice"), QString("Only gear the hunter can get is off, read the save in Owned."));
+        QCOMPARE(notice_sentence(window, "run_notice"), QString("Read the save in Owned to use Only obtainable gear."));
         const auto* form = child<search_form>(window, "search_form");
         QCOMPARE(form->conditions().wanted_thresholds(), std::vector<std::string>({"Attack Up (Large)"}));
         QVERIFY(!form->conditions().is_only_reachable());
@@ -7651,7 +7651,7 @@ private Q_SLOTS:
                                                                          "Forge with a ticket", "key Comrade Ticket ×8"}));
         QVERIFY(piercing.contains("ComrdGuide | +15"));
         const QStringList hood = tip_of(piece_ref("Mafumofu Hood"));
-        QCOMPARE(hood.sliced(hood.indexOf("Forge")), QStringList({"Forge", "Always in the smithy", "Anteka Pelt ×1"}));
+        QCOMPARE(hood.sliced(hood.indexOf("Forge")), QStringList({"Forge", "Always available", "Anteka Pelt ×1"}));
         QVERIFY(hood.contains("Heat Res | −2"));
         const QStringList hide = tip_of(piece_ref("Fatalis Hide Z"));
         QVERIFY2(hide.contains("Only | Blademaster") && hide.contains("Slots | 2"), qPrintable(hide.join('\n')));
@@ -9320,7 +9320,7 @@ private Q_SLOTS:
         saved_searches_page page(&searches);
         page.set_game(reference()->game, reference()->icons);
         QCOMPARE(empty_title(page, "saved_searches_empty"), QString("No saved searches"));
-        QCOMPARE(empty_line(page, "saved_searches_empty"), QString("Save keeps the current search here."));
+        QCOMPARE(empty_line(page, "saved_searches_empty"), QString("Use Save Search above the sets."));
     }
 
     void open_button_asks_the_page() {
@@ -9347,7 +9347,7 @@ private Q_SLOTS:
         saved_sets_page page(&goals, &owned);
         page.set_game(reference()->game, reference()->icons);
         QCOMPARE(empty_title(page, "saved_sets_empty"), QString("No saved sets"));
-        QCOMPARE(empty_line(page, "saved_sets_empty"), QString("Save Set on a card keeps it here."));
+        QCOMPARE(empty_line(page, "saved_sets_empty"), QString("Use Save Set on a card."));
         QVERIFY(empty_icon_shown(page, "saved_sets_empty"));
         QVERIFY(goals.add("First", user_data::goal_content(true, true, sketch_saved(), "Knockout Dragonsword", {}, {})));
         settle();

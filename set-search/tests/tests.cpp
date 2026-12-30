@@ -2819,10 +2819,10 @@ namespace {
         CHECK(search_logic::condition_branches::of(two_groups, data).get_branches().size() == 225);
         message_listener three_heard;
         (void)search_logic::search::find_solutions(data, search_request(three_groups, hunter_class::blademaster, hunter_sex::male).with_max_solutions(10), 1, three_heard);
-        CHECK(std::ranges::count(three_heard.get_messages(), std::string("3375 branches in the condition, the search can take long.")) == 1);
+        CHECK(std::ranges::count(three_heard.get_messages(), std::string("3375 skill combinations, the search may be slow.")) == 1);
         message_listener two_heard;
         (void)search_logic::search::find_solutions(data, search_request(two_groups, hunter_class::blademaster, hunter_sex::male).with_max_solutions(10), 1, two_heard);
-        CHECK(std::ranges::none_of(two_heard.get_messages(), [](const std::string& line) { return line.find("branches") != std::string::npos; }));
+        CHECK(std::ranges::none_of(two_heard.get_messages(), [](const std::string& line) { return line.find("skill combinations") != std::string::npos; }));
     }
 
     void test_listener_hears_every_unit_and_set() {

@@ -129,7 +129,7 @@ void saved_sets_page::follow_goals() {
         list->insertWidget(static_cast<int>(index), card);
     }
     const icon_drawer icon = game != nullptr ? icon_drawer(std::bind_front(&game_icons::piece, icons, data_structures::armor_piece_type::PLATE)) : icon_drawer();
-    empty->show_state(icon, "No saved sets", "Save Set on a card keeps it here.");
+    empty->show_state(icon, "No saved sets", "Use Save Set on a card.");
     // without game data or with goals that cannot be built the goals are there all the same
     pages->setCurrentIndex(game != nullptr && goals->get().empty() ? 1 : 0);
 }

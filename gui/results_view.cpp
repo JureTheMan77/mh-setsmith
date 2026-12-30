@@ -167,7 +167,7 @@ void results_view::show_empty() {
         empty->show_state(icon, "No sets found", *no_sets_limits);
     }
     else if (search_again) {
-        empty->show_state(icon, "No sets shown", "Search again to see the sets of the current search.", "Search");
+        empty->show_state(icon, "No sets yet", "Press Search to find them.", "Search");
     }
     else {
         empty->show_state(icon, "No search yet", "Pick skills, then Search.");

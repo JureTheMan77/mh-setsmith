@@ -201,7 +201,7 @@ void thing_tip::add_recipe(QBoxLayout* to, const user_data::smithy_recipe& recip
     add_heading(to, recipe.get_kind() == step_kind::ticket ? u"Forge with a ticket"_s : u"Forge"_s);
     switch (recipe.get_rule()) {
         case user_data::smithy_rule::always:
-            add_heading(to, u"Always in the smithy"_s);
+            add_heading(to, u"Always available"_s);
             break;
         case user_data::smithy_rule::last_quest: {
             const bool done = owned.get_progress().has_value() && owned.get_progress()->get_level() >= common::LAST_LEVEL;

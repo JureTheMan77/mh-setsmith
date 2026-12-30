@@ -36,6 +36,7 @@ namespace user_data {
         std::optional<monster_rage> rage{};
         std::vector<std::string> part_names{};
         bool attacks = true;
+        bool simulated = true;
         ////
 
     public:
@@ -107,6 +108,18 @@ namespace user_data {
 
         [[nodiscard]] bool has_attacks() const {
             return attacks;
+        }
+
+        // the same monster whose fights nobody watched yet: how it moves, what stops it and where shots hit it is not known
+        [[nodiscard]] target without_fights() const {
+            target out = *this;
+            out.simulated = false;
+            return out;
+        }
+
+        // the damage is counted only against such a one
+        [[nodiscard]] bool is_simulated() const {
+            return simulated;
         }
 
         // MONSTER.ICON

@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -262,8 +263,19 @@ namespace user_data {
             while (rows.step()) {
                 const int monster = rows.column_int(0);
                 // some fight the same way in the hard quests
-                const auto hard = motions.find({monster, rows.column_int(4) != 0});
-                out[monster].emplace_back(static_cast<hunt_rank>(rows.column_int(1)), rows.column_double(2), rows.column_double(3), hard != motions.end() ? hard->second : motions.at({monster, false}));
+                const auto motion_of = [&](const bool hard) {
+                    const auto found = motions.find({monster, hard});
+                    return found != motions.end() ? found->second : nullptr;
+                };
+                std::shared_ptr<const body_motion> motion = motion_of(rows.column_int(4) != 0);
+                if (motion == nullptr) {
+                    motion = motion_of(false);
+                }
+                // not known before its fights
+                if (motion == nullptr) {
+                    motion = std::make_shared<const body_motion>();
+                }
+                out[monster].emplace_back(static_cast<hunt_rank>(rows.column_int(1)), rows.column_double(2), rows.column_double(3), std::move(motion));
                 const int growths = static_cast<int>(values.at(rows.column_int(4) != 0 ? "status.growths_hard" : "status.growths"));
                 out[monster].back() = out[monster].back().with_health(rows.column_int(5), rows.column_int(6), growths).with_attack(rows.column_double(7));
             }
@@ -308,6 +320,11 @@ namespace user_data {
     }
 
     std::vector<target> read_monsters(const common::sqlite_database& database) {
+        std::set<int> simulated;
+        common::sqlite_statement fight_rows = database.prepare("SELECT MONSTER_ID FROM MONSTER_FIGHT");
+        while (fight_rows.step()) {
+            simulated.insert(fight_rows.column_int(0));
+        }
         std::map<int, std::vector<target_part>> parts;
         common::sqlite_statement part_rows = database.prepare("SELECT MONSTER_ID, CUT, IMPACT, SHOT, FIRE, WATER, ICE, THUNDER, DRAGON, STUN FROM MONSTER_PART ORDER BY MONSTER_ID, POSITION");
         while (part_rows.step()) {
@@ -339,6 +356,9 @@ namespace user_data {
                              rows.column_int(2), std::move(bodies[rows.column_int(0)]), std::move(ranks[rows.column_int(0)]));
             const auto rage = rages.find(rows.column_int(0));
             out.back() = out.back().with_statuses(std::move(statuses[rows.column_int(0)]), rage != rages.end() ? std::optional(rage->second) : std::nullopt).with_part_names(part_names_of(rows.column_int(0)));
+            if (!simulated.contains(rows.column_int(0))) {
+                out.back() = out.back().without_fights();
+            }
         }
         return out;
     }

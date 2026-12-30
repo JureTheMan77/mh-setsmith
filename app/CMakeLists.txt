@@ -91,6 +91,8 @@ add_library(mhfu_app STATIC
         damage/hit_run.h
         damage/mixed_fight.cpp
         damage/mixed_fight.h
+        damage/monster_list.cpp
+        damage/monster_list.h
         damage/monster_poison.h
         damage/monster_rage.h
         damage/monster_status.h
@@ -157,6 +159,9 @@ add_library(mhfu_app STATIC
         damage/whetstone_stop.cpp
         damage/whetstone_stop.h
         damage/whetstone_use.h
+        fights/fight_pace.h
+        fights/fight_queue.cpp
+        fights/fight_queue.h
         game_data_status/game_data_state.h
         game_data_status/game_data_summary.h
         game_data_status/inspect.cpp
@@ -337,6 +342,8 @@ target_compile_features(mhfu_app PUBLIC cxx_std_26)
 
 # a made up save, ISO and game for the tests of the app and the window
 add_library(mhfu_test_support STATIC
+        tests/support/later_fights.cpp
+        tests/support/later_fights.h
         tests/support/made_up_game.cpp
         tests/support/made_up_game.h
         tests/support/made_up_iso.cpp

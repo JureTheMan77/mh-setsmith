@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "data_structures/game_data.h"
 #include "data_structures/recipe_book.h"
 #include "damage/move_book.h"
+#include "damage/monster_list.h"
 #include "damage/target.h"
 #include "item_combinations.h"
 #include "description_book.h"
@@ -61,8 +63,7 @@ namespace user_data {
         std::map<int, std::string> quest_names;
         std::map<int, int> note_colours;
         move_book moves;
-        std::vector<target> monsters;
-        target no_monster = target::none();
+        std::shared_ptr<const monster_list> monsters;
         ////
 
         loaded_game(data_structures::game_data data, data_structures::recipe_book recipes, data_structures::weapon_tree weapons, data_structures::armor_costs male_armor_costs,
@@ -190,16 +191,22 @@ namespace user_data {
 
         // the large monsters by name
         [[nodiscard]] const std::vector<target>& get_monsters() const {
-            return monsters;
+            return monsters->get();
         }
 
         // target::none() without a name or for one the data does not have
-        [[nodiscard]] const target& monster_named(const std::optional<std::string>& name) const;
+        [[nodiscard]] const target& monster_named(const std::optional<std::string>& name) const {
+            return monsters->named(name);
+        }
 
         // in the closest rank it is hunted in
         [[nodiscard]] target target_of(const hunted_monster& one) const {
-            const target found = monster_named(one.get_name()).in_rank(one.get_rank());
-            return one.has_attacks() ? found : found.without_attacks();
+            return monsters->target_of(one);
+        }
+
+        // as it was when the game was loaded, the fights may be finished later
+        [[nodiscard]] const std::shared_ptr<const monster_list>& get_monster_list() const {
+            return monsters;
         }
     };
 } // user_data

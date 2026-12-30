@@ -39,6 +39,9 @@
 #include "save_game/save_error.h"
 #include "user_data/newer_file_error.h"
 #include "iso/iso_error.h"
+#include "fights/fight_pace.h"
+#include "fights/fight_queue.h"
+#include "support/later_fights.h"
 #include "support/made_up_game.h"
 #include "support/made_up_iso.h"
 #include "common/sqlite_statement.h"
@@ -65,6 +68,8 @@
 #include "search_session/combination_book.h"
 #include "search_session/decoration_placement.h"
 #include "search_session/weapon_choice.h"
+#include "search_session/weapon_damage.h"
+#include "damage/monster_list.h"
 #include "search_session/weapon_ways.h"
 #include "search_session/weapon_in_set.h"
 #include "search_session/weapon_words.h"
@@ -4574,6 +4579,205 @@ int finish() {
 // ctest reads this exit code as a skipped test
 constexpr int SKIPPED = 77;
 
+using fight_name = std::optional<std::string>;
+
+fights::fight_queue three_fights(const bool paused = false) {
+    return {{"A", "B", "C"}, 5, paused};
+}
+
+void fights_go_by_name() {
+    fights::fight_queue queue = three_fights();
+    CHECK(queue.wanted({}) == "A" && queue.wanted("A") == "A");
+    queue.finish("A");
+    CHECK(queue.wanted("A") == "B");
+    queue.finish("B");
+    queue.finish("C");
+    CHECK(queue.wanted({}) == fight_name() && queue.is_over());
+}
+
+void the_chosen_one_interrupts() {
+    fights::fight_queue queue = three_fights();
+    queue.choose("C");
+    CHECK(queue.wanted("A") == "C" && queue.wanted("C") == "C");
+    queue.finish("C");
+    CHECK(queue.wanted({}) == "A");
+    // the last choice counts, the one before it is next
+    queue = three_fights();
+    queue.choose("B");
+    queue.choose("C");
+    CHECK(queue.wanted("B") == "C");
+    queue.finish("C");
+    CHECK(queue.wanted({}) == "B");
+}
+
+void a_clicked_one_waits_for_the_running() {
+    fights::fight_queue queue = three_fights();
+    queue.move_to_front("C");
+    CHECK(queue.wanted("A") == "A");
+    queue.finish("A");
+    CHECK(queue.wanted({}) == "C");
+    queue.move_to_front("A"); // done already
+    CHECK(queue.wanted({}) == "C" && queue.get_waiting() == 2);
+}
+
+void a_pause_stops_all() {
+    fights::fight_queue queue = three_fights();
+    queue.pause();
+    CHECK(queue.is_paused() && queue.wanted("A") == fight_name() && queue.wanted({}) == fight_name());
+    queue.move_to_front("B");
+    CHECK(queue.wanted({}) == fight_name());
+    queue.resume();
+    CHECK(!queue.is_paused() && queue.wanted({}) == "B");
+}
+
+void a_choice_in_a_pause_runs_alone() {
+    fights::fight_queue queue = three_fights(true);
+    queue.choose("C");
+    CHECK(queue.wanted({}) == "C" && queue.is_paused());
+    queue.finish("C");
+    CHECK(queue.wanted({}) == fight_name());
+}
+
+void a_pause_ends_a_lone_one() {
+    fights::fight_queue queue = three_fights(true);
+    queue.choose("C");
+    queue.pause();
+    CHECK(queue.wanted("C") == fight_name());
+    queue.resume();
+    CHECK(queue.wanted({}) == "C");
+    // without a monster nothing is urgent
+    queue = three_fights(true);
+    queue.choose("C");
+    queue.choose({});
+    CHECK(queue.wanted("C") == fight_name());
+}
+
+void the_remembered_one_waits_in_a_pause() {
+    fights::fight_queue queue = three_fights(true);
+    queue.remember("C");
+    CHECK(queue.wanted({}) == fight_name());
+    queue.resume();
+    CHECK(queue.wanted({}) == "C");
+}
+
+void the_same_choice_is_no_new_one() {
+    fights::fight_queue queue = three_fights(true);
+    queue.remember("C");
+    queue.choose("C");
+    CHECK(queue.wanted({}) == fight_name());
+    queue.choose("B");
+    queue.pause();
+    queue.choose("B");
+    CHECK(queue.wanted({}) == fight_name());
+}
+
+void a_finished_choice_runs_nothing() {
+    fights::fight_queue queue = three_fights(true);
+    queue.choose("done before");
+    CHECK(queue.wanted({}) == fight_name());
+    queue = three_fights();
+    queue.choose("done before");
+    CHECK(queue.wanted("A") == "A");
+}
+
+void a_failed_one_is_skipped() {
+    fights::fight_queue queue = three_fights();
+    queue.choose("B");
+    queue.fail("B", "why");
+    CHECK(queue.wanted({}) == "A" && queue.get_failed().at("B") == "why" && !queue.is_waiting("B"));
+    queue.finish("A");
+    queue.finish("C");
+    CHECK(queue.wanted({}) == fight_name() && !queue.is_over());
+    queue.retry();
+    CHECK(queue.wanted({}) == "B" && queue.get_failed().empty());
+    // several come back by name, before the others
+    queue = three_fights();
+    queue.fail("B", "why");
+    queue.fail("A", "why");
+    queue.retry();
+    CHECK(queue.wanted({}) == "A");
+    queue.finish("A");
+    CHECK(queue.wanted({}) == "B");
+}
+
+void the_fights_are_counted() {
+    fights::fight_queue queue = three_fights();
+    CHECK(queue.get_done() == 2 && queue.get_all() == 5 && queue.get_waiting() == 3);
+    queue.finish("A");
+    queue.fail("B", "why");
+    CHECK(queue.get_done() == 3 && queue.get_waiting() == 1);
+}
+
+void the_time_is_told_after_three() {
+    using namespace std::chrono_literals;
+    fights::fight_pace pace;
+    pace.add(2s);
+    pace.add(4s);
+    CHECK(!pace.left(10));
+    pace.add(6s);
+    CHECK(pace.left(10) == 40s && pace.left(0) == 0s);
+}
+
+user_data::weapon_damage damage_of(const user_data::loaded_game& game, const std::string& weapon, const user_data::target& monster) {
+    return user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(weapon)->get_id()), {}, {}, monster, game.get_moves());
+}
+
+void a_game_without_fights_loads(const std::filesystem::path& database) {
+    const std::filesystem::path file = fresh_directory("without-fights") / "game.sqlite3";
+    test_support::copy_without_fights(database, file);
+    const user_data::monster_list whole = user_data::monster_list::load(database);
+    const user_data::loaded_game game = user_data::loaded_game::load(file);
+    const std::vector<user_data::target>& later = game.get_monsters();
+    CHECK(whole.not_simulated().empty());
+    CHECK(later.size() == 59 && whole.get().size() == 59);
+    CHECK(game.get_monster_list()->not_simulated().size() == 59);
+    for (std::size_t place = 0; place < later.size(); place++) {
+        const user_data::target& before = later.at(place);
+        const user_data::target& after = whole.get().at(place);
+        CHECK(before.get_name() == after.get_name() && before.get_icon() == after.get_icon() && before.get_parts().size() == after.get_parts().size());
+        CHECK(!before.is_simulated() && after.is_simulated());
+        const auto ranks = [](const user_data::target& one) {
+            std::vector<std::pair<user_data::hunt_rank, int>> out;
+            for (const user_data::rank_effect& rank : one.get_ranks()) {
+                out.emplace_back(rank.get_rank(), rank.get_health());
+            }
+            return out;
+        };
+        CHECK(ranks(before) == ranks(after));
+    }
+    CHECK(user_data::target::none().is_simulated());
+}
+
+void a_finished_monster_is_simulated(const std::filesystem::path& database) {
+    const std::filesystem::path file = fresh_directory("one-fight") / "game.sqlite3";
+    test_support::copy_without_fights(database, file);
+    test_support::finish_fights_of("Rathian", database, file);
+    const user_data::loaded_game game = user_data::loaded_game::load(database);
+    const user_data::monster_list later = user_data::monster_list::load(file);
+    CHECK(later.not_simulated().size() == 58 && !std::ranges::contains(later.not_simulated(), std::string("Rathian")));
+    const user_data::hunted_monster hunted("Rathian", user_data::hunt_rank::high);
+    CHECK(later.target_of(hunted).is_simulated());
+    for (const std::string weapon : {"Rusted Sword", "Hunter's Bow I"}) {
+        const double expected = damage_of(game, weapon, game.target_of(hunted)).get_plain().get_total();
+        CHECK(expected > 0 && damage_of(game, weapon, later.target_of(hunted)).get_plain().get_total() == expected);
+    }
+}
+
+void no_damage_without_fights(const std::filesystem::path& database) {
+    const std::filesystem::path file = fresh_directory("no-fights") / "game.sqlite3";
+    test_support::copy_without_fights(database, file);
+    const user_data::loaded_game game = user_data::loaded_game::load(file);
+    CHECK(damage_of(game, "Rusted Sword", game.monster_named(std::nullopt)).get_plain().get_total() > 0);
+    bool refused = false;
+    try {
+        static_cast<void>(damage_of(game, "Rusted Sword", game.monster_named("Rathian")));
+    }
+    catch (const std::invalid_argument&) {
+        refused = true;
+    }
+    CHECK(refused);
+}
+
 // the checks against the game data and the ISO, the ctest entry mhfu_app_game_tests
 int game_part() {
     const char* database = std::getenv(common::database_location::variable().c_str());
@@ -4643,6 +4847,9 @@ int game_part() {
         RUN_CHOSEN(progress_comes_from_the_save, database);
         RUN_CHOSEN(owned_and_sold_gear_is_in_reach, database);
         RUN_CHOSEN(made_up_save_round_trips, database);
+        RUN_CHOSEN(a_game_without_fights_loads, database);
+        RUN_CHOSEN(a_finished_monster_is_simulated, database);
+        RUN_CHOSEN(no_damage_without_fights, database);
     }
 
     RUN_CHOSEN(save_cipher_from_iso, iso_path);
@@ -4667,6 +4874,18 @@ int main(const int argc, char** argv) {
     RUN(run_one_reports_an_exception_and_goes_on);
     RUN(run_counts_a_thrown_test_as_one_failure);
     RUN(test_choice_deals_every_test_once);
+    RUN(fights_go_by_name);
+    RUN(the_chosen_one_interrupts);
+    RUN(a_clicked_one_waits_for_the_running);
+    RUN(a_pause_stops_all);
+    RUN(a_choice_in_a_pause_runs_alone);
+    RUN(a_pause_ends_a_lone_one);
+    RUN(the_remembered_one_waits_in_a_pause);
+    RUN(the_same_choice_is_no_new_one);
+    RUN(a_finished_choice_runs_nothing);
+    RUN(a_failed_one_is_skipped);
+    RUN(the_fights_are_counted);
+    RUN(the_time_is_told_after_three);
     RUN(aes128_fips197);
     RUN(aes128_cbc_chains);
     RUN(aes128_rejects_bad_lengths);

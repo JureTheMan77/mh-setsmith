@@ -101,7 +101,9 @@ namespace user_data {
     }
 
     loaded_game loaded_game::load(const std::filesystem::path& file) {
-        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        // everything of one moment, the fights of a monster may be written meanwhile
+        database.execute("BEGIN");
         db::controller::require_current_schema(database);
         // the weapons the window offers by name, the Felyne's stage does not matter there
         loaded_game out(db::controller::load_game_data(database), db::controller::load_recipe_book(database),
@@ -174,7 +176,7 @@ namespace user_data {
             out.note_colours.emplace(notes.column_int(0), notes.column_int(1));
         }
         out.moves = read_move_book(database);
-        out.monsters = read_monsters(database);
+        out.monsters = std::make_shared<const monster_list>(monster_list::read(database));
         return out;
     }
 
@@ -263,10 +265,5 @@ namespace user_data {
     std::optional<std::string> loaded_game::quest_name(const int quest_id) const {
         const auto found = quest_names.find(quest_id);
         return found != quest_names.end() ? std::optional<std::string>(found->second) : std::nullopt;
-    }
-
-    const target& loaded_game::monster_named(const std::optional<std::string>& name) const {
-        const auto found = name ? std::ranges::find(monsters, *name, &target::get_name) : monsters.end();
-        return found != monsters.end() ? *found : no_monster;
     }
 } // user_data

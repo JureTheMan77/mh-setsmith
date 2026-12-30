@@ -19,6 +19,7 @@
 #include <QString>
 
 #include "damage_worker.h"
+#include "damage/target.h"
 #include "data_structures/weapon.h"
 #include "game_icons.h"
 #include "hunter_kind.h"
@@ -27,6 +28,7 @@
 #include "search_session/weapon_in_set.h"
 #include "shown_gear.h"
 #include "user_data/cost_choices.h"
+#include "user_data/hunted_monster.h"
 #include "user_data/owned_list.h"
 
 // a cell is drawn from these one after another
@@ -129,6 +131,7 @@ private:
     // only of the shown class
     std::vector<entry> entries;
     user_data::hunted_monster monster;
+    user_data::target against = user_data::target::none();
     damage_worker* worker;
     // the damage shown is of another monster, or not counted yet
     bool counting = false;
@@ -158,8 +161,8 @@ public:
     // the weapons and columns of this class
     void show_class(data_structures::weapon_class kind);
 
-    // the damage against it
-    void show_monster(const user_data::hunted_monster& hunted);
+    // the damage against it, none before it is simulated
+    void show_monster(const user_data::hunted_monster& hunted, const user_data::target& target);
 
     // before the first show_class
     void show_hunter_kinds();

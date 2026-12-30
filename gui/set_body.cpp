@@ -365,7 +365,11 @@ void set_body::show_weapon() {
         return;
     }
     show_weapon_values(*chosen, nullptr);
-    worker->start({{chosen->get_id(), state_of(*chosen)}}, hunted());
+    if (!target().is_simulated()) {
+        worker->stop();
+        return;
+    }
+    worker->start({{chosen->get_id(), state_of(*chosen)}}, target(), owned != nullptr && owned->get_monster()->get().uses_close_coating());
 }
 
 std::optional<data_structures::weapon> set_body::chosen_weapon() const {
@@ -377,8 +381,8 @@ data_structures::bowgun_state set_body::state_of(const data_structures::weapon& 
     return user_data::bowgun_goal(chosen, owned != nullptr ? owned->get() : user_data::owned_list({}, {}, {}, {}), cost->get_choices());
 }
 
-user_data::hunted_monster set_body::hunted() const {
-    return owned != nullptr ? owned->get_monster()->get() : user_data::hunted_monster();
+user_data::target set_body::target() const {
+    return owned != nullptr ? owned->get_monster()->get_target() : user_data::target::none();
 }
 
 std::set<int> set_body::reached() const {
@@ -391,7 +395,7 @@ std::set<int> set_body::reached() const {
 
 void set_body::show_weapon_values(const data_structures::weapon& chosen, const user_data::weapon_damage* damage) {
     const data_structures::bowgun_state state = state_of(chosen);
-    weapon_values->show(user_data::weapon_with_skills(game->weapon_stats_of(chosen.get_id()), reached(), state), damage, game->target_of(hunted()),
+    weapon_values->show(user_data::weapon_with_skills(game->weapon_stats_of(chosen.get_id()), reached(), state), damage, target(),
                         data_structures::is_bowgun(chosen.get_class()) ? std::optional(state.get_stage()) : std::nullopt, songs_of(*game, chosen.get_id()));
 }
 

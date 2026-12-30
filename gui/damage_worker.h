@@ -15,10 +15,10 @@
 #include <QObject>
 
 #include "background_run.h"
+#include "damage/target.h"
 #include "data_structures/bowgun_state.h"
 #include "search_session/loaded_game.h"
 #include "search_session/weapon_damage.h"
-#include "user_data/hunted_monster.h"
 
 class damage_worker : public QObject {
     Q_OBJECT
@@ -54,8 +54,8 @@ public:
     // armor is the defence of the pieces, the hunter and each weapon add theirs; without it no health is counted
     damage_worker(std::shared_ptr<const user_data::loaded_game> game, std::set<int> thresholds, const std::optional<user_data::worn_defence>& armor, QObject* parent);
 
-    // instead of what is still being counted; no monster for a name the game does not have
-    void start(std::vector<job> weapons, const user_data::hunted_monster& monster);
+    // instead of what is still being counted; the fights of the monster are known
+    void start(std::vector<job> weapons, const user_data::target& against, bool close_coating);
 
     // nothing more is told
     void stop();

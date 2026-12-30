@@ -16,6 +16,7 @@
 #include <QWidget>
 
 #include "card_set.h"
+#include "damage/target.h"
 #include "exclusion_kind.h"
 #include "game_icons.h"
 #include "search_session/loaded_game.h"
@@ -77,7 +78,7 @@ private:
     void show_weapon_values(const data_structures::weapon& chosen, const user_data::weapon_damage* damage);
     [[nodiscard]] std::optional<data_structures::weapon> chosen_weapon() const;
     [[nodiscard]] data_structures::bowgun_state state_of(const data_structures::weapon& chosen) const;
-    [[nodiscard]] user_data::hunted_monster hunted() const;
+    [[nodiscard]] user_data::target target() const;
     [[nodiscard]] std::set<int> reached() const;
     // the name of the row without a weapon: the kind, or the name the data no longer has
     [[nodiscard]] QString no_weapon_name() const;

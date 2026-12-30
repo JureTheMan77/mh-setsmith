@@ -143,12 +143,28 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     only_owned->setObjectName("owned_only");
     only_owned->setEnabled(!owned.get_weapons().empty());
     filters->addWidget(only_owned);
-    fill_monsters(game, monster != nullptr ? monster : new monster_state(this));
+    if (monster == nullptr) {
+        monster = new monster_state(this);
+        monster->set_monsters(game->get_monster_list());
+    }
+    fill_monsters(game, monster);
     filters->addWidget(monsters);
     filters->addWidget(monster_ranks);
     filters->addWidget(monster_attacks);
     filters->addWidget(close_coating);
     layout->addLayout(filters);
+    auto* fights = new QLabel(this);
+    fights->setObjectName("weapon_fights");
+    fights->setTextFormat(Qt::PlainText);
+    fights->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    layout->addWidget(fights);
+    const auto show_fights = [fights, monster] {
+        fights->setText(monster->get_target().is_simulated() ? QString() : monster->get_fight_line());
+        fights->setVisible(!fights->text().isEmpty());
+    };
+    show_fights();
+    connect(monster, &monster_state::fight_line_changed, fights, show_fights);
+    connect(monster, &monster_state::changed, fights, show_fights);
 
     list = new QTreeView(this);
     list->setObjectName("weapon_list");
@@ -302,7 +318,7 @@ void weapon_dialog::fill_monsters(const std::shared_ptr<const user_data::loaded_
         close_coating->setChecked(chosen->get().uses_close_coating());
         close_coating->setEnabled(monsters->currentIndex() > 0);
         show_ranks_of(game->monster_named(name), chosen->get().get_rank());
-        table->show_monster(chosen->get());
+        table->show_monster(chosen->get(), chosen->get_target());
     };
     show();
     connect(chosen, &monster_state::changed, this, show);

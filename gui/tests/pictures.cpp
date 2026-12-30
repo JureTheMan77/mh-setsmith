@@ -186,6 +186,7 @@ private Q_SLOTS:
                 const std::vector<std::string> skills = blademaster ? std::vector<std::string>{"Attack Up (Medium)", "Sharpness +1", "Element Attack Up", "Reckless Abandon+1"}
                                                                     : std::vector<std::string>{"Attack Up (Medium)", "Capacity Up", "PelletS/ScattrBow Up", "Reloading Speed +1"};
                 monster_state monster;
+                monster.set_monsters(all.get_monster_list());
                 monster.choose(name == "dual" ? std::nullopt : std::optional<std::string>("Rathian"));
                 monster.choose_close_coating(name == "bow");
                 auto* dialog = new weapon_dialog(reference()->game, reference()->icons, user_data::swap_weapons(all.get_weapons(), !blademaster, 0),

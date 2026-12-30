@@ -1002,6 +1002,7 @@ private Q_SLOTS:
         QTemporaryDir directory;
         const std::filesystem::path file = std::filesystem::path(directory.path().toStdString()) / "user.sqlite3";
         monster_state state;
+        state.set_monsters(reference()->game->get_monster_list());
         state.set_file(file);
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state);
         wait_for_damage(*dialog);
@@ -1047,6 +1048,7 @@ private Q_SLOTS:
 
         // the next run and the next window have it
         monster_state later;
+        later.set_monsters(reference()->game->get_monster_list());
         QSignalSpy told(&later, &monster_state::changed);
         later.set_file(file);
         QCOMPARE(told.count(), 1);
@@ -1067,6 +1069,7 @@ private Q_SLOTS:
         QTemporaryDir directory;
         const std::filesystem::path file = std::filesystem::path(directory.path().toStdString()) / "user.sqlite3";
         monster_state state;
+        state.set_monsters(reference()->game->get_monster_list());
         state.set_file(file);
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state);
         auto* monsters = child<QComboBox>(*dialog, "monster");
@@ -1101,6 +1104,7 @@ private Q_SLOTS:
 
         // the next run has it, and the choice waits for a monster that is hunted in it
         monster_state later;
+        later.set_monsters(reference()->game->get_monster_list());
         later.set_file(file);
         QCOMPARE(later.get(), user_data::hunted_monster("Rathian", hunt_rank::low));
         // the rank stays for another monster
@@ -1147,6 +1151,7 @@ private Q_SLOTS:
     // back to a monster counted before, nothing has to be waited for then
     void known_damage_keeps_the_weapon_in_sight() {
         monster_state state;
+        state.set_monsters(reference()->game->get_monster_list());
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state);
         auto* monsters = child<QComboBox>(*dialog, "monster");
         auto* list = child<QTreeView>(*dialog, "weapon_list");
@@ -1163,8 +1168,100 @@ private Q_SLOTS:
         }
     }
 
+    // the monsters as they are after the import, and with the fights of some
+    static std::shared_ptr<const user_data::monster_list> monsters_with(const std::vector<std::string>& simulated) {
+        QTemporaryDir directory;
+        const std::filesystem::path whole = to_path(qEnvironmentVariable("SETSMITH_DB"));
+        const std::filesystem::path file = to_path(directory.filePath("game.sqlite3"));
+        test_support::copy_without_fights(whole, file);
+        for (const std::string& one : simulated) {
+            test_support::finish_fights_of(one, whole, file);
+        }
+        return std::make_shared<const user_data::monster_list>(user_data::monster_list::load(file));
+    }
+
+    void no_damage_for_a_monster_without_fights() {
+        monster_state state;
+        state.set_monsters(monsters_with({"Khezu"}));
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state);
+        const auto* line = child<QLabel>(*dialog, "weapon_fights");
+        state.set_fight_line("Simulating fights: Rathian, 18 of 43");
+        // nothing is missing without a monster
+        wait_for_damage(*dialog);
+        QVERIFY(line->isHidden());
+        QCOMPARE(cell(*dialog, "Teostra del Sol", "Simulated DPM"), damage_text("Teostra del Sol", {}));
+        auto* monsters = child<QComboBox>(*dialog, "monster");
+        monsters->setCurrentText("Rathian");
+        QVERIFY(!line->isHidden());
+        QCOMPARE(line->text(), QString("Simulating fights: Rathian, 18 of 43"));
+        const auto is_empty = [&] {
+            const QStringList column = damage_column(*dialog);
+            return !column.empty() && std::ranges::all_of(column, &QString::isEmpty);
+        };
+        QVERIFY(is_empty());
+        const int section = section_of(*dialog, "Simulated DPM");
+        QVERIFY(!rows_of(*dialog)->headerData(section, Qt::Horizontal, Qt::ToolTipRole).isValid());
+        QVERIFY(!weapon_row(*dialog, "Teostra del Sol", Qt::DisplayRole).siblingAtColumn(section).data(DAMAGE_ROLE).isValid());
+        state.set_fight_line("Simulating fights: Rathian, 19 of 43");
+        QCOMPARE(line->text(), QString("Simulating fights: Rathian, 19 of 43"));
+        // the ranks are known without the fights
+        QVERIFY(child<QComboBox>(*dialog, "monster_rank")->count() > 1);
+        // another class of weapons, the rank and the sorting change nothing
+        auto* classes = child<QComboBox>(*dialog, "weapon_class");
+        classes->setCurrentIndex(classes->currentIndex() == 0 ? 1 : 0);
+        child<QComboBox>(*dialog, "monster_rank")->setCurrentIndex(0);
+        QVERIFY(is_empty());
+        // one that is done is counted meanwhile
+        monsters->setCurrentText("Khezu");
+        QVERIFY(line->isHidden());
+        wait_for_damage(*dialog);
+        QVERIFY(!is_empty());
+    }
+
+    void the_damage_comes_with_the_fights() {
+        monster_state state;
+        state.set_monsters(monsters_with({}));
+        state.set_fight_line("Simulating fights: Rathian, 42 of 43");
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state);
+        wait_for_damage(*dialog);
+        child<QComboBox>(*dialog, "monster")->setCurrentText("Rathian");
+        QVERIFY(cell(*dialog, "Teostra del Sol", "Simulated DPM").isEmpty());
+        QSignalSpy changed(&state, &monster_state::changed);
+        state.set_monsters(monsters_with({"Khezu"}));
+        QCOMPARE(changed.count(), 0);
+        state.set_monsters(monsters_with({"Khezu", "Rathian"}));
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(child<QLabel>(*dialog, "weapon_fights")->isHidden());
+        wait_for_damage(*dialog);
+        QCOMPARE(cell(*dialog, "Teostra del Sol", "Simulated DPM"), damage_text("Teostra del Sol", {}, "Rathian"));
+    }
+
+    void a_card_waits_for_the_fights() {
+        exclusion_list exclusions;
+        owned_state owned;
+        const std::optional<data_structures::armor_set> set = sketch_set();
+        QVERIFY(set.has_value());
+        owned.get_monster()->set_monsters(monsters_with({}));
+        owned.get_monster()->choose("Rathian");
+        const std::unique_ptr<set_card> open = sketch_card(*set, &exclusions, &owned);
+        const std::unique_ptr<set_card> closed = sketch_card(*set, &exclusions, &owned);
+        open->toggle();
+        closed->toggle();
+        closed->toggle();
+        // the rest of the weapon is there
+        QVERIFY(open->findChild<QLabel*>("weapon_attack") != nullptr);
+        QVERIFY(open->findChild<QLabel*>("weapon_damage") == nullptr);
+        owned.get_monster()->set_monsters(monsters_with({"Rathian"}));
+        const QString expected = damage_worn(*set, "Knockout Dragonsword", {"Rathian", user_data::hunt_rank::g});
+        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), expected, 300000);
+        closed->toggle();
+        settle();
+        QTRY_COMPARE_WITH_TIMEOUT(fact(*closed, "weapon_damage"), expected, 300000);
+    }
+
     void damage_that_failed_is_not_the_old_one() {
         monster_state state;
+        state.set_monsters(reference()->game->get_monster_list());
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state);
         auto* monsters = child<QComboBox>(*dialog, "monster");
         monsters->setCurrentText("Rathian");
@@ -1179,6 +1276,7 @@ private Q_SLOTS:
 
     void monster_changed_twice_shows_the_last() {
         monster_state state;
+        state.set_monsters(reference()->game->get_monster_list());
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Fire and Ice", user_data::owned_list({}, {}, {}, {}), false, &state);
         auto* monsters = child<QComboBox>(*dialog, "monster");
         monsters->setCurrentText("Rathian");
@@ -1200,6 +1298,7 @@ private Q_SLOTS:
         const std::filesystem::path file = std::filesystem::path(directory.path().toStdString()) / "user.sqlite3";
         user_data::chosen_monster::open(file).save({"Fatalis of Another Game", user_data::hunt_rank::g});
         monster_state state;
+        state.set_monsters(reference()->game->get_monster_list());
         state.set_file(file);
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}), false, &state);
         QCOMPARE(child<QComboBox>(*dialog, "monster")->currentText(), QString("No monster"));
@@ -1235,6 +1334,7 @@ private Q_SLOTS:
         QTemporaryDir directory;
         const std::filesystem::path file = std::filesystem::path(directory.path().toStdString()) / "user.sqlite3";
         monster_state state;
+        state.set_monsters(reference()->game->get_monster_list());
         state.set_file(file);
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(false, {}, bow, user_data::owned_list({}, {}, {}, {}), false, &state);
         (new window_tips(dialog.get()))->set_game(reference()->game, reference()->icons);
@@ -1274,6 +1374,7 @@ private Q_SLOTS:
 
         // the next run and the next window have it
         monster_state later;
+        later.set_monsters(reference()->game->get_monster_list());
         later.set_file(file);
         QCOMPARE(later.get(), user_data::hunted_monster("Tigrex", hunt_rank::low, true));
         const std::unique_ptr<weapon_dialog> next = made_dialog(false, {}, bow, user_data::owned_list({}, {}, {}, {}), false, &later);
@@ -1288,6 +1389,7 @@ private Q_SLOTS:
         QTemporaryDir directory;
         const std::filesystem::path file = std::filesystem::path(directory.path().toStdString()) / "user.sqlite3";
         monster_state state;
+        state.set_monsters(reference()->game->get_monster_list());
         state.set_file(file);
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, blade, user_data::owned_list({}, {}, {}, {}), false, &state);
         (new window_tips(dialog.get()))->set_game(reference()->game, reference()->icons);
@@ -1327,6 +1429,7 @@ private Q_SLOTS:
 
         // the next run and the next window have it
         monster_state later;
+        later.set_monsters(reference()->game->get_monster_list());
         later.set_file(file);
         QVERIFY(!later.get().has_attacks());
         later.choose("Rathian");
@@ -1346,6 +1449,7 @@ private Q_SLOTS:
         open_weapon_section(card);
         const auto expected = [&](const bool attacks) { return damage_worn(*set, blade, {"Tigrex", user_data::hunt_rank::g, false, attacks}); };
         QVERIFY(expected(true) != expected(false));
+        owned.get_monster()->set_monsters(reference()->game->get_monster_list());
         owned.get_monster()->choose("Tigrex");
         QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(true), 300000);
         owned.get_monster()->choose_attacks(false);
@@ -1361,6 +1465,7 @@ private Q_SLOTS:
         found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, bow, false, true, &exclusions, &owned);
         open_weapon_section(card);
         const auto expected = [&](const bool close) { return damage_worn(*set, bow, {"Rathian", user_data::hunt_rank::g, close}); };
+        owned.get_monster()->set_monsters(reference()->game->get_monster_list());
         owned.get_monster()->choose("Rathian");
         QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(false), 300000);
         owned.get_monster()->choose_close_coating(true);
@@ -1370,6 +1475,10 @@ private Q_SLOTS:
         QVERIFY(shown && std::ranges::contains(shown->get_parts(), std::string("Close Range Coating"), &user_data::damage_part::get_name));
     }
 
+    static void show_against(weapon_table_model& table, const user_data::hunted_monster& monster) {
+        table.show_monster(monster, reference()->game->target_of(monster));
+    }
+
     // the coating changes no blade, its numbers are not counted again
     void close_coating_leaves_blades_alone() {
         const std::string name = "Teostra del Sol";
@@ -1377,11 +1486,11 @@ private Q_SLOTS:
         weapon_table_model table(reference()->game, reference()->icons, {weapon}, {}, user_data::owned_list({}, {}, {}, {}), {}, nullptr);
         QSignalSpy shown(&table, &weapon_table_model::damage_shown);
         table.show_class(weapon.get_class());
-        table.show_monster({"Rathian", user_data::hunt_rank::g});
+        show_against(table, {"Rathian", user_data::hunt_rank::g});
         QVERIFY(shown.wait(60000));
         const auto cell_text = [&table] { return table.index(0, table.section_of(weapon_table_model::column::damage).value()).data().toString(); };
         const QString before = cell_text();
-        table.show_monster({"Rathian", user_data::hunt_rank::g, true});
+        show_against(table, {"Rathian", user_data::hunt_rank::g, true});
         QCOMPARE(cell_text(), before);
     }
 
@@ -1394,7 +1503,7 @@ private Q_SLOTS:
         QVERIFY(shown.wait(60000));
         shown.clear();
         // at once, not after a wait
-        table.show_monster({std::nullopt, user_data::hunt_rank::g, false, false});
+        show_against(table, {std::nullopt, user_data::hunt_rank::g, false, false});
         QCOMPARE(shown.size(), 1);
     }
 
@@ -1411,6 +1520,7 @@ private Q_SLOTS:
         closed->toggle();
         const std::set<int> thresholds = reached_ids(*set);
         QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds), 300000);
+        owned.get_monster()->set_monsters(reference()->game->get_monster_list());
         owned.get_monster()->choose("Fatalis");
         const auto worn = [&](const std::string& monster) { return damage_worn(*set, "Knockout Dragonsword", {monster, user_data::hunt_rank::g}); };
         QVERIFY(worn("Fatalis") != damage_text("Knockout Dragonsword", thresholds));

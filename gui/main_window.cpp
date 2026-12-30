@@ -42,6 +42,7 @@
 #include "goal_state.h"
 #include "window_tips.h"
 #include "leave_out_page.h"
+#include "monster_state.h"
 #include "notices/limits_line.h"
 #include "notices/progress_line.h"
 #include "notices/text_of.h"
@@ -427,6 +428,7 @@ void main_window::show_state(const bool reload) {
         try {
             game = std::make_shared<const user_data::loaded_game>(user_data::loaded_game::load(files.get_game_data()));
             icons = std::make_shared<const game_icons>(game->get_icons());
+            owned_list->get_monster()->set_monsters(game->get_monster_list());
             forget_extra();
             // other game data may know other names
             session.forget_opened();

@@ -24,6 +24,26 @@ void monster_state::set_file(std::optional<std::filesystem::path> new_file) {
     }
 }
 
+void monster_state::set_monsters(std::shared_ptr<const user_data::monster_list> list) {
+    const auto known = [this] {
+        const user_data::target& one = monsters->named(hunted.get_name());
+        return std::pair(one.get_name(), one.is_simulated());
+    };
+    const auto before = known();
+    monsters = std::move(list);
+    // the fights of another one change no damage that is shown
+    if (known() != before) {
+        Q_EMIT changed();
+    }
+}
+
+void monster_state::set_fight_line(const QString& line) {
+    if (line != fight_line) {
+        fight_line = line;
+        Q_EMIT fight_line_changed();
+    }
+}
+
 void monster_state::change(user_data::hunted_monster wanted) {
     if (wanted == hunted) {
         return;

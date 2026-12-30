@@ -8,12 +8,11 @@ damage_worker::damage_worker(std::shared_ptr<const user_data::loaded_game> game,
     : QObject(parent), game(std::move(game)), thresholds(std::move(thresholds)), armor(armor) {
 }
 
-void damage_worker::start(std::vector<job> weapons, const user_data::hunted_monster& monster) {
+void damage_worker::start(std::vector<job> weapons, const user_data::target& against, const bool close_coating) {
     const int number = ++latest;
     background.start(
         this, std::make_unique<stop_flag>(),
-        [game = game, thresholds = thresholds, armor = armor, weapons = std::move(weapons), monster](const stop_flag& flag) {
-            const user_data::target against = game->target_of(monster);
+        [game = game, thresholds = thresholds, armor = armor, weapons = std::move(weapons), against, close_coating](const stop_flag& flag) {
             std::vector<std::optional<user_data::weapon_damage>> counted(weapons.size());
             std::vector<std::pair<const job*, std::optional<user_data::weapon_damage>*>> places;
             for (std::size_t at = 0; at < weapons.size(); at++) {
@@ -23,7 +22,7 @@ void damage_worker::start(std::vector<job> weapons, const user_data::hunted_mons
                 if (!flag.is_stopped()) {
                     const auto& [id, state] = *place.first;
                     const auto whole = armor.transform([beside = game->defence_beside_armor(id)](const user_data::worn_defence& worn) { return user_data::worn_defence(worn.plain + beside, worn.with_skills + beside); });
-                    *place.second = user_data::damage_with_skills(game->weapon_stats_of(id), thresholds, state, against, game->get_moves(), monster.uses_close_coating(), whole);
+                    *place.second = user_data::damage_with_skills(game->weapon_stats_of(id), thresholds, state, against, game->get_moves(), close_coating, whole);
                 }
             });
             results out;

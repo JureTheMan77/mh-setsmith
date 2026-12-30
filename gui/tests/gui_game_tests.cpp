@@ -874,6 +874,40 @@ private Q_SLOTS:
         QVERIFY2(took > 0 && took < 2000, qPrintable(QString::number(took)));
     }
 
+    void weapon_filters_are_equally_high() {
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Knockout Dragonsword");
+        dialog->show();
+        const auto* name = child<QLineEdit>(*dialog, "find_weapon");
+        for (const char* other : {"weapon_class", "weapon_attributes", "weapon_rank", "monster", "monster_rank"}) {
+            const auto* box = child<QComboBox>(*dialog, other);
+            QVERIFY2(box->height() == name->height() && box->y() == name->y(), qPrintable(QString("%1 is %2 high, the name %3").arg(other).arg(box->height()).arg(name->height())));
+        }
+    }
+
+    void first_click_puts_the_best_weapons_on_top() {
+        for (const bool blade : {true, false}) {
+            const std::unique_ptr<weapon_dialog> dialog = made_dialog(blade, {}, blade ? "Knockout Dragonsword" : "Hunter's Bow I");
+            dialog->show();
+            if (!blade) {
+                show_weapon_class(*dialog, "Light Bowgun");
+            }
+            QHeaderView* header = child<QTreeView>(*dialog, "weapon_list")->header();
+            const auto click = [header](const int section) {
+                QTest::mouseClick(header->viewport(), Qt::LeftButton, {}, {header->sectionViewportPosition(section) + header->sectionSize(section) / 2, header->height() / 2});
+            };
+            for (int section = 0; section < header->count(); section++) {
+                // another one was sorted before
+                click(section == 0 ? 1 : 0);
+                click(section);
+                QCOMPARE(header->sortIndicatorSection(), section);
+                const Qt::SortOrder first = section == section_of(*dialog, "Weapon") ? Qt::AscendingOrder : Qt::DescendingOrder;
+                QCOMPARE(header->sortIndicatorOrder(), first);
+                click(section);
+                QCOMPARE(header->sortIndicatorOrder(), first == Qt::AscendingOrder ? Qt::DescendingOrder : Qt::AscendingOrder);
+            }
+        }
+    }
+
     void weapon_dialog_sorts() {
         const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {"Sharpness +1"}, "Knockout Dragonsword");
         auto* list = child<QTreeView>(*dialog, "weapon_list");

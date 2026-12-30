@@ -2981,6 +2981,11 @@ private Q_SLOTS:
         QCOMPARE(order(), QStringList({"Focus, Guts", "Bomber, Focus", "Focus", "Bomber"}));
         list->sortByColumn(5, Qt::AscendingOrder);
         QCOMPARE(order(), QStringList({"Focus", "Bomber", "Focus, Guts", "Bomber, Focus"}));
+        // the first click has the most on top, only the skills go by the alphabet
+        for (int section = 0; section < list->columnCount(); section++) {
+            const QVariant first = list->model()->headerData(section, Qt::Horizontal, Qt::InitialSortOrderRole);
+            QCOMPARE(first.isValid() ? first.value<Qt::SortOrder>() : Qt::AscendingOrder, section == 0 ? Qt::AscendingOrder : Qt::DescendingOrder);
+        }
         // a new list starts without the column, and is not sorted by what it does not show
         page.show_running("Guts");
         QVERIFY(list->isColumnHidden(5));

@@ -152,6 +152,12 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     filters->addWidget(monster_ranks);
     filters->addWidget(monster_attacks);
     filters->addWidget(close_coating);
+    // as high as those with the icons of the game
+    for (QWidget* one : std::initializer_list<QWidget*>{name, classes, attributes, ranks, monsters, monster_ranks}) {
+        QSizePolicy policy = one->sizePolicy();
+        policy.setVerticalPolicy(QSizePolicy::Preferred);
+        one->setSizePolicy(policy);
+    }
     layout->addLayout(filters);
     auto* fights = new QLabel(this);
     fights->setObjectName("weapon_fights");

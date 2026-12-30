@@ -86,6 +86,10 @@ extra_skills_page::extra_skills_page(QWidget* parent) : QWidget(parent), queue(t
     // shown right after the skills
     list->header()->moveSection(count_column, skills_column + 1);
     list->headerItem()->setToolTip(count_column, qtTrId("extra.number-of-levels"));
+    // the first click has the most on top
+    for (int column = 0; column < list->columnCount(); column++) {
+        list->headerItem()->setData(column, Qt::InitialSortOrderRole, column == skills_column ? Qt::AscendingOrder : Qt::DescendingOrder);
+    }
     list->setRootIsDecorated(false);
     list->setAlternatingRowColors(true);
     // a double click adds, the click before it opened the row

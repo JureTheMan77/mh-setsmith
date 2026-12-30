@@ -377,6 +377,10 @@ QVariant weapon_table_model::headerData(const int section, const Qt::Orientation
     if (role == Qt::TextAlignmentRole) {
         return QVariant::fromValue(Qt::Alignment(is_number(column_at(section)) ? Qt::AlignRight | Qt::AlignVCenter : Qt::AlignLeft | Qt::AlignVCenter));
     }
+    if (role == Qt::InitialSortOrderRole) {
+        // the first click has the best on top
+        return column_at(section) == column::name ? Qt::AscendingOrder : Qt::DescendingOrder;
+    }
     if (role == Qt::ToolTipRole && column_at(section) == column::damage) {
         return against.is_simulated() ? QVariant(damage_header(against)) : QVariant();
     }

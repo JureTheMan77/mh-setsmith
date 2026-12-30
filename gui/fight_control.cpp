@@ -6,6 +6,7 @@
 
 namespace {
     const QString PAUSED = "fights/paused";
+    constexpr int MOST_LOCKED = 10; // every time SQLite waits for 5 s
 }
 
 fight_control::fight_control(QSettings& settings, fight_source source, QObject* parent) : QObject(parent), settings(settings), runner(std::move(source)) {
@@ -18,7 +19,7 @@ fight_control::fight_control(QSettings& settings, fight_source source, QObject* 
 }
 
 void fight_control::set_game(const std::shared_ptr<const user_data::monster_list>& monsters, const std::filesystem::path& file) {
-    suspend();
+    stop_now();
     database = file;
     iso = iso_file::from(settings);
     queue.emplace(monsters->not_simulated(), monsters->get().size(), settings.value(PAUSED, false).toBool());
@@ -26,24 +27,37 @@ void fight_control::set_game(const std::shared_ptr<const user_data::monster_list
     pace = {};
     iso_missing = false;
     halted = false;
+    locked_in_row = 0;
     go_on();
 }
 
 void fight_control::clear() {
-    suspend();
+    stop_now();
     queue.reset();
     runner.forget();
     Q_EMIT changed();
 }
 
-void fight_control::suspend() {
+void fight_control::stop_now() {
     suspended = true;
+    when_free = nullptr;
     runner.cancel();
     running.reset();
 }
 
+void fight_control::suspend(std::function<void()> when_free) {
+    suspended = true;
+    if (!running) {
+        when_free();
+        return;
+    }
+    this->when_free = std::move(when_free);
+    advance();
+}
+
 void fight_control::go_on() {
     suspended = false;
+    when_free = nullptr;
     advance();
 }
 
@@ -117,15 +131,14 @@ void fight_control::advance() {
 
 void fight_control::take(const fight_outcome& outcome) {
     running.reset();
+    locked_in_row = outcome.get_end() == fight_end::locked ? locked_in_row + 1 : 0;
     switch (outcome.get_end()) {
     case fight_end::done:
-        pace.add(outcome.get_time());
-        // the program may be open twice, so others may be done too
-        for (const user_data::target& one : outcome.get_monsters()->get()) {
-            if (one.is_simulated()) {
-                queue->finish(one.get_name());
-            }
+        // another program may have done it, that tells nothing of the time
+        if (pieces > 0) {
+            pace.add(outcome.get_time());
         }
+        queue->follow(outcome.get_monsters()->not_simulated());
         Q_EMIT simulated(outcome.get_monsters());
         break;
     case fight_end::stopped:
@@ -133,6 +146,11 @@ void fight_control::take(const fight_outcome& outcome) {
     case fight_end::no_iso:
         iso_missing = true;
         break;
+    case fight_end::locked:
+        if (locked_in_row < MOST_LOCKED) {
+            break;
+        }
+        [[fallthrough]];
     case fight_end::cannot_go_on:
         halted = true;
         queue->fail(outcome.get_monster(), outcome.get_problem().get_sentence());
@@ -143,6 +161,9 @@ void fight_control::take(const fight_outcome& outcome) {
         break;
     }
     advance();
+    if (when_free) {
+        std::exchange(when_free, nullptr)();
+    }
 }
 
 fight_view fight_control::view() const {

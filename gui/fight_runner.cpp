@@ -83,7 +83,7 @@ void fight_runner::start(const iso_file& iso, const std::string& monster, const 
             end = fight_end::no_iso;
         }
         catch (const common::sqlite_error& failure) {
-            end = fight_end::cannot_go_on;
+            end = failure.is_locked() ? fight_end::locked : fight_end::cannot_go_on;
             problem = text_of(failure);
         }
         catch (const std::exception& failure) {

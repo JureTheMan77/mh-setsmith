@@ -14,7 +14,7 @@
 namespace fights {
     class fight_queue {
     private:
-        std::vector<std::string> by_name; // everyone who waited at the start, the failed ones come back in this order
+        std::vector<std::string> by_name; // everyone who was not simulated at last, the failed ones come back in this order
         std::vector<std::string> waiting; // the next one first
         std::map<std::string, std::string> failed; // and why
         std::optional<std::string> last_choice;
@@ -42,6 +42,8 @@ namespace fights {
         void resume();
 
         void finish(const std::string& monster);
+        // whoever is not simulated in the game data by now, by name; another program may have finished some or imported again
+        void follow(const std::vector<std::string>& not_simulated);
         void fail(const std::string& monster, std::string why);
         // the failed ones wait again, before the others
         void retry();

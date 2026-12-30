@@ -14,6 +14,11 @@ namespace {
         const size_t end = sql.find('\n');
         return std::string(end == std::string_view::npos ? sql : sql.substr(0, end));
     }
+
+    // the extended code of a first look into the file
+    int read_something(sqlite3* database) {
+        return sqlite3_exec(database, "PRAGMA schema_version", nullptr, nullptr, nullptr) == SQLITE_OK ? SQLITE_OK : sqlite3_extended_errcode(database);
+    }
 }
 
 namespace common {
@@ -38,7 +43,19 @@ namespace common {
     sqlite_database sqlite_database::open_read_only(const std::filesystem::path& file) {
         sqlite_database result = open(file, SQLITE_OPEN_READONLY);
         sqlite3_busy_timeout(result.database.get(), WAIT_FOR_OTHERS_MS);
+        // every other error is told by the first use
+        if (read_something(result.database.get()) == SQLITE_READONLY_ROLLBACK) {
+            recover(file);
+        }
         return result;
+    }
+
+    void sqlite_database::recover(const std::filesystem::path& file) {
+        // SQLite does it before the first read
+        const sqlite_database writer = open_for_writing(file);
+        if (read_something(writer.database.get()) != SQLITE_OK) {
+            throw sqlite_error(sqlite3_extended_errcode(writer.database.get()), "Cannot recover the database " + util::string_tools::path_text(file) + ": " + sqlite3_errmsg(writer.database.get()));
+        }
     }
 
     sqlite_database sqlite_database::create_new(const std::filesystem::path& file) {

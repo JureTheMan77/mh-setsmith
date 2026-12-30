@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "common/sqlite_database.h"
+#include "common/sqlite_error.h"
 #include "common/sqlite_statement.h"
 #include "import/import_game.h"
 #include "import/monster_fights.h"
@@ -181,6 +182,23 @@ namespace {
         check(told.size() == 3 && std::set(told.begin(), told.end()).size() == 3 && !told.contains(std::this_thread::get_id()), "every thread is told once");
     }
 
+    // told at once, not after a whole monster
+    void an_unwritable_file_is_told_before_the_fights(const world& game) {
+        const later_game later(game.imported);
+        using std::filesystem::perms;
+        std::filesystem::permissions(later.path(), perms::owner_write | perms::group_write | perms::others_write, std::filesystem::perm_options::remove);
+        bool fought = false;
+        bool thrown = false;
+        try {
+            game.fights.simulate("Gendrome", later.path(), {.progress = [&](int, int) { fought = true; }});
+        }
+        catch (const common::sqlite_error&) {
+            thrown = true;
+        }
+        std::filesystem::permissions(later.path(), perms::owner_write, std::filesystem::perm_options::add);
+        check(thrown && !fought, "an unwritable file is told before the fights");
+    }
+
     void an_unknown_monster_is_told(const world& game) {
         const later_game later(game.imported);
         bool thrown = false;
@@ -210,7 +228,7 @@ int main(const int arguments, const char* const* const values) {
         const world game{imported, common::sqlite_database::open_read_only(whole), importer::monster_fights(iso)};
         const std::vector<std::pair<std::string, std::function<void(const world&)>>> tests = {
             {"later import", later_import_has_everything_but_fights}, {"one monster", one_monster_is_as_in_the_whole_import}, {"stopped", a_stopped_monster_leaves_nothing},
-            {"done", a_done_monster_is_left_alone}, {"done meanwhile", a_monster_done_meanwhile_is_left_alone}, {"threads", every_thread_is_told}, {"unknown", an_unknown_monster_is_told}};
+            {"done", a_done_monster_is_left_alone}, {"done meanwhile", a_monster_done_meanwhile_is_left_alone}, {"threads", every_thread_is_told}, {"unwritable", an_unwritable_file_is_told_before_the_fights}, {"unknown", an_unknown_monster_is_told}};
         for (const auto& [name, test] : tests) {
             if (arguments > 1 && name != values[1]) {
                 continue;

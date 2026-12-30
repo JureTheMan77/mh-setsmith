@@ -688,15 +688,18 @@ void main_window::start_import(const QString& iso) {
         return;
     }
     session.begin_import();
-    // the game data file must be free
-    fighter.suspend();
     importing_iso = iso_file::of(iso);
     action_import_again->setEnabled(false);
     action_import_other->setEnabled(false);
     saved_searches->set_open_enabled(false);
     import_message->setText(qtTrId("import.starting").arg(iso));
     pages->setCurrentWidget(importing_page);
-    runner.start(to_path(iso), files.get_game_data());
+    // the game data file must be free, the threads of the fights may need a while to stop
+    import_waits = true;
+    fighter.suspend([this, iso] {
+        import_waits = false;
+        runner.start(to_path(iso), files.get_game_data());
+    });
 }
 
 void main_window::end_import() {
@@ -1069,7 +1072,11 @@ void main_window::changeEvent(QEvent* event) {
 
 void main_window::closeEvent(QCloseEvent* event) {
     // the window closes at once, Qt ends the program only for a visible window; the runners wait for the stopped worker when they go
-    if (session.is_importing()) {
+    if (import_waits) {
+        import_waits = false;
+        import_stopped();
+    }
+    else if (session.is_importing()) {
         runner.stop();
     }
     if (session.is_searching()) {

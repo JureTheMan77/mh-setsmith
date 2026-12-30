@@ -16,6 +16,7 @@
 enum class fight_end {
     done,
     stopped, // asked for, nothing is written
+    locked, // another program has the game data, later it may do
     no_iso,
     failed, // this monster only
     cannot_go_on // would fail for the others too, as the game data that cannot be written

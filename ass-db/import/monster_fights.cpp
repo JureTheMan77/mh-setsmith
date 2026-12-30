@@ -49,9 +49,13 @@ void importer::monster_fights::simulate(const std::string& monster, const std::f
     if (found == all.end()) {
         throw std::invalid_argument("The game has no monster called " + monster);
     }
-    // also tells a file that cannot be written before the fights
     bool done = false;
-    in_transaction(database, [&](const common::sqlite_database& open) { done = is_done(open, found->kind); });
+    in_transaction(database, [&](common::sqlite_database& open) {
+        done = is_done(open, found->kind);
+        // only a change tells a file that cannot be written, better now than after the fights
+        common::sqlite_statement version = open.prepare("PRAGMA user_version");
+        open.execute("PRAGMA user_version = " + std::to_string(version.step() ? version.column_int(0) : 0));
+    });
     if (done) {
         return;
     }

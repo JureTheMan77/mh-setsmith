@@ -6,6 +6,7 @@
 #define SETSMITH_FIGHT_CONTROL_H
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -37,13 +38,17 @@ private:
     int pieces = 0;
     bool iso_missing = false;
     bool halted = false; // the next monster would fail too
+    int locked_in_row = 0; // times the game data were locked
     bool suspended = false; // for an import
+    std::function<void()> when_free; // while the last fight stops for it
 
     // the monster that should run now
     [[nodiscard]] std::optional<std::string> next() const;
     // starts or stops what the queue wants, and tells
     void advance();
     void take(const fight_outcome& outcome);
+    // the window waits for it
+    void stop_now();
 
 public:
     explicit fight_control(QSettings& settings, fight_source source = fight_runner::from_iso, QObject* parent = nullptr);
@@ -52,8 +57,8 @@ public:
     void set_game(const std::shared_ptr<const user_data::monster_list>& monsters, const std::filesystem::path& file);
     void clear();
 
-    // the game data file is free when this returns, until go_on or set_game
-    void suspend();
+    // The fights stop, then the game data file is free until go_on or set_game and this is called, at once when nothing runs. go_on before that forgets it.
+    void suspend(std::function<void()> when_free);
     void go_on();
 
     // the monster of Choose Weapon, a new one goes before the others

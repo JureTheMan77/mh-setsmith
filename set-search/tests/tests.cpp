@@ -4288,6 +4288,54 @@ namespace {
         CHECK(!std::filesystem::exists(directory / "setsmith.sqlite3.new"));
     }
 
+    // a database whose program was killed while it wrote: some pages are new and the journal beside it has the old ones
+    void leave_half_written(const std::filesystem::path& target) {
+        const std::filesystem::path whole = std::filesystem::path(target).concat(".whole");
+        common::sqlite_database writer = common::sqlite_database::create_new(whole);
+        writer.execute("CREATE TABLE T (ID INTEGER PRIMARY KEY, TEXT)");
+        writer.execute("WITH RECURSIVE N(I) AS (SELECT 1 UNION ALL SELECT I + 1 FROM N WHERE I < 2000) INSERT INTO T SELECT I, 'old' || hex(randomblob(40)) FROM N");
+        // with little memory the pages go to the file before the end
+        writer.execute("PRAGMA cache_size = 1");
+        writer.execute("BEGIN");
+        writer.execute("UPDATE T SET TEXT = 'new' || hex(randomblob(40))");
+        std::filesystem::copy_file(whole, target);
+        std::filesystem::copy_file(std::filesystem::path(whole).concat("-journal"), std::filesystem::path(target).concat("-journal"));
+    }
+
+    void test_half_written_database_is_taken_back() {
+        const std::filesystem::path target = fresh_directory("half-written") / "setsmith.sqlite3";
+        leave_half_written(target);
+        const common::sqlite_database database = common::sqlite_database::open_read_only(target);
+        common::sqlite_statement count = database.prepare("select count(*) from T where TEXT like 'old%'");
+        CHECK(count.step() && count.column_int(0) == 2000);
+        CHECK(!std::filesystem::exists(std::filesystem::path(target).concat("-journal")));
+    }
+
+    void test_import_over_a_half_written_database() {
+        const std::filesystem::path target = fresh_directory("import-half-written") / "setsmith.sqlite3";
+        leave_half_written(target);
+        std::ostringstream log;
+        const std::vector<std::string> structure = {"CREATE TABLE NEXT (ID INTEGER PRIMARY KEY)"};
+        // one that fails leaves the old one whole
+        CHECK(throws([&] { output::run(target, structure, {"INSERT INTO NO_SUCH_TABLE VALUES (1)"}, log); }));
+        output::run(target, structure, {"INSERT INTO NEXT VALUES (1)"}, log);
+        CHECK(!std::filesystem::exists(std::filesystem::path(target).concat("-journal")));
+        // neither the reader nor a writer puts old pages into the new one
+        {
+            const common::sqlite_database read = common::sqlite_database::open_read_only(target);
+            common::sqlite_statement count = read.prepare("select count(*) from NEXT");
+            CHECK(count.step() && count.column_int(0) == 1);
+        }
+        const common::sqlite_database written = common::sqlite_database::open_for_writing(target);
+        common::sqlite_statement whole = written.prepare("PRAGMA integrity_check");
+        CHECK(whole.step() && whole.column_text(0) == "ok");
+        // a database that is no database at all does not stop the import
+        std::ofstream(target, std::ios::binary) << "no database";
+        std::ofstream(std::filesystem::path(target).concat("-journal"), std::ios::binary) << "no journal";
+        output::run(target, structure, {"INSERT INTO NEXT VALUES (1)"}, log);
+        CHECK(!std::filesystem::exists(std::filesystem::path(target).concat("-journal")));
+    }
+
     void test_stale_journal_is_removed() {
         const std::filesystem::path directory = fresh_directory("stale-journal");
         const std::filesystem::path target = directory / "setsmith.sqlite3";
@@ -4893,6 +4941,8 @@ int main() {
     RUN(test_split_option);
     RUN(test_strictest_threshold_ignores_input_order);
     RUN(test_failed_rename_leaves_no_file);
+    RUN(test_half_written_database_is_taken_back);
+    RUN(test_import_over_a_half_written_database);
     RUN(test_stale_journal_is_removed);
     RUN(test_blob_literal);
     RUN(test_sql_literal_for_sqlite);

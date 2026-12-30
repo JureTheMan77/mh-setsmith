@@ -20,6 +20,9 @@ namespace common {
 
         // the primary result code, SQLITE_NOTADB and the like
         [[nodiscard]] int get_primary_code() const;
+
+        // another program has the file for now
+        [[nodiscard]] bool is_locked() const;
     };
 } // common
 

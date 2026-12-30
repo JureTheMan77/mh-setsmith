@@ -53,6 +53,16 @@ namespace fights {
         leave(monster);
     }
 
+    void fight_queue::follow(const std::vector<std::string>& not_simulated) {
+        for (const std::string& one : by_name) {
+            if (!std::ranges::contains(not_simulated, one)) {
+                finish(one);
+            }
+        }
+        std::ranges::copy_if(not_simulated, std::back_inserter(waiting), [&](const std::string& one) { return !is_waiting(one) && !failed.contains(one); });
+        by_name = not_simulated;
+    }
+
     void fight_queue::fail(const std::string& monster, std::string why) {
         if (is_waiting(monster)) {
             leave(monster);

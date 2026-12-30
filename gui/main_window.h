@@ -76,6 +76,8 @@ private:
     bool filling_form = true;
     // the ISO of the running import, remembered only when it succeeds
     std::optional<iso_file> importing_iso;
+    // it has not begun, the fights are still stopping
+    bool import_waits = false;
     // the fights that the import left for later
     fight_control fighter;
     // with those that are simulated by now

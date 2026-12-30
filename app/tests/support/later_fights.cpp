@@ -18,10 +18,10 @@ void test_support::copy_without_fights(const std::filesystem::path& whole, const
     database.execute("BEGIN");
     for (const std::string_view table : tables) {
         if (monsters.empty()) {
-            database.execute("DELETE FROM " + std::string(table));
+            database.execute(std::format("DELETE FROM {}", table));
         }
         for (const std::string& monster : monsters) {
-            common::sqlite_statement forget = database.prepare("DELETE FROM " + std::string(table) + " WHERE MONSTER_ID = (SELECT ID FROM MONSTER WHERE NAME = ?)");
+            common::sqlite_statement forget = database.prepare(std::format("DELETE FROM {} WHERE MONSTER_ID = (SELECT ID FROM MONSTER WHERE NAME = ?)", table));
             forget.bind(1, monster);
             static_cast<void>(forget.step());
         }

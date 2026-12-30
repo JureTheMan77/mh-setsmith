@@ -54,7 +54,7 @@ public:
     // returns at once, finished comes later
     void stop();
 
-    // stops and waits, the database is closed when this returns; nothing more is told
+    // Stops and waits, the database is closed when this returns; nothing more is told. On a busy computer it may take seconds.
     void cancel();
 
     // when no other monster comes soon, not while it is running

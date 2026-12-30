@@ -10,6 +10,7 @@
 #include "quick_import.h"
 
 #include "common/idle_thread.h"
+#include "common/sqlite_error.h"
 #include "damage_tip.h"
 #include "damage_words.h"
 #include "damage_worker.h"
@@ -64,6 +65,7 @@ namespace {
     }
 
     constexpr int longest_import = 300000; // a quick one, on a slow machine beside other tests
+    constexpr int sqlite_busy = 5; // SQLITE_BUSY
 
     // five long skills, whose suggested name is longer than a typed name may be
     user_data::search_conditions long_search() {
@@ -7076,6 +7078,113 @@ private Q_SLOTS:
         QCOMPARE(during_import, 0);
         QTRY_COMPARE(fighting->load(), 1);
         QVERIFY(fights_line(window).startsWith("Simulating fights: Khezu, 57 of 59"));
+    }
+
+    // threads of the lowest priority may need seconds to notice a stop on a busy computer
+    void an_import_waits_for_the_fights_without_the_window() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu"});
+        const auto fighting = std::make_shared<std::atomic<bool>>(false);
+        const auto started = std::make_shared<std::atomic<int>>(0);
+        const fight_source slow = [fighting, started] {
+            return [fighting, started](const iso_file&, const std::string&, const std::filesystem::path&, const importer::fight_watch& watch) {
+                *fighting = true;
+                ++*started;
+                while (!watch.stop.stop_requested()) {
+                    std::this_thread::sleep_for(1ms);
+                }
+                std::this_thread::sleep_for(1s);
+                *fighting = false;
+                throw importer::import_stopped();
+            };
+        };
+        int imports = 0;
+        bool fought = false;
+        const import_work import = [&, work = quick_import(100ms)](const std::filesystem::path& iso, const std::filesystem::path& database, std::ostream& log, const std::stop_token& stop) {
+            imports++;
+            fought |= *fighting;
+            work(iso, database, log, stop);
+        };
+        main_window window(files, settings, nullptr, import, slow);
+        window.show();
+        QTRY_VERIFY(*fighting);
+        const QString iso = qEnvironmentVariable("SETSMITH_ISO");
+        QElapsedTimer clock;
+        clock.start();
+        window.start_import(iso);
+        QVERIFY(clock.elapsed() < 500);
+        QCOMPARE(window.current_page(), QString("importing"));
+        // closed before it began: it never does, and the fights are not left standing
+        window.close();
+        QCOMPARE(window.current_page(), QString("search"));
+        QTRY_COMPARE(started->load(), 2);
+        QCOMPARE(imports, 0);
+        window.show();
+        window.start_import(iso);
+        QCOMPARE(window.current_page(), QString("importing"));
+        QTRY_COMPARE_WITH_TIMEOUT(window.current_page(), QString("search"), 60000);
+        QCOMPARE(imports, 1);
+        QVERIFY(!fought);
+        QVERIFY(!child<QWidget>(window, "fight_strip")->isVisible());
+    }
+
+    // the program is open twice and the other one imports again
+    void monsters_whose_fights_are_gone_wait_again() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu"});
+        const fight_gate gate;
+        main_window window(files, settings, nullptr, quick_import(), gate.fights());
+        window.show();
+        QCOMPARE(fights_line(window), QString("Simulating fights: Khezu, 58 of 59 monsters done"));
+        test_support::copy_without_fights(to_path(qEnvironmentVariable("SETSMITH_DB")), files.get_game_data(), {"Khezu", "Rathian", "Tigrex"});
+        gate.let_go();
+        QTRY_VERIFY_WITH_TIMEOUT(!child<QWidget>(window, "fight_strip")->isVisible(), 60000);
+        QVERIFY(waiting_in(files).empty());
+        QCOMPARE(tile_of(window, "Tigrex").get_status(), monster_tile::status::done);
+    }
+
+    // that takes no time, so it tells nothing of how long the others take
+    void monsters_another_program_did_are_not_timed() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu", "Kirin", "Rathian", "Tigrex"});
+        const fight_gate gate;
+        const fight_source done_already = [last = gate.fights()()] {
+            return [last](const iso_file& iso, const std::string& monster, const std::filesystem::path& database, const importer::fight_watch& watch) {
+                if (monster == "Tigrex") {
+                    last(iso, monster, database, watch);
+                    return;
+                }
+                test_support::finish_fights_of(monster, to_path(qEnvironmentVariable("SETSMITH_DB")), database);
+            };
+        };
+        main_window window(files, settings, nullptr, quick_import(), done_already);
+        window.show();
+        QTRY_COMPARE_WITH_TIMEOUT(fights_line(window), QString("Simulating fights: Tigrex, 58 of 59 monsters done"), 60000);
+    }
+
+    // a backup or a virus scanner, for a while
+    void locked_game_data_are_tried_again() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu", "Rathian"});
+        const auto locked = std::make_shared<std::atomic<int>>(3);
+        main_window window(files, settings, nullptr, quick_import(), quick_fights(1ms, [locked](const std::string&, int) {
+            if (*locked > 0) {
+                --*locked;
+                throw common::sqlite_error(sqlite_busy, "the database is locked");
+            }
+        }));
+        window.show();
+        QTRY_VERIFY_WITH_TIMEOUT(!child<QWidget>(window, "fight_strip")->isVisible(), 60000);
+        QVERIFY(waiting_in(files).empty());
+        // one that stays locked is told
+        test_support::copy_without_fights(to_path(qEnvironmentVariable("SETSMITH_DB")), files.get_game_data(), {"Khezu", "Rathian"});
+        main_window next(files, settings, nullptr, quick_import(), quick_fights(1ms, [](const std::string&, int) { throw common::sqlite_error(sqlite_busy, "the database is locked"); }));
+        next.show();
+        QTRY_COMPARE_WITH_TIMEOUT(fights_line(next), QString("Simulating Khezu failed"), 60000);
     }
 
     void closing_during_the_fights_is_quick() {

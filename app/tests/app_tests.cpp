@@ -4595,6 +4595,24 @@ void fights_go_by_name() {
     CHECK(queue.wanted({}) == fight_name() && queue.is_over());
 }
 
+// told by the game data, which another program may have changed
+void waiting_fights_follow_the_game_data() {
+    fights::fight_queue queue = three_fights();
+    queue.fail("B", "why");
+    queue.follow({"B", "C", "D"}); // A is done, D is not any more
+    CHECK(queue.wanted({}) == "C" && queue.is_waiting("D") && !queue.is_waiting("A") && !queue.is_waiting("B"));
+    CHECK(queue.get_done() == 2 && queue.get_failed().size() == 1);
+    queue.follow({"D"});
+    CHECK(queue.wanted({}) == "D" && queue.get_failed().empty() && queue.get_done() == 4);
+    // one that failed comes back too when it was not there at the start
+    queue.fail("D", "why");
+    queue.retry();
+    CHECK(queue.wanted({}) == "D");
+    queue.choose("D");
+    queue.follow({});
+    CHECK(queue.wanted({}) == fight_name() && queue.is_over());
+}
+
 void the_chosen_one_interrupts() {
     fights::fight_queue queue = three_fights();
     queue.choose("C");
@@ -4875,6 +4893,7 @@ int main(const int argc, char** argv) {
     RUN(run_counts_a_thrown_test_as_one_failure);
     RUN(test_choice_deals_every_test_once);
     RUN(fights_go_by_name);
+    RUN(waiting_fights_follow_the_game_data);
     RUN(the_chosen_one_interrupts);
     RUN(a_clicked_one_waits_for_the_running);
     RUN(a_pause_stops_all);

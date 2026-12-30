@@ -31,6 +31,21 @@ namespace {
         log << "\n";
         database.execute("COMMIT");
     }
+
+    // The journal of a program that was killed while it wrote would be rolled back into the new file. The old one is made whole first, it stays when the new one cannot take its place.
+    void take_journal_away(const std::filesystem::path& target) {
+        const std::filesystem::path journal = std::filesystem::path(target).concat("-journal");
+        if (!std::filesystem::exists(journal)) {
+            return;
+        }
+        try {
+            common::sqlite_database::recover(target);
+        }
+        catch (const std::exception&) {
+            // not even a database, the new one replaces it
+        }
+        std::filesystem::remove(journal);
+    }
 }
 
 void output::run(const std::filesystem::path& target, const std::vector<std::string>& structure, const std::vector<std::string>& rows, std::ostream& log) {
@@ -43,6 +58,7 @@ void output::run(const std::filesystem::path& target, const std::vector<std::str
     std::filesystem::remove(journal);
     try {
         fill(building, structure, rows, log);
+        take_journal_away(target);
     }
     catch (...) {
         std::filesystem::remove(building);

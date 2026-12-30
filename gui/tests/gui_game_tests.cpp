@@ -6,8 +6,10 @@
 #include <utility>
 
 #include "test_support.h"
+#include "quick_fights.h"
 #include "quick_import.h"
 
+#include "common/idle_thread.h"
 #include "damage_tip.h"
 #include "damage_words.h"
 #include "damage_worker.h"
@@ -6559,6 +6561,122 @@ private Q_SLOTS:
         // the runner waited for the worker, so nothing can come later
         QVERIFY(!QFile::exists(game_data));
         QVERIFY(!QFile::exists(game_data + ".new"));
+    }
+
+    void fights_run_on_idle_threads() {
+        QTemporaryDir directory;
+        const std::filesystem::path game_data = to_path(directory.filePath("game.sqlite3"));
+        test_support::copy_without_fights(to_path(qEnvironmentVariable("SETSMITH_DB")), game_data);
+        std::atomic<int> idle = 0;
+        std::atomic<int> threads = 0;
+        // the real fights, their threads are asked what they are after the window told them
+        const fight_source watched = [&] {
+            return [&, work = fight_runner::from_iso()](const iso_file& iso, const std::string& monster, const std::filesystem::path& database, importer::fight_watch watch) {
+                watch.thread_started = [&, told = watch.thread_started] {
+                    told();
+                    threads++;
+                    idle += common::is_this_thread_idle();
+                };
+                work(iso, monster, database, watch);
+                idle += common::is_this_thread_idle();
+            };
+        };
+        std::optional<fight_outcome> outcome;
+        int last = 0;
+        fight_runner runner(watched);
+        QObject::connect(&runner, &fight_runner::progress, &runner, [&](const int done) { last = done; });
+        QObject::connect(&runner, &fight_runner::finished, &runner, [&](const fight_outcome& one) { outcome = one; });
+        runner.start(iso_file::of(qEnvironmentVariable("SETSMITH_ISO")), "Gendrome", game_data);
+        QVERIFY(runner.is_running());
+        QTRY_VERIFY_WITH_TIMEOUT(outcome.has_value(), 300000);
+        QVERIFY(!runner.is_running());
+        QCOMPARE(outcome->get_end(), fight_end::done);
+        QVERIFY(threads > 0 && last > 0);
+        QCOMPARE(idle.load(), threads + 1);
+        QVERIFY(!common::is_this_thread_idle());
+        QVERIFY(!QtConcurrent::run(common::is_this_thread_idle).result());
+        // the list is the one of the game data, not of the start
+        QCOMPARE(outcome->get_monsters()->not_simulated().size(), std::size_t(58));
+        QVERIFY(outcome->get_monsters()->named("Gendrome").is_simulated());
+    }
+
+    void the_iso_of_another_time_is_not_taken() {
+        QTemporaryDir directory;
+        const QString path = directory.filePath("other.iso");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("not an ISO") > 0);
+        file.close();
+        const iso_file before = iso_file::of(path);
+        QVERIFY(before.is_there());
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        QVERIFY(!iso_file::from(settings).is_there());
+        before.remember(settings);
+        QVERIFY(iso_file::from(settings) == before);
+        QVERIFY(file.open(QIODevice::ReadWrite) && file.setFileTime(QDateTime::currentDateTime().addDays(-1), QFileDevice::FileModificationTime));
+        file.close();
+        QVERIFY(!before.is_there() && !iso_file::of(path).has_content_of(before));
+        const std::filesystem::path game_data = to_path(directory.filePath("game.sqlite3"));
+        test_support::copy_without_fights(to_path(qEnvironmentVariable("SETSMITH_DB")), game_data);
+        const auto end_with = [&](const iso_file& iso) {
+            std::optional<fight_end> end;
+            fight_runner runner;
+            QObject::connect(&runner, &fight_runner::finished, &runner, [&](const fight_outcome& one) { end = one.get_end(); });
+            runner.start(iso, "Gendrome", game_data);
+            if (!QTest::qWaitFor([&] { return end.has_value(); }, 300000)) {
+                qFatal("the fights never end");
+            }
+            return *end;
+        };
+        QCOMPARE(end_with(before), fight_end::no_iso);
+        // the same name and time, but no ISO of the game
+        QCOMPARE(end_with(iso_file::of(path)), fight_end::no_iso);
+        QVERIFY(QFile::remove(path));
+        QCOMPARE(end_with(before), fight_end::no_iso);
+    }
+
+    void a_stop_of_the_fights_is_quick() {
+        QTemporaryDir directory;
+        const std::filesystem::path game_data = to_path(directory.filePath("game.sqlite3"));
+        test_support::copy_without_fights(to_path(qEnvironmentVariable("SETSMITH_DB")), game_data);
+        std::optional<fight_end> end;
+        bool fighting = false;
+        fight_runner runner;
+        QObject::connect(&runner, &fight_runner::progress, &runner, [&] { fighting = true; });
+        QObject::connect(&runner, &fight_runner::finished, &runner, [&](const fight_outcome& one) { end = one.get_end(); });
+        // one of the longest
+        runner.start(iso_file::of(qEnvironmentVariable("SETSMITH_ISO")), "Rathian", game_data);
+        QTRY_VERIFY_WITH_TIMEOUT(fighting, 300000);
+        QElapsedTimer clock;
+        clock.start();
+        runner.stop();
+        runner.wait();
+        const qint64 taken = clock.elapsed();
+        qInfo() << "stopped in" << taken << "ms";
+        QVERIFY(taken < 1000);
+        QTRY_VERIFY(end.has_value());
+        QCOMPARE(*end, fight_end::stopped);
+        QCOMPARE(user_data::monster_list::load(game_data).not_simulated().size(), std::size_t(59));
+    }
+
+    void a_failure_of_the_game_data_stops_all_fights() {
+        QTemporaryDir directory;
+        const auto end_with = [&](const fight_source& source) {
+            std::optional<fight_outcome> end;
+            fight_runner runner(source);
+            QObject::connect(&runner, &fight_runner::finished, &runner, [&](const fight_outcome& one) { end = one; });
+            runner.start(iso_file::of("none.iso"), "Rathian", to_path(directory.filePath("game.sqlite3")));
+            if (!QTest::qWaitFor([&] { return end.has_value(); }, 300000)) {
+                qFatal("the fights never end");
+            }
+            return *end;
+        };
+        // no such file
+        const fight_outcome no_data = end_with(quick_fights());
+        QCOMPARE(no_data.get_end(), fight_end::cannot_go_on);
+        QVERIFY(!no_data.get_problem().get_sentence().empty());
+        const fight_outcome broken = end_with(quick_fights(1ms, [](const std::string&, int) { throw std::runtime_error("an unknown instruction"); }));
+        QCOMPARE(broken.get_end(), fight_end::failed);
+        QCOMPARE(QString::fromStdString(broken.get_problem().get_details()), QString("an unknown instruction"));
     }
 
     void unwritable_folder_keeps_the_form() {

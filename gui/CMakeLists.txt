@@ -80,6 +80,11 @@ add_library(setsmith_window STATIC
         snapshot_command.h
         tinted_label.cpp
         tinted_label.h
+        fight_outcome.h
+        fight_runner.cpp
+        fight_runner.h
+        iso_file.cpp
+        iso_file.h
         import_runner.cpp
         import_runner.h
         main_window.cpp
@@ -257,7 +262,7 @@ target_include_directories(setsmith_window PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(setsmith_window PUBLIC QT_NO_KEYWORDS)
 target_compile_options(setsmith_window PRIVATE -Wall -Wextra)
 target_compile_features(setsmith_window PUBLIC cxx_std_26)
-# only import_runner.cpp runs the importer
+# only import_runner.cpp and fight_runner.cpp run the importer
 target_link_libraries(setsmith_window PUBLIC mhfu_app Qt6::Widgets Qt6::Concurrent PRIVATE mhfu_import)
 # Qt gives the code that uses it -fPIC; with LTO, GCC makes that code when it links, so the link gets -fPIC too,
 # or a program that is not PIE, or is built with -fPIE, copies Qt's data (copy relocations) and crashes as it starts
@@ -284,7 +289,7 @@ add_test(NAME setsmith_gui_tests COMMAND setsmith_gui_tests)
 set_tests_properties(setsmith_gui_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen ENVIRONMENT_MODIFICATION SETSMITH_DB=unset:)
 
 # the window tests on the game data ctest builds from the ISO, skipped with 77 without it
-add_executable(setsmith_gui_game_tests tests/gui_game_tests.cpp tests/quick_import.h tests/test_support.h)
+add_executable(setsmith_gui_game_tests tests/gui_game_tests.cpp tests/quick_fights.h tests/quick_import.h tests/test_support.h)
 target_compile_options(setsmith_gui_game_tests PRIVATE -Wall -Wextra ${TEST_OPTIMIZATION})
 target_link_libraries(setsmith_gui_game_tests PRIVATE setsmith_window mhfu_test_support mhfu_import Qt6::Test)
 # by far the longest test, so ctest -j runs its parts side by side

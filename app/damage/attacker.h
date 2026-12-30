@@ -37,6 +37,7 @@ namespace user_data {
         bool silencer = false;
         bool shield = false;
         bool close_coating = false;
+        std::optional<int> defence{};
         ////
 
     public:
@@ -119,6 +120,17 @@ namespace user_data {
         // whether the hunter goes near enough for Close Range Coating
         [[nodiscard]] bool uses_close_coating() const {
             return close_coating;
+        }
+
+        // of the hunter, none when nobody knows the armor, then the health it loses costs nothing
+        [[nodiscard]] std::optional<int> get_defence() const {
+            return defence;
+        }
+
+        [[nodiscard]] attacker with_defence(const std::optional<int> whole) const {
+            attacker out = *this;
+            out.defence = whole;
+            return out;
         }
 
         [[nodiscard]] attacker with_close_coating(const bool uses) const {

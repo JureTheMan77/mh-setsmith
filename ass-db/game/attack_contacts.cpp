@@ -69,12 +69,13 @@ void game::contact_counter::add(const std::vector<monster_attack>& now, const hu
         if (touches(one, hunter.x, hunter.z, hunter.ground)) {
             std::optional<touch>& there = known->touched;
             if (!there) {
-                there = {frame, frame, hunter, one.kind, one.push, one.needs_guard_inc};
+                there = {frame, frame, hunter, one.kind, one.push, one.needs_guard_inc, one.might};
             }
             there->last = frame;
             there->kind = std::max(there->kind, one.kind, [](const int left, const int right) { return badness(left) < badness(right); });
             there->push = std::max(there->push, one.push);
             there->needs_guard_inc |= one.needs_guard_inc;
+            there->might = std::max(there->might, one.might);
         }
     }
     frame++;
@@ -117,7 +118,8 @@ game::counted_fight game::contact_counter::finish() const {
             .push = std::ranges::max(together | std::views::transform([](const seen_attack* one) { return one->touched->push; })),
             .needs_guard_inc = std::ranges::any_of(together, [](const seen_attack* one) { return one->touched->needs_guard_inc; }),
             .frames = last - begin.first + 1,
-            .away = way_out(begin.where, together)
+            .away = way_out(begin.where, together),
+            .might = std::ranges::max(together | std::views::transform([](const seen_attack* one) { return one->touched->might; }))
         });
         first += together.size();
     }
@@ -126,16 +128,17 @@ game::counted_fight game::contact_counter::finish() const {
 
 std::vector<game::attack_contact> game::contacts_of(const int part, const std::vector<counted_fight>& fights) {
     const int frames = std::accumulate(fights.begin(), fights.end(), 0, [](const int sum, const counted_fight& one) { return sum + one.frames; });
-    std::map<std::tuple<int, int, bool, int, std::optional<int>>, int> counts;
+    std::map<std::tuple<int, int, bool, int, std::optional<int>>, std::vector<int>> mights;
     for (const counted_fight& fight : fights) {
         for (const counted_contact& one : fight.contacts) {
-            counts[{one.kind, one.push, one.needs_guard_inc, one.frames, one.away}]++;
+            mights[{one.kind, one.push, one.needs_guard_inc, one.frames, one.away}].push_back(one.might);
         }
     }
     std::vector<attack_contact> out;
-    for (const auto& [key, count] : counts) {
+    for (const auto& [key, equal] : mights) {
         const auto& [kind, push, needs_guard_inc, length, away] = key;
-        out.push_back({part, kind, push, needs_guard_inc, length, away, count * five_minutes / frames});
+        const auto count = static_cast<double>(equal.size());
+        out.push_back({part, kind, push, needs_guard_inc, length, away, count * five_minutes / frames, std::accumulate(equal.begin(), equal.end(), 0.0) / count});
     }
     return out;
 }

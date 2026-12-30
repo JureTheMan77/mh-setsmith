@@ -776,6 +776,8 @@ std::vector<game::code_value_source> game::code_value_sources() {
         {"hurt.light_push", 0x09A66EC4}, // a weak blow with less push hardly stops the hunter
         {"hurt.19", 0x09A8B4B4}, // frames a quake shakes the hunter, by MONSTER_ATTACK.KIND
         {"hurt.20", 0x09A8B4B8},
+        {"potion.health", 0x09AA658C}, // of a Mega Potion
+        {"potion.speed_quick", 0x09A9E4C4}, // units in a frame with Quick Eating, others drink two
     };
 }
 
@@ -808,10 +810,21 @@ std::vector<game::busy_source> game::busy_sources() {
         roar("hurt.23", 2),
         roar("hurt.24", 3),
         roar("hurt.25", 4),
+        {"potion.frames", any, {{.call = 0x09A9E2E8}, {.call = 0x09AA7A68}}}, // drinks and shows it
     };
     constexpr int weapon_classes = 11;
     for (int weapon_class = 0; weapon_class < weapon_classes; weapon_class++) { // a weak blow with the weapon in the hand
         out.push_back({std::format("hurt.1.light.{}", weapon_class), weapon_class, {{.call = 0x09A8A234}}});
+        if (weapon_class == 4) { // drinks behind the shield
+            continue;
+        }
+        // the hands have to be free for a potion, a blade is drawn with an attack
+        const auto blend = [weapon_class](const std::uint32_t table) { return place(table + 2 * static_cast<std::uint32_t>(weapon_class), place_kind::byte); };
+        std::vector<piece_source> pieces = {{.call = 0x09A97460, .blend = blend(0x09BB2998)}};
+        if (weapon_class == 1 || weapon_class == 5 || weapon_class == 10) {
+            pieces.push_back({.call = 0x09A97408, .blend = blend(0x09BB2980)});
+        }
+        out.push_back({std::format("potion.hands.{}", weapon_class), weapon_class, std::move(pieces)});
     }
     return out;
 }

@@ -74,7 +74,7 @@ namespace {
         counter.add({}, here);
         const game::counted_fight found = counter.finish();
         check(found.frames == 12, "every frame counts");
-        check(found.contacts == std::vector{game::counted_contact{2, 30, false, 10, 100}}, "an attack over the hunter is one contact");
+        check(found.contacts == std::vector{game::counted_contact{2, 30, false, 10, 100, 30}}, "an attack over the hunter is one contact");
 
         game::contact_counter past;
         past.add({blow(1, {400, 70, 650}, 30)}, here);
@@ -92,10 +92,11 @@ namespace {
             if (frame >= 5) {
                 now.push_back(blow(2, there, 130, 40));
                 now.back().needs_guard_inc = true;
+                now.back().might = 50;
             }
             counter.add(now, here);
         }
-        check(counter.finish().contacts == std::vector{game::counted_contact{2, 40, true, 12, 200}}, "attacks at the same time are one contact, as long as both and as strong as the stronger");
+        check(counter.finish().contacts == std::vector{game::counted_contact{2, 40, true, 12, 200, 50}}, "attacks at the same time are one contact, as long as both and as strong as the stronger");
 
         game::contact_counter apart;
         apart.add({blow(1, there, 30)}, here);
@@ -137,6 +138,7 @@ namespace {
             game::monster_attack wind = blow(1, {0, 70, 850}, wind_radius, 10);
             hit.kind = 1;
             wind.kind = 5;
+            wind.might = 0;
             game::contact_counter counter;
             counter.add({hit, wind}, here);
             counter.add({hit, wind}, here);
@@ -148,6 +150,7 @@ namespace {
         check(both.size() == 1 && both.front().kind == 5 && both.front().push == 40, "the wind is worse than the light blow with it");
         const std::vector<game::counted_contact> blow_only = of(300, 30);
         check(blow_only.size() == 1 && blow_only.front().kind == 1 && blow_only.front().push == 40, "only the blow of the attack reaches the hunter");
+        check(wind_only.front().might == 0 && both.front().might == 30 && blow_only.front().might == 30, "the wind alone takes no health");
     }
 
     void ways_out() {
@@ -171,7 +174,7 @@ namespace {
         counter.add({attack}, here);
         counter.add({attack}, here);
         counter.add({attack}, {0, 2000, 0});
-        check(counter.finish().contacts == std::vector{game::counted_contact{2, 30, false, 2, 100}}, "it counts only while the hunter is there");
+        check(counter.finish().contacts == std::vector{game::counted_contact{2, 30, false, 2, 100, 30}}, "it counts only while the hunter is there");
         // the way out starts where the attack found the hunter, not where it ran to
         const auto away = [](const double later) {
             game::contact_counter running;
@@ -186,10 +189,11 @@ namespace {
     }
 
     void all_fights() {
-        const game::counted_contact one = {2, 30, false, 8, 100};
-        const game::counted_contact other = {1, 30, false, 8, 100};
-        const std::vector<game::attack_contact> found = game::contacts_of(3, {{1500, {one, other, one}}, {1500, {one}}, {0, {}}});
-        check(found == std::vector{game::attack_contact{3, 1, 30, false, 8, 100, 3}, game::attack_contact{3, 2, 30, false, 8, 100, 9}}, "equal contacts are one row in five minutes");
+        const game::counted_contact one = {2, 30, false, 8, 100, 20};
+        const game::counted_contact other = {1, 30, false, 8, 100, 15};
+        const game::counted_contact stronger = {2, 30, false, 8, 100, 50};
+        const std::vector<game::attack_contact> found = game::contacts_of(3, {{1500, {one, other, one}}, {1500, {stronger}}, {0, {}}});
+        check(found == std::vector{game::attack_contact{3, 1, 30, false, 8, 100, 3, 15}, game::attack_contact{3, 2, 30, false, 8, 100, 9, 30}}, "equal contacts are one row in five minutes with their mean might");
         check(game::contacts_of(0, {}).empty() && game::contacts_of(0, {{9000, {}}}).empty(), "no contacts");
     }
 }

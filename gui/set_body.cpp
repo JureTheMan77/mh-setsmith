@@ -133,9 +133,10 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
     name_line->addStretch(1);
     // a weapon has no defence in this column
     pieces->addWidget(weapon_name_row, weapon_grid_row, NAME, 1, SLOTS - NAME);
+    const user_data::worn_defence armor(set.get_sum_defence(), set.get_final_defence());
     weapon_part = new weapon_section(cost, this->game, this->icons, this->content.is_blademaster(), set.get_weapon_decoration_slots(),
                                      this->content.get_start_weapon().has_value() ? std::nullopt : std::optional(no_weapon_name()),
-                                     set.get_reached_thresholds(), owned, this);
+                                     set.get_reached_thresholds(), armor, owned, this);
     weapon_part->hide();
     pieces->addWidget(weapon_part, weapon_grid_row + 1, 0, 1, COLUMNS);
     connect(weapon_toggle, &QToolButton::clicked, this, [this] {
@@ -175,7 +176,7 @@ set_body::set_body(const card_set& content, std::shared_ptr<const user_data::loa
 
     // its two rows, filled by show_weapon
     weapon_values.emplace(this->icons, facts, 1, this);
-    worker = new damage_worker(this->game, reached(), this);
+    worker = new damage_worker(this->game, reached(), armor, this);
     connect(worker, &damage_worker::counted, this, [this](const std::shared_ptr<const damage_worker::results>& damage) {
         if (const std::optional<data_structures::weapon> chosen = chosen_weapon(); chosen && damage != nullptr && !damage->empty()) {
             show_weapon_values(*chosen, &damage->front());

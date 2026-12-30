@@ -22,6 +22,7 @@ namespace user_data {
         int health = 0;
         int quest_frames = 0;
         int growths = 0;
+        double attack = 1;
         ////
 
     public:
@@ -35,6 +36,17 @@ namespace user_data {
             out.quest_frames = frames;
             out.growths = most_growths;
             return out;
+        }
+
+        [[nodiscard]] rank_effect with_attack(const double factor) const {
+            rank_effect out = *this;
+            out.attack = factor;
+            return out;
+        }
+
+        // times the might of its attacks
+        [[nodiscard]] double get_attack() const {
+            return attack;
         }
 
         // 0 when it never dies

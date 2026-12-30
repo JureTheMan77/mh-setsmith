@@ -1339,7 +1339,8 @@ namespace {
         std::map<std::string, double, std::less<>> values = {{"dodge.safe", 6}, {"dodge.safe_1", 4}, {"dodge.safe_2", 6}, {"dodge.frames", 29}, {"hop.frames", 22}, {"guard.less_1", -10}, {"guard.less_2", -20}, {"guard.more_1", 10}, {"guard.more_2", 20},
                                                              {"guard.wear.0", -1}, {"guard.wear.1", -2}, {"guard.wear.2", -10}, {"hurt.light_push", 11}, {"hurt.1.light.2", 13}, {"hurt.1.light.7", 15}, {"hurt.1", 50}, {"hurt.2", 120}, {"hurt.3", 161}, {"hurt.5", 80}, {"hurt.6", 41}, {"hurt.7", 84},
                                                              {"hurt.19", 80}, {"hurt.20", 40}, {"hurt.22", 103}, {"hurt.23", 148}, {"hurt.24", 193}, {"hurt.25", 238}, {"sharpen.restored", 150}, {"sharpen.skip_from", 98}, {"sharpen.skip_to", 238},
-                                                             {"stamina.dodge", -75}, {"stamina.back", 2}, {"stamina.constitution_1", 1.2}, {"stamina.constitution_2", 1.35}};
+                                                             {"stamina.dodge", -75}, {"stamina.back", 2}, {"stamina.constitution_1", 1.2}, {"stamina.constitution_2", 1.35},
+                                                             {"potion.health", 50}, {"potion.frames", 104}, {"potion.speed_quick", 4}, {"potion.hands.1", 56}, {"potion.hands.2", 40}, {"potion.hands.3", 44}};
         struct shield {
             int kind;
             int light;
@@ -1445,6 +1446,61 @@ namespace {
         // a bow waits until the stamina is back
         near(user_data::lost_share(hunter(weapon_class::bow), std::vector{blow(6)}, book), (29 + 75 / 2.0) / 9000, 1e-12, "the stamina of an archer");
         near(user_data::lost_share(hunter(weapon_class::bow, {ids::constitution_2}), std::vector{blow(6)}, book), (29 + 38 / 2.0) / 9000, 1e-12, "half of it with Constitution +2");
+    }
+
+    void health_takes_time() {
+        using user_data::attack_contact;
+        const move_book book = answer_book();
+        // half of the might gets through a defence of 80
+        const auto hunter = [](const weapon_class kind, std::set<int> skills = {}, const int defence = 80) { return attacker(kind, 200, 0, {}, std::nullopt, std::move(skills)).with_defence(defence); };
+        const auto blow = [](const double might, const double length = 40, const int push = 30) { return attack_contact(2, push, false, length, std::nullopt, 1, might); };
+        const auto health = [&](const attacker& one, const attack_contact& contact, const double strength = 1) { return user_data::cheapest_answer(one, contact, book, strength).health; };
+        const attacker hammer = hunter(weapon_class::hammer);
+        near(health(hammer, blow(40)), 20, 1e-9, "a blow against a defence of 80");
+        near(health(hunter(weapon_class::hammer, {}, 0), blow(40)), 40, 1e-9, "a blow against no defence");
+        near(health(hunter(weapon_class::hammer, {}, 240), blow(40)), 10, 1e-9, "a blow against a defence of 240");
+        near(health(hammer, blow(40), 2.5), 50, 1e-9, "a blow of a stronger monster");
+        near(health(attacker(weapon_class::hammer, 200, 0, {}, std::nullopt, {}), blow(40)), 0, 0, "nobody knows the defence");
+        near(health(hammer, blow(40, 6)), 0, 0, "a dodge costs no health");
+        near(health(hunter(weapon_class::hammer, {ids::high_grade_earplug}), {22, 10, false, 40, std::nullopt, 1, 40}), 0, 0, "nor does what a skill spares");
+
+        // a shield that holds takes everything, one that moves the most lets a quarter through
+        near(health(hunter(weapon_class::lance), blow(40, 40, 49)), 0, 0, "a lance holds 49");
+        near(health(hunter(weapon_class::lance), blow(40, 40, 50)), 5, 1e-9, "a quarter gets through against 50");
+        near(health(hunter(weapon_class::lance, {ids::guard_inc}), {2, 10, true, 40, std::nullopt, 1, 40}), 5, 1e-9, "a quarter gets through with Guard Inc");
+        const attacker gun = hunter(weapon_class::heavy_bowgun).with_gun({0, 0, {}}, false, true);
+        near(health(gun, blow(40, 40, 14)), 0, 0, "the shield of a bowgun holds");
+        near(health(gun, blow(40, 40, 15)), 10, 1e-9, "half gets through the shield of a bowgun");
+
+        // a potion for 50 takes 104 frames, and 40 more to put the hammer away
+        const auto lost = [&](const attacker& one, const attack_contact& contact) { return user_data::lost_share(one, std::vector{contact}, book) * 9000; };
+        near(lost(hammer, blow(40)), 120 + 20 / 50.0 * (104 + 40), 1e-9, "the fall and the potion");
+        near(lost(hunter(weapon_class::hammer, {ids::quick_eating}), blow(40)), 120 + 20 / 50.0 * (52 + 40), 1e-9, "Quick Eating drinks twice as fast");
+        near(lost(hunter(weapon_class::hammer, {ids::recovery_up}), blow(40)), 120 + 20 / 62.5 * (104 + 40), 1e-9, "a quarter more health with the skill");
+        near(lost(hunter(weapon_class::hammer, {ids::recovery_down}), blow(40)), 120 + 20 / 37.5 * (104 + 40), 1e-9, "a quarter less health with the other one");
+        near(lost(hunter(weapon_class::sword_and_shield), blow(40, 40, 21)), 67 + 5 / 50.0 * 104, 1e-9, "the shield of a sword does not need the hands");
+        near(user_data::lost_share(hammer, std::vector{blow(40)}, book, 2) * 9000, 120 + 40 / 50.0 * (104 + 40), 1e-9, "a monster twice as strong");
+
+        // 122 frames to go away and come back, 120 for the fall
+        const attack_contact wide(2, 30, false, 102, 184, 1, 40);
+        near(user_data::cheapest_answer(attacker(weapon_class::hammer, 200, 0, {}, std::nullopt, {}), wide, book).frames, 120, 0, "the fall is shorter");
+        near(user_data::cheapest_answer(hammer, wide, book).frames, 122, 1e-9, "the way out saves the potion");
+    }
+
+    void rank_and_rage_hurt_more() {
+        user_data::attack_contacts attacks;
+        attacks[{false, false, 0}] = {{2, 30, false, 40, std::nullopt, 1, 40}};
+        attacks[{true, false, 0}] = {{2, 30, false, 40, std::nullopt, 1, 40}};
+        const auto motion = std::make_shared<const user_data::body_motion>(user_data::body_motion({{1, true, lows{0}}}, {}).with_attacks(attacks));
+        const user_data::rank_effect rank = user_data::rank_effect(user_data::hunt_rank::g, 1, 1, motion).with_attack(2);
+        const user_data::target monster("", {flesh(100, 100)}, std::nullopt, 0, {}, {rank});
+        const user_data::target furious = monster.with_statuses({}, user_data::monster_rage(600, 1800, 1, {}, 1.5));
+        const move_book book = answer_book();
+        const attacker hammer = attacker(weapon_class::hammer, 200, 0, {}, std::nullopt, {}).with_defence(80);
+        const auto lost = [&](const user_data::target& against, const fight_phase phase) { return user_data::lost_times(hammer, against, book).of(phase, 0) * 9000; };
+        near(lost(furious, fight_phase::calm), 120 + 40 / 50.0 * 144, 1e-9, "the rank makes the blow stronger");
+        near(lost(furious, fight_phase::rage), 120 + 60 / 50.0 * 144, 1e-9, "and the rage on top of it");
+        near(lost(monster, fight_phase::rage), 120 + 40 / 50.0 * 144, 1e-9, "a monster without a rage of its own");
     }
 
     void attacks_take_time() {
@@ -2904,7 +2960,8 @@ namespace {
         const data_structures::bowgun_state state = kind == weapon_class::heavy_bowgun ? data_structures::bowgun_state(0, {data_structures::bowgun_attachment::shield}) : data_structures::bowgun_state();
         // not damage_with_skills, which asks changes_weapon itself
         const auto done = [&](const std::size_t sample, const std::size_t monster, const std::set<int>& reached) {
-            const double out = in_five_minutes(user_data::five_minutes(user_data::attacker_with(samples.at(sample), reached, state), monsters.at(monster), game.get_moves()));
+            constexpr int defence = 400; // the potions cost something
+            const double out = in_five_minutes(user_data::five_minutes(user_data::attacker_with(samples.at(sample), reached, state).with_defence(defence), monsters.at(monster), game.get_moves()));
             if (!std::isfinite(out) || out <= 0) {
                 wrong += std::format(" {} on {}", out, monsters.at(monster).get_name());
             }
@@ -2970,6 +3027,13 @@ namespace {
         near(in_five("Rajang", hunt_rank::low, true, false), 390.0, 0.1, "Rajang, angry");
         near(in_five("Rajang", hunt_rank::g, true, false), 382.5, 0.1, "Rajang in rank G, angry");
         check(in_five("Yama Tsukami", hunt_rank::g, false, false) == 0, "Yama Tsukami reaches nobody");
+        // how strong they are, by the rank and the rage
+        const user_data::target rathian = game.monster_named("Rathian");
+        near(rathian.in_rank(hunt_rank::low).get_rank().get_attack(), 1.6, 0.01, "the attacks of Rathian in low rank");
+        near(rathian.in_rank(hunt_rank::g).get_rank().get_attack(), 3.65, 0.01, "the attacks of Rathian in rank G");
+        near(rathian.get_rage().value().get_attack(), 1.3, 1e-6, "the attacks of Rathian in rage");
+        const std::span<const user_data::attack_contact> beside = rathian.get_motion().attacks_at({false, false, 0});
+        check(std::ranges::max(beside, {}, &user_data::attack_contact::might).might > 40, "the attacks of Rathian take health");
     }
 
     // no skill against attacks costs time, and without the attacks nothing does
@@ -3068,6 +3132,20 @@ namespace {
             check(flaming(shooter(gun, {skill})) > flaming(shooter(gun, {})), "the element of ammo is raised");
             near(flaming(shooter(gun, {skill})), flaming(shooter(gun, {}, false, raise)), 0, "the element of ammo at low health");
         }
+        // the skills of the set can raise its defence too
+        const auto worn = [&](const std::set<int>& thresholds, const user_data::worn_defence& defence) {
+            return user_data::damage_with_skills(blade, thresholds, {}, rathian, game.get_moves(), false, defence);
+        };
+        const auto by_defence = [&](const std::optional<int> defence) { return by_hand(user_data::attacker_with(blade, {}, {}).with_defence(defence)); };
+        const user_data::weapon_damage armored = worn({}, {200, 500});
+        near(in_five_minutes(armored.get_plain()), by_defence(200), 0, "the damage with a defence of 200");
+        near(in_five_minutes(armored.get_with_skills()), by_defence(500), 0, "the damage with a defence of 500");
+        check(by_defence(200) < by_defence(500) && by_defence(500) < by_defence(std::nullopt), "less health is lost with more defence");
+        for (const int skill : {ids::quick_eating, ids::recovery_up}) {
+            const user_data::weapon_damage healed = worn({skill}, {200, 200});
+            check(in_five_minutes(healed.get_plain()) < in_five_minutes(healed.get_with_skills()), std::format("{} heals faster", skill));
+        }
+
         // Adrenaline +1 raises the defence, no one fights at the health Worry needs
         check(!with(blade, {163}).is_at_low_health() && !with(blade, {165}).is_at_low_health(), "the other skills of Potential");
 
@@ -3177,6 +3255,8 @@ int main(const int argc, char** argv) {
         parts_name_the_coatings();
         targets_that_move();
         answers_to_an_attack();
+        health_takes_time();
+        rank_and_rage_hurt_more();
         attacks_take_time();
         fights_from_event_to_event();
         fights_are_mixed();

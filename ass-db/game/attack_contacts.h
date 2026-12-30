@@ -45,6 +45,7 @@ namespace game {
         bool needs_guard_inc;
         int frames; // from the first touch to the last
         std::optional<int> away; // to the nearest place that nothing of it touches
+        int might = 0; // as of monster_attack
 
         bool operator==(const counted_contact&) const = default;
     };
@@ -69,6 +70,7 @@ namespace game {
             int kind;
             int push;
             bool needs_guard_inc;
+            int might;
         };
 
         struct seen_attack {

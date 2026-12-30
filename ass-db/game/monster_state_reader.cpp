@@ -40,14 +40,14 @@ std::optional<game::monster_rage> game::rage_of(const loaded_module& task, const
     if (record == 0) {
         return std::nullopt;
     }
-    monster_rage out = {task.s16(record), task.s16(record + 2), static_cast<double>(task.f32(record + 12)), {}};
+    monster_rage out = {task.s16(record), task.s16(record + 2), static_cast<double>(task.f32(record + 12)), {}, static_cast<double>(task.f32(record + 8))};
     for (std::uint32_t number = 0; number < out.factors.size(); number++) {
         out.factors.at(number) = static_cast<double>(task.f32(record + 16 + 4 * number));
         if (!(out.factors.at(number) >= 0 && out.factors.at(number) <= 100)) {
             throw std::runtime_error(std::format("Monster {} gets angry in a way the game does not have", kind));
         }
     }
-    if (out.threshold < 1 || out.length < 1 || !(out.defence > 0 && out.defence <= 2)) {
+    if (out.threshold < 1 || out.length < 1 || !(out.defence > 0 && out.defence <= 2) || !(out.attack > 0 && out.attack <= 5)) {
         throw std::runtime_error(std::format("Monster {} has a rage the game does not have", kind));
     }
     return out;

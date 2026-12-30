@@ -22,10 +22,17 @@ namespace user_data {
         int length;
         double defence;
         factor_list factors;
+        double attack;
         ////
 
     public:
-        monster_rage(const int threshold, const int length, const double defence, const factor_list& factors) : threshold(threshold), length(length), defence(defence), factors(factors) {
+        monster_rage(const int threshold, const int length, const double defence, const factor_list& factors, const double attack = 1)
+            : threshold(threshold), length(length), defence(defence), factors(factors), attack(attack) {
+        }
+
+        // times the might of its attacks while it is angry
+        [[nodiscard]] double get_attack() const {
+            return attack;
         }
 
         [[nodiscard]] int get_threshold() const {

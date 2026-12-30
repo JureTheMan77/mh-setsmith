@@ -19,6 +19,7 @@ namespace user_data {
         double frames; // from the first touch to the last
         std::optional<double> away; // to the nearest place it does not reach, none when that is too far
         double count; // in five minutes
+        double might = 0; // the health it takes without defence, before the rank and the rage
     };
 
     // where the hunter is

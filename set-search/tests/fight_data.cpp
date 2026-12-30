@@ -309,7 +309,9 @@ namespace {
             {"guard.frames.4.0", 21}, {"guard.frames.4.2", 68}, {"guard.frames.9.0", 11}, {"guard.frames.9.1", 21}, {"guard.frames.9.2", 45},
             // measured in the game to a frame, but the quakes and the weak blows of the other classes
             {"hurt.light_push", 11}, {"hurt.1.light.0", 11}, {"hurt.1.light.1", 13}, {"hurt.1.light.7", 13}, {"hurt.1.light.10", 13}, {"hurt.1", 46}, {"hurt.2", 127}, {"hurt.3", 161}, {"hurt.5", 72}, {"hurt.6", 47}, {"hurt.7", 85},
-            {"hurt.19", 80}, {"hurt.20", 40}, {"hurt.22", 108}, {"hurt.23", 130}, {"hurt.24", 152}, {"hurt.25", 174}};
+            {"hurt.19", 80}, {"hurt.20", 40}, {"hurt.22", 108}, {"hurt.23", 130}, {"hurt.24", 152}, {"hurt.25", 174},
+            // a Mega Potion, its frames and the hands of the Light Bowgun and the bow are measured too
+            {"potion.health", 50}, {"potion.speed_quick", 3.4}, {"potion.frames", 106}, {"potion.hands.1", 124}, {"potion.hands.5", 56}, {"potion.hands.10", 82}};
         for (const auto& [name, value] : values) {
             const std::vector<std::string> found = rows(database, std::format("select round(VALUE, 5) = {} from CODE_VALUE where NAME = '{}'", value, name), 1);
             check(found == std::vector<std::string>{"1"}, std::format("{} is {}", name, value));
@@ -373,12 +375,18 @@ namespace {
         check(of_rathian("PART = 0 and FAR = 0") >= 5 && of_rathian("PART = 0 and FAR = 0") <= 85, std::format("Rathian attacks a hunter at its head {} times in five minutes", of_rathian("PART = 0 and FAR = 0")));
         // the monsters aim at the hunter, also at one that shoots
         check(rows(database, "select m.NAME, f.FAR from MONSTER m, (select 0 as FAR union select 1) f where m.NAME <> 'Yama Tsukami' and (select total(a.COUNT) from MONSTER_ATTACK a where a.MONSTER_ID = m.ID and a.FAR = f.FAR and a.PART = 0) < 5", 2).empty(), "every monster reaches a hunter in front of it and one far away");
+        check(number(database, "select count(*) from MONSTER_ATTACK where MIGHT < 0 or MIGHT > 255") == 0, "the might of an attack is a byte");
+        check(rows(database, "select distinct m.NAME, a.PUSH from MONSTER_ATTACK a join MONSTER m on m.ID = a.MONSTER_ID where a.KIND between 2 and 4 and a.MIGHT = 0", 2) == std::vector<std::string>{"Rajang 35"}, "only one blow that throws the hunter over takes no health");
+        // some touch the hunter with the body while they roar
+        check(number(database, "select count(*) from MONSTER_ATTACK where KIND between 22 and 30 and (MIGHT > 10 or (MIGHT > 0 and PUSH < 30))") == 0, "a roar alone takes no health");
 
         check(number(database, "select count(*) from MONSTER m where not exists (select 1 from MONSTER_RANK r where r.MONSTER_ID = m.ID)") == 0, "every monster is hunted in a rank");
         check(number(database, "select count(*) from MONSTER_RANK where DAMAGE < 0.6 or DAMAGE > 1 or PART_HEALTH < 1") == 0, "a rank only makes a monster stronger");
         const auto ranks = [&](const std::string& name) { return rows(database, "select RANK, round(DAMAGE, 2), round(PART_HEALTH, 2), HARD from MONSTER_RANK r join MONSTER m on m.ID = r.MONSTER_ID where m.NAME = '" + name + "' order by RANK", 4); };
         const std::vector<std::string> rathian = ranks("Rathian");
         check(rathian == std::vector<std::string>{"1 0.95 1.05 0", "2 0.8 1.62 0", "3 0.7 3.29 1"}, "the ranks of Rathian: " + (rathian.size() == 3 ? rathian.at(0) + ", " + rathian.at(1) + ", " + rathian.at(2) : ""));
+        check(number(database, "select count(*) from MONSTER_RANK where ATTACK < 0.9 or ATTACK > 5") == 0, "how much stronger a rank makes the attacks");
+        check(rows(database, "select a.MONSTER_ID, a.RANK from MONSTER_RANK a join MONSTER_RANK b on b.MONSTER_ID = a.MONSTER_ID and b.RANK > a.RANK and b.ATTACK < a.ATTACK", 2).empty(), "a higher rank does not make them weaker");
         check(ranks("Lao-Shan Lung").size() == 1 && ranks("Lao-Shan Lung").front().starts_with("1 "), "Lao-Shan Lung comes in low rank only");
         check(ranks("White Fatalis").size() == 2 && ranks("White Fatalis").front().starts_with("2 "), "White Fatalis comes in high and G rank");
 
@@ -404,6 +412,9 @@ namespace {
         };
         check(rage("Rathian") == std::vector<std::string>{"600 1800 1.0 1.0 1.0 3.0 0.25 0.25"}, "the rage of Rathian: " + (rage("Rathian").empty() ? "" : rage("Rathian").front()));
         check(rage("Rathalos").size() == 1 && rage("Rathalos").front().starts_with("600 3600 0.9 "), "Rathalos is harder in rage");
+        // read by hand at +8 of their records
+        const auto angry = [&](const std::string& name) { return rows(database, "select round(ATTACK, 2) from MONSTER_RAGE r join MONSTER m on m.ID = r.MONSTER_ID where m.NAME = '" + name + "'", 1); };
+        check(angry("Rathian") == std::vector<std::string>{"1.3"} && angry("Tigrex") == std::vector<std::string>{"1.5"} && angry("Akantor") == std::vector<std::string>{"1.4"}, "how much harder they hit in rage");
         check(rage("Fatalis").size() == 1 && rage("Fatalis").front().starts_with("32000 1800 0.75 "), "Fatalis would need more damage than it has health");
 
         const auto health = [&](const std::string& name) { return rows(database, "select RANK, HEALTH from MONSTER_RANK r join MONSTER m on m.ID = r.MONSTER_ID where m.NAME = '" + name + "' order by RANK", 2); };

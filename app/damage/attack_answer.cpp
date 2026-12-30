@@ -97,13 +97,35 @@ namespace user_data {
             return name != nullptr ? std::max(push + book.get(name), 1.0) : push;
         }
 
-        answer guarded(const attacker& weapon, const attack_contact& contact, const move_book& book) {
+        // without the resistances, an attack does not say its element
+        double health_of(const attacker& weapon, const attack_contact& contact, const double strength) {
+            constexpr double half_at = 80; // so much defence takes half of it
+            return weapon.get_defence() ? contact.might * strength * half_at / (half_at + *weapon.get_defence()) : 0;
+        }
+
+        // of a potion, with what it takes to have the hands free
+        double healing_frames(const attacker& weapon, const double health, const move_book& book) {
+            if (health <= 0) {
+                return 0;
+            }
+            const double healed = book.get("potion.health") * (weapon.has(threshold_ids::recovery_up) ? 1.25 : weapon.has(threshold_ids::recovery_down) ? 0.75 : 1);
+            const double drinking = book.get("potion.frames") * (weapon.has(threshold_ids::quick_eating) ? units_in_frame / book.get("potion.speed_quick") : 1);
+            // it drinks behind the shield of a sword
+            const double hands = weapon.get_class() == weapon_class::sword_and_shield ? 0 : book.get("potion.hands", static_cast<int>(weapon.get_class()));
+            return health / healed * (drinking + hands);
+        }
+
+        answer guarded(const attacker& weapon, const attack_contact& contact, const move_book& book, const double strength) {
             const int kind = static_cast<int>(weapon.get_class());
             const double push = push_of(weapon, contact.push, book);
             const int moved = push >= book.get("guard.hard", kind) ? 2 : push >= book.get("guard.light", kind) ? 1 : 0;
             answer out(book.get(std::format("guard.frames.{}", kind), moved));
             if (weapon.get_class() == weapon_class::great_sword && !is_wind(contact.kind) && !is_quake(contact.kind) && !is_roar(contact.kind)) {
                 out.sharpness = worn(weapon, static_cast<int>(std::abs(book.get("guard.wear", moved))));
+            }
+            // a hard push gets through the shield, and so does what only Guard Inc holds
+            if (moved == 2 || contact.needs_guard_inc) {
+                out.health = health_of(weapon, contact, strength) * (weapon.get_class() == weapon_class::heavy_bowgun ? 0.5 : 0.25);
             }
             return out;
         }
@@ -118,9 +140,9 @@ namespace user_data {
             return {book.get(hops ? "hop.frames" : "dodge.frames"), 0, static_cast<double>(std::abs(stamina_of_dodge(weapon, book)))};
         }
 
-        // with what the edge and the stamina cost later
+        // with what the edge, the stamina and the health cost later
         double all_frames(const attacker& weapon, const answer& one, const move_book& book) {
-            double out = one.frames;
+            double out = one.frames + healing_frames(weapon, one.health, book);
             if (one.sharpness > 0) {
                 const double skipped = weapon.has(threshold_ids::fast_sharpening) ? (book.get("sharpen.skip_to") - book.get("sharpen.skip_from")) / units_in_frame : 0;
                 out += one.sharpness * (frames_between(book.moves_of(weapon.get_class()), "sharpen", "draw") - skipped) / restored_by_whetstone(weapon, book);
@@ -130,16 +152,16 @@ namespace user_data {
         }
     }
 
-    answer cheapest_answer(const attacker& weapon, const attack_contact& contact, const move_book& book) {
+    answer cheapest_answer(const attacker& weapon, const attack_contact& contact, const move_book& book, const double strength) {
         if (is_spared(weapon, contact.kind)) {
             return {0};
         }
-        std::vector<answer> answers = {{hurt_frames(weapon, contact, book)}};
+        std::vector<answer> answers = {{hurt_frames(weapon, contact, book), 0, 0, health_of(weapon, contact, strength)}};
         if (contact.frames <= safe_frames(weapon, book)) {
             answers.push_back(dodged(weapon, book));
         }
         if (can_guard(weapon, contact)) {
-            answers.push_back(guarded(weapon, contact, book));
+            answers.push_back(guarded(weapon, contact, book, strength));
         }
         if (contact.away) {
             answers.push_back({contact.frames + 2 * *contact.away / run});
@@ -147,10 +169,10 @@ namespace user_data {
         return *std::ranges::min_element(answers, {}, [&](const answer& one) { return all_frames(weapon, one, book); });
     }
 
-    double lost_share(const attacker& weapon, const std::span<const attack_contact> contacts, const move_book& book) {
+    double lost_share(const attacker& weapon, const std::span<const attack_contact> contacts, const move_book& book, const double strength) {
         double frames = 0;
         for (const attack_contact& one : contacts) {
-            frames += one.count * all_frames(weapon, cheapest_answer(weapon, one, book), book);
+            frames += one.count * all_frames(weapon, cheapest_answer(weapon, one, book, strength), book);
         }
         return std::min(frames / fight_frames, most_lost);
     }
@@ -161,9 +183,10 @@ namespace user_data {
         }
         const bool far = weapon.get_class() == weapon_class::bow || data_structures::is_bowgun(weapon.get_class());
         const auto shares = [&](const bool enraged) {
+            const double strength = monster.get_rank().get_attack() * (enraged && monster.get_rage() ? monster.get_rage()->get_attack() : 1);
             std::vector<double> out;
             for (std::size_t part = 0; part < monster.get_parts().size(); part++) {
-                out.push_back(lost_share(weapon, monster.get_motion().attacks_at({enraged, far, part}), book));
+                out.push_back(lost_share(weapon, monster.get_motion().attacks_at({enraged, far, part}), book, strength));
             }
             return out;
         };

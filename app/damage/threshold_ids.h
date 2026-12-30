@@ -28,6 +28,8 @@ namespace user_data::threshold_ids {
     inline constexpr int low_wind = 130;
     inline constexpr int high_wind = 131;
     inline constexpr int dragon_wind = 132;
+    inline constexpr int recovery_up = 151; // of the potions
+    inline constexpr int recovery_down = 152;
     inline constexpr int evade_1 = 161;
     inline constexpr int evade_2 = 162;
     inline constexpr int adrenaline_2 = 164;
@@ -36,6 +38,7 @@ namespace user_data::threshold_ids {
     inline constexpr int capacity_up = 170;
     inline constexpr int deviation_down = 171;
     inline constexpr int deviation_up = 172;
+    inline constexpr int quick_eating = 173;
     inline constexpr int quake = 181;
     inline constexpr int gunnery_master = 184;
     inline constexpr int gunnery_king = 185;

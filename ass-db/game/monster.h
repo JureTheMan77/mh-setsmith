@@ -47,6 +47,7 @@ namespace game {
         int length;
         double defence; // the part of every hit that counts then
         std::array<double, 11> factors; // of the damage that counts towards the threshold, at full health, above 90 percent, above 80 and so on
+        double attack = 1; // times the might of its attacks then
 
         bool operator==(const monster_rage&) const = default;
     };
@@ -82,6 +83,7 @@ namespace game {
         int frames; // it lasts
         std::optional<int> away; // to the nearest place that it does not reach
         double count; // in five minutes
+        double might = 0; // the health it takes from a hunter without defence, before the rank and the rage, the mean of the equal ones
 
         bool operator==(const attack_contact&) const = default;
     };
@@ -128,6 +130,7 @@ namespace game {
         int health;
         int quest_frames; // most of its quests give so much time
         bool hard; // most of its quests make it fight in another way
+        double attack = 1; // times the might of its attacks
 
         bool operator==(const monster_rank&) const = default;
     };

@@ -54,21 +54,21 @@ namespace {
 weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,
                              const std::vector<data_structures::weapon>& weapons, const std::vector<data_structures::skill_threshold>& thresholds,
                              const user_data::owned_list& owned, const user_data::cost_choices& choices, monster_state* monster, const std::optional<int> current,
-                             const bool offer_none, QWidget* parent)
+                             const bool offer_none, QWidget* parent, const std::optional<user_data::worn_defence>& armor)
     : weapon_dialog(game, icons, weapons, thresholds, owned, choices, monster, current.transform([](const int id) { return weapon_pick(id); }), offer_none ? use::card_or_none : use::card,
-                    parent) {
+                    parent, armor) {
 }
 
 weapon_dialog* weapon_dialog::for_search(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,
                                          const std::vector<data_structures::weapon>& weapons, const user_data::owned_list& owned, monster_state* monster,
                                          const weapon_pick& current, QWidget* parent) {
-    return new weapon_dialog(game, icons, weapons, {}, owned, {}, monster, current, use::search, parent);
+    return new weapon_dialog(game, icons, weapons, {}, owned, {}, monster, current, use::search, parent, std::nullopt);
 }
 
 weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,
                              const std::vector<data_structures::weapon>& weapons, const std::vector<data_structures::skill_threshold>& thresholds,
                              const user_data::owned_list& owned, const user_data::cost_choices& choices, monster_state* monster,
-                             const std::optional<weapon_pick>& current, const use opened_for, QWidget* parent)
+                             const std::optional<weapon_pick>& current, const use opened_for, QWidget* parent, const std::optional<user_data::worn_defence>& armor)
     : QDialog(parent), icons(card_parts::or_none(icons)), thresholds(thresholds), picked(current), searching(opened_for == use::search) {
     setWindowTitle("Choose Weapon");
     setAttribute(Qt::WA_DeleteOnClose);
@@ -76,7 +76,7 @@ weapon_dialog::weapon_dialog(const std::shared_ptr<const user_data::loaded_game>
     for (const data_structures::skill_threshold& threshold : thresholds) {
         ids.insert(threshold.get_threshold_id());
     }
-    table = new weapon_table_model(game, icons, weapons, std::move(ids), owned, choices, this);
+    table = new weapon_table_model(game, icons, weapons, std::move(ids), owned, choices, this, armor);
     if (opened_for == use::search) {
         table->show_hunter_kinds();
     }

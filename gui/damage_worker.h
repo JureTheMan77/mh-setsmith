@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
@@ -44,12 +45,14 @@ private:
 
     std::shared_ptr<const user_data::loaded_game> game;
     std::set<int> thresholds;
+    std::optional<user_data::worn_defence> armor;
     // the last one asked for, what an earlier one still tells is thrown away
     int latest = 0;
     background_run<stop_flag, results> background;
 
 public:
-    damage_worker(std::shared_ptr<const user_data::loaded_game> game, std::set<int> thresholds, QObject* parent);
+    // armor is the defence of the pieces, the hunter and each weapon add theirs; without it no health is counted
+    damage_worker(std::shared_ptr<const user_data::loaded_game> game, std::set<int> thresholds, const std::optional<user_data::worn_defence>& armor, QObject* parent);
 
     // instead of what is still being counted; no monster for a name the game does not have
     void start(std::vector<job> weapons, const user_data::hunted_monster& monster);

@@ -640,7 +640,7 @@ namespace {
     void build_states(context& state) {
         model::table statuses = new_table("MONSTER_STATUS", {"MONSTER_ID", "STATUS", "THRESHOLD", "DRAIN_FRAMES", "DRAIN", "GROWTH", "LENGTH", "RAISED"});
         model::table rages = new_table("MONSTER_RAGE", {"MONSTER_ID", "THRESHOLD", "LENGTH", "DEFENCE", "FACTOR_0", "FACTOR_1", "FACTOR_2", "FACTOR_3", "FACTOR_4", "FACTOR_5", "FACTOR_6", "FACTOR_7", "FACTOR_8",
-                                                        "FACTOR_9", "FACTOR_10"});
+                                                        "FACTOR_9", "FACTOR_10", "ATTACK"});
         for (const game::monster& monster : state.game.monsters) {
             const value id = value::number(monster.kind);
             for (const game::monster_status& one : monster.statuses) {
@@ -650,6 +650,7 @@ namespace {
             if (monster.rage) {
                 std::vector<value> row = {id, value::number(monster.rage->threshold), value::number(monster.rage->length), value::real(monster.rage->defence)};
                 std::ranges::transform(monster.rage->factors, std::back_inserter(row), value::real);
+                row.push_back(value::real(monster.rage->attack));
                 rages.rows.push_back(std::move(row));
             }
         }
@@ -683,15 +684,15 @@ namespace {
     void add_attacks(model::table& out, const int monster, const game::fight_contacts& fight) {
         std::map<int, long long> positions;
         for (const game::attack_contact& one : fight.contacts) {
-            out.rows.push_back({value::number(monster), value::flag(fight.hard), value::flag(fight.enraged), value::flag(fight.far), value::number(one.part), value::number(positions[one.part]++), value::number(one.kind), value::number(one.push), value::flag(one.needs_guard_inc), value::number(one.frames), one.away ? value::number(*one.away) : value::null(), value::real(one.count)});
+            out.rows.push_back({value::number(monster), value::flag(fight.hard), value::flag(fight.enraged), value::flag(fight.far), value::number(one.part), value::number(positions[one.part]++), value::number(one.kind), value::number(one.push), value::flag(one.needs_guard_inc), value::number(one.frames), one.away ? value::number(*one.away) : value::null(), value::real(one.count), value::real(one.might)});
         }
     }
 
     void build_fights(context& state) {
-        model::table attacks = new_table("MONSTER_ATTACK", {"MONSTER_ID", "HARD", "ENRAGED", "FAR", "PART", "POSITION", "KIND", "PUSH", "NEEDS_GUARD_INC", "FRAMES", "AWAY", "COUNT"});
+        model::table attacks = new_table("MONSTER_ATTACK", {"MONSTER_ID", "HARD", "ENRAGED", "FAR", "PART", "POSITION", "KIND", "PUSH", "NEEDS_GUARD_INC", "FRAMES", "AWAY", "COUNT", "MIGHT"});
         model::table stances = new_table("MONSTER_STANCE", {"MONSTER_ID", "HARD", "PHASE", "BROKEN", "POSITION", "FRAMES", "NEAR", "LOW_0", "LOW_1", "LOW_2", "LOW_3", "LOW_4", "LOW_5", "LOW_6"});
         model::table breaks = new_table("MONSTER_BREAK", {"MONSTER_ID", "PART", "HEALTH", "FRAMES"});
-        model::table ranks = new_table("MONSTER_RANK", {"MONSTER_ID", "RANK", "DAMAGE", "PART_HEALTH", "HEALTH", "QUEST_FRAMES", "HARD"});
+        model::table ranks = new_table("MONSTER_RANK", {"MONSTER_ID", "RANK", "DAMAGE", "PART_HEALTH", "HEALTH", "QUEST_FRAMES", "HARD", "ATTACK"});
         for (const game::monster& monster : state.game.monsters) {
             add_stances(stances, monster.kind, false, phase::calm, nothing_broken, monster.stances);
             add_stances(stances, monster.kind, true, phase::calm, nothing_broken, monster.hard_stances);
@@ -708,7 +709,7 @@ namespace {
                 add_stances(stances, monster.kind, false, phase::reaction, one.part, one.stances);
             }
             for (const game::monster_rank& one : monster.ranks) {
-                ranks.rows.push_back({value::number(monster.kind), value::number(one.rank), value::real(one.damage), value::real(one.part_health), value::number(one.health), value::number(one.quest_frames), value::flag(one.hard)});
+                ranks.rows.push_back({value::number(monster.kind), value::number(one.rank), value::real(one.damage), value::real(one.part_health), value::number(one.health), value::number(one.quest_frames), value::flag(one.hard), value::real(one.attack)});
             }
         }
         note(state, std::format("stances {}", stances.rows.size()));

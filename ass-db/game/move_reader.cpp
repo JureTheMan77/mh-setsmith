@@ -129,7 +129,8 @@ namespace {
 
         void expect_call(const std::uint32_t address, const std::uint32_t function) const {
             const std::uint32_t found = word(address);
-            if (!is_call(found) || (found & 0x3FFFFFF) << 2 != (function & 0x0FFFFFFF)) {
+            // a function can end with a jump to the other one
+            if ((!is_call(found) && found >> 26 != 2) || (found & 0x3FFFFFF) << 2 != (function & 0x0FFFFFFF)) {
                 throw std::runtime_error(std::format("{:#x} holds {:#010x}, which does not call {:#x}", address, found, function));
             }
         }

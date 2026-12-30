@@ -12,6 +12,7 @@ namespace {
     constexpr std::uint32_t strength_tables = 0x09BC30F0;
     constexpr std::uint32_t row_length = 16;
     constexpr std::uint32_t health_at = 0;
+    constexpr std::uint32_t attack_at = 4;
     constexpr std::uint32_t damage_at = 8;
     constexpr std::uint32_t part_health_at = 12;
 
@@ -57,6 +58,7 @@ std::vector<game::monster_rank> game::ranks_of(const loaded_module& task, const 
     std::vector<monster_rank> out;
     for (int rank = 1; rank <= ranks; rank++) {
         std::vector<double> healths;
+        std::vector<double> attacks;
         std::vector<double> damages;
         std::vector<double> part_healths;
         std::vector<double> frames;
@@ -71,6 +73,7 @@ std::vector<game::monster_rank> game::ranks_of(const loaded_module& task, const 
                 }
                 const std::uint32_t row = task.u32(stages + 4 * static_cast<std::uint32_t>(quest.stage)) + row_length * static_cast<std::uint32_t>(one.row);
                 healths.push_back(task.f32(row + health_at) * static_cast<float>(health_of(task, kind)));
+                attacks.push_back(task.f32(row + attack_at));
                 damages.push_back(task.f32(row + damage_at));
                 part_healths.push_back(task.f32(row + part_health_at) / damages.back());
                 frames.push_back(quest.frames);
@@ -78,7 +81,7 @@ std::vector<game::monster_rank> game::ranks_of(const loaded_module& task, const 
             }
         }
         if (!damages.empty()) {
-            out.push_back({rank, median(damages), median(part_healths), static_cast<int>(median(healths)), static_cast<int>(median(frames)), 2 * hard >= damages.size()});
+            out.push_back({rank, median(damages), median(part_healths), static_cast<int>(median(healths)), static_cast<int>(median(frames)), 2 * hard >= damages.size(), median(attacks)});
         }
     }
     return out;

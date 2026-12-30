@@ -150,8 +150,10 @@ private:
     [[nodiscard]] QVariant kind_data(hunter_kind kind, column of, int role) const;
 
 public:
+    // armor as in damage_worker
     weapon_table_model(std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons, std::vector<data_structures::weapon> weapons,
-                       std::set<int> thresholds, user_data::owned_list owned, user_data::cost_choices choices, QObject* parent);
+                       std::set<int> thresholds, user_data::owned_list owned, user_data::cost_choices choices, QObject* parent,
+                       const std::optional<user_data::worn_defence>& armor = std::nullopt);
 
     // the weapons and columns of this class
     void show_class(data_structures::weapon_class kind);

@@ -67,8 +67,8 @@ namespace {
 
 weapon_section::weapon_section(cost_section* cost, std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons,
                                const bool blademaster, const int set_slots, const std::optional<QString>& no_weapon,
-                               const std::vector<data_structures::skill_threshold>& thresholds, owned_state* owned, QWidget* parent)
-    : QWidget(parent), cost(cost), game(std::move(game)), icons(std::move(icons)), no_weapon(no_weapon), thresholds(thresholds),
+                               const std::vector<data_structures::skill_threshold>& thresholds, const user_data::worn_defence& armor, owned_state* owned, QWidget* parent)
+    : QWidget(parent), cost(cost), game(std::move(game)), icons(std::move(icons)), no_weapon(no_weapon), thresholds(thresholds), armor(armor),
       offered(user_data::swap_weapons(this->game->get_weapons(), !blademaster, set_slots)), owned(owned) {
     setObjectName("weapon_section");
     auto* layout = new QVBoxLayout(this);
@@ -129,7 +129,7 @@ void weapon_section::show_name() {
 void weapon_section::open_dialog() {
     const user_data::owned_list nothing({}, {}, {}, {});
     auto* dialog = new weapon_dialog(game, icons, offered, thresholds, owned != nullptr ? owned->get() : nothing, cost->get_choices(),
-                                     owned != nullptr ? owned->get_monster() : nullptr, cost->get_weapon_id(), no_weapon.has_value(), this);
+                                     owned != nullptr ? owned->get_monster() : nullptr, cost->get_weapon_id(), no_weapon.has_value(), this, armor);
     connect(dialog, &weapon_dialog::chosen, this, [this](const std::optional<int> id) {
         if (id != cost->get_weapon_id()) {
             selected.reset();

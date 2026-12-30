@@ -61,9 +61,9 @@ namespace {
 
 weapon_table_model::weapon_table_model(std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons,
                                        std::vector<data_structures::weapon> weapons, std::set<int> thresholds, user_data::owned_list owned, user_data::cost_choices choices,
-                                       QObject* parent)
+                                       QObject* parent, const std::optional<user_data::worn_defence>& armor)
     : QAbstractTableModel(parent), game(std::move(game)), icons(card_parts::or_none(std::move(icons))), weapons(std::move(weapons)), thresholds(std::move(thresholds)),
-      owned(std::move(owned)), choices(std::move(choices)), worker(new damage_worker(this->game, this->thresholds, this)) {
+      owned(std::move(owned)), choices(std::move(choices)), worker(new damage_worker(this->game, this->thresholds, armor, this)) {
     connect(worker, &damage_worker::counted, this, [this](const std::shared_ptr<const damage_worker::results>& damage) {
         counting = false;
         if (damage != nullptr) {

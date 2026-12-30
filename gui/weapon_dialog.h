@@ -17,6 +17,7 @@
 #include "game_icons.h"
 #include "hunter_kind.h"
 #include "search_session/loaded_game.h"
+#include "search_session/weapon_damage.h"
 #include "user_data/cost_choices.h"
 #include "user_data/owned_list.h"
 
@@ -75,14 +76,14 @@ private:
 
     weapon_dialog(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons, const std::vector<data_structures::weapon>& weapons,
                   const std::vector<data_structures::skill_threshold>& thresholds, const user_data::owned_list& owned, const user_data::cost_choices& choices,
-                  monster_state* monster, const std::optional<weapon_pick>& current, use opened_for, QWidget* parent);
+                  monster_state* monster, const std::optional<weapon_pick>& current, use opened_for, QWidget* parent, const std::optional<user_data::worn_defence>& armor);
 
 public:
     // weapons already limited to the kind and slots of the set, at least one; thresholds are the reached ones; offer_none for a set searched without a weapon;
-    // without monster the choice lasts as long as the window
+    // without monster the choice lasts as long as the window; armor as in damage_worker
     weapon_dialog(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons, const std::vector<data_structures::weapon>& weapons,
                   const std::vector<data_structures::skill_threshold>& thresholds, const user_data::owned_list& owned, const user_data::cost_choices& choices,
-                  monster_state* monster, std::optional<int> current, bool offer_none, QWidget* parent);
+                  monster_state* monster, std::optional<int> current, bool offer_none, QWidget* parent, const std::optional<user_data::worn_defence>& armor = std::nullopt);
 
     // every weapon without skills, after Blademaster and Gunner; the owner deletes it or it deletes itself when closed
     [[nodiscard]] static weapon_dialog* for_search(const std::shared_ptr<const user_data::loaded_game>& game, const std::shared_ptr<const game_icons>& icons,

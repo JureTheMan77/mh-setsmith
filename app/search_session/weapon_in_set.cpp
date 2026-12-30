@@ -186,8 +186,8 @@ namespace user_data {
             return true;
         }
         const auto one_of = [threshold](const std::initializer_list<int> skills) { return std::ranges::contains(skills, threshold); };
-        // what spares the hunter an attack of the monster
-        if (one_of({evade_1, evade_2, earplug, high_grade_earplug, low_wind, high_wind, dragon_wind, quake})) {
+        // what spares the hunter an attack of the monster or heals sooner after it
+        if (one_of({evade_1, evade_2, earplug, high_grade_earplug, low_wind, high_wind, dragon_wind, quake, quick_eating, recovery_up, recovery_down})) {
             return true;
         }
         const bool guards = kind == weapon_class::great_sword || kind == weapon_class::lance || kind == weapon_class::sword_and_shield || kind == weapon_class::gunlance;

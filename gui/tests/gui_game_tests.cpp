@@ -391,6 +391,19 @@ private Q_SLOTS:
         return user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(weapon).value().get_id()), thresholds, state, game.monster_named(monster), game.get_moves());
     }
 
+    // of a hunter with the set and the weapon
+    static user_data::worn_defence defence_with(const data_structures::armor_set& set, const std::string& weapon) {
+        const int beside = reference()->game->defence_beside_armor(weapon);
+        return {set.get_sum_defence() + beside, set.get_final_defence() + beside};
+    }
+
+    static QString damage_worn(const data_structures::armor_set& set, const std::string& weapon, const user_data::hunted_monster& monster) {
+        const user_data::loaded_game& game = *reference()->game;
+        return QString::number(user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(weapon).value().get_id()), reached_ids(set), {}, game.target_of(monster), game.get_moves(),
+                                                             monster.uses_close_coating(), defence_with(set, weapon))
+                                   .get_with_skills().get_per_minute());
+    }
+
     // how long it took depends on the damage
     static bool is_fight(const QString& about, const QString& against) {
         return QRegularExpression("^\\d+ min( \\d+ s)? of attacks on " + QRegularExpression::escape(against) + "$").match(about).hasMatch();
@@ -1310,11 +1323,7 @@ private Q_SLOTS:
         const std::string blade = "Teostra del Sol";
         found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, blade, true, true, &exclusions, &owned);
         open_weapon_section(card);
-        const user_data::loaded_game& game = *reference()->game;
-        const auto expected = [&](const bool attacks) {
-            return QString::number(user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(blade).value().get_id()), reached_ids(*set), {},
-                                                                 game.target_of({"Tigrex", user_data::hunt_rank::g, false, attacks}), game.get_moves()).get_with_skills().get_per_minute());
-        };
+        const auto expected = [&](const bool attacks) { return damage_worn(*set, blade, {"Tigrex", user_data::hunt_rank::g, false, attacks}); };
         QVERIFY(expected(true) != expected(false));
         owned.get_monster()->choose("Tigrex");
         QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(true), 300000);
@@ -1330,11 +1339,7 @@ private Q_SLOTS:
         const std::string bow = close_bow("Rathian");
         found_card card(*set, reference()->game, reference()->icons, std::vector<std::string>{}, bow, false, true, &exclusions, &owned);
         open_weapon_section(card);
-        const user_data::loaded_game& game = *reference()->game;
-        const auto expected = [&](const bool close) {
-            return QString::number(user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(bow).value().get_id()), reached_ids(*set), {},
-                                                                 game.target_of({"Rathian", user_data::hunt_rank::g}), game.get_moves(), close).get_with_skills().get_per_minute());
-        };
+        const auto expected = [&](const bool close) { return damage_worn(*set, bow, {"Rathian", user_data::hunt_rank::g, close}); };
         owned.get_monster()->choose("Rathian");
         QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(false), 300000);
         owned.get_monster()->choose_close_coating(true);
@@ -1386,22 +1391,27 @@ private Q_SLOTS:
         const std::set<int> thresholds = reached_ids(*set);
         QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds), 300000);
         owned.get_monster()->choose("Fatalis");
-        QVERIFY(damage_text("Knockout Dragonsword", thresholds, "Fatalis") != damage_text("Knockout Dragonsword", thresholds));
+        const auto worn = [&](const std::string& monster) { return damage_worn(*set, "Knockout Dragonsword", {monster, user_data::hunt_rank::g}); };
+        QVERIFY(worn("Fatalis") != damage_text("Knockout Dragonsword", thresholds));
         // the window does not wait for it
         QCOMPARE(fact(*open, "weapon_damage"), QString("…"));
-        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Fatalis"), 300000);
+        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), worn("Fatalis"), 300000);
         closed->toggle();
         settle();
-        QTRY_COMPARE_WITH_TIMEOUT(fact(*closed, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Fatalis"), 300000);
+        QTRY_COMPARE_WITH_TIMEOUT(fact(*closed, "weapon_damage"), worn("Fatalis"), 300000);
         // the window over the card has the same choice
         open_weapon_section(*open);
         weapon_dialog* dialog = open_weapon_dialog(*open);
         QVERIFY(dialog != nullptr);
         QCOMPARE(child<QComboBox>(*dialog, "monster")->currentText(), QString("Fatalis"));
-        child<QComboBox>(*dialog, "monster")->setCurrentText("Khezu");
-        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), damage_text("Knockout Dragonsword", thresholds, "Khezu"), 300000);
+        child<QComboBox>(*dialog, "monster")->setCurrentText("Diablos");
+        // the health it takes costs time, in the card and in the window
+        QVERIFY(worn("Diablos").toInt() < damage_text("Knockout Dragonsword", thresholds, "Diablos").toInt());
+        QTRY_COMPARE_WITH_TIMEOUT(fact(*open, "weapon_damage"), worn("Diablos"), 300000);
+        wait_for_damage(*dialog);
+        QCOMPARE(cell(*dialog, "Knockout Dragonsword", "Simulated DPM"), worn("Diablos"));
         child<QComboBox>(*dialog, "monster_rank")->setCurrentText("Low rank");
-        QTRY_VERIFY_WITH_TIMEOUT(fact(*open, "weapon_damage")->toInt() > damage_text("Knockout Dragonsword", thresholds, "Khezu").toInt(), 300000);
+        QTRY_VERIFY_WITH_TIMEOUT(fact(*open, "weapon_damage")->toInt() > worn("Diablos").toInt(), 300000);
         dialog->close();
     }
 

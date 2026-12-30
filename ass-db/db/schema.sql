@@ -31,8 +31,9 @@
 -- the names of the rare species, the descriptions, COMBINATION and DECORATIONS.ITEM_ID, version 13 MONSTER_BODY and
 -- how arrows and ammo fly, version 14 MONSTER_STANCE, MONSTER_BREAK, MONSTER_RANK and MOVE_HIT.TOP,
 -- version 15 MONSTER_STATUS, MONSTER_RAGE, MONSTER_RANK.HEALTH, QUEST_FRAMES and the three columns STUN, version 16 MONSTER_ATTACK,
--- version 17 how much the speed of a shot is up to chance, version 18 how a shot falls and sways.
-PRAGMA user_version = 18;
+-- version 17 how much the speed of a shot is up to chance, version 18 how a shot falls and sways,
+-- version 19 MONSTER_ATTACK.MIGHT, MONSTER_RANK.ATTACK and MONSTER_RAGE.ATTACK.
+PRAGMA user_version = 19;
 
 
 -- Armor piece types.
@@ -517,6 +518,7 @@ CREATE TABLE IF NOT EXISTS MONSTER_RAGE
     FACTOR_8   REAL    NOT NULL,
     FACTOR_9   REAL    NOT NULL,
     FACTOR_10  REAL    NOT NULL,
+    ATTACK     REAL    NOT NULL, -- times MONSTER_ATTACK.MIGHT then.
     PRIMARY KEY (MONSTER_ID),
     CONSTRAINT XFK_MONSTER_RAGE_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
 );
@@ -559,6 +561,7 @@ CREATE TABLE IF NOT EXISTS MONSTER_ATTACK
     FRAMES          INTEGER NOT NULL, -- from the first touch to the last.
     AWAY            INTEGER, -- to the nearest place it does not reach, NULL when that is too far.
     COUNT           REAL    NOT NULL, -- in five minutes.
+    MIGHT           REAL    NOT NULL, -- the health it takes without defence, before the rank and the rage.
     PRIMARY KEY (MONSTER_ID, HARD, ENRAGED, FAR, PART, POSITION),
     CONSTRAINT XFK_MONSTER_ATTACK_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
 ) WITHOUT ROWID;
@@ -586,6 +589,7 @@ CREATE TABLE IF NOT EXISTS MONSTER_RANK
     HEALTH      INTEGER NOT NULL,
     QUEST_FRAMES INTEGER NOT NULL, -- until the quest is lost.
     HARD        INTEGER NOT NULL CHECK (HARD IN (0, 1)), -- which rows of MONSTER_STANCE.
+    ATTACK      REAL    NOT NULL, -- times MONSTER_ATTACK.MIGHT.
     PRIMARY KEY (MONSTER_ID, RANK),
     CONSTRAINT XFK_MONSTER_RANK_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
 );

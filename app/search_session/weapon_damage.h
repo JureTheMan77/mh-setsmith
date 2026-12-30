@@ -5,6 +5,7 @@
 #ifndef MHFU_APP_WEAPON_DAMAGE_H
 #define MHFU_APP_WEAPON_DAMAGE_H
 
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -15,6 +16,12 @@
 #include "weapon_stats.h"
 
 namespace user_data {
+    // of the hunter, without and with the skills
+    struct worn_defence {
+        int plain;
+        int with_skills;
+    };
+
     class weapon_damage {
     private:
         //// these fields cannot be changed
@@ -42,9 +49,10 @@ namespace user_data {
         }
     };
 
-    // takes some milliseconds, longest for a hunting horn; for the arguments see weapon_with_skills, close_coating lets a bow use Close Range Coating
+    // takes some milliseconds, longest for a hunting horn; for the arguments see weapon_with_skills, close_coating lets a bow use Close Range Coating,
+    // the health a monster takes costs nothing without the defence
     [[nodiscard]] weapon_damage damage_with_skills(const weapon_stats& stats, const std::set<int>& thresholds, const data_structures::bowgun_state& state, const target& monster,
-                                                   const move_book& book, bool close_coating = false);
+                                                   const move_book& book, bool close_coating = false, const std::optional<worn_defence>& defence = std::nullopt);
 } // user_data
 
 #endif //MHFU_APP_WEAPON_DAMAGE_H

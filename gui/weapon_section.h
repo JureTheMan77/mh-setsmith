@@ -18,6 +18,7 @@
 #include "search_session/bowgun_upgrade.h"
 #include "search_session/cost_row.h"
 #include "search_session/loaded_game.h"
+#include "search_session/weapon_damage.h"
 #include "search_session/weapon_tree_layout.h"
 #include "user_data/weapon_path.h"
 
@@ -42,6 +43,7 @@ private:
     // what stands for no weapon, nothing when the search named one
     std::optional<QString> no_weapon;
     std::vector<data_structures::skill_threshold> thresholds;
+    user_data::worn_defence armor;
     // what the window offers
     std::vector<data_structures::weapon> offered;
     // nothing means the hunter has nothing and have cannot be written
@@ -83,9 +85,10 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 public:
-    // the window offers weapons of the hunter's kind with at least set_slots, and no weapon when no_weapon says what to call it; thresholds are those the set reaches
+    // the window offers weapons of the hunter's kind with at least set_slots, and no weapon when no_weapon says what to call it; thresholds are those the set reaches,
+    // armor is the defence of its pieces
     weapon_section(cost_section* cost, std::shared_ptr<const user_data::loaded_game> game, std::shared_ptr<const game_icons> icons, bool blademaster, int set_slots, const std::optional<QString>& no_weapon,
-                   const std::vector<data_structures::skill_threshold>& thresholds, owned_state* owned, QWidget* parent = nullptr);
+                   const std::vector<data_structures::skill_threshold>& thresholds, const user_data::worn_defence& armor, owned_state* owned, QWidget* parent = nullptr);
     void setVisible(bool visible) override;
     // turns Change off, the window over a card goes with the card
     void keep_weapon();

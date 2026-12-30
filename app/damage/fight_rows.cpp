@@ -201,11 +201,11 @@ namespace user_data {
 
         attack_groups read_attacks(const common::sqlite_database& database) {
             attack_groups out;
-            common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, HARD, ENRAGED, FAR, PART, KIND, PUSH, NEEDS_GUARD_INC, FRAMES, AWAY, COUNT FROM MONSTER_ATTACK ORDER BY MONSTER_ID, HARD, ENRAGED, FAR, PART, POSITION");
+            common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, HARD, ENRAGED, FAR, PART, KIND, PUSH, NEEDS_GUARD_INC, FRAMES, AWAY, COUNT, MIGHT FROM MONSTER_ATTACK ORDER BY MONSTER_ID, HARD, ENRAGED, FAR, PART, POSITION");
             while (rows.step()) {
                 const attack_place place(rows.column_int(2) != 0, rows.column_int(3) != 0, static_cast<std::size_t>(rows.column_int(4)));
                 out[{rows.column_int(0), rows.column_int(1) != 0}][place].emplace_back(rows.column_int(5), rows.column_int(6), rows.column_int(7) != 0, rows.column_double(8),
-                                                                                       rows.column_is_null(9) ? std::nullopt : std::optional(rows.column_double(9)), rows.column_double(10));
+                                                                                       rows.column_is_null(9) ? std::nullopt : std::optional(rows.column_double(9)), rows.column_double(10), rows.column_double(11));
             }
             return out;
         }
@@ -258,14 +258,14 @@ namespace user_data {
                 motions.emplace(key, std::make_shared<const body_motion>(body_motion(*calm, breaks[monster], std::move(others)).with_attacks(std::move(reaching))));
             }
             std::map<int, std::vector<rank_effect>> out;
-            common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, RANK, DAMAGE, PART_HEALTH, HARD, HEALTH, QUEST_FRAMES FROM MONSTER_RANK ORDER BY MONSTER_ID, RANK");
+            common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, RANK, DAMAGE, PART_HEALTH, HARD, HEALTH, QUEST_FRAMES, ATTACK FROM MONSTER_RANK ORDER BY MONSTER_ID, RANK");
             while (rows.step()) {
                 const int monster = rows.column_int(0);
                 // some fight the same way in the hard quests
                 const auto hard = motions.find({monster, rows.column_int(4) != 0});
                 out[monster].emplace_back(static_cast<hunt_rank>(rows.column_int(1)), rows.column_double(2), rows.column_double(3), hard != motions.end() ? hard->second : motions.at({monster, false}));
                 const int growths = static_cast<int>(values.at(rows.column_int(4) != 0 ? "status.growths_hard" : "status.growths"));
-                out[monster].back() = out[monster].back().with_health(rows.column_int(5), rows.column_int(6), growths);
+                out[monster].back() = out[monster].back().with_health(rows.column_int(5), rows.column_int(6), growths).with_attack(rows.column_double(7));
             }
             return out;
         }
@@ -295,13 +295,13 @@ namespace user_data {
         std::map<int, monster_rage> read_rages(const common::sqlite_database& database) {
             constexpr int first_factor = 4;
             std::map<int, monster_rage> out;
-            common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, THRESHOLD, LENGTH, DEFENCE, FACTOR_0, FACTOR_1, FACTOR_2, FACTOR_3, FACTOR_4, FACTOR_5, FACTOR_6, FACTOR_7, FACTOR_8, FACTOR_9, FACTOR_10 FROM MONSTER_RAGE");
+            common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, THRESHOLD, LENGTH, DEFENCE, FACTOR_0, FACTOR_1, FACTOR_2, FACTOR_3, FACTOR_4, FACTOR_5, FACTOR_6, FACTOR_7, FACTOR_8, FACTOR_9, FACTOR_10, ATTACK FROM MONSTER_RAGE");
             while (rows.step()) {
                 monster_rage::factor_list factors{};
                 for (std::size_t step = 0; step < factors.size(); step++) {
                     factors.at(step) = rows.column_double(first_factor + static_cast<int>(step));
                 }
-                out.emplace(rows.column_int(0), monster_rage(rows.column_int(1), rows.column_int(2), rows.column_double(3), factors));
+                out.emplace(rows.column_int(0), monster_rage(rows.column_int(1), rows.column_int(2), rows.column_double(3), factors, rows.column_double(first_factor + static_cast<int>(factors.size()))));
             }
             return out;
         }

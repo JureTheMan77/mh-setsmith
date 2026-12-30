@@ -151,10 +151,10 @@ namespace {
             stances[{rows.column_int(0), rows.column_int(1), rows.column_int(2), rows.column_int(3)}].push_back(one);
         }
         std::map<int, std::map<std::array<bool, 3>, std::vector<game::attack_contact>>> contacts; // by enraged, hard and far, as the import has them
-        common::sqlite_statement attacks = database.prepare("SELECT MONSTER_ID, HARD, ENRAGED, FAR, PART, KIND, PUSH, NEEDS_GUARD_INC, FRAMES, AWAY, COUNT FROM MONSTER_ATTACK ORDER BY MONSTER_ID, HARD, ENRAGED, FAR, PART, POSITION");
+        common::sqlite_statement attacks = database.prepare("SELECT MONSTER_ID, HARD, ENRAGED, FAR, PART, KIND, PUSH, NEEDS_GUARD_INC, FRAMES, AWAY, COUNT, MIGHT FROM MONSTER_ATTACK ORDER BY MONSTER_ID, HARD, ENRAGED, FAR, PART, POSITION");
         while (attacks.step()) {
             contacts[attacks.column_int(0)][{attacks.column_int(2) != 0, attacks.column_int(1) != 0, attacks.column_int(3) != 0}].push_back({attacks.column_int(4), attacks.column_int(5), attacks.column_int(6), attacks.column_int(7) != 0, attacks.column_int(8),
-                                                                                                                                          attacks.column_is_null(9) ? std::nullopt : std::optional(attacks.column_int(9)), attacks.column_double(10)});
+                                                                                                                                          attacks.column_is_null(9) ? std::nullopt : std::optional(attacks.column_int(9)), attacks.column_double(10), attacks.column_double(11)});
         }
         for (game::monster& one : monsters) {
             const auto of = [&](const int hard, const int phase, const int broken = -1) { return stances[{one.kind, hard, phase, broken}]; };

@@ -535,7 +535,7 @@ private Q_SLOTS:
                 damage_tip tip(damage, reference()->game.get(), reference()->icons, nullptr);
                 save(tip, file);
             }
-            song_tip songs(*songs_of(game, game.get_weapons().find("Bone Horn")->get_id()), reference()->icons, nullptr);
+            song_tip songs(*songs_of(game, game.get_weapons().find("Bone Horn")->get_id()), reference()->game.get(), reference()->icons, nullptr);
             save(songs, "songs");
             thing_tip pinned(reference()->game, reference()->icons, piece_ref("Chrome Metal Boots"), owned, QString(), QSize(1366, 768), nullptr);
             pinned.pin();

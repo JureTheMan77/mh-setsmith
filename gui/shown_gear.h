@@ -123,6 +123,7 @@ class shown_songs {
 private:
     std::vector<QColor> notes;
     std::vector<shown_song> songs;
+    std::optional<int> weapon;
 
 public:
     shown_songs() = default; // for QVariant
@@ -137,6 +138,18 @@ public:
 
     [[nodiscard]] const std::vector<shown_song>& get_songs() const {
         return songs;
+    }
+
+    // the same with the horn they are of
+    [[nodiscard]] shown_songs of_weapon(const int id) const {
+        shown_songs out = *this;
+        out.weapon = id;
+        return out;
+    }
+
+    // its id
+    [[nodiscard]] std::optional<int> get_weapon() const {
+        return weapon;
     }
 
     [[nodiscard]] bool operator==(const shown_songs&) const = default;

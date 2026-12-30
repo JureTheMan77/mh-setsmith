@@ -134,7 +134,7 @@ private Q_SLOTS:
 
     void songs_tell_their_notes() {
         const shown_songs songs({Qt::white, Qt::blue, Qt::red}, {{"Movement Speed Up", {Qt::white, Qt::white}}, {"Attack Up [Lo]", {Qt::white, Qt::red}}});
-        const song_tip tip(songs, game_icons::none(), nullptr);
+        const song_tip tip(songs, nullptr, game_icons::none(), nullptr);
         QCOMPARE(tip.text_lines(), QStringList({"Songs", "Movement Speed Up | #ffffff #ffffff", "Attack Up [Lo] | #ffffff #ff0000"}));
         QVERIFY(tip.can_pin());
         QCOMPARE(tip.findChildren<notes_label*>().size(), 2);

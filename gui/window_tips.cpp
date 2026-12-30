@@ -116,7 +116,7 @@ tip_window* window_tips::made_tip(const target& found, const QSize& room, QWidge
         return new damage_tip(*damage, game.get(), icons, parent);
     }
     if (const auto* songs = std::get_if<shown_songs>(&found.tells)) {
-        return new song_tip(*songs, icons, parent);
+        return new song_tip(*songs, game.get(), icons, parent);
     }
     if (const auto* thing = std::get_if<shown_thing>(&found.tells)) {
         static const user_data::owned_list nothing({}, {}, {}, {});

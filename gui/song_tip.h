@@ -8,6 +8,7 @@
 #include <memory>
 
 #include "game_icons.h"
+#include "search_session/loaded_game.h"
 #include "shown_gear.h"
 #include "tip_window.h"
 
@@ -15,7 +16,8 @@ class song_tip : public tip_window {
     Q_OBJECT
 
 public:
-    song_tip(const shown_songs& songs, const std::shared_ptr<const game_icons>& icons, QWidget* parent);
+    // the weapon needs the game, icons may not be null
+    song_tip(const shown_songs& songs, const user_data::loaded_game* game, const std::shared_ptr<const game_icons>& icons, QWidget* parent);
 };
 
 #endif //SETSMITH_SONG_TIP_H

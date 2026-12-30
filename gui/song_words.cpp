@@ -16,5 +16,5 @@ std::optional<shown_songs> songs_of(const user_data::loaded_game& game, const in
     for (const user_data::song& one : user_data::playable_songs(notes, game.get_moves().get_songs())) {
         songs.emplace_back(QString::fromStdString(one.get_name()), colours(one.get_notes()));
     }
-    return shown_songs(colours(notes), std::move(songs));
+    return shown_songs(colours(notes), std::move(songs)).of_weapon(weapon_id);
 }

@@ -11,10 +11,9 @@
 #include "card_parts.h"
 #include "damage/damage_parts.h"
 #include "named_item.h"
-#include "ratio_label.h"
 #include "search_session/weapon_words.h"
-#include "thing_look.h"
 #include "tinted_label.h"
+#include "weapon_title.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -60,15 +59,10 @@ damage_tip::damage_tip(const shown_damage& damage, const user_data::loaded_game*
     bold.setBold(true);
     number->setFont(bold);
     if (game != nullptr && damage.get_weapon()) {
-        const thing_look look(*game, icons, user_data::gear_ref(user_data::gear_kind::weapon, *damage.get_weapon()));
-        auto* icon = new ratio_label([look](const qreal ratio) { return look.draw(card_parts::PIECE_ICON, ratio); }, card_parts::PIECE_ICON, this);
-        icon->setObjectName("tip_weapon_icon");
-        head_row()->addWidget(icon);
-        QLabel* name = card_parts::text_label(look.get_name(), this);
-        name->setFont(bold);
-        head_row()->addWidget(name);
+        auto* weapon = new weapon_title(*game, icons, *damage.get_weapon(), this);
+        head_row()->addWidget(weapon);
         rows()->addWidget(number);
-        add_text_line(look.get_name());
+        add_text_line(weapon->get_name());
     }
     else {
         head_row()->addWidget(number);

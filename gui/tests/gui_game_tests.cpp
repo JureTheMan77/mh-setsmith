@@ -1669,9 +1669,9 @@ private Q_SLOTS:
         QCOMPARE(names(), QString("Weapon Slots Attack Simulated DPM Notes Element Affinity Defence Sharpness"));
         const QModelIndex row = weapon_row(*dialog, "Bone Horn", Qt::DisplayRole).siblingAtColumn(section_of(*dialog, "Notes"));
         const QStringList lines = tip_over(*list, row);
-        QCOMPARE(lines.first(), QString("Songs"));
-        QCOMPARE(lines.size(), 1 + static_cast<int>(songs_of(*reference()->game, horn_id("Bone Horn"))->get_songs().size()));
-        QVERIFY(lines.size() > 2 && lines.at(1).startsWith("Movement Speed Up | #"));
+        QCOMPARE(lines.first(2), QStringList({"Bone Horn", "Songs"}));
+        QCOMPARE(lines.size(), 2 + static_cast<int>(songs_of(*reference()->game, horn_id("Bone Horn"))->get_songs().size()));
+        QVERIFY(lines.size() > 3 && lines.at(2).startsWith("Movement Speed Up | #"));
         QVERIFY(shown_tip()->can_pin());
 
         // the same on a card
@@ -1684,7 +1684,9 @@ private Q_SLOTS:
         QVERIFY(notes != nullptr);
         const std::optional<shown_songs> on_card = songs_shown_by(notes->parentWidget());
         QVERIFY(on_card.has_value());
-        QCOMPARE(song_tip(*on_card, game_icons::none(), nullptr).text_lines(), lines);
+        const song_tip same(*on_card, reference()->game.get(), game_icons::none(), nullptr);
+        QCOMPARE(same.text_lines(), lines);
+        QVERIFY(same.findChild<QWidget*>("tip_weapon_icon") != nullptr);
 
         for (const char* other : {"Hammer", "Great Sword"}) {
             show_weapon_class(*dialog, other);

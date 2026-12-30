@@ -120,6 +120,8 @@ add_library(setsmith_window STATIC
         name_picker.h
         weapon_section.cpp
         weapon_section.h
+        weapon_title.cpp
+        weapon_title.h
         weapon_tree_view.cpp
         weapon_tree_view.h
         weapon_ways_table.cpp

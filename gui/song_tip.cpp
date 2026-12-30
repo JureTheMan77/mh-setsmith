@@ -8,16 +8,25 @@
 
 #include "card_parts.h"
 #include "notes_label.h"
+#include "weapon_title.h"
 
 using namespace Qt::Literals::StringLiterals;
 
-song_tip::song_tip(const shown_songs& songs, const std::shared_ptr<const game_icons>& icons, QWidget* parent) : tip_window(true, parent) {
+song_tip::song_tip(const shown_songs& songs, const user_data::loaded_game* game, const std::shared_ptr<const game_icons>& icons, QWidget* parent) : tip_window(true, parent) {
     setObjectName("song_tip");
     QLabel* title = card_parts::text_label(qtTrId("damage.songs"), this);
     QFont bold = title->font();
     bold.setBold(true);
     title->setFont(bold);
-    head_row()->addWidget(title);
+    if (game != nullptr && songs.get_weapon()) {
+        auto* weapon = new weapon_title(*game, icons, *songs.get_weapon(), this);
+        head_row()->addWidget(weapon);
+        rows()->addWidget(title);
+        add_text_line(weapon->get_name());
+    }
+    else {
+        head_row()->addWidget(title);
+    }
     head_row()->addStretch(1);
     add_text_line(title->text());
     add_rule();

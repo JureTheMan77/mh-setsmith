@@ -16,9 +16,12 @@ namespace importer {
         import_stopped() : std::runtime_error("The import was stopped") {}
     };
 
+    // the fights of the monsters take nearly all the time of an import, later is for importer::monster_fights
+    enum class fights { included, later };
+
     // the whole run, the earlier database stays as it was when anything fails
     // throws import_stopped when it is asked to stop before the writing, the writing itself is always finished
-    void import_game(const std::filesystem::path& iso, const std::filesystem::path& database, std::ostream& log, std::stop_token stop = {});
+    void import_game(const std::filesystem::path& iso, const std::filesystem::path& database, std::ostream& log, std::stop_token stop = {}, fights which = fights::included);
 }
 
 #endif //MHFU_ASS_DB_IMPORT_GAME_H

@@ -23,9 +23,12 @@ std::function<void(int, int)> importer::tell_fights(std::ostream& log) {
     };
 }
 
-game::data importer::read_game(const std::filesystem::path& iso, std::ostream& log, std::stop_token stop) {
+game::data importer::read_game(const std::filesystem::path& iso, std::ostream& log, std::stop_token stop, const fights which) {
     log << "reading " << util::string_tools::path_text(iso) << "\n";
     const iso::iso_image image(iso);
+    if (which == fights::later) {
+        return game::read_tables(image);
+    }
     try {
         return game::read(image, {.progress = tell_fights(log), .stop = std::move(stop)});
     }
@@ -43,8 +46,8 @@ importer::statements importer::build_statements(const game::data& from_game) {
     return {std::move(structure), std::move(rows), built.notes};
 }
 
-void importer::import_game(const std::filesystem::path& iso, const std::filesystem::path& database, std::ostream& log, std::stop_token stop) {
-    const statements built = build_statements(read_game(iso, log, stop));
+void importer::import_game(const std::filesystem::path& iso, const std::filesystem::path& database, std::ostream& log, std::stop_token stop, const fights which) {
+    const statements built = build_statements(read_game(iso, log, stop, which));
     // the last chance, the writing is always finished
     if (stop.stop_requested()) {
         throw import_stopped();

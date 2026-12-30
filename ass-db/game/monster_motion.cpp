@@ -383,6 +383,9 @@ namespace {
         const std::stop_callback pass_on(watch.stop, [&stop] { stop.request_stop(); });
 
         const auto run = [&] {
+            if (watch.thread_started) {
+                watch.thread_started();
+            }
             const std::stop_token token = stop.get_token();
             while (true) {
                 job* mine;
@@ -559,6 +562,7 @@ void game::read_motion(const code_modules& modules, const std::vector<monster_so
         for (monster_status& status : one.statuses) {
             status.length /= status_pieces;
         }
+        one.fought = true;
     }
 }
 

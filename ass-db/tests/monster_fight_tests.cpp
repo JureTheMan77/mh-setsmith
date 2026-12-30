@@ -157,6 +157,7 @@ namespace {
                                                                                                                                           attacks.column_is_null(9) ? std::nullopt : std::optional(attacks.column_int(9)), attacks.column_double(10), attacks.column_double(11)});
         }
         for (game::monster& one : monsters) {
+            one.fought = true;
             const auto of = [&](const int hard, const int phase, const int broken = -1) { return stances[{one.kind, hard, phase, broken}]; };
             one.stances = of(0, calm);
             one.hard_stances = of(1, calm);

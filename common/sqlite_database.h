@@ -28,12 +28,15 @@ namespace common {
         static sqlite_database open(const std::filesystem::path& file, int flags);
 
     public:
-        // never creates the file, so a wrong path is an error and not an empty database
+        // never creates the file, so a wrong path is an error and not an empty database; waits for a writer
         [[nodiscard]] static sqlite_database open_read_only(const std::filesystem::path& file);
         // a new file with foreign keys enforced, an existing file is an error
         [[nodiscard]] static sqlite_database create_new(const std::filesystem::path& file);
         // the file as it is or a new one, with foreign keys enforced, for data the program keeps between runs
         [[nodiscard]] static sqlite_database open_or_create(const std::filesystem::path& file);
+
+        // an existing file with foreign keys enforced; waits for other writers
+        [[nodiscard]] static sqlite_database open_for_writing(const std::filesystem::path& file);
 
         // one or more statements that return no rows
         void execute(std::string_view sql);

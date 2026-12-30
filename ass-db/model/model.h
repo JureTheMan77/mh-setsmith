@@ -56,6 +56,9 @@ namespace model {
     const std::vector<std::string>& table_names();
 
     database build(const game::data& from_game);
+
+    // the tables that only the fights of the monsters fill, with the rows of those that fought
+    std::vector<table> fight_tables(const std::vector<game::monster>& monsters);
 }
 
 #endif //MHFU_ASS_DB_MODEL_H

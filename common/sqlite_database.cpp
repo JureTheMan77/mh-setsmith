@@ -7,6 +7,9 @@
 #include <sqlite3.h>
 
 namespace {
+    // the game data are read while the fights are written
+    constexpr int WAIT_FOR_OTHERS_MS = 5000;
+
     std::string first_line(const std::string_view sql) {
         const size_t end = sql.find('\n');
         return std::string(end == std::string_view::npos ? sql : sql.substr(0, end));
@@ -33,7 +36,9 @@ namespace common {
     }
 
     sqlite_database sqlite_database::open_read_only(const std::filesystem::path& file) {
-        return open(file, SQLITE_OPEN_READONLY);
+        sqlite_database result = open(file, SQLITE_OPEN_READONLY);
+        sqlite3_busy_timeout(result.database.get(), WAIT_FOR_OTHERS_MS);
+        return result;
     }
 
     sqlite_database sqlite_database::create_new(const std::filesystem::path& file) {
@@ -42,6 +47,13 @@ namespace common {
         }
         sqlite_database result = open(file, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE);
         // SQLite checks foreign keys only when asked to, per connection
+        result.execute("PRAGMA foreign_keys = ON");
+        return result;
+    }
+
+    sqlite_database sqlite_database::open_for_writing(const std::filesystem::path& file) {
+        sqlite_database result = open(file, SQLITE_OPEN_READWRITE);
+        sqlite3_busy_timeout(result.database.get(), WAIT_FOR_OTHERS_MS);
         result.execute("PRAGMA foreign_keys = ON");
         return result;
     }

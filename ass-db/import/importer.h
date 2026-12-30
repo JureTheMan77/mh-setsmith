@@ -47,7 +47,7 @@ namespace importer {
 
     // writes "reading <iso>" and how far the fights are to the log and reads every value the database needs
     // throws import_stopped when it is asked to stop
-    [[nodiscard]] game::data read_game(const std::filesystem::path& iso, std::ostream& log, std::stop_token stop = {});
+    [[nodiscard]] game::data read_game(const std::filesystem::path& iso, std::ostream& log, std::stop_token stop = {}, fights which = fights::included);
 
     [[nodiscard]] statements build_statements(const game::data& from_game);
 }

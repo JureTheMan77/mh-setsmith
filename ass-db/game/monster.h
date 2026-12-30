@@ -151,6 +151,7 @@ namespace game {
         std::vector<part_break> breaks{}; // only the parts that make it react
         std::vector<monster_status> statuses{};
         std::optional<monster_rage> rage{};
+        bool fought = false; // before it the body, the stances, the contacts, the breaks and the lengths of the statuses are not known
 
         bool operator==(const monster&) const = default;
     };

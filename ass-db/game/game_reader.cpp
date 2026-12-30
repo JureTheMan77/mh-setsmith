@@ -1,6 +1,7 @@
 #include "game_data.h"
 #include "combination_reader.h"
 #include "description_reader.h"
+#include "fight_sources.h"
 #include "hunter_moves.h"
 #include "loaded_module.h"
 #include "monster_motion.h"
@@ -699,18 +700,31 @@ game::data game::read_tables(const iso::iso_image& image) {
 
 game::data game::read(const iso::iso_image& image, const motion_watch& watch) {
     data out = read_tables(image);
-    const loaded_module eboot = loaded_module::eboot(image.file(eboot_path));
-    const loaded_module task = loaded_module::overlay(iso::data_bin::subfile(image, task_subfile), task_name, task_load_address);
-    const loaded_module sub = loaded_module::overlay(iso::data_bin::subfile(image, sub_subfile), sub_name, sub_load_address);
-    const std::vector<quest_content> quests = read_contents(image, eboot, out.quests);
+    out.monsters = fight_sources(image, out).fight_all(watch);
+    return out;
+}
+
+game::fight_sources::fight_sources(const iso::iso_image& image, const data& tables)
+    : eboot(loaded_module::eboot(image.file(eboot_path))), task(loaded_module::overlay(iso::data_bin::subfile(image, task_subfile), task_name, task_load_address)),
+      sub(loaded_module::overlay(iso::data_bin::subfile(image, sub_subfile), sub_name, sub_load_address)), monsters(tables.monsters) {
+    const std::vector<quest_content> quests = read_contents(image, eboot, tables.quests);
     const subfile_reader subfile = [&image](const size_t number) { return iso::data_bin::subfile(image, number); };
-    std::vector<monster_source> sources;
-    for (const monster& one : out.monsters) {
+    for (const monster& one : monsters) {
         sources.push_back({read_monster_files(subfile, one.kind), places_of(quests, one.kind)});
         if (can_be_followed(one.kind)) {
             lay_grounds(sources.back(), subfile);
         }
     }
-    read_motion({eboot, task, sub}, sources, out.monsters, watch);
+}
+
+std::vector<game::monster> game::fight_sources::fight_all(const motion_watch& watch) const {
+    std::vector<monster> out = monsters;
+    read_motion({eboot, task, sub}, sources, out, watch);
     return out;
+}
+
+game::monster game::fight_sources::fight_one(const std::size_t number, const motion_watch& watch) const {
+    std::vector<monster> out = {monsters.at(number)};
+    read_motion({eboot, task, sub}, {sources.at(number)}, out, watch);
+    return std::move(out.front());
 }

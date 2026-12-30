@@ -96,12 +96,20 @@ add_library(mhfu_import STATIC
         import/importer.h
         import/line_stream.cpp
         import/line_stream.h
+        import/monster_fights.cpp
+        import/monster_fights.h
         sql/statements.cpp
         sql/statements.h)
 target_include_directories(mhfu_import PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(mhfu_import PRIVATE -Wall -Wextra)
 target_link_libraries(mhfu_import PUBLIC mhfu_common mhfu_ass_db_model mhfu_ass_db_output)
 target_compile_features(mhfu_import PUBLIC cxx_std_26)
+
+add_executable(mhfu_later_fights_tests tests/later_fights_tests.cpp)
+target_compile_options(mhfu_later_fights_tests PRIVATE -Wall -Wextra)
+target_link_libraries(mhfu_later_fights_tests PRIVATE mhfu_import)
+add_test(NAME mhfu_later_fights_tests COMMAND mhfu_later_fights_tests)
+set_tests_properties(mhfu_later_fights_tests PROPERTIES FIXTURES_REQUIRED game_data ENVIRONMENT SETSMITH_DB=${GAME_DATA_FOR_TESTS} SKIP_RETURN_CODE 77)
 
 add_executable(setsmith-import main.cpp)
 if (WIN32)

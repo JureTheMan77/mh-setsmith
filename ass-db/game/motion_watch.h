@@ -21,6 +21,7 @@ namespace game {
         std::stop_token stop{};
         unsigned int threads = 0; // 0 for one on every core
         std::uint32_t seed = 1; // of the first fight, every fight has its own
+        std::function<void()> thread_started{}; // on every thread of the fights, must not throw
     };
 }
 

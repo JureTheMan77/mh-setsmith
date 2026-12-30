@@ -32,7 +32,10 @@
 #include "damage/blade_search.h"
 #include "damage/bomb_landing.h"
 #include "damage/bow_shots.h"
+#include "damage/shell_deviation.h"
 #include "damage/shell_search.h"
+#include "damage/shot_chance.h"
+#include "damage/shot_flight.h"
 #include "damage/attack_answer.h"
 #include "damage/attack_contact.h"
 #include "damage/attacker.h"
@@ -46,6 +49,7 @@
 #include "damage/class_plan.h"
 #include "damage/damage_parts.h"
 #include "damage/five_minutes.h"
+#include "damage/flying_shot.h"
 #include "damage/gauge_mix.h"
 #include "damage/hit.h"
 #include "damage/move_book.h"
@@ -237,6 +241,23 @@ namespace {
         near(2 * book.get("shot.bounce"), user_data::shot_rules::thrown_back, 1e-6, "a bounce");
         near(book.get("shot.quiet"), user_data::shot_rules::quiet_after_bounce, 0, "after a bounce");
         near(book.get("pellet.every") + 1, user_data::shot_rules::swell_every, 0, "how often Pellet S swells");
+        near(book.get("bowgun.barrel_fall"), user_data::bowgun_stats::barrel_fall, 1e-6, "a barrel lets shots fall less");
+        near(book.get("bowgun.barrel_sway"), user_data::bowgun_stats::barrel_sway, 1e-6, "and sway less");
+        near(book.get("precision.fall_down"), user_data::deviation_rules::fall_down, 1e-6, "Shell Deviation Down, the fall");
+        near(book.get("precision.sway_down"), user_data::deviation_rules::sway_down, 1e-6, "Shell Deviation Down, the sway");
+        near(book.get("precision.fall_up"), user_data::deviation_rules::fall_up, 1e-6, "Shell Deviation Up, the fall");
+        near(book.get("precision.sway_up"), user_data::deviation_rules::sway_up, 1e-6, "Shell Deviation Up, the sway");
+        near(book.get("shot.sway_until"), user_data::shot_rules::sway_until, 0, "how long shots sway");
+        near(book.get("shot.sway_below"), user_data::shot_rules::sway_below, 0, "how often they sway");
+        near(book.get("shot.chance.lift"), user_data::shot_rules::lift_step, 0, "the chance of the lift");
+        near(book.get("shot.chance.sway"), user_data::shot_rules::sway_step, 0, "the chance to sway");
+        near(book.get("shot.chance.side"), user_data::shot_rules::side_step, 0, "the chance of the side");
+        for (const user_data::ammo& one : book.get_shots().get_kinds()) {
+            // the game leaves both out for Pellet S, whatever its record says
+            const bool straight = one.get_flight().get_kind() == user_data::flight_kind::bursts;
+            const user_data::flight_drift& drift = one.get_flight().get_drift();
+            check((drift.get_sway() == 0) == straight && (drift.get_lift() == 0) == straight && drift.get_fall(0) > 0 && drift.is_turning(), "what pulls at " + one.get_name());
+        }
         check(game.get_monsters().size() == 59, "the monsters");
         const std::vector<user_data::target>& monsters = game.get_monsters();
         const auto found = std::ranges::find(monsters, std::string("Rathian"), &user_data::target::get_name);
@@ -955,6 +976,100 @@ namespace {
         return most;
     }
 
+    // two shots of the game frame by frame, a bullet with two pushes to the side and an arrow
+    void shots_fly_as_in_the_game() {
+        using user_data::point;
+        struct measured {
+            int frame;
+            point place;
+        };
+        const auto flies = [](const std::string& name, const int seed, const user_data::flight_drift& drift, const point& from, const point& velocity, const std::vector<measured>& places) {
+            user_data::flying_shot shot(from, velocity, drift, user_data::shot_chance(seed));
+            int frame = 0;
+            for (const measured& one : places) {
+                while (frame < one.frame) {
+                    shot.fly();
+                    frame++;
+                }
+                for (std::size_t axis = 0; axis < one.place.size(); axis++) {
+                    near(shot.get_place().at(axis), one.place.at(axis), 0.05, std::format("{} in frame {}, axis {}", name, frame, axis));
+                }
+            }
+        };
+        // Normal S Lv1 of Shooter's Barrel, which falls twice as far by chance and sways 4.3 times as much
+        flies("Normal S Lv1", 37752, {0.5, 0.25 * 2, 12, 0.0035, 5 * 4.3, true}, {10110.94238, 93.14083, 7633.93799}, {124.74155, 0.01196, -0.20331},
+              {{1, {10235.68359, 93.44610, 7633.73486}}, {7, {10984.12988, 102.10069, 7632.51611}}, {8, {11108.88281, 104.12021, 7640.56885}}, {11, {11483.12598, 111.11937, 7664.72607}},
+               {12, {11607.86523, 113.09057, 7672.77783}}, {18, {12356.24121, 114.83394, 7721.08447}}, {19, {12480.56934, 113.03202, 7735.31445}}, {32, {14097.58984, 36.21709, 7920.39160}}});
+        // an arrow of Pierce falls from the start, its fall is the measured one
+        flies("an arrow", 42186, {0.68169, 0, 1, 0.0015, 0.9}, {10059.59007, 144.26266, 7589.44117}, {94.3794, 8.92938, -38.3216},
+              {{1, {10153.96094, 152.62317, 7551.12305}}, {7, {10720.01270, 190.60284, 7321.28418}}, {8, {10814.35840, 194.70699, 7283.02295}}, {17, {11663.15039, 204.86166, 6938.80225}},
+               {18, {11757.51074, 202.96577, 6900.76807}}, {32, {13077.72168, 112.27552, 6367.97607}}});
+        // without a chance it is the average of all
+        const user_data::flight_drift drift(0.5, 0.5, 12, 0.0035, 21.5);
+        constexpr int seeds = 65536;
+        constexpr int frames = 20;
+        point sum{};
+        for (int seed = 0; seed < seeds; seed += 7) {
+            user_data::flying_shot shot({}, {125, 0, 0}, drift, user_data::shot_chance(seed));
+            for (int frame = 0; frame < frames; frame++) {
+                shot.fly();
+            }
+            sum = user_data::moved(sum, shot.get_place(), 7.0 / seeds);
+        }
+        user_data::flying_shot usual({}, {125, 0, 0}, drift);
+        for (int frame = 0; frame < frames; frame++) {
+            usual.fly();
+        }
+        near(usual.get_place().at(1), sum.at(1), 1.5, "the usual height");
+        near(usual.get_place().at(2), 0, 1e-9, "the usual shot does not sway");
+        // its 64 numbers go from -0.512 to 0.496, one frame of eight has one and the later ones have less time
+        near(sum.at(2), 0.008 * drift.get_sway() * 209 / 8, 1.5, "to both sides nearly alike");
+    }
+
+    void skills_steady_the_shots() {
+        using user_data::shell_deviation;
+        const user_data::weapon_stats stats(weapon_class::light_bowgun, 100, 120, 0, 0, {}, std::nullopt, user_data::bowgun_stats(7, 4, {0, 10, 20, 30, 50}, {}, 0.8, 1.25, 1.5, 1.5, 2.8), {});
+        const auto drift = [&](const std::set<int>& thresholds, const std::set<data_structures::bowgun_attachment>& attached, const double fall, const double sway, const std::string& what) {
+            const user_data::bowgun_stats gun = *user_data::attacker_with(stats, thresholds, data_structures::bowgun_state(0, attached)).get_gun();
+            near(gun.get_shot_fall(), fall, 1e-9, "how far shots fall " + what);
+            near(gun.get_shot_sway(), sway, 1e-9, "how much shots sway " + what);
+        };
+        using enum data_structures::bowgun_attachment;
+        drift({}, {}, 1.5, 2.8, "alone");
+        drift({}, {silencer}, 1.5, 2.8, "with a silencer");
+        drift({}, {long_barrel}, 1.3, 0.8, "with a barrel");
+        drift({ids::deviation_down}, {}, 0.75, 0.84, "with Shell Deviation Down");
+        drift({ids::deviation_up}, {}, 3, 8.4, "with Shell Deviation Up");
+        // the game counts the one before the barrel and the other after it
+        drift({ids::deviation_down}, {long_barrel}, 0.65, 0.24, "with Shell Deviation Down and a barrel");
+        drift({ids::deviation_up}, {long_barrel}, 2.8, 6.4, "with Shell Deviation Up and a barrel");
+
+        const user_data::flight way(user_data::flight_kind::ends, 1, 150, 0.7, 0, {{7, 1}, {20, 1.5}}, {30}, -10, {2, -0.25, 3, 0.005, 5});
+        const user_data::flight bullet = user_data::ammo_flight({0, "", 10, std::nullopt, 0, false, way, std::nullopt, 1, 1, {}}, *stats.get_bowgun());
+        check(bullet == user_data::flight(user_data::flight_kind::ends, 1, 120, 0.7, 0, {{8.75, 1}, {25, 1.5}}, {30}, -15, {2, -0.375, 3, 0.005, 14}), "what a bowgun does to its ammo");
+        const move_book book({{"bow.arrow_speed.2", -20}, {"bow.arrow_spread.2", 0.5}, {"bow.arrow_fall.2", 0.3}, {"bow.arrow_fall_spread.2", 2}, {"bow.arrow_lift.2", 0.001}, {"bow.arrow_sway.2", 0.4},
+                              {"precision.arrow_fall_down", 0.5}, {"precision.arrow_fall_up", 2}, {"precision.arrow_sway_down", 0.25}, {"precision.arrow_sway_up", 4}}, {}, {});
+        const auto arrow_with = [&](const shell_deviation deviation) { return user_data::arrow_flight({10, way}, 2, deviation, book); };
+        const auto expected = [&](const double fall_spread, const double sway) { return user_data::flight(user_data::flight_kind::ends, 1, 130, 0.7, 0, {{7, 1}, {20, 1.5}}, {30}, -5, {2.3, fall_spread, 3, 0.006, sway}); };
+        check(arrow_with(shell_deviation::usual) == expected(-0.5, 2), "what the charge does to an arrow");
+        check(arrow_with(shell_deviation::down) == expected(-0.25, 0.5), "and Shell Deviation Down");
+        check(arrow_with(shell_deviation::up) == expected(-1, 8), "and Shell Deviation Up");
+        check(user_data::deviation_with({ids::deviation_down}) == shell_deviation::down && user_data::deviation_with({ids::deviation_up}) == shell_deviation::up && user_data::deviation_with({ids::focus}) == shell_deviation::usual, "the skills by their thresholds");
+        for (const weapon_class kind : {weapon_class::light_bowgun, weapon_class::heavy_bowgun, weapon_class::bow, weapon_class::hammer}) {
+            const bool shoots = kind != weapon_class::hammer;
+            check(user_data::changes_weapon(ids::deviation_down, kind) == shoots && user_data::changes_weapon(ids::deviation_up, kind) == shoots, "only shots deviate");
+        }
+    }
+
+    // shot up at 45 degrees with 100 a frame
+    void shots_get_as_high_as_they_fly() {
+        const auto reach = [](const user_data::flight_drift& drift) { return user_data::reach_of(user_data::flight(user_data::flight_kind::ends, 1, 100, 1, 0, {{40, 1}}, {30}, 0, drift)); };
+        near(reach({}), 2828, 0, "a straight one is the highest at its end");
+        near(reach({1, 0, 1, 0, 0}), 2008, 0, "a slow fall takes 1 + 2 ... + 40");
+        near(reach({3, 0, 1, 0, 0}), 798, 0, "a fast one is the highest in frame 23");
+        near(reach({3, 0, 21, 0, 0}), 2198, 0, "one that falls late gets higher");
+    }
+
     void shots_through_a_body() {
         using enum flight_kind;
         using user_data::aims_at;
@@ -967,11 +1082,20 @@ namespace {
         const auto on_ball = [&](const flight& one) { return aims_at({ball}, {soft}, {{one, 10}}).at(0); };
         check(most_hits(on_ball(way_of(ends, 1, 190))) == 1, "one hit of a shot that ends");
         // 240 through the middle of the ball: after the hit 130 and 91 without another one, one of seven times the ball is still there
-        near(most_hits(on_ball(way_of(goes_through, 5, 130))), 1 + 9 / 64.0, 1e-9, "a small monster does not take a whole Pierce");
+        near(most_hits(on_ball(way_of(goes_through, 5, 130))), 1 + 37 / 256.0, 1e-9, "a small monster does not take a whole Pierce");
         check(on_ball(way_of(goes_through, 5, 130)).front().get_hits().front().get_power() == 1.5, "from the critical distance");
-        // chance makes it 90 to 130 fast: so late in the frame and so slow that 2.7 of its ways end in the ball
+        // chance makes it 90 to 130 fast and the hunter aims for 110: in frame 9 of 256 shots 121 are slow enough to hit twice
         const flight by_chance(goes_through, 5, 130, 0.7, 0, {{7, 1}, {15, 1.5}, {32, 1}}, {30}, -40);
-        near(most_hits(on_ball(by_chance)), 1 + 32 / 64.0, 1e-9, "a slower one hits more often");
+        near(most_hits(on_ball(by_chance)), 1 + 121 / 256.0, 1e-9, "a slower one hits more often");
+        // a small one is easily missed
+        const user_data::body_sphere head(0, 20, {0, 90, 0}, {0, 90, 0});
+        const flight far_away(ends, 1, 120, 1, 0, {{14, 1}, {20, 1.5}, {32, 1}}, {30});
+        const auto on_head = [&](const user_data::flight_drift& drift) { return most_hits(aims_at({head}, {soft}, {{far_away.drifting(drift), 10}}).at(0)); };
+        near(on_head({}), 1, 1e-9, "a straight shot always hits a small part");
+        near(on_head({3, 0, 1, 0.003, 0}), 1, 0.15, "the hunter aims higher for one that falls");
+        const double swaying = on_head({0, 0, 0, 0, 40});
+        const double steadied = on_head({0, 0, 0, 0, 40 * user_data::deviation_rules::sway_down});
+        check(swaying < 0.7 && steadied > swaying + 0.1 && steadied < 1, std::format("Shell Deviation Down helps on a small part: {} and {}", swaying, steadied));
         const double thrown = most_hits(on_ball(way_of(bounces, 4, 190)));
         check(thrown >= 1 && thrown <= 2, "a shot that ends deep in a ball hits it once more on its slow way out");
         near(most_hits(on_ball(way_of(bursts, 3, 80))), 3, 1e-9, "pellets spread around a small monster");
@@ -1782,7 +1906,7 @@ namespace {
             }
             return most;
         };
-        const user_data::bowgun_stats gun(5, 2, {}, {}, 0.85, 1.18, 1.05);
+        const user_data::bowgun_stats gun(5, 2, {}, {}, 0.85, 1.18, 1.1, 1.2, 3);
         const auto bullets = [&](const std::string& monster, const std::string& name) {
             const user_data::target& one = game.monster_named(monster);
             const std::vector<user_data::ammo>& kinds = book.get_shots().get_kinds();
@@ -1822,7 +1946,7 @@ namespace {
     constexpr std::size_t monster_groups = 8;
 
     void ammo_at_every_monster(const user_data::loaded_game& game, const std::size_t group) {
-        const user_data::bowgun_stats gun(5, 2, {}, {}, 0.85, 1.18, 1.05);
+        const user_data::bowgun_stats gun(5, 2, {}, {}, 0.85, 1.18, 1.1, 1.2, 3);
         for (std::size_t place = group; place < game.get_monsters().size(); place += monster_groups) {
             const user_data::target& monster = game.get_monsters().at(place);
             const auto clust = [&](const std::string& name) { return &monster.get_aims().ammo_at(0, *std::ranges::find(game.get_moves().get_shots().get_kinds(), name, &user_data::ammo::get_name), gun); };
@@ -1860,8 +1984,11 @@ namespace {
     void shots_without_a_monster(const user_data::loaded_game& game, const std::size_t group) {
         const user_data::shot_book& shots = game.get_moves().get_shots();
         const auto strongest = [](const user_data::flight& one) { return one.get_ranges().at(one.best_range()).get_power(); };
+        // what a third of the bowguns do to their ammo and the last charge without a skill
+        const user_data::bowgun_stats gun(5, 2, {}, {}, 0.95, 1.05, 1.05, 1.2, 2.6);
+        constexpr int charge = 2;
         // one shot that hits once, where it does the most
-        const user_data::flight& single = shots.ammo_of(0).get_flight();
+        const user_data::flight single = user_data::ammo_flight(shots.ammo_of(0), gun);
         std::vector<double> softest;
         for (const user_data::target& monster : game.get_monsters()) {
             softest.push_back(worth_of_shot(monster, {{single, 1}}) / strongest(single));
@@ -1877,7 +2004,7 @@ namespace {
         };
         std::size_t number = 0;
         for (const user_data::ammo& one : shots.get_kinds()) {
-            const user_data::flight& way = one.get_flight();
+            const user_data::flight way = user_data::ammo_flight(one, gun);
             if (way.get_most_hits() == 1) {
                 near(user_data::usual_hits_of(one), 1, 0, one.get_name() + " hits once");
             }
@@ -1890,7 +2017,7 @@ namespace {
             double all = 0;
             bool once = true;
             for (const user_data::arrow& one : shots.arrows_of(kind)) {
-                const user_data::flight& way = one.get_flight();
+                const user_data::flight way = user_data::arrow_flight(one, charge, user_data::shell_deviation::usual, game.get_moves());
                 shot.emplace_back(way, one.get_power());
                 all += one.get_power() * way.get_most_hits() * strongest(way);
                 once = once && way.get_most_hits() == 1 && way.get_angle() == 0;
@@ -1958,6 +2085,39 @@ namespace {
             check(stats.get_coatings().has(user_data::coating_kind::power) ? added.get_total() == bare.get_total() : shots_of(added, "Power Coating") > 0 && added.get_total() > bare.get_total(), "Power Coating Add: " + name);
         }
         check(with_power == 105, "the bows with Power Coating");
+    }
+
+    // Shell Deviation Down and Up at real monsters, and what of it comes from the database
+    void deviation_of_the_game(const user_data::loaded_game& game) {
+        std::set<std::pair<int, int>> guns;
+        for (const auto& [name, stats] : weapons_of(game, {weapon_class::light_bowgun, weapon_class::heavy_bowgun})) {
+            guns.emplace(std::lround(10 * stats.get_bowgun()->get_shot_fall()), std::lround(10 * stats.get_bowgun()->get_shot_sway()));
+        }
+        check(guns == std::set<std::pair<int, int>>{{12, 26}, {13, 25}, {15, 28}, {12, 30}}, "how far the shots of the bowguns fall and sway");
+        const user_data::flight_drift& normal = game.get_moves().get_shots().ammo_of(0).get_flight().get_drift();
+        near(normal.get_fall(0), 0.5, 1e-6, "Normal S Lv1 falls");
+        near(normal.get_fall(1), 0.75, 1e-6, "by chance farther");
+        const user_data::flight_drift& rapid = game.get_moves().get_shots().arrows_of(0).at(0).get_flight().get_drift();
+        near(rapid.get_fall(0), 2, 1e-6, "an arrow falls");
+        near(rapid.get_fall(1), 1.75, 1e-6, "by chance less far");
+        check(!rapid.is_turning(), "an arrow does not turn");
+        for (const std::string name : {"Akantor Chaos Bow", "Shooter's Barrel"}) {
+            const user_data::weapon_stats& stats = game.weapon_stats_of(game.get_weapons().find(name)->get_id());
+            double most_gained = 0;
+            double most_lost = 0;
+            for (const std::string monster : {"Giadrome", "Rathian", "Kirin"}) {
+                // the same monster remembers its aims for all three
+                const user_data::target one = standing(game.monster_named(monster));
+                const auto damage = [&](const std::set<int>& thresholds) { return user_data::five_minutes(user_data::attacker_with(stats, thresholds, {}), one, game.get_moves()).get_total(); };
+                const double usual = damage({});
+                const double down = damage({ids::deviation_down});
+                const double up = damage({ids::deviation_up});
+                check(down >= usual && usual >= up, std::format("{} at {}: {:.0f} with Shell Deviation Up, {:.0f} and {:.0f} with Down", name, monster, up, usual, down));
+                most_gained = std::max(most_gained, down / usual - 1);
+                most_lost = std::max(most_lost, 1 - up / usual);
+            }
+            check(most_gained > 0.001 && most_gained < 0.2 && most_lost > 0.01 && most_lost < 0.5, std::format("{} gains {:.4f} and loses {:.4f} with Shell Deviation", name, most_gained, most_lost));
+        }
     }
 
     void bowguns_of_the_game(const user_data::loaded_game& game) {
@@ -2956,7 +3116,7 @@ namespace {
             {"data", [&] { data_of_the_game(game); }}, {"attacks of the game", [&] { attacks_of_the_game(game); }}, {"hits below a part", [&] { hits_below_a_part(book); }}, {"two hits at once", [&] { two_hits_at_once(book); }}, {"parts in the air", [&] { parts_in_the_air(game); }}, {"targets of the game", [&] { targets_of_the_game(game); }}, {"courses of the game", [&] { courses_of_the_game(game); }}, {"statuses of blades", [&] { statuses_of_blades(game); }}, {"statuses of shots", [&] { statuses_of_shots(game); }}, {"close range coating", [&] { close_range_coating(game); }}, {"fights of monsters", [&] { fights_of_monsters(game); }}, {"chains", [&] { chains_of_the_game(book); }}, {"whetstone stops", [&] { whetstone_stops(book); }}, {"price of the bar", [&] { price_of_the_bar(book); }}, {"wear between whetstones", [&] { wear_between_whetstones(book); }}, {"gauges", [&] { gauges_of_the_game(book); }}, {"shells", [&] { shells_of_the_game(book); }},
             {"gauge kept level", [&] { gauge_kept_level(game); }}, {"whole fights", [&] { fights_take_five_minutes(game); }}, {"demon mode", [&] { demon_mode(book); }}, {"sharpening", [&] { sharpening(game); }}, {"drawn slashes", [&] { drawn_slashes(game); }}, {"drawn attacks", [&] { drawn_attacks(game); }}, {"effects of songs", [&] { effects_of_songs(book); }},
             {"recitals", [&] { recitals(book); }}, {"lengths of songs", [&] { lengths_of_songs(book); }}, {"songs in a fight", [&] { songs_in_a_fight(game); }}, {"bows", [&] { bows_of_the_game(game); }},
-            {"shots at monsters", [&] { shots_at_monsters(game); }}, {"names of parts", [&] { names_of_parts(game); }}, {"close parts", [&] { close_parts_are_searched(game); }}, {"ammo", [&] { ammo_of_the_game(book); }}, {"bowguns", [&] { bowguns_of_the_game(game); }}, {"amounts of poison", [&] { amounts_of_poison(game); }}, {"damage in a set", [&] { damage_in_a_set(game); }},
+            {"shots at monsters", [&] { shots_at_monsters(game); }}, {"names of parts", [&] { names_of_parts(game); }}, {"close parts", [&] { close_parts_are_searched(game); }}, {"ammo", [&] { ammo_of_the_game(book); }}, {"bowguns", [&] { bowguns_of_the_game(game); }}, {"deviation", [&] { deviation_of_the_game(game); }},{"amounts of poison", [&] { amounts_of_poison(game); }}, {"damage in a set", [&] { damage_in_a_set(game); }},
             {"songs of every horn", [&] { songs_of_every_horn(game); }}, {"blunt blades", [&] { blunt_blades_are_sharpened(game); }}});
         for (std::size_t group = 0; group < monster_groups; group++) {
             tests.emplace_back(std::format("ammo at every monster {}/{}", group + 1, monster_groups), [&, group] { ammo_at_every_monster(game, group); });
@@ -3004,6 +3164,9 @@ int main(const int argc, char** argv) {
         a_chain_that_keeps_the_gauge();
         shares_within_limits();
         one_shot();
+        shots_fly_as_in_the_game();
+        skills_steady_the_shots();
+        shots_get_as_high_as_they_fly();
         shots_through_a_body();
         bombs_beside_a_body();
         shells_beside_the_lance();

@@ -4,16 +4,17 @@
 #include <cstddef>
 #include <ranges>
 
+#include "shot_flight.h"
+
 namespace user_data {
     int reach_of_arrows(const attacker& bow, const int charge, const move_book& book) {
         // the strongest arrow is the slowest one
-        const auto reach = [&](const arrow& one) { return one.get_flight().changed(1, book.get("bow.arrow_speed", charge), 1, book.get("bow.arrow_spread", charge)).get_reach(); };
+        const auto reach = [&](const arrow& one) { return reach_of(arrow_flight(one, charge, bow.get_deviation(), book)); };
         return std::ranges::min(book.get_shots().arrows_of(bow.get_shots().at(static_cast<std::size_t>(charge)).get_kind()) | std::views::transform(reach));
     }
 
     int reach_of_ammo(const attacker& bowgun, const ammo& one) {
-        const bowgun_stats& gun = *bowgun.get_gun();
-        return one.get_flight().changed(gun.get_shot_speed(), 0, gun.get_shot_reach(), gun.get_shot_spread()).get_reach();
+        return reach_of(ammo_flight(one, *bowgun.get_gun()));
     }
 
     std::vector<int> shot_reaches(const attacker& weapon, const move_book& book) {

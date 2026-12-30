@@ -18,6 +18,7 @@
 #include "blast.h"
 #include "body_sphere.h"
 #include "move_book.h"
+#include "shell_deviation.h"
 #include "shell_shape.h"
 #include "search_session/bowgun_stats.h"
 #include "shot_aim.h"
@@ -26,8 +27,8 @@
 namespace user_data {
     class aim_book {
     private:
-        // the kind of the shot, the charge and whether it is strong from near
-        using arrow_key = std::tuple<int, int, bool>;
+        // the kind of the shot, the charge, whether it is strong from near and the skill
+        using arrow_key = std::tuple<int, int, bool, shell_deviation>;
 
         // the levels of Clust S only differ in how many bombs there are
         struct ammo_aims {
@@ -64,7 +65,7 @@ namespace user_data {
         [[nodiscard]] bool can_hit(std::size_t part) const;
 
         // empty when this shot cannot hit the part first, with Close Range Coating it is strong from near
-        [[nodiscard]] const std::vector<shot_aim>& arrows_at(std::size_t part, int shot_kind, int charge, const move_book& book, bool close_range = false) const;
+        [[nodiscard]] const std::vector<shot_aim>& arrows_at(std::size_t part, int shot_kind, int charge, const move_book& book, bool close_range = false, shell_deviation deviation = shell_deviation::usual) const;
         [[nodiscard]] const std::vector<shot_aim>& ammo_at(std::size_t part, const ammo& one, const bowgun_stats& gun) const;
 
         // the most fire let through where a shell or Wyvern's Fire can hit while the lance hits the part

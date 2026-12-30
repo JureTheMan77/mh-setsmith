@@ -70,7 +70,10 @@ add_library(mhfu_app STATIC
         damage/fight_rows.h
         damage/fired_shots.h
         damage/flight.h
+        damage/flight_drift.h
         damage/flight_kind.h
+        damage/flying_shot.cpp
+        damage/flying_shot.h
         damage/five_minutes.cpp
         damage/five_minutes.h
         damage/gauge_mix.cpp
@@ -115,13 +118,17 @@ add_library(mhfu_app STATIC
         damage/rank_effect.h
         damage/recital.cpp
         damage/recital.h
+        damage/shell_deviation.h
         damage/shell_search.cpp
         damage/shell_search.h
         damage/shell_shape.h
         damage/shot_aim.h
         damage/shot_book.h
+        damage/shot_chance.h
         damage/shot_damage.cpp
         damage/shot_damage.h
+        damage/shot_flight.cpp
+        damage/shot_flight.h
         damage/shot_hit.h
         damage/shot_range.h
         damage/shot_reach.cpp

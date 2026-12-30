@@ -34,6 +34,8 @@ namespace user_data::threshold_ids {
     inline constexpr int runner = 168;
     inline constexpr int flat_footed = 169;
     inline constexpr int capacity_up = 170;
+    inline constexpr int deviation_down = 171;
+    inline constexpr int deviation_up = 172;
     inline constexpr int quake = 181;
     inline constexpr int gunnery_master = 184;
     inline constexpr int gunnery_king = 185;

@@ -99,10 +99,12 @@ namespace user_data {
             return found->second;
         }
 
-        // FLIGHT, MOST_HITS, SPEED, SLOWED, the angle, RANGE_1 to 5 and SPEED_SPREAD from this column on
-        flight flight_from(const common::sqlite_statement& row, const int column, const code_values& values) {
+        // FLIGHT, MOST_HITS, SPEED, SLOWED, the angle, RANGE_1 to 5, SPEED_SPREAD, FALL, FALL_SPREAD, FALL_AFTER, LIFT and SWAY from this column on
+        flight flight_from(const common::sqlite_statement& row, const int column, const code_values& values, const bool turning) {
             constexpr int first_range = 5;
             constexpr int most_ranges = 5;
+            constexpr int first_drift = first_range + most_ranges + 1;
+            const auto drift = [&](const int place) { return row.column_double(column + first_drift + place); };
             const flight_kind kind = flight_named(row.column_text(column));
             std::vector<shot_range> ranges;
             for (int range = 0; range < most_ranges && !row.column_is_null(column + first_range + range); range++) {
@@ -118,7 +120,9 @@ namespace user_data {
                 radii.push_back(values.at("shot.radius"));
             }
             return {kind, row.column_int(column + 1), row.column_double(column + 2), row.column_double(column + 3), row.column_double(column + 4), std::move(ranges), std::move(radii),
-                    row.column_double(column + first_range + most_ranges)};
+                    row.column_double(column + first_range + most_ranges),
+                    // 0x09B6CD24 leaves the lift and the sway of Pellet S out
+                    {drift(0), drift(1), row.column_int(column + first_drift + 2), kind == flight_kind::bursts ? 0 : drift(3), kind == flight_kind::bursts ? 0 : drift(4), turning}};
         }
 
         // BLAST_POWER, BLAST_FIRE, BLASTS and BLAST_RADIUS from this column on, more than one explosion are bombs that fly off
@@ -135,17 +139,17 @@ namespace user_data {
         shot_book read_shots(const common::sqlite_database& database, const code_values& values) {
             std::vector<ammo> kinds;
             common::sqlite_statement rows = database.prepare("SELECT ID, NAME, POWER, KIND, VALUE, BY_ATTACK, CARRIED, RECOIL, RELOAD, BLAST_POWER, BLAST_FIRE, BLASTS, BLAST_RADIUS,"
-                                                             " FLIGHT, MOST_HITS, SPEED, SLOWED, 0, RANGE_1, RANGE_2, RANGE_3, RANGE_4, RANGE_5, SPEED_SPREAD, BLAST_STUN FROM AMMO ORDER BY ID");
+                                                             " FLIGHT, MOST_HITS, SPEED, SLOWED, 0, RANGE_1, RANGE_2, RANGE_3, RANGE_4, RANGE_5, SPEED_SPREAD, FALL, FALL_SPREAD, FALL_AFTER, LIFT, SWAY, BLAST_STUN FROM AMMO ORDER BY ID");
             while (rows.step()) {
                 kinds.emplace_back(rows.column_int(0), rows.column_text(1), rows.column_int(2), rows.column_is_null(3) ? std::nullopt : std::optional(attribute_named(rows.column_text(3))),
-                                   rows.column_int(4), rows.column_int(5) != 0, flight_from(rows, 13, values), rows.column_is_null(6) ? std::nullopt : std::optional(rows.column_int(6)),
-                                   rows.column_int(7), rows.column_int(8), blast_from(rows, 9, 24, values));
+                                   rows.column_int(4), rows.column_int(5) != 0, flight_from(rows, 13, values, true), rows.column_is_null(6) ? std::nullopt : std::optional(rows.column_int(6)),
+                                   rows.column_int(7), rows.column_int(8), blast_from(rows, 9, 29, values));
             }
             std::map<int, std::vector<arrow>> arrows;
             common::sqlite_statement arrow_rows =
-                database.prepare("SELECT SHOT_KIND, POWER, FLIGHT, MOST_HITS, SPEED, SLOWED, ANGLE, RANGE_1, RANGE_2, RANGE_3, RANGE_4, RANGE_5, SPEED_SPREAD FROM ARROW ORDER BY SHOT_KIND, POSITION");
+                database.prepare("SELECT SHOT_KIND, POWER, FLIGHT, MOST_HITS, SPEED, SLOWED, ANGLE, RANGE_1, RANGE_2, RANGE_3, RANGE_4, RANGE_5, SPEED_SPREAD, FALL, FALL_SPREAD, FALL_AFTER, LIFT, SWAY FROM ARROW ORDER BY SHOT_KIND, POSITION");
             while (arrow_rows.step()) {
-                arrows[arrow_rows.column_int(0)].emplace_back(arrow_rows.column_int(1), flight_from(arrow_rows, 2, values));
+                arrows[arrow_rows.column_int(0)].emplace_back(arrow_rows.column_int(1), flight_from(arrow_rows, 2, values, false));
             }
             std::map<int, int> poison;
             common::sqlite_statement poison_rows = database.prepare("SELECT SHOT_KIND, VALUE FROM ARROW_POISON");

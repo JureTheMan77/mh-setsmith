@@ -7,6 +7,7 @@
 #include <string>
 
 #include "shell_search.h"
+#include "shot_flight.h"
 #include "usual_hits.h"
 
 namespace user_data {
@@ -40,15 +41,15 @@ namespace user_data {
         return body.empty() ? aims_without_body(shot, explosion, usual) : aims_at(body, parts, shot, explosion);
     }
 
-    const std::vector<shot_aim>& aim_book::arrows_at(const std::size_t part, const int shot_kind, const int charge, const move_book& book, const bool close_range) const {
+    const std::vector<shot_aim>& aim_book::arrows_at(const std::size_t part, const int shot_kind, const int charge, const move_book& book, const bool close_range, const shell_deviation deviation) const {
         const std::scoped_lock lock(guard);
-        const arrow_key key(shot_kind, charge, close_range);
+        const arrow_key key(shot_kind, charge, close_range, deviation);
         auto place = of_arrows.find(key);
         if (place == of_arrows.end()) {
             std::vector<flying_piece> shot;
             std::vector<double> usual;
             for (const arrow& one : book.get_shots().arrows_of(shot_kind)) {
-                const flight way = one.get_flight().changed(1, book.get("bow.arrow_speed", charge), 1, book.get("bow.arrow_spread", charge));
+                const flight way = arrow_flight(one, charge, deviation, book);
                 shot.emplace_back(close_range ? way.strong_from_near() : way, one.get_power());
                 usual.push_back(way.get_most_hits() * usual_share_of_arrows(shot_kind));
             }
@@ -59,7 +60,7 @@ namespace user_data {
 
     const std::vector<shot_aim>& aim_book::ammo_at(const std::size_t part, const ammo& one, const bowgun_stats& gun) const {
         const std::scoped_lock lock(guard);
-        const flying_piece shot(one.get_flight().changed(gun.get_shot_speed(), 0, gun.get_shot_reach(), gun.get_shot_spread()), one.get_power());
+        const flying_piece shot(ammo_flight(one, gun), one.get_power());
         const auto known = std::ranges::find_if(of_ammo, [&](const ammo_aims& other) { return other.shot == shot && other.explosion.reaches_like(one.get_blast()); });
         const ammo_aims& aimed = known != of_ammo.end() ? *known : of_ammo.emplace_back(shot, one.get_blast(), aims({shot}, one.get_blast(), {usual_hits_of(one)}));
         return aimed.found.at(part);

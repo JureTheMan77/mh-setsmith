@@ -7,10 +7,10 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <numbers>
 #include <utility>
 #include <vector>
 
+#include "flight_drift.h"
 #include "flight_kind.h"
 #include "shot_range.h"
 
@@ -26,12 +26,14 @@ namespace user_data {
         std::vector<shot_range> ranges;
         std::vector<double> radii;
         double speed_spread;
+        flight_drift drift;
         ////
 
     public:
         // at least one range and one radius, more radii when it swells; chance adds up to the whole spread to the speed
-        flight(const flight_kind kind, const int most_hits, const double speed, const double slowed, const double angle, std::vector<shot_range> ranges, std::vector<double> radii, const double speed_spread = 0)
-            : kind(kind), most_hits(most_hits), speed(speed), slowed(slowed), angle(angle), ranges(std::move(ranges)), radii(std::move(radii)), speed_spread(speed_spread) {
+        flight(const flight_kind kind, const int most_hits, const double speed, const double slowed, const double angle, std::vector<shot_range> ranges, std::vector<double> radii, const double speed_spread = 0,
+               const flight_drift& drift = flight_drift())
+            : kind(kind), most_hits(most_hits), speed(speed), slowed(slowed), angle(angle), ranges(std::move(ranges)), radii(std::move(radii)), speed_spread(speed_spread), drift(drift) {
         }
 
         [[nodiscard]] flight_kind get_kind() const {
@@ -66,17 +68,16 @@ namespace user_data {
             return radii;
         }
 
+        // what pulls it off the straight way
+        [[nodiscard]] const flight_drift& get_drift() const {
+            return drift;
+        }
+
         [[nodiscard]] bool operator==(const flight&) const = default;
 
         // the range with the most power, the nearest of them
         [[nodiscard]] std::size_t best_range() const {
             return static_cast<std::size_t>(std::ranges::max_element(ranges, {}, &shot_range::get_power) - ranges.begin());
-        }
-
-        // how high it gets when shot from the ground as steep as a hunter aims
-        [[nodiscard]] int get_reach() const {
-            constexpr double steepest = std::numbers::sqrt2 / 2; // the sine of 45 degrees, the game bends the back of the hunter about that far
-            return static_cast<int>(get_speed() * ranges.back().get_last_frame() * steepest);
         }
 
         // the nearest range as strong as the next one
@@ -94,7 +95,13 @@ namespace user_data {
             for (const shot_range& one : ranges) {
                 longer.emplace_back(one.get_last_frame() * reach, one.get_power());
             }
-            return {kind, most_hits, speed * speed_times + speed_more, slowed, angle, std::move(longer), radii, speed_spread * spread_times};
+            return {kind, most_hits, speed * speed_times + speed_more, slowed, angle, std::move(longer), radii, speed_spread * spread_times, drift};
+        }
+
+        [[nodiscard]] flight drifting(const flight_drift& other) const {
+            flight out = *this;
+            out.drift = other;
+            return out;
         }
     };
 } // user_data

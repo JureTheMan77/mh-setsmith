@@ -17,6 +17,7 @@
 #include "search_session/bowgun_stats.h"
 #include "search_session/weapon_sharpness.h"
 #include "search_session/weapon_shells.h"
+#include "shell_deviation.h"
 
 namespace user_data {
     class attacker {
@@ -75,6 +76,11 @@ namespace user_data {
         // whether the skill is reached, by its id in threshold_ids
         [[nodiscard]] bool has(const int threshold) const {
             return thresholds.contains(threshold);
+        }
+
+        // of the arrows, the bowgun already counts it
+        [[nodiscard]] shell_deviation get_deviation() const {
+            return deviation_with(thresholds);
         }
 
         // of a Gunlance

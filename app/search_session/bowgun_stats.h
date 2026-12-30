@@ -22,14 +22,19 @@ namespace user_data {
         double shot_speed;
         double shot_reach;
         double shot_spread;
+        double shot_fall;
+        double shot_sway;
         ////
 
     public:
-        static constexpr double barrel_speed = 0.05; // a test holds it against the CODE_VALUE
+        // a test holds these against the CODE_VALUE
+        static constexpr double barrel_speed = 0.05;
+        static constexpr double barrel_fall = -0.2;
+        static constexpr double barrel_sway = -2;
 
         bowgun_stats(const int reload, const int recoil, const std::array<int, 5>& stage_attack, std::vector<loaded_ammo> ammo = {}, const double shot_speed = 1,
-                     const double shot_reach = 1, const double shot_spread = 1)
-            : reload(reload), recoil(recoil), stage_attack(stage_attack), ammo(std::move(ammo)), shot_speed(shot_speed), shot_reach(shot_reach), shot_spread(shot_spread) {
+                     const double shot_reach = 1, const double shot_spread = 1, const double shot_fall = 1, const double shot_sway = 1)
+            : reload(reload), recoil(recoil), stage_attack(stage_attack), ammo(std::move(ammo)), shot_speed(shot_speed), shot_reach(shot_reach), shot_spread(shot_spread), shot_fall(shot_fall), shot_sway(shot_sway) {
         }
 
         [[nodiscard]] int get_reload() const {
@@ -49,10 +54,20 @@ namespace user_data {
             return ammo;
         }
 
-        // Long Barrel and Power Barrel make the shots faster
+        // Long Barrel and Power Barrel make the shots faster and straighter
         [[nodiscard]] bowgun_stats with_barrel() const {
             bowgun_stats out = *this;
             out.shot_speed += barrel_speed;
+            out.shot_fall += barrel_fall;
+            out.shot_sway += barrel_sway;
+            return out;
+        }
+
+        // what chance does to the way of the shots times these
+        [[nodiscard]] bowgun_stats drifting(const double fall_times, const double sway_times) const {
+            bowgun_stats out = *this;
+            out.shot_fall *= fall_times;
+            out.shot_sway *= sway_times;
             return out;
         }
 
@@ -69,6 +84,16 @@ namespace user_data {
         // what chance does to the speed times this
         [[nodiscard]] double get_shot_spread() const {
             return shot_spread;
+        }
+
+        // what chance does to the fall of the ammo times this
+        [[nodiscard]] double get_shot_fall() const {
+            return shot_fall;
+        }
+
+        // the sway of the ammo times this
+        [[nodiscard]] double get_shot_sway() const {
+            return shot_sway;
         }
     };
 } // user_data

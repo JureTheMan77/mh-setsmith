@@ -11,20 +11,15 @@
 
 #include "aim_ways.h"
 #include "bomb_landing.h"
+#include "flying_shot.h"
 #include "point.h"
+#include "shot_chance.h"
 #include "shot_rules.h"
 #include "search_session/weapon_attribute.h"
 
 namespace user_data {
     namespace {
         using namespace shot_rules;
-
-        // where a straight way enters a sphere of the body and leaves it
-        struct crossing {
-            const body_sphere* sphere;
-            double enter;
-            double leave;
-        };
 
         // one hit of one piece
         struct landed {
@@ -38,23 +33,20 @@ namespace user_data {
             std::optional<point> stopped; // where the last hit held it
         };
 
-        std::optional<std::pair<double, double>> through_ball(const way& one, const point& centre, const double radius) {
+        std::optional<double> entry_of_ball(const way& one, const point& centre, const double radius) {
             const point to_centre = between(one.from, centre);
             const double along = dot(to_centre, one.direction);
             const double rest = radius * radius - (dot(to_centre, to_centre) - along * along);
-            if (rest < 0) {
-                return std::nullopt;
-            }
-            return std::pair{along - std::sqrt(rest), along + std::sqrt(rest)};
+            return rest < 0 ? std::nullopt : std::optional(along - std::sqrt(rest));
         }
 
-        std::optional<crossing> through(const way& one, const body_sphere& sphere, const double more) {
+        std::optional<double> entry_of(const way& one, const body_sphere& sphere, const double more) {
             const double radius = sphere.get_radius() + more;
-            std::optional<crossing> out;
-            const auto add = [&](const double enter, const double leave) { out = out ? crossing{&sphere, std::min(out->enter, enter), std::max(out->leave, leave)} : crossing{&sphere, enter, leave}; };
+            std::optional<double> out;
+            const auto add = [&](const double enter) { out = out ? std::min(*out, enter) : enter; };
             for (const point& end : {sphere.get_from(), sphere.get_to()}) {
-                if (const auto ball = through_ball(one, end, radius)) {
-                    add(ball->first, ball->second);
+                if (const std::optional<double> ball = entry_of_ball(one, end, radius)) {
+                    add(*ball);
                 }
             }
             const point axis = between(sphere.get_from(), sphere.get_to());
@@ -74,30 +66,23 @@ namespace user_data {
             const double rest = half * half - square * (dot(off, off) - radius * radius);
             constexpr double parallel = 1e-9;
             if (square > parallel && rest >= 0) {
-                for (const double at : {(-half - std::sqrt(rest)) / square, (-half + std::sqrt(rest)) / square}) {
-                    if (const double place = start_along + at * way_along; place >= 0 && place <= length) {
-                        add(at, at);
-                    }
+                const double at = (-half - std::sqrt(rest)) / square;
+                if (const double place = start_along + at * way_along; place >= 0 && place <= length) {
+                    add(at);
                 }
             }
             return out;
         }
 
-        // in the order of the body, the game takes the first one it finds and not the nearest
-        std::vector<crossing> crossings_of(const way& one, const std::vector<body_sphere>& body, const double radius) {
-            std::vector<crossing> out;
+        // how far along the way it comes to the body, nothing when it passes by
+        std::optional<double> entry_of(const way& one, const std::vector<body_sphere>& body, const double radius) {
+            std::optional<double> out;
             for (const body_sphere& sphere : body) {
-                if (const auto found = through(one, sphere, radius)) {
-                    out.push_back(*found);
+                if (const std::optional<double> found = entry_of(one, sphere, radius); found && (!out || *found < *out)) {
+                    out = found;
                 }
             }
             return out;
-        }
-
-        // a frame moves the shot from one place to the other
-        const crossing* first_hit(const std::vector<crossing>& crossings, const double from, const double to) {
-            const auto found = std::ranges::find_if(crossings, [&](const crossing& one) { return one.enter <= to && one.leave >= from; });
-            return found != crossings.end() ? &*found : nullptr;
         }
 
         double power_at(const flight& one, const int frame) {
@@ -109,74 +94,78 @@ namespace user_data {
             return 0;
         }
 
-        std::size_t part_of(const crossing& one) {
-            return static_cast<std::size_t>(one.sphere->get_part());
-        }
+        // a sphere of the body with a ball around all of it, most of them are far from a shot
+        struct bounded_sphere {
+            const body_sphere* sphere;
+            point middle;
+            double reach;
+        };
 
-        // the crossings are of the whole way, the shot starts somewhere on it; one set for each radius
-        flown fly_straight(const flight& one, const way& line, const std::vector<std::vector<crossing>>& crossings, const double start, double speed) {
-            const bool bursts = one.get_kind() == flight_kind::bursts;
-            const bool stops = one.get_kind() == flight_kind::ends;
-            flown out;
-            double at = start;
-            for (int frame = 1; frame <= one.get_ranges().back().get_last_frame(); frame++) {
-                const double from = at;
-                at += speed;
-                if (bursts && frame % swell_every != 0) {
-                    continue;
-                }
-                const std::size_t swell = bursts ? static_cast<std::size_t>(frame / swell_every - 1) : 0;
-                if (bursts && (swell >= crossings.size() || static_cast<int>(swell) >= one.get_most_hits())) {
-                    break;
-                }
-                const crossing* found = first_hit(crossings.at(swell), from, at);
-                if (found == nullptr) {
-                    continue;
-                }
-                out.hits.push_back({part_of(*found), power_at(one, frame)});
-                if (stops) {
-                    out.stopped = moved(line.from, line.direction, (from + at) / 2);
-                }
-                if (!bursts) {
-                    if (stops || static_cast<int>(out.hits.size()) >= one.get_most_hits()) {
-                        break;
-                    }
-                    // two frames hit nothing, the first is as fast as before
-                    at += speed;
-                    speed *= one.get_slowed();
-                    at += speed;
-                    frame += 2;
-                }
+        std::vector<bounded_sphere> bounded(const std::vector<body_sphere>& body) {
+            std::vector<bounded_sphere> out;
+            for (const body_sphere& one : body) {
+                const point axis = between(one.get_from(), one.get_to());
+                out.push_back({&one, moved(one.get_from(), axis, 0.5), one.get_radius() + std::sqrt(dot(axis, axis)) / 2});
             }
             return out;
         }
 
-        // off the sphere like a ball, slower
-        flown fly_bouncing(const flight& one, const std::vector<body_sphere>& body, way line, const double start, double speed) {
+        // in a frame the shot moves from one place to the other; the game takes the first sphere in its list and not the nearest
+        const bounded_sphere* first_met(const std::vector<bounded_sphere>& body, const point& from, const point& to, const double radius) {
+            const point step = between(from, to);
+            const point middle = moved(from, step, 0.5);
+            const double around = radius + std::sqrt(dot(step, step)) / 2;
+            const auto found = std::ranges::find_if(body, [&](const bounded_sphere& one) {
+                const point away = between(one.middle, middle);
+                return dot(away, away) <= (one.reach + around) * (one.reach + around) && one.sphere->is_met(from, to, radius);
+            });
+            return found != body.end() ? &*found : nullptr;
+        }
+
+        flown fly(const flight& one, const std::vector<bounded_sphere>& body, flying_shot shot) {
+            const flight_kind kind = one.get_kind();
             flown out;
-            double at = start;
             int quiet = 0;
-            std::vector<crossing> crossings = crossings_of(line, body, one.get_radii().front());
-            for (int frame = 1; frame <= one.get_ranges().back().get_last_frame() && static_cast<int>(out.hits.size()) < one.get_most_hits(); frame++) {
-                const double from = at;
-                at += speed;
+            for (int frame = 1; frame <= one.get_ranges().back().get_last_frame(); frame++) {
+                const point from = shot.get_place();
+                shot.fly();
                 if (quiet > 0) {
+                    // the first frame after a hit is as fast as before
+                    if (kind == flight_kind::goes_through && quiet == quiet_after_hit) {
+                        shot.slow(one.get_slowed());
+                    }
                     quiet--;
                     continue;
                 }
-                const crossing* found = first_hit(crossings, from, at);
+                std::size_t swell = 0;
+                if (kind == flight_kind::bursts) {
+                    if (frame % swell_every != 0) {
+                        continue;
+                    }
+                    swell = static_cast<std::size_t>(frame / swell_every - 1);
+                    if (swell >= one.get_radii().size() || static_cast<int>(swell) >= one.get_most_hits()) {
+                        break;
+                    }
+                }
+                const bounded_sphere* found = first_met(body, from, shot.get_place(), one.get_radii().at(swell));
                 if (found == nullptr) {
                     continue;
                 }
-                out.hits.push_back({part_of(*found), power_at(one, frame)});
-                const point place = moved(line.from, line.direction, at);
-                const point off = direction_of(between(moved(found->sphere->get_from(), between(found->sphere->get_from(), found->sphere->get_to()), 0.5), place));
-                const point velocity = moved(moved({}, line.direction, speed), off, -thrown_back * speed * dot(line.direction, off));
-                speed = std::sqrt(dot(velocity, velocity));
-                line = {place, direction_of(velocity)};
-                crossings = crossings_of(line, body, one.get_radii().front());
-                at = 0;
-                quiet = quiet_after_bounce;
+                out.hits.push_back({static_cast<std::size_t>(found->sphere->get_part()), power_at(one, frame)});
+                if (kind == flight_kind::ends) {
+                    out.stopped = moved(from, between(from, shot.get_place()), 0.5);
+                    break;
+                }
+                if (static_cast<int>(out.hits.size()) >= one.get_most_hits()) {
+                    break;
+                }
+                if (kind == flight_kind::goes_through) {
+                    quiet = quiet_after_hit;
+                }
+                else if (kind == flight_kind::bounces) {
+                    shot.bounce(found->middle);
+                    quiet = quiet_after_bounce;
+                }
             }
             return out;
         }
@@ -271,7 +260,8 @@ namespace user_data {
                 return out;
             }
             if (shot.size() == 1) {
-                return {critical};
+                // some shots are faster than the usual one, too near they are weak
+                return {critical, critical + 1, critical + 2, critical + 3};
             }
             // the arrows are not equally fast and those of Scatter part on the way
             std::set<int> out = {nearest, nearest + 1, nearest + 2};
@@ -289,31 +279,33 @@ namespace user_data {
             const std::vector<flying_piece>& shot;
             const blast& explosion;
             const way& line;
-            std::vector<std::vector<crossing>> straight; // by radius
-            double entry = 0;
-            bool meets = false;
+            const std::vector<bounded_sphere>& spheres; // of the body
+            std::optional<double> entry;
+
+            // how far a usual shot is from the hunter so late in the frame
+            [[nodiscard]] point flown_until(const int frame, const double late) const {
+                const flight& leading = shot.back().first;
+                flying_shot usual({}, moved({}, line.direction, leading.get_speed()), leading.get_drift());
+                for (int done = 1; done < frame; done++) {
+                    usual.fly();
+                }
+                const point before = usual.get_place();
+                usual.fly();
+                return moved(before, between(before, usual.get_place()), late);
+            }
 
         public:
-            aimed_way(const std::vector<body_sphere>& body, const std::vector<target_part>& parts, const std::vector<flying_piece>& shot, const blast& explosion, const way& line)
-                : body(body), parts(parts), shot(shot), explosion(explosion), line(line) {
-                const flight& leading = shot.back().first;
-                for (const double radius : leading.get_radii()) {
-                    straight.push_back(crossings_of(line, body, radius));
-                }
-                const std::vector<crossing> body_only = leading.get_kind() == flight_kind::bursts ? crossings_of(line, body, 0) : straight.front();
-                if (!body_only.empty()) {
-                    entry = std::ranges::min_element(body_only, {}, &crossing::enter)->enter;
-                    meets = true;
-                }
+            aimed_way(const std::vector<body_sphere>& body, const std::vector<target_part>& parts, const std::vector<flying_piece>& shot, const blast& explosion, const way& line, const std::vector<bounded_sphere>& spheres)
+                : body(body), parts(parts), shot(shot), explosion(explosion), line(line), spheres(spheres),
+                  entry(entry_of(line, body, shot.back().first.get_kind() == flight_kind::bursts ? 0 : shot.back().first.get_radii().front())) {
             }
 
             [[nodiscard]] bool meets_body() const {
-                return meets;
+                return entry.has_value();
             }
 
-            // The first hit is in the frame. The place in it and the speeds are up to chance, so it is shot that many times.
+            // The hunter aims so that a usual shot comes to the body in the frame. The rest is up to chance, so it is shot that many times.
             [[nodiscard]] tried_aim shot_from(const int frame, const std::size_t times) const {
-                const flight& leading = shot.back().first;
                 const double part_of_all = 1.0 / static_cast<double>(times);
                 tried_aim aim;
                 aim.frame = frame;
@@ -321,21 +313,13 @@ namespace user_data {
                 for (std::size_t time = 0; time < times; time++) {
                     const auto chance = [&](const std::size_t arrow) { return std::fmod((static_cast<double>(time) + 0.5) * std::numbers::phi + static_cast<double>(arrow) * part_of_all, 1.0); };
                     const double late = (static_cast<double>(time) + 0.5) * part_of_all;
-                    const double start = entry - (frame - 1 + late) * leading.get_speed(chance(shot.size() - 1));
+                    const point start = moved(moved(line.from, line.direction, *entry), flown_until(frame, late), -1);
                     for (std::size_t arrow = 0; arrow < shot.size(); arrow++) {
                         const auto& [one, power] = shot.at(arrow);
-                        const double speed = one.get_speed(chance(arrow));
-                        flown done;
-                        if (one.get_kind() == flight_kind::bounces) {
-                            done = fly_bouncing(one, body, line, start, speed);
-                        }
-                        else if (one.get_angle() != 0) {
-                            const way aside = {moved(line.from, line.direction, start), turned_aside(line.direction, one.get_angle())};
-                            done = fly_straight(one, aside, {crossings_of(aside, body, one.get_radii().front())}, 0, speed);
-                        }
-                        else {
-                            done = fly_straight(one, line, straight, start, speed);
-                        }
+                        const point velocity = moved({}, turned_aside(line.direction, one.get_angle()), one.get_speed(chance(arrow)));
+                        // the numbers of the shots are spread over all there are
+                        const double number = std::fmod((static_cast<double>(time) + 0.5) * std::numbers::sqrt3 + static_cast<double>(arrow) * std::numbers::sqrt2, 1.0);
+                        const flown done = fly(one, spheres, flying_shot(start, velocity, one.get_drift(), shot_chance(static_cast<int>(number * 0x10000))));
                         if (arrow + 1 == shot.size() && !done.hits.empty()) {
                             aim.first[done.hits.front().part]++;
                         }
@@ -362,11 +346,13 @@ namespace user_data {
     std::vector<std::vector<shot_aim>> aims_at(const std::vector<body_sphere>& body, const std::vector<target_part>& parts, const std::vector<flying_piece>& shot, const blast& explosion) {
         const bool spreads = std::ranges::any_of(shot, [](const flying_piece& one) { return one.first.get_angle() != 0; });
         const std::size_t times = spreads ? 4 : 8;
+        constexpr std::size_t chosen_times = 256;
         const std::vector<way> ways = spreads ? ways_to(body, 8, {0.3}) : ways_to(body, 16, {0, 0.6});
         const std::vector<int> frames = frames_to_try(shot);
+        const std::vector<bounded_sphere> spheres = bounded(body);
         std::vector<std::vector<tried_aim>> tried(parts.size());
         for (const way& line : ways) {
-            const aimed_way aimed(body, parts, shot, explosion, line);
+            const aimed_way aimed(body, parts, shot, explosion, line, spheres);
             if (!aimed.meets_body()) {
                 continue;
             }
@@ -385,7 +371,7 @@ namespace user_data {
             std::vector<shot_aim>& chosen = out.emplace_back();
             for (const std::size_t place : kept) {
                 // the best of thousands was lucky in its few shots
-                chosen.push_back(aim_of(aimed_way(body, parts, shot, explosion, *aims.at(place).line).shot_from(aims.at(place).frame, 8 * times)));
+                chosen.push_back(aim_of(aimed_way(body, parts, shot, explosion, *aims.at(place).line, spheres).shot_from(aims.at(place).frame, chosen_times)));
             }
         }
         return out;

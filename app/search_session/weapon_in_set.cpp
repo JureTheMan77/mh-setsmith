@@ -11,6 +11,7 @@
 #include "damage/added_shots.h"
 #include "damage/hit.h"
 #include "damage/low_health.h"
+#include "damage/shell_deviation.h"
 #include "damage/threshold_ids.h"
 
 namespace user_data {
@@ -95,6 +96,16 @@ namespace user_data {
             return {stored.get_kind(), static_cast<int>(static_cast<float>(stored.get_value()) * factor)};
         }
 
+        // 0x09B6ABC0 counts Shell Deviation Up before the barrel and Down after it
+        bowgun_stats gun_with(const bowgun_stats& stored, const std::set<int>& thresholds, const data_structures::bowgun_state& state) {
+            const shell_deviation deviation = deviation_with(thresholds);
+            bowgun_stats out = deviation == shell_deviation::up ? stored.drifting(deviation_rules::fall_up, deviation_rules::sway_up) : stored;
+            if (state.has(data_structures::bowgun_attachment::long_barrel) || state.has(data_structures::bowgun_attachment::power_barrel)) {
+                out = out.with_barrel();
+            }
+            return deviation == shell_deviation::down ? out.drifting(deviation_rules::fall_down, deviation_rules::sway_down) : out;
+        }
+
         int shot_bonus(const int kind, const std::set<int>& thresholds) {
             // Rapid, Scatter and Pierce
             constexpr std::array<bonus, 3> by_type = {{{normal_up, 10}, {pellet_up, 30}, {pierce_up, 10}}};
@@ -165,8 +176,7 @@ namespace user_data {
         const attacker out(stats.get_class(), attack_with(stats, thresholds, state), own_affinity_of(stats, thresholds), std::move(attributes), sharpness, thresholds, stats.get_shells(),
                            stats.get_notes());
         if (stats.get_bowgun()) {
-            const bool barrel = state.has(data_structures::bowgun_attachment::long_barrel) || state.has(data_structures::bowgun_attachment::power_barrel);
-            return out.with_gun(barrel ? stats.get_bowgun()->with_barrel() : *stats.get_bowgun(), state.has(data_structures::bowgun_attachment::silencer), state.has(data_structures::bowgun_attachment::shield));
+            return out.with_gun(gun_with(*stats.get_bowgun(), thresholds, state), state.has(data_structures::bowgun_attachment::silencer), state.has(data_structures::bowgun_attachment::shield));
         }
         return stats.get_class() == weapon_class::bow ? out.with_bow(stats.get_shots(), stats.get_coatings()) : out;
     }
@@ -189,7 +199,7 @@ namespace user_data {
             return true;
         }
         if (kind == weapon_class::bow || data_structures::is_bowgun(kind)) {
-            if (holds(reload_bonuses, threshold) || one_of({auto_reload, capacity_up, normal_up, pierce_up, pellet_up, every_shot_up, status_up, element_up})) {
+            if (holds(reload_bonuses, threshold) || one_of({auto_reload, capacity_up, normal_up, pierce_up, pellet_up, every_shot_up, status_up, element_up, deviation_down, deviation_up})) {
                 return true;
             }
             return kind == weapon_class::bow ? one_of({focus, distracted, runner, flat_footed, constitution_1, constitution_2, constitution_minus_1, constitution_minus_2, poison_coating, paralysis_coating, sleep_coating, power_coating, close_coating}) : holds(recoil_bonuses, threshold) || adds_ammo(threshold) || one_of({gunnery_master, gunnery_king});

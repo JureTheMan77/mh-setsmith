@@ -49,6 +49,25 @@ namespace user_data {
             const point away = between(moved(from, axis, along), at);
             return dot(away, away) <= (radius + distance) * (radius + distance);
         }
+
+        // whether a ball that moves from one place to the other touches it
+        [[nodiscard]] bool is_met(const point& start, const point& end, const double distance) const {
+            const point way = between(start, end);
+            const point axis = between(from, to);
+            const point apart = between(from, start);
+            const double way_square = dot(way, way);
+            const double square = dot(axis, axis);
+            const double way_apart = dot(way, apart);
+            const double axis_apart = dot(axis, apart);
+            const double both = dot(way, axis);
+            const auto share = [](const double part, const double whole) { return whole > 0 ? std::clamp(part / whole, 0.0, 1.0) : 0; };
+            // the nearest places of two lines, then as far as both of them go
+            double done = share(both * axis_apart - way_apart * square, way_square * square - both * both);
+            const double along = share(both * done + axis_apart, square);
+            done = share(both * along - way_apart, way_square);
+            const point away = between(moved(from, axis, along), moved(start, way, done));
+            return dot(away, away) <= (radius + distance) * (radius + distance);
+        }
     };
 } // user_data
 

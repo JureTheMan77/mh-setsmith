@@ -94,7 +94,7 @@ namespace user_data {
         const shot_aim* aim_of(const attacker& weapon, const target& monster, const std::size_t part, const int charge, const double coating, const bool with_element, const move_book& book, const bool close_range = false) {
             const shot_aim* out = nullptr;
             double most = 0;
-            for (const shot_aim& one : monster.get_aims().arrows_at(part, weapon.get_shots().at(static_cast<std::size_t>(charge)).get_kind(), charge, book, close_range)) {
+            for (const shot_aim& one : monster.get_aims().arrows_at(part, weapon.get_shots().at(static_cast<std::size_t>(charge)).get_kind(), charge, book, close_range, weapon.get_deviation())) {
                 if (const double damage = damage_of(weapon, monster, one, charge, coating, with_element, book).get_total(); out == nullptr || damage > most) {
                     out = &one;
                     most = damage;

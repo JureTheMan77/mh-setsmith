@@ -56,6 +56,7 @@
 #include "results_view.h"
 #include "saved_search_state.h"
 #include "saved_searches_page.h"
+#include "reference_page.h"
 #include "saved_page.h"
 #include "search_form.h"
 #include "skill_icons.h"
@@ -320,6 +321,9 @@ void main_window::build_search_page() {
     });
     connect(form, &search_form::changed, owned, [this] { owned->set_form_sex(form->sex()); });
     right_tabs->addTab(owned, qtTrId("tab.owned"));
+    reference = new reference_page(right_tabs);
+    reference->setObjectName("reference_page");
+    right_tabs->addTab(reference, qtTrId("tab.reference"));
     search_list = new saved_search_state(this);
     saved = new saved_page(goal_list, owned_list, search_list, right_tabs);
     saved->setObjectName("saved_page");
@@ -456,6 +460,7 @@ void main_window::show_state(const bool reload) {
         fighter.clear();
         icons = game_icons::none();
         owned->set_game(nullptr, icons);
+        reference->set_game(nullptr, icons);
         tips->set_game(nullptr, icons);
         form->set_game(nullptr, icons, owned_list);
         set_saved_game();
@@ -509,6 +514,7 @@ void main_window::show_state(const bool reload) {
     form->set_skill_icons(drawn_skills);
     extra_page->set_skill_icons(drawn_skills);
     owned->set_game(game, icons);
+    reference->set_game(game, icons);
     results->set_icons(icons);
     extra_page->set_icons(icons);
     leave_out->set_game(game, icons);

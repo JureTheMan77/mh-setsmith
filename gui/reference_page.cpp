@@ -1,0 +1,262 @@
+#include "reference_page.h"
+
+#include <functional>
+#include <utility>
+
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QItemSelectionModel>
+#include <QLineEdit>
+#include <QListView>
+#include <QScopedValueRollback>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QTabBar>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#include "empty_state.h"
+#include "game_icons.h"
+#include "reference_list_model.h"
+#include "reference_row_delegate.h"
+
+namespace {
+    using user_data::reference_history;
+    using user_data::reference_kind;
+    using user_data::reference_place;
+    using user_data::reference_subject;
+
+    // the width of the list and the panel at first
+    constexpr int LIST_WIDTH = 300;
+    constexpr int PANEL_WIDTH = 620;
+}
+
+reference_page::reference_page(QWidget* parent) : QWidget(parent) {
+    auto* layout = new QVBoxLayout(this);
+    auto* bar = new QHBoxLayout();
+    const auto step_button = [&](const char* name, const char* icon, const Qt::ArrowType arrow, const QString& tip) {
+        auto* button = new QToolButton(this);
+        button->setObjectName(name);
+        button->setIcon(QIcon::fromTheme(icon));
+        if (button->icon().isNull()) {
+            button->setArrowType(arrow);
+        }
+        button->setToolTip(tip);
+        button->setAutoRaise(true);
+        button->setEnabled(false);
+        bar->addWidget(button);
+        return button;
+    };
+    back = step_button("reference_back", "go-previous", Qt::LeftArrow, qtTrId("reference.back"));
+    forward = step_button("reference_forward", "go-next", Qt::RightArrow, qtTrId("reference.forward"));
+    find = new QLineEdit(this);
+    find->setObjectName("reference_find");
+    find->setPlaceholderText(qtTrId("reference.find"));
+    find->setClearButtonEnabled(true);
+    bar->addWidget(find, 1);
+    layout->addLayout(bar);
+
+    kinds = new QTabBar(this);
+    kinds->setObjectName("reference_kinds");
+    kinds->setExpanding(false);
+    for (const reference_kind kind : {reference_kind::material, reference_kind::decoration, reference_kind::armor, reference_kind::weapon}) {
+        kinds->addTab(reference_list_model::kind_name(kind));
+    }
+    layout->addWidget(kinds);
+
+    auto* split = new QSplitter(this);
+    split->setObjectName("reference_split");
+    split->setChildrenCollapsible(false);
+    list_pages = new QStackedWidget(split);
+    rows = new reference_list_model(this);
+    list = new QListView(list_pages);
+    list->setObjectName("reference_list");
+    list->setModel(rows);
+    list->setItemDelegate(new reference_row_delegate(list));
+    list->setUniformItemSizes(true);
+    list->setIconSize({reference_list_model::ICON_SIZE, reference_list_model::ICON_SIZE});
+    list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    list->setSelectionMode(QAbstractItemView::SingleSelection);
+    list_pages->addWidget(list);
+    nothing = new empty_state(list_pages);
+    nothing->setObjectName("reference_nothing");
+    list_pages->addWidget(nothing);
+    split->addWidget(list_pages);
+    panel = new QScrollArea(split);
+    panel->setObjectName("reference_panel");
+    split->addWidget(panel);
+    split->setStretchFactor(0, 0);
+    split->setStretchFactor(1, 1);
+    split->setSizes({LIST_WIDTH, PANEL_WIDTH});
+    layout->addWidget(split, 1);
+
+    connect(back, &QToolButton::clicked, this, [this] { go(&reference_history::back); });
+    connect(forward, &QToolButton::clicked, this, [this] { go(&reference_history::forward); });
+    connect(find, &QLineEdit::textChanged, this, &reference_page::search);
+    // a click on the chosen tab clears the search too
+    connect(kinds, &QTabBar::tabBarClicked, this, [this](const int tab) {
+        if (tab >= 0 && tab == kinds->currentIndex()) {
+            show_kind();
+        }
+    });
+    connect(kinds, &QTabBar::currentChanged, this, [this] {
+        if (!moving) {
+            show_kind();
+        }
+    });
+    connect(list->selectionModel(), &QItemSelectionModel::currentChanged, this, [this](const QModelIndex& current) {
+        if (const std::optional<reference_subject> subject = rows->subject_at(current); subject && !moving) {
+            open(*subject);
+        }
+    });
+    setEnabled(false);
+}
+
+void reference_page::set_game(std::shared_ptr<const user_data::loaded_game> new_game, std::shared_ptr<const game_icons> new_icons) {
+    if (new_game == game) {
+        return;
+    }
+    game = std::move(new_game);
+    icons = std::move(new_icons);
+    history.clear();
+    shown.reset();
+    // the rows point into the old catalog
+    rows->set_catalog(nullptr, nullptr, nullptr);
+    catalog.reset();
+    {
+        const QScopedValueRollback quiet(moving, true);
+        find->clear();
+        kinds->setCurrentIndex(0);
+    }
+    back->setEnabled(false);
+    forward->setEnabled(false);
+    setEnabled(game != nullptr);
+    if (isVisible() && game != nullptr) {
+        need_catalog();
+        show_kind();
+    }
+}
+
+void reference_page::showEvent(QShowEvent* event) {
+    if (game != nullptr && !shown) {
+        need_catalog();
+        show_kind();
+    }
+    QWidget::showEvent(event);
+}
+
+void reference_page::need_catalog() {
+    if (catalog != nullptr || game == nullptr) {
+        return;
+    }
+    catalog = std::make_shared<const user_data::reference_catalog>(*game);
+    rows->set_catalog(game, icons, catalog);
+    rows->show_kind(chosen_kind());
+}
+
+std::optional<reference_subject> reference_page::subject_of(const shown_thing& thing) {
+    need_catalog();
+    if (catalog == nullptr) {
+        return std::nullopt;
+    }
+    const int* item = std::get_if<int>(&thing);
+    return item != nullptr ? catalog->of_item(*item) : catalog->of_gear(std::get<user_data::gear_ref>(thing));
+}
+
+reference_kind reference_page::chosen_kind() const {
+    return static_cast<reference_kind>(kinds->currentIndex());
+}
+
+void reference_page::show_kind() {
+    if (catalog == nullptr) {
+        return;
+    }
+    {
+        const QScopedValueRollback quiet(moving, true);
+        find->clear();
+        rows->show_kind(chosen_kind());
+        list_pages->setCurrentWidget(list);
+    }
+    if (shown && shown->get_kind() == chosen_kind()) {
+        select_shown();
+    }
+    else if (const auto& entries = catalog->entries(chosen_kind()); !entries.empty()) {
+        open(entries.front().get_subject());
+    }
+}
+
+void reference_page::search() {
+    if (moving || catalog == nullptr) {
+        return;
+    }
+    const std::string text = find->text().toStdString();
+    if (find->text().trimmed().isEmpty()) {
+        rows->show_kind(chosen_kind());
+    }
+    else {
+        rows->show_hits(catalog->find(text));
+    }
+    if (rows->rowCount() == 0) {
+        nothing->show_state(icons->has_icons() ? icon_drawer(std::bind_front(&game_icons::material, icons)) : icon_drawer(), qtTrId("reference.nothing"));
+        list_pages->setCurrentWidget(nothing);
+        return;
+    }
+    list_pages->setCurrentWidget(list);
+    list->scrollToTop();
+    select_shown();
+}
+
+void reference_page::select_shown() {
+    const QScopedValueRollback quiet(moving, true);
+    const QModelIndex row = shown ? rows->row_of(*shown) : QModelIndex();
+    list->setCurrentIndex(row);
+    if (row.isValid()) {
+        list->scrollTo(row);
+    }
+}
+
+void reference_page::show_place(const reference_place& place) {
+    const reference_subject& subject = place.get_subject();
+    shown = subject;
+    {
+        const QScopedValueRollback quiet(moving, true);
+        kinds->setCurrentIndex(static_cast<int>(subject.get_kind()));
+        if (!rows->row_of(subject).isValid()) {
+            find->clear();
+            rows->show_kind(subject.get_kind());
+            list_pages->setCurrentWidget(list);
+        }
+    }
+    select_shown();
+    back->setEnabled(history.can_go_back());
+    forward->setEnabled(history.can_go_forward());
+}
+
+void reference_page::go(std::optional<reference_place> (reference_history::*step)()) {
+    history.keep_scroll(panel->verticalScrollBar()->value());
+    if (const std::optional<reference_place> place = (history.*step)()) {
+        show_place(*place);
+    }
+}
+
+bool reference_page::knows(const shown_thing& thing) {
+    return subject_of(thing).has_value();
+}
+
+void reference_page::open(const shown_thing& thing) {
+    if (const std::optional<reference_subject> subject = subject_of(thing)) {
+        open(*subject);
+    }
+}
+
+void reference_page::open(const reference_subject& subject) {
+    need_catalog();
+    if (catalog == nullptr || !catalog->knows(subject)) {
+        return;
+    }
+    history.keep_scroll(panel->verticalScrollBar()->value());
+    history.visit(subject);
+    show_place(reference_place(subject));
+}

@@ -25,6 +25,7 @@
 <message id="tab.extra-skills-count"><translation>Extra Skills (%1)</translation></message>
 <message id="tab.leave-out-count"><translation>Leave Out (%1)</translation></message>
 <message id="tab.owned"><translation>Owned</translation></message>
+<message id="tab.reference"><translation>Reference</translation></message>
 <message id="tab.saved"><translation>Saved</translation></message>
 
 <!-- words used in many places -->
@@ -432,6 +433,16 @@ Supported version: 1.4.0</translation></message>
 <message id="owned.decorations"><translation>Decorations</translation></message>
 <message id="owned.armor"><translation>Armor</translation></message>
 <message id="owned.weapons"><translation>Weapons</translation></message>
+<message id="reference.back"><translation>Back</translation></message>
+<message id="reference.forward"><translation>Forward</translation></message>
+<message id="reference.find"><translation>Find anything</translation></message>
+<message id="reference.nothing"><translation>Nothing found</translation></message>
+<message id="reference.hits"><translation>%1 (%2)</translation></message>
+<message id="reference.head"><translation>Head</translation></message>
+<message id="reference.chest"><translation>Chest</translation></message>
+<message id="reference.arms"><translation>Arms</translation></message>
+<message id="reference.waist"><translation>Waist</translation></message>
+<message id="reference.legs"><translation>Legs</translation></message>
 <message id="owned.find"><translation>Find an item</translation></message>
 <message id="owned.add"><translation>Add…</translation></message>
 <message id="owned.add-materials"><translation>Add Materials</translation></message>

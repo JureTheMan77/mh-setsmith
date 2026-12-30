@@ -209,6 +209,14 @@ add_library(setsmith_window STATIC
         shown_gear.h
         material_item.cpp
         material_item.h
+        reference_list_model.cpp
+        reference_list_model.h
+        reference_page.cpp
+        reference_page.h
+        reference_row_delegate.cpp
+        reference_row_delegate.h
+        reference_thing.cpp
+        reference_thing.h
         owned_page.cpp
         owned_page.h
         owned_state.cpp

@@ -134,6 +134,8 @@
 #include "owned_page.h"
 #include "weapon_section.h"
 #include "owned_state.h"
+#include "reference_list_model.h"
+#include "reference_page.h"
 #include "saved_sets_page.h"
 #include "search_card.h"
 #include "search_form.h"
@@ -685,6 +687,44 @@ namespace gui_test {
     }
 
     // the list of one kind on the owned page: 0 materials, 1 decorations, 2 armor, 3 weapons
+    // the texts of the reference list from the top
+    inline QStringList reference_rows(const reference_page& page) {
+        const QAbstractItemModel* model = child<QListView>(page, "reference_list")->model();
+        QStringList out;
+        for (int row = 0; row < model->rowCount(); row++) {
+            out.append(model->index(row, 0).data().toString());
+        }
+        return out;
+    }
+
+    // the chosen row, empty for none
+    inline QString reference_choice(const reference_page& page) {
+        const QListView* list = child<QListView>(page, "reference_list");
+        const QModelIndexList chosen = list->selectionModel()->selectedIndexes();
+        return chosen.isEmpty() ? QString() : chosen.first().data().toString();
+    }
+
+    inline void click_reference_row(const reference_page& page, const QString& name) {
+        auto* list = child<QListView>(page, "reference_list");
+        const auto row = static_cast<int>(reference_rows(page).indexOf(name));
+        QVERIFY2(row >= 0, qPrintable(name));
+        const QModelIndex index = list->model()->index(row, 0);
+        list->scrollTo(index);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(index).center());
+    }
+
+    inline void click_reference_tab(const reference_page& page, const int tab) {
+        auto* kinds = child<QTabBar>(page, "reference_kinds");
+        QTest::mouseClick(kinds, Qt::LeftButton, {}, kinds->tabRect(tab).center());
+    }
+
+    inline void open_reference_page(reference_page& page) {
+        page.resize(1000, 700);
+        page.set_game(reference()->game, reference()->icons);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&page));
+    }
+
     inline QListView* owned_view(const owned_page& page, const int kind) {
         return child<QListView>(*child<QTabWidget>(page, "owned_kinds")->widget(kind), "owned_items");
     }

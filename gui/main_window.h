@@ -58,6 +58,7 @@ class reason_line;
 class results_view;
 class saved_search_state;
 class saved_searches_page;
+class reference_page;
 class saved_page;
 class search_form;
 
@@ -110,7 +111,7 @@ private:
     notice_bar* run_notice = nullptr;
     exclusion_list* exclusions = nullptr;
     search_form* form = nullptr;
-    // Sets, Extra skills, Leave out, Owned and Saved
+    // Sets, Extra skills, Leave out, Owned, Reference and Saved
     QTabWidget* right_tabs = nullptr;
     results_view* results = nullptr;
     extra_skills_page* extra_page = nullptr;
@@ -119,6 +120,7 @@ private:
     owned_state* owned_list = nullptr;
     window_tips* tips = nullptr;
     owned_page* owned = nullptr;
+    reference_page* reference = nullptr;
     // the goals of the user file, for the saved sets and Save set on the cards
     goal_state* goal_list = nullptr;
     // the saved searches of the user file, for the saved searches and Save

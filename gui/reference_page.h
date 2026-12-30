@@ -1,0 +1,78 @@
+//
+// The Reference tab: everything the game data tells of a material, decoration, piece or weapon, with links from one to the other
+//
+
+#ifndef SETSMITH_REFERENCE_PAGE_H
+#define SETSMITH_REFERENCE_PAGE_H
+
+#include <memory>
+#include <optional>
+
+#include <QWidget>
+
+#include "reference/reference_catalog.h"
+#include "reference/reference_history.h"
+#include "search_session/loaded_game.h"
+#include "shown_gear.h"
+
+class QLineEdit;
+class QListView;
+class QScrollArea;
+class QStackedWidget;
+class QTabBar;
+class QToolButton;
+class empty_state;
+class game_icons;
+class reference_list_model;
+
+class reference_page : public QWidget {
+    Q_OBJECT
+
+private:
+    std::shared_ptr<const user_data::loaded_game> game;
+    std::shared_ptr<const game_icons> icons;
+    // made when the page is first needed
+    std::shared_ptr<const user_data::reference_catalog> catalog;
+    user_data::reference_history history;
+    std::optional<user_data::reference_subject> shown;
+    QToolButton* back = nullptr;
+    QToolButton* forward = nullptr;
+    QLineEdit* find = nullptr;
+    QTabBar* kinds = nullptr;
+    QListView* list = nullptr;
+    QStackedWidget* list_pages = nullptr;
+    empty_state* nothing = nullptr;
+    reference_list_model* rows = nullptr;
+    QScrollArea* panel = nullptr;
+    // the page itself moves the tab or the row
+    bool moving = false;
+
+    void need_catalog();
+    [[nodiscard]] std::optional<user_data::reference_subject> subject_of(const shown_thing& thing);
+    [[nodiscard]] user_data::reference_kind chosen_kind() const;
+    // the whole list of the chosen tab, its first one unless one of the kind is shown
+    void show_kind();
+    void search();
+    // the panel and the row, without a step in the history
+    void show_place(const user_data::reference_place& place);
+    void select_shown();
+    void go(std::optional<user_data::reference_place> (user_data::reference_history::*step)());
+
+protected:
+    void showEvent(QShowEvent* event) override;
+
+public:
+    explicit reference_page(QWidget* parent = nullptr);
+
+    // disabled without a game, another one empties the history
+    void set_game(std::shared_ptr<const user_data::loaded_game> new_game, std::shared_ptr<const game_icons> new_icons);
+
+    // whether open has something to show
+    [[nodiscard]] bool knows(const shown_thing& thing);
+
+    // a step in the history, a search stays while it has the thing; nothing happens for what the page does not know
+    void open(const shown_thing& thing);
+    void open(const user_data::reference_subject& subject);
+};
+
+#endif //SETSMITH_REFERENCE_PAGE_H

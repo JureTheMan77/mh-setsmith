@@ -7698,6 +7698,178 @@ private Q_SLOTS:
         QVERIFY(std::ranges::all_of(names, [](const QString& name) { return name.contains("ore", Qt::CaseInsensitive); }));
     }
 
+    void reference_lists_every_kind() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* kinds = child<QTabBar>(page, "reference_kinds");
+        const auto* list = child<QListView>(page, "reference_list");
+        const std::vector<std::pair<QString, int>> expected = {{"Materials", 1090}, {"Decorations", 168}, {"Armor", 2075}, {"Weapons", 1502}};
+        QCOMPARE(kinds->count(), 4);
+        for (int tab = 0; tab < 4; tab++) {
+            QCOMPARE(kinds->tabText(tab), expected.at(static_cast<std::size_t>(tab)).first);
+            click_reference_tab(page, tab);
+            QCOMPARE(kinds->currentIndex(), tab);
+            QCOMPARE(list->model()->rowCount(), expected.at(static_cast<std::size_t>(tab)).second);
+            QCOMPARE(reference_choice(page), list->model()->index(0, 0).data().toString());
+            QVERIFY(!list->model()->index(0, 0).data(Qt::DecorationRole).value<QIcon>().isNull());
+        }
+        const auto note_of = [&](const QString& name) {
+            return list->model()->index(static_cast<int>(reference_rows(page).indexOf(name)), 0).data(reference_list_model::note_role).toString();
+        };
+        QCOMPARE(note_of("Akantor Broadsword"), QString());
+        click_reference_tab(page, 2);
+        QCOMPARE(note_of("Rathalos Helm"), QString("Head"));
+        QCOMPARE(note_of("Rathalos Mail"), QString("Chest"));
+        QCOMPARE(note_of("Rathalos Vambraces"), QString("Arms"));
+        QCOMPARE(note_of("Rathalos Tasset"), QString("Waist"));
+        QCOMPARE(note_of("Rathalos Greaves"), QString("Legs"));
+    }
+
+    void reference_finds_in_all_kinds() {
+        reference_page page;
+        open_reference_page(page);
+        auto* find = child<QLineEdit>(page, "reference_find");
+        const auto* list = child<QListView>(page, "reference_list");
+        QTest::keyClicks(find, "guts jewel");
+        QCOMPARE(reference_rows(page), QStringList({"Decorations (2)", "Guts Jewel", "More Guts Jewel"}));
+        QVERIFY(list->model()->index(0, 0).data(reference_list_model::heading_role).toBool());
+        QVERIFY(!list->model()->index(1, 0).data(reference_list_model::heading_role).toBool());
+        // a heading cannot be chosen, and the search alone chooses nothing
+        QCOMPARE(reference_choice(page), QString());
+        click_reference_row(page, "Decorations (2)");
+        QCOMPARE(reference_choice(page), QString());
+        click_reference_row(page, "Guts Jewel");
+        QCOMPARE(reference_choice(page), QString("Guts Jewel"));
+        QCOMPARE(find->text(), QString("guts jewel"));
+        find->setText("xyzzy");
+        QCOMPARE(empty_title(page, "reference_nothing"), QString("Nothing found"));
+        QVERIFY(!list->isVisible());
+        // also the tab that is already chosen clears the search
+        click_reference_tab(page, 1);
+        QCOMPARE(find->text(), QString());
+        QVERIFY(list->isVisible());
+        QCOMPARE(list->model()->rowCount(), 168);
+        QCOMPARE(reference_choice(page), QString("Guts Jewel"));
+        find->setText("rathalos");
+        find->clear();
+        QCOMPARE(list->model()->rowCount(), 168);
+        find->setText("rathalos");
+        click_reference_tab(page, 0);
+        QCOMPARE(find->text(), QString());
+        QCOMPARE(list->model()->rowCount(), 1090);
+    }
+
+    void reference_goes_back_and_forward() {
+        reference_page page;
+        open_reference_page(page);
+        auto* back = child<QToolButton>(page, "reference_back");
+        auto* forward = child<QToolButton>(page, "reference_forward");
+        const auto* kinds = child<QTabBar>(page, "reference_kinds");
+        // a theme may have no arrows, Windows has no theme
+        QVERIFY(!back->icon().isNull() || back->arrowType() == Qt::LeftArrow);
+        QVERIFY(!forward->icon().isNull() || forward->arrowType() == Qt::RightArrow);
+        QVERIFY(!back->isEnabled() && !forward->isEnabled());
+        const QString first = reference_choice(page);
+        click_reference_row(page, "Iron Ore");
+        QVERIFY(back->isEnabled() && !forward->isEnabled());
+        click_reference_tab(page, 3);
+        click_reference_row(page, "Buster Blade");
+        back->click();
+        back->click();
+        QCOMPARE(kinds->currentIndex(), 0);
+        QCOMPARE(reference_choice(page), QString("Iron Ore"));
+        QVERIFY(back->isEnabled() && forward->isEnabled());
+        back->click();
+        QCOMPARE(reference_choice(page), first);
+        QVERIFY(!back->isEnabled());
+        forward->click();
+        forward->click();
+        forward->click();
+        QCOMPARE(kinds->currentIndex(), 3);
+        QCOMPARE(reference_choice(page), QString("Buster Blade"));
+        QVERIFY(!forward->isEnabled());
+    }
+
+    void reference_open_keeps_a_search_that_has_it() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::loaded_game& game = *reference()->game;
+        auto* find = child<QLineEdit>(page, "reference_find");
+        const auto* kinds = child<QTabBar>(page, "reference_kinds");
+        find->setText("rathalos");
+        const int helm = armor_record("Rathalos Helm").get_piece()->get_id();
+        page.open(shown_thing(user_data::gear_ref(user_data::gear_kind::piece, helm)));
+        QCOMPARE(find->text(), QString("rathalos"));
+        QCOMPARE(reference_choice(page), QString("Rathalos Helm"));
+        QCOMPARE(kinds->currentIndex(), 2);
+        page.open(shown_thing(*game.find_item("Iron Ore")));
+        QCOMPARE(find->text(), QString());
+        QCOMPARE(reference_choice(page), QString("Iron Ore"));
+        QCOMPARE(kinds->currentIndex(), 0);
+        QCOMPARE(child<QListView>(page, "reference_list")->model()->rowCount(), 1090);
+        // an item that is a decoration
+        page.open(shown_thing(*game.find_item("Guts Jewel")));
+        QCOMPARE(kinds->currentIndex(), 1);
+        QCOMPARE(reference_choice(page), QString("Guts Jewel"));
+        QVERIFY(page.knows(shown_thing(*game.find_item("Guts Jewel"))));
+        QVERIFY(!page.knows(shown_thing(*game.find_item("Dummy"))));
+        page.open(shown_thing(*game.find_item("Dummy")));
+        QCOMPARE(reference_choice(page), QString("Guts Jewel"));
+    }
+
+    // the first thing opened from elsewhere is no second step after a first material
+    void reference_opens_before_it_is_shown() {
+        reference_page page;
+        page.set_game(reference()->game, reference()->icons);
+        page.open(shown_thing(*reference()->game->find_item("Iron Ore")));
+        page.show();
+        QCOMPARE(reference_choice(page), QString("Iron Ore"));
+        QVERIFY(!child<QToolButton>(page, "reference_back")->isEnabled());
+    }
+
+    void reference_without_a_game_is_disabled() {
+        reference_page page;
+        page.show();
+        QVERIFY(!page.isEnabled());
+        QVERIFY(!page.knows(shown_thing(1)));
+        page.open(shown_thing(1));
+        page.set_game(reference()->game, reference()->icons);
+        QVERIFY(page.isEnabled());
+        QCOMPARE(reference_rows(page).size(), 1090);
+        page.set_game(nullptr, game_icons::none());
+        QVERIFY(!page.isEnabled());
+        QVERIFY(reference_rows(page).isEmpty());
+    }
+
+    void reference_forgets_the_history_with_a_new_game() {
+        reference_page page;
+        open_reference_page(page);
+        const QString first = reference_choice(page);
+        click_reference_row(page, "Iron Ore");
+        const auto* back = child<QToolButton>(page, "reference_back");
+        // the same game again changes nothing
+        page.set_game(reference()->game, reference()->icons);
+        QVERIFY(back->isEnabled());
+        QCOMPARE(reference_choice(page), QString("Iron Ore"));
+        child<QLineEdit>(page, "reference_find")->setText("ore");
+        page.set_game(std::make_shared<const user_data::loaded_game>(*reference()->game), reference()->icons);
+        QVERIFY(!back->isEnabled());
+        QCOMPARE(child<QLineEdit>(page, "reference_find")->text(), QString());
+        QCOMPARE(reference_choice(page), first);
+    }
+
+    void main_window_has_reference_before_saved() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        const auto* tabs = child<QTabWidget>(window, "right_tabs");
+        const int place = tabs->indexOf(child<reference_page>(window, "reference_page"));
+        QCOMPARE(tabs->tabText(place), QString("Reference"));
+        QCOMPARE(tabs->indexOf(child<owned_page>(window, "owned_page")), place - 1);
+        QCOMPARE(tabs->indexOf(child<QWidget>(window, "saved_page")), place + 1);
+        QVERIFY(tabs->widget(place)->isEnabledTo(&window));
+    }
+
     void unchecked_item_stays_until_refilter() {
         QTemporaryDir directory;
         const auto helmet = std::ranges::find_if(reference()->game->get_data().get_armor_pieces(), [](const data_structures::armor_piece_record& record) {

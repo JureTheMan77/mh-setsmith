@@ -959,6 +959,43 @@ private Q_SLOTS:
             QVERIFY(saved);
         }
     }
+
+    void reference_pictures() {
+        const QString pictures = qEnvironmentVariable("SETSMITH_PICTURES");
+        if (reference() == nullptr || pictures.isEmpty()) {
+            QSKIP("needs SETSMITH_DB and SETSMITH_PICTURES");
+        }
+        for (const bool dark : {false, true}) {
+            const auto palette = picture_palette_scope(dark);
+            const auto save = [&](QWidget& widget, const QString& name) {
+                QCoreApplication::processEvents();
+                return widget.grab().save(QDir(pictures).filePath(QString("reference-%1-%2.png").arg(name, dark ? "dark" : "light")));
+            };
+            reference_page page;
+            open_reference_page(page);
+            for (const auto& [name, tab, search] : {std::tuple<QString, int, QString>("Iron Ore", 0, ""), {"Guts Jewel", 1, ""}, {"Rathalos Mail", 2, ""}, {"Buster Blade", 3, ""}, {"Rathalos Plate", 0, "rathalos"}}) {
+                click_reference_tab(page, tab);
+                child<QLineEdit>(page, "reference_find")->setText(search);
+                click_reference_row(page, name);
+                QVERIFY(save(page, QString(name).remove(' ').toLower() + (search.isEmpty() ? "" : "-found")));
+            }
+            child<QLineEdit>(page, "reference_find")->setText("xyzzy");
+            QVERIFY(save(page, "nothing"));
+
+            QTemporaryDir directory;
+            owned_page owned;
+            open_owned_page(owned, directory);
+            owned.show();
+            child<QPushButton>(*child<QTabWidget>(owned, "owned_kinds")->widget(0), "owned_add")->click();
+            auto* dialog = child<QDialog>(owned, "owned_add_dialog");
+            auto* names = child<QListWidget>(*dialog, "names");
+            for (const int row : {1, 3}) {
+                QTest::mouseClick(names->viewport(), Qt::LeftButton, {}, names->visualItemRect(names->item(row)).center());
+            }
+            QVERIFY(save(*dialog, "add-materials"));
+            dialog->reject();
+        }
+    }
 };
 
 QTEST_MAIN(pictures)

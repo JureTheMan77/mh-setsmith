@@ -11,7 +11,9 @@
 #include "card_parts.h"
 #include "damage/damage_parts.h"
 #include "named_item.h"
+#include "ratio_label.h"
 #include "search_session/weapon_words.h"
+#include "thing_look.h"
 #include "tinted_label.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -53,11 +55,24 @@ damage_tip::damage_tip(const shown_damage& damage, const user_data::loaded_game*
     const std::vector<user_data::damage_part>& parts = damage.get_parts();
     setObjectName("damage_tip");
     const QString text = qtTrId("stat.simulated-dpm") + " " + QString::number(user_data::total_of(parts));
-    QLabel* title = card_parts::text_label(text, this);
-    QFont bold = title->font();
+    QLabel* number = card_parts::text_label(text, this);
+    QFont bold = number->font();
     bold.setBold(true);
-    title->setFont(bold);
-    head_row()->addWidget(title);
+    number->setFont(bold);
+    if (game != nullptr && damage.get_weapon()) {
+        const thing_look look(*game, icons, user_data::gear_ref(user_data::gear_kind::weapon, *damage.get_weapon()));
+        auto* icon = new ratio_label([look](const qreal ratio) { return look.draw(card_parts::PIECE_ICON, ratio); }, card_parts::PIECE_ICON, this);
+        icon->setObjectName("tip_weapon_icon");
+        head_row()->addWidget(icon);
+        QLabel* name = card_parts::text_label(look.get_name(), this);
+        name->setFont(bold);
+        head_row()->addWidget(name);
+        rows()->addWidget(number);
+        add_text_line(look.get_name());
+    }
+    else {
+        head_row()->addWidget(number);
+    }
     head_row()->addStretch(1);
     add_text_line(text);
     rows()->addWidget(new tinted_label(damage.get_about(), muted_colour, this));

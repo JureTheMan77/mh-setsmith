@@ -464,7 +464,7 @@ private Q_SLOTS:
 
     static void show_facts(weapon_facts& facts, const std::string& weapon, const std::set<int>& thresholds) {
         const user_data::weapon_damage damage = damage_in_set(weapon, thresholds);
-        facts.show(in_set(weapon, thresholds), &damage, user_data::target::none());
+        facts.show(reference()->game->get_weapons().find(weapon)->get_id(), in_set(weapon, thresholds), &damage, user_data::target::none());
     }
 
     void card_shows_the_damage() {
@@ -477,7 +477,7 @@ private Q_SLOTS:
             const user_data::weapon_in_set weapon = in_set(name, thresholds);
             const user_data::target& monster = reference()->game->monster_named("Tigrex");
             const user_data::weapon_damage damage = damage_in_set(name, thresholds, "Tigrex");
-            facts.show(weapon, &damage, monster);
+            facts.show(1, weapon, &damage, monster);
             const int now = damage.get_with_skills().get_per_minute();
             const int more = now - damage.get_plain().get_per_minute();
             QCOMPARE(fact(holder, "weapon_damage"), QString::number(now));
@@ -1513,6 +1513,7 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(fact(card, "weapon_damage"), expected(true), 300000);
         const std::optional<shown_damage> shown = damage_shown_by(card.findChild<QLabel*>("weapon_damage")->parentWidget());
         QVERIFY(shown && std::ranges::contains(shown->get_parts(), std::string("Close Range Coating"), &user_data::damage_part::get_name));
+        QCOMPARE(shown->get_weapon(), std::optional(reference()->game->get_weapons().find(bow)->get_id()));
     }
 
     static void show_against(weapon_table_model& table, const user_data::hunted_monster& monster) {
@@ -1646,7 +1647,7 @@ private Q_SLOTS:
         QVERIFY(!row.data(DAMAGE_ROLE).isValid());
         wait_for_damage(*dialog);
         const QStringList lines = tip_over(*list, row);
-        QCOMPARE(lines.mid(0, 2), QStringList({"Simulated DPM " + damage_text("Teostra del Sol", {29}), "5 min of attacks, no monster chosen"}));
+        QCOMPARE(lines.mid(0, 3), QStringList({"Teostra del Sol", "Simulated DPM " + damage_text("Teostra del Sol", {29}), "5 min of attacks, no monster chosen"}));
         QVERIFY(lines.size() > 3);
     }
 
@@ -1678,7 +1679,7 @@ private Q_SLOTS:
         weapon_facts facts(reference()->icons, new QGridLayout(&holder), 1, &holder);
         const user_data::weapon_in_set in = in_set("Bone Horn", {});
         const user_data::weapon_damage damage = damage_in_set("Bone Horn", {});
-        facts.show(in, &damage, user_data::target::none(), std::nullopt, songs_of(*reference()->game, horn_id("Bone Horn")));
+        facts.show(horn_id("Bone Horn"), in, &damage, user_data::target::none(), std::nullopt, songs_of(*reference()->game, horn_id("Bone Horn")));
         const auto* notes = holder.findChild<notes_label*>("weapon_notes");
         QVERIFY(notes != nullptr);
         const std::optional<shown_songs> on_card = songs_shown_by(notes->parentWidget());
@@ -8669,6 +8670,27 @@ private Q_SLOTS:
         // Adrenaline +2
         QVERIFY(is_fight(damage_of(damage_in_set("Phantom Mirage", {164}, "Rathian"), rathian).get_about(), "G rank Rathian at 40% of your health"));
         QVERIFY(is_fight(damage_of(damage_in_set("Phantom Mirage", {163}, "Rathian"), rathian).get_about(), "G rank Rathian"));
+    }
+
+    // a pinned one stays while the mouse is on another weapon
+    void damage_tip_tells_the_weapon() {
+        const int weapon = reference()->game->get_weapons().find("Teostra del Sol")->get_id();
+        const user_data::damage_result damage = damage_in_set("Teostra del Sol", {}, "Rathian").get_with_skills();
+        const shown_damage told = damage_of(damage, reference()->game->monster_named("Rathian")).of_weapon(weapon);
+        const damage_tip tip(told, reference()->game.get(), reference()->icons, nullptr);
+        QCOMPARE(tip.text_lines().first(2), QStringList({"Teostra del Sol", QString("Simulated DPM %1").arg(damage.get_per_minute())}));
+        QVERIFY(tip.findChild<QWidget*>("tip_weapon_icon") != nullptr);
+    }
+
+    void every_simulated_dpm_knows_its_weapon() {
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Knockout Dragonsword");
+        wait_for_damage(*dialog);
+        const QAbstractItemModel* model = rows_of(*dialog);
+        for (int row = 0; row < model->rowCount(); row++) {
+            const std::optional<shown_damage> shown = damage_in(model->index(row, section_of(*dialog, "Simulated DPM")).data(DAMAGE_ROLE));
+            QVERIFY(shown);
+            QCOMPARE(shown->get_weapon(), std::optional(model->index(row, 0).data(weapon_table_model::ID_ROLE).toInt()));
+        }
     }
 
     // for every class of weapons and skills that change each part

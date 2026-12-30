@@ -530,7 +530,8 @@ private Q_SLOTS:
                                              {"Phantom Mirage", "damage-long-sword"}, {"Bone Horn", "damage-hunting-horn"}, {"Average Hitter", "damage-gunlance"}}) {
                 const user_data::target& monster = game.monster_named("Rathian");
                 const shown_damage damage =
-                    damage_of(user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(name)->get_id()), {29}, {}, monster, game.get_moves(), true).get_with_skills(), monster);
+                    damage_of(user_data::damage_with_skills(game.weapon_stats_of(game.get_weapons().find(name)->get_id()), {29}, {}, monster, game.get_moves(), true).get_with_skills(), monster)
+                        .of_weapon(game.get_weapons().find(name)->get_id());
                 damage_tip tip(damage, reference()->game.get(), reference()->icons, nullptr);
                 save(tip, file);
             }

@@ -395,7 +395,7 @@ std::set<int> set_body::reached() const {
 
 void set_body::show_weapon_values(const data_structures::weapon& chosen, const user_data::weapon_damage* damage) {
     const data_structures::bowgun_state state = state_of(chosen);
-    weapon_values->show(user_data::weapon_with_skills(game->weapon_stats_of(chosen.get_id()), reached(), state), damage, target(),
+    weapon_values->show(chosen.get_id(), user_data::weapon_with_skills(game->weapon_stats_of(chosen.get_id()), reached(), state), damage, target(),
                         data_structures::is_bowgun(chosen.get_class()) ? std::optional(state.get_stage()) : std::nullopt, songs_of(*game, chosen.get_id()));
 }
 

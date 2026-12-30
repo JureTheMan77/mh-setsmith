@@ -17,7 +17,7 @@ class damage_tip : public tip_window {
     Q_OBJECT
 
 public:
-    // the icons of ammo and coatings need the game, icons may not be null
+    // the weapon and the icons of ammo and coatings need the game, icons may not be null
     damage_tip(const shown_damage& damage, const user_data::loaded_game* game, const std::shared_ptr<const game_icons>& icons, QWidget* parent);
 };
 

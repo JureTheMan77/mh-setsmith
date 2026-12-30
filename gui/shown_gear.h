@@ -45,6 +45,7 @@ private:
     QString part;
     QString chain;
     QStringList notes;
+    std::optional<int> weapon;
 
 public:
     shown_damage() = default; // for QVariant
@@ -74,6 +75,18 @@ public:
     // what else the time goes to
     [[nodiscard]] const QStringList& get_notes() const {
         return notes;
+    }
+
+    // the same with the weapon it is of
+    [[nodiscard]] shown_damage of_weapon(const int id) const {
+        shown_damage out = *this;
+        out.weapon = id;
+        return out;
+    }
+
+    // its id
+    [[nodiscard]] std::optional<int> get_weapon() const {
+        return weapon;
     }
 
     [[nodiscard]] bool operator==(const shown_damage&) const = default;

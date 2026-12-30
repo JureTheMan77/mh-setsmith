@@ -22,6 +22,7 @@
 
 #include "card_parts.h"
 #include "icons.h"
+#include "long_name_box.h"
 #include "monster_state.h"
 #include "rarity_colors.h"
 #include "search_session/weapon_in_set.h"
@@ -275,7 +276,7 @@ void weapon_dialog::fill_monsters(const std::shared_ptr<const user_data::loaded_
     monster_attacks->setToolTip("Time to dodge and block counts");
     close_coating = new QCheckBox("Close Range Coating", this);
     close_coating->setObjectName("close_coating");
-    monsters = new QComboBox(this);
+    monsters = new long_name_box(this);
     monsters->setObjectName("monster");
     monsters->setMaxVisibleItems(12);
     monsters->setIconSize(QSize(card_parts::PIECE_ICON, card_parts::PIECE_ICON));

@@ -977,6 +977,23 @@ private Q_SLOTS:
         QVERIFY(classes->maxVisibleItems() >= classes->count());
     }
 
+    void the_list_of_monsters_shows_whole_names() {
+        const std::unique_ptr<weapon_dialog> dialog = made_dialog(true, {}, "Teostra del Sol", user_data::owned_list({}, {}, {}, {}));
+        auto* monsters = child<QComboBox>(*dialog, "monster");
+        contrast_style style(QStyleFactory::create("Fusion"));
+        monsters->setStyle(&style);
+        // as in a dialog without room
+        monsters->setMaximumWidth(monsters->minimumWidth());
+        dialog->show();
+        monsters->showPopup();
+        const QAbstractItemView* view = monsters->view();
+        QTRY_VERIFY(view->isVisible());
+        for (int index = 0; index < monsters->count(); index++) {
+            QVERIFY2(view->viewport()->width() >= view->sizeHintForIndex(monsters->model()->index(index, 0)).width(), qPrintable(monsters->itemText(index)));
+        }
+        monsters->hidePopup();
+    }
+
     void monster_is_chosen_in_the_dialog() {
         QTemporaryDir directory;
         const std::filesystem::path file = std::filesystem::path(directory.path().toStdString()) / "user.sqlite3";

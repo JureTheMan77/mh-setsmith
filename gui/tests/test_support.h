@@ -136,6 +136,7 @@
 #include "owned_state.h"
 #include "reference_list_model.h"
 #include "reference_link.h"
+#include "reference_opener.h"
 #include "reference_page.h"
 #include "reference_panel.h"
 #include "reference_thing.h"

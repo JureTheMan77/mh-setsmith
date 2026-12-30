@@ -56,6 +56,7 @@
 #include "results_view.h"
 #include "saved_search_state.h"
 #include "saved_searches_page.h"
+#include "reference_opener.h"
 #include "reference_page.h"
 #include "saved_page.h"
 #include "search_form.h"
@@ -324,6 +325,12 @@ void main_window::build_search_page() {
     reference = new reference_page(right_tabs);
     reference->setObjectName("reference_page");
     right_tabs->addTab(reference, qtTrId("tab.reference"));
+    const auto* opener = new reference_opener(this, reference, [this](const shown_thing& thing) { return reference->knows(thing); });
+    connect(opener, &reference_opener::requested, this, [this](const shown_thing& thing) {
+        // first the tab, so the list knows its height
+        right_tabs->setCurrentWidget(reference);
+        reference->open(thing);
+    });
     search_list = new saved_search_state(this);
     saved = new saved_page(goal_list, owned_list, search_list, right_tabs);
     saved->setObjectName("saved_page");

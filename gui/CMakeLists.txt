@@ -220,6 +220,8 @@ add_library(setsmith_window STATIC
         reference_list_model.h
         reference_page.cpp
         reference_page.h
+        reference_opener.cpp
+        reference_opener.h
         reference_panel.cpp
         reference_panel.h
         reference_row_delegate.cpp

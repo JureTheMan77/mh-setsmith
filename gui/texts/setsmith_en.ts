@@ -441,6 +441,7 @@ Supported version: 1.4.0</translation></message>
 <message id="reference.used-for"><translation>Used for</translation></message>
 <message id="reference.armor-upgrades"><translation>Armor upgrades</translation></message>
 <message id="reference.upgrade-from"><translation>Upgrade from</translation></message>
+<message id="reference.show"><translation>Show in Reference</translation></message>
 <message id="reference.upgrades"><translation>Upgrades</translation></message>
 <message id="reference.head"><translation>Head</translation></message>
 <message id="reference.chest"><translation>Chest</translation></message>

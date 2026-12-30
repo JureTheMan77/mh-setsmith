@@ -8168,6 +8168,282 @@ private Q_SLOTS:
         QVERIFY(link_colour(picture_palette(true)) != link_colour(picture_palette(false)));
     }
 
+    // a card with a weapon in the window, open
+    static set_card* opened_card(main_window& window) {
+        window.resize(1500, 1000);
+        window.show();
+        window.start_search(user_data::search_conditions({"Guts"}, true, true, 3, "", data_structures::exclusions(), 1000, 100));
+        if (!QTest::qWaitFor([&] { return child<QPushButton>(window, "stop_button")->isHidden(); }, 30000)) {
+            return nullptr;
+        }
+        const QList<set_card*> cards = window.findChildren<set_card*>();
+        if (cards.isEmpty()) {
+            return nullptr;
+        }
+        cards.front()->toggle();
+        child<cost_section>(*cards.front(), "cost_section")->choose_weapon(reference()->game->get_weapons().find("Ancient Blade")->get_id());
+        settle();
+        return cards.front();
+    }
+
+    static QString thing_name(const shown_thing& thing) {
+        const user_data::reference_catalog catalog(*reference()->game);
+        const int* item = std::get_if<int>(&thing);
+        const std::optional<user_data::reference_subject> subject = item != nullptr ? catalog.of_item(*item) : catalog.of_gear(std::get<user_data::gear_ref>(thing));
+        const auto& entries = catalog.entries(subject->get_kind());
+        return QString::fromStdString(std::ranges::find(entries, *subject, &user_data::reference_entry::get_subject)->get_name());
+    }
+
+    void shift_click_opens_a_thing_from_a_card() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        const set_card* card = opened_card(window);
+        QVERIFY(card != nullptr);
+        auto* tabs = child<QTabWidget>(window, "right_tabs");
+        QWidget* sets = tabs->currentWidget();
+        const auto& page = *child<reference_page>(window, "reference_page");
+        std::map<int, int> tried;
+        QList<QPointer<QWidget>> shown;
+        for (QWidget* widget : card->findChildren<QWidget*>()) {
+            if (widget->isVisible() && gear_shown_by(widget)) {
+                shown << widget;
+            }
+        }
+        for (const QPointer<QWidget>& widget : shown) {
+            QVERIFY(widget != nullptr);
+            const shown_thing thing = *gear_shown_by(widget);
+            const int kind = std::holds_alternative<int>(thing) ? -1 : static_cast<int>(std::get<user_data::gear_ref>(thing).get_kind());
+            if (tried[kind]++ >= 8) {
+                continue;
+            }
+            // on the text or the picture inside, as a hand does
+            const QPoint middle = widget->rect().center();
+            QWidget* inner = widget->childAt(middle);
+            QWidget* under = inner != nullptr ? inner : widget.data();
+            QTest::mouseClick(under, Qt::LeftButton, Qt::ShiftModifier, under->mapFrom(widget.data(), middle));
+            settle();
+            QCOMPARE(tabs->currentWidget(), &page);
+            QCOMPARE(reference_choice(page), thing_name(thing));
+            tabs->setCurrentWidget(sets);
+            QVERIFY(card->is_open());
+            QVERIFY(card->findChild<QSpinBox*>("have_box") == nullptr);
+        }
+        // pieces, a weapon, decorations and materials
+        QCOMPARE(tried.size(), std::size_t{4});
+    }
+
+    void shift_click_opens_a_thing_from_owned() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        {
+            user_data::owned_records store = user_data::owned_records::open(files.get_user_data());
+            store.set_material("Firestone", 3);
+            store.set_decoration("Fierce Jewel", 2, 0);
+            store.set_armor(1, "Fatalis Head Z", 0);
+            store.set_weapon(false, "Ancient Blade", std::optional<std::optional<data_structures::bowgun_state>>(std::in_place));
+        }
+        main_window window(files, settings);
+        window.resize(1500, 1000);
+        window.show();
+        auto* tabs = child<QTabWidget>(window, "right_tabs");
+        auto* owned = child<owned_page>(window, "owned_page");
+        const auto& page = *child<reference_page>(window, "reference_page");
+        const QStringList names = {"Firestone", "Fierce Jewel", "Fatalis Head Z", "Ancient Blade"};
+        for (int kind = 0; kind < names.size(); kind++) {
+            for (const bool twice : {false, true}) {
+                tabs->setCurrentWidget(owned);
+                child<QTabWidget>(*owned, "owned_kinds")->setCurrentIndex(kind);
+                QCoreApplication::processEvents();
+                QListView* view = owned_view(*owned, kind);
+                const QPoint at = view->visualRect(owned_row(*owned, kind, names[kind])).center();
+                int asked = 0;
+                const auto heard = connect(window.findChild<reference_opener*>(), &reference_opener::requested, &window, [&asked] { asked++; });
+                QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::ShiftModifier, at);
+                QCoreApplication::processEvents();
+                QCOMPARE(reference_choice(page), names[kind]);
+                if (twice) {
+                    // the second click comes to what stands there now
+                    QWidget* there = window.childAt(view->viewport()->mapTo(&window, at));
+                    QTest::mouseDClick(there, Qt::LeftButton, Qt::ShiftModifier, there->mapFrom(&window, view->viewport()->mapTo(&window, at)));
+                    QCoreApplication::processEvents();
+                }
+                disconnect(heard);
+                QCOMPARE(tabs->currentWidget(), &page);
+                QCOMPARE(reference_choice(page), names[kind]);
+                QCOMPARE(asked, 1);
+                QVERIFY(view->viewport()->findChild<QSpinBox*>() == nullptr);
+            }
+        }
+    }
+
+    // the second click of a double one on a link of the page goes nowhere
+    void shift_double_click_stays_on_the_thing() {
+        QWidget window;
+        auto* layout = new QVBoxLayout(&window);
+        auto* place = new QLabel("place", &window);
+        // a link opens when the button is let go
+        auto* page = new reference_link(reference_data(reference()->game, reference()->icons), {user_data::reference_kind::weapon, reference()->game->get_weapons().find("Bone Blade")->get_id()}, &window);
+        layout->addWidget(place);
+        layout->addWidget(page);
+        show_gear(place, shown_thing(1));
+        const reference_opener opener(&window, page, [](const shown_thing&) { return true; });
+        int asked = 0;
+        int clicked = 0;
+        connect(&opener, &reference_opener::requested, &window, [&asked] { asked++; });
+        connect(page, &reference_link::clicked, &window, [&clicked] { clicked++; });
+        window.show();
+        QTest::mouseClick(place, Qt::LeftButton, Qt::ShiftModifier);
+        QCoreApplication::processEvents();
+        QTest::mouseEvent(QTest::MouseDClick, page, Qt::LeftButton, Qt::ShiftModifier, page->rect().center());
+        QTest::mouseEvent(QTest::MouseRelease, page, Qt::LeftButton, Qt::ShiftModifier, page->rect().center());
+        QCoreApplication::processEvents();
+        QCOMPARE(asked, 1);
+        QCOMPARE(clicked, 0);
+        // the next click is one of its own
+        QTest::mouseClick(page, Qt::LeftButton, Qt::ShiftModifier);
+        QCOMPARE(clicked, 1);
+        // let go beside it, as with a button
+        QTest::mousePress(place, Qt::LeftButton, Qt::ShiftModifier);
+        QTest::mouseRelease(place, Qt::LeftButton, Qt::ShiftModifier, QPoint(-20, -20));
+        QCoreApplication::processEvents();
+        QCOMPARE(asked, 1);
+    }
+
+    void plain_click_works_as_before() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        main_window window(copied_game_data(directory), settings);
+        const set_card* card = opened_card(window);
+        QVERIFY(card != nullptr);
+        auto* tabs = child<QTabWidget>(window, "right_tabs");
+        const QWidget* sets = tabs->currentWidget();
+        QWidget* piece = nullptr;
+        for (QWidget* widget : card->findChildren<QWidget*>()) {
+            if (piece == nullptr && widget->isVisible() && gear_shown_by(widget)) {
+                piece = widget;
+            }
+        }
+        QTest::mouseClick(piece, Qt::LeftButton);
+        settle();
+        QCOMPARE(tabs->currentWidget(), sets);
+        // Shift where nothing is shown
+        QTest::mouseClick(tabs->tabBar(), Qt::LeftButton, Qt::ShiftModifier, tabs->tabBar()->tabRect(tabs->indexOf(child<owned_page>(window, "owned_page"))).center());
+        QCOMPARE(tabs->currentWidget(), static_cast<QWidget*>(child<owned_page>(window, "owned_page")));
+    }
+
+    void right_click_offers_reference() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        user_data::owned_records::open(files.get_user_data()).set_material("Firestone", 3);
+        main_window window(files, settings);
+        window.resize(1500, 1000);
+        window.show();
+        auto* tabs = child<QTabWidget>(window, "right_tabs");
+        auto* owned = child<owned_page>(window, "owned_page");
+        auto& page = *child<reference_page>(window, "reference_page");
+        const auto right_click = [&](QWidget* widget, const QPoint& at) {
+            QContextMenuEvent event(QContextMenuEvent::Mouse, at, widget->mapToGlobal(at));
+            QApplication::sendEvent(widget, &event);
+            return qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        };
+        tabs->setCurrentWidget(owned);
+        QCoreApplication::processEvents();
+        QListView* view = owned_view(*owned, 0);
+        const QPoint row = view->visualRect(owned_row(*owned, 0, "Firestone")).center();
+        QMenu* menu = right_click(view->viewport(), row);
+        QVERIFY(menu != nullptr);
+        QCOMPARE(menu->actions().size(), qsizetype{1});
+        QCOMPARE(menu->actions().front()->text(), QString("Show in Reference"));
+        // left alone it opens nothing
+        menu->close();
+        QCoreApplication::processEvents();
+        QCOMPARE(tabs->currentWidget(), static_cast<QWidget*>(owned));
+        menu = right_click(view->viewport(), row);
+        QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(menu->actions().front()).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(tabs->currentWidget(), static_cast<QWidget*>(&page));
+        QCOMPARE(reference_choice(page), QString("Firestone"));
+        // nothing on the page itself, on an empty place and in a text field of its own menu
+        auto* list = child<QListView>(page, "reference_list");
+        QVERIFY(right_click(list->viewport(), list->visualRect(list->currentIndex()).center()) == nullptr);
+        tabs->setCurrentWidget(owned);
+        QCoreApplication::processEvents();
+        QVERIFY(right_click(view->viewport(), QPoint(row.x(), view->viewport()->height() - 3)) == nullptr);
+        QWidget host(&window);
+        show_gear(&host, shown_thing(*reference()->game->find_item("Firestone")));
+        auto* field = new QLineEdit(&host);
+        menu = right_click(field, QPoint(2, 2));
+        QVERIFY(menu == nullptr || menu->actions().size() > 1);
+        if (menu != nullptr) {
+            menu->close();
+        }
+    }
+
+    // the card is drawn again while the button is down
+    void shift_click_on_a_card_that_goes_away() {
+        QWidget window;
+        auto* place = new QLabel("place", &window);
+        place->resize(80, 20);
+        show_gear(place, shown_thing(1));
+        QWidget page(&window);
+        page.move(0, 60);
+        const reference_opener opener(&window, &page, [](const shown_thing& thing) { return thing != shown_thing(2); });
+        int asked = 0;
+        connect(&opener, &reference_opener::requested, &window, [&asked] { asked++; });
+        window.resize(200, 200);
+        window.show();
+        QTest::mousePress(place, Qt::LeftButton, Qt::ShiftModifier);
+        delete place;
+        QTest::mouseRelease(&window, Qt::LeftButton, Qt::ShiftModifier, QPoint(10, 10));
+        QCoreApplication::processEvents();
+        QCOMPARE(asked, 0);
+        // released where another one stands now
+        auto* other = new QLabel("other", &window);
+        show_gear(other, shown_thing(3));
+        other->show();
+        QTest::mouseRelease(other, Qt::LeftButton, Qt::ShiftModifier);
+        QCoreApplication::processEvents();
+        QCOMPARE(asked, 0);
+        // gone right after the click
+        QTest::mouseClick(other, Qt::LeftButton, Qt::ShiftModifier);
+        delete other;
+        QCoreApplication::processEvents();
+        QCOMPARE(asked, 1);
+        // what Reference does not know keeps its click
+        auto* unknown = new QPushButton("unknown", &window);
+        int clicked = 0;
+        connect(unknown, &QPushButton::clicked, &window, [&clicked] { clicked++; });
+        show_gear(unknown, shown_thing(2));
+        unknown->show();
+        QTest::mouseClick(unknown, Qt::LeftButton, Qt::ShiftModifier);
+        QCoreApplication::processEvents();
+        QCOMPARE(asked, 1);
+        QCOMPARE(clicked, 1);
+    }
+
+    void shift_click_leaves_dialogs_alone() {
+        QWidget window;
+        QWidget page(&window);
+        const reference_opener opener(&window, &page, [](const shown_thing&) { return true; });
+        int asked = 0;
+        connect(&opener, &reference_opener::requested, &window, [&asked] { asked++; });
+        window.show();
+        QDialog dialog(&window);
+        auto* list = new QListWidget(&dialog);
+        for (const int id : {1, 2}) {
+            auto* item = new QListWidgetItem(QString::number(id), list);
+            item->setData(GEAR_ROLE, QVariant::fromValue(shown_thing(id)));
+        }
+        dialog.show();
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::ShiftModifier, list->visualItemRect(list->item(1)).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(list->currentRow(), 1);
+        QCOMPARE(asked, 0);
+    }
+
     void main_window_has_reference_before_saved() {
         QTemporaryDir directory;
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);

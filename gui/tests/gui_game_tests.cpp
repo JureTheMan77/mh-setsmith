@@ -7973,6 +7973,69 @@ private Q_SLOTS:
         QVERIFY(panel->findChild<weapon_family*>() == nullptr);
     }
 
+    // as wide as the window opens with
+    void a_narrow_page_cuts_nothing_off() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto* list = child<QListView>(page, "reference_list");
+        const auto& game = *reference()->game;
+        const auto weapon = [&](const char* name) { return shown_thing(user_data::gear_ref(user_data::gear_kind::weapon, game.get_weapons().find(name)->get_id())); };
+        page.resize(552, 700);
+        QCoreApplication::processEvents();
+        QVERIFY2(list->width() <= 200, qPrintable(QString::number(list->width())));
+        const user_data::reference_catalog catalog(game);
+        const auto places = [&] { return std::pair(panel->findChild<gear_stats*>()->geometry(), panel->findChildren<reference_link*>().front()->geometry()); };
+        QStringList cut;
+        for (const auto kind : {user_data::reference_kind::material, user_data::reference_kind::decoration, user_data::reference_kind::armor, user_data::reference_kind::weapon}) {
+            const auto& entries = catalog.entries(kind);
+            for (std::size_t index = 0; index < entries.size(); index += 7) {
+                page.open(entries[index].get_subject());
+                QCoreApplication::processEvents();
+                if (panel->horizontalScrollBar()->maximum() > 0) {
+                    cut << QString::fromStdString(entries[index].get_name()) + " " + QString::number(panel->horizontalScrollBar()->maximum());
+                }
+            }
+        }
+        QVERIFY2(cut.isEmpty(), qPrintable(QString::number(cut.size()) + ": " + cut.mid(0, 12).join(", ")));
+        // the names have the list for themselves
+        const auto note = [&] {
+            page.open(catalog.entries(user_data::reference_kind::armor).front().get_subject());
+            QCoreApplication::processEvents();
+            QStyleOptionViewItem row;
+            row.rect = list->visualRect(list->currentIndex());
+            return reference_row_delegate::note_of(row, list->currentIndex());
+        };
+        QCOMPARE(note(), QString());
+        page.open(weapon("Buster Blade"));
+        QCoreApplication::processEvents();
+        QVERIFY(places().first.bottom() < places().second.top());
+        // beside each other as soon as there is room
+        page.resize(1000, 700);
+        QCoreApplication::processEvents();
+        QVERIFY(places().first.right() < places().second.left());
+        QVERIFY(list->width() >= 280);
+        // with room no name is cut, and an amount stays by its name
+        for (const reference_link* link : panel->findChildren<reference_link*>()) {
+            QCOMPARE(link->fontMetrics().elidedText(link->get_name(), Qt::ElideRight, link->name_place().width()), link->get_name());
+        }
+        const auto labels = panel->findChildren<QLabel*>();
+        const auto amount = std::ranges::find_if(labels, [](const QLabel* label) { return label->text() == QString::fromUtf8("×6"); });
+        QVERIFY(amount != labels.end());
+        QVERIFY((*amount)->geometry().right() < places().second.left() + 220);
+        // the width the user gave the list stays
+        auto* split = child<QSplitter>(page, "reference_split");
+        QTest::mousePress(split->handle(1), Qt::LeftButton, {}, QPoint(1, 50));
+        QTest::mouseMove(split->handle(1), QPoint(-60, 50));
+        QTest::mouseRelease(split->handle(1), Qt::LeftButton, {}, QPoint(1, 50));
+        const int chosen = split->sizes().front();
+        QVERIFY(chosen < 280);
+        QCOMPARE(note(), QString("Head"));
+        page.resize(1100, 700);
+        QCoreApplication::processEvents();
+        QCOMPARE(split->sizes().front(), chosen);
+    }
+
     // the widest one: the weapon in the middle, children below their own parent, no two nodes over each other
     void panel_draws_a_wide_family() {
         reference_page page;

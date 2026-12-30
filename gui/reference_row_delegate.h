@@ -15,6 +15,9 @@ protected:
     void initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const override;
 
 public:
+    // beside the name; a narrow list keeps its room for the names, the icon tells the same
+    [[nodiscard]] static QString note_of(const QStyleOptionViewItem& option, const QModelIndex& index);
+
     using QStyledItemDelegate::QStyledItemDelegate;
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override;

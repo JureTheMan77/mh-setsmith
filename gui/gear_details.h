@@ -12,10 +12,18 @@
 #include "search_session/smithy_recipe.h"
 #include "thing_details.h"
 
+class gear_stats;
+
 class gear_details : public thing_details {
     Q_OBJECT
 
 private:
+    // the values and the ways to get it, beside each other or one under the other
+    QBoxLayout* both = nullptr;
+    QBoxLayout* side = nullptr;
+    QBoxLayout* ways = nullptr;
+    gear_stats* stats = nullptr;
+
     void add_recipe(QBoxLayout* to, const user_data::smithy_recipe& recipe);
     void add_materials(QBoxLayout* to, const std::vector<data_structures::material_amount>& materials, const std::vector<int>& keys);
     void add_weapon_ways(QBoxLayout* to, int weapon);
@@ -24,6 +32,8 @@ private:
 
 public:
     gear_details(std::shared_ptr<const reference_data> data, const user_data::reference_subject& subject, const user_data::gear_ref& gear, QWidget* parent);
+
+    void fit(int width) override;
 };
 
 #endif //SETSMITH_GEAR_DETAILS_H

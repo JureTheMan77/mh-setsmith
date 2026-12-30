@@ -22,6 +22,9 @@ private:
     std::shared_ptr<const reference_data> data;
     thing_details* details = nullptr;
 
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
 public:
     explicit reference_panel(QWidget* parent = nullptr);
 

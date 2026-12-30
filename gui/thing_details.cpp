@@ -126,7 +126,7 @@ void thing_details::add_draws(QBoxLayout* to, const std::vector<data_structures:
         const shown_thing other = of_stone ? shown_thing(user_data::gear_ref(user_data::gear_kind::weapon, draw.get_weapon_id())) : shown_thing(draw.get_stone().get_item_id());
         const QString chance = u"%1%"_s.arg(draw.get_chance());
         const int row = grid->rowCount();
-        grid->addWidget(link(other), row, 0);
+        grid->addWidget(link(other), row, 0, Qt::AlignLeft);
         grid->addWidget(text(chance), row, 1, Qt::AlignRight);
         add_text_line(name_of(other) + u" "_s + chance);
     }

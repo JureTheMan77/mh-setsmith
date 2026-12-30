@@ -997,6 +997,45 @@ private Q_SLOTS:
             }
             QVERIFY(save(*dialog, "add-materials"));
             dialog->reject();
+
+            child<QLineEdit>(page, "reference_find")->clear();
+            page.resize(552, 700);
+            for (const auto& [name, tab] : {std::pair<QString, int>("Ice Crystal", 0), {"Rathalos Mail", 2}, {"Buster Blade", 3}}) {
+                click_reference_tab(page, tab);
+                click_reference_row(page, name);
+                QVERIFY(save(page, "narrow-" + QString(name).remove(' ').toLower()));
+            }
+            page.resize(1400, 900);
+            child<QLineEdit>(page, "reference_find")->clear();
+            for (const auto& [name, tab] : {std::pair<QString, int>("Machalite Ore", 0), {"Rathalos Mail", 2}, {"Buster Blade", 3}}) {
+                click_reference_tab(page, tab);
+                click_reference_row(page, name);
+                QVERIFY(save(page, "wide-" + QString(name).remove(' ').toLower()));
+            }
+            {
+                user_data::owned_records store = user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3")));
+                store.set_material("Firestone", 3);
+                store.set_material("Machalite Ore", 27);
+                store.set_decoration("Fierce Jewel", 2, 1);
+                store.set_armor(1, "Fatalis Head Z", 3);
+                store.set_weapon(false, "Ancient Blade", std::optional<std::optional<data_structures::bowgun_state>>(std::in_place));
+            }
+            owned_page full;
+            open_owned_page(full, directory);
+            for (const int width : {1000, 1400}) {
+                full.resize(width, 700);
+                full.show();
+                for (int kind = 0; kind < 4; kind++) {
+                    child<QTabWidget>(full, "owned_kinds")->setCurrentIndex(kind);
+                    QVERIFY(save(full, QString("owned-%1-%2").arg(kind).arg(width)));
+                }
+            }
+            QTemporaryDir fresh;
+            owned_page empty;
+            open_owned_page(empty, fresh);
+            empty.resize(1000, 700);
+            empty.show();
+            QVERIFY(save(empty, "owned-empty"));
         }
     }
 };

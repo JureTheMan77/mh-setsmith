@@ -17,6 +17,7 @@
 
 class QLineEdit;
 class QListView;
+class QSplitter;
 class QStackedWidget;
 class QTabBar;
 class QToolButton;
@@ -29,6 +30,9 @@ class reference_page : public QWidget {
     Q_OBJECT
 
 private:
+    QSplitter* split = nullptr;
+    // the user set the width of the list
+    bool split_moved = false;
     std::shared_ptr<const user_data::loaded_game> game;
     std::shared_ptr<const game_icons> icons;
     // made when the page is first needed
@@ -60,6 +64,7 @@ private:
 
 protected:
     void showEvent(QShowEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 public:
     explicit reference_page(QWidget* parent = nullptr);

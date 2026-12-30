@@ -38,9 +38,17 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
         details = new gear_details(data, subject, std::get<user_data::gear_ref>(thing), nullptr);
     }
     connect(details, &thing_details::link_clicked, this, &reference_panel::link_clicked);
+    details->fit(viewport()->width());
     setWidget(details);
     details->layout()->activate();
     verticalScrollBar()->setValue(scroll);
+}
+
+void reference_panel::resizeEvent(QResizeEvent* event) {
+    if (details != nullptr) {
+        details->fit(viewport()->width());
+    }
+    QScrollArea::resizeEvent(event);
 }
 
 int reference_panel::scroll() const {

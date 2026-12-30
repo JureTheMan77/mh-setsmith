@@ -25,19 +25,22 @@ namespace {
 gear_details::gear_details(std::shared_ptr<const reference_data> data_arg, const user_data::reference_subject& subject, const gear_ref& gear, QWidget* parent)
     : thing_details(data_arg, subject, QString::fromStdString(data_arg->get_game().get_descriptions().of(gear)), parent) {
     rows()->addSpacing(PART_GAP);
-    auto* both = new QHBoxLayout();
+    both = new QBoxLayout(QBoxLayout::LeftToRight);
     both->setSpacing(BETWEEN);
     rows()->addLayout(both);
-    auto* stats = new gear_stats(get_data().get_game(), get_data().get_icons(), gear, this);
+    stats = new gear_stats(get_data().get_game(), get_data().get_icons(), gear, this);
     stats->setMinimumWidth(STATS_WIDTH);
     both->addWidget(stats, 0, Qt::AlignTop);
     for (const QString& line : stats->text_lines()) {
         add_text_line(line);
     }
-    auto* ways = new QVBoxLayout();
+    ways = new QVBoxLayout();
     ways->setSpacing(ROW_GAP);
-    both->addLayout(ways);
-    both->addStretch(1);
+    // the amounts stay by their names
+    side = new QHBoxLayout();
+    side->addLayout(ways);
+    side->addStretch(1);
+    both->addLayout(side);
     for (const user_data::smithy_recipe& recipe : get_data().get_game().get_smithy().recipes_of(gear)) {
         add_recipe(ways, recipe);
     }
@@ -49,6 +52,14 @@ gear_details::gear_details(std::shared_ptr<const reference_data> data_arg, const
         add_family(gear.get_id());
     }
     rows()->addStretch(1);
+}
+
+void gear_details::fit(const int width) {
+    const QMargins edges = rows()->contentsMargins();
+    const bool beside = edges.left() + stats->sizeHint().expandedTo(stats->minimumSize()).width() + BETWEEN + ways->sizeHint().width() + edges.right() <= width;
+    both->setDirection(beside ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    both->setSpacing(beside ? BETWEEN : PART_GAP);
+    both->setStretchFactor(side, beside ? 1 : 0);
 }
 
 void gear_details::add_recipe(QBoxLayout* to, const user_data::smithy_recipe& recipe) {
@@ -77,7 +88,7 @@ void gear_details::add_materials(QBoxLayout* to, const std::vector<data_structur
             grid->addWidget(key_sign(), row, 0);
         }
         const QString amount = u"×%1"_s.arg(material.get_amount());
-        grid->addWidget(link(material.get_item_id()), row, 1);
+        grid->addWidget(link(material.get_item_id()), row, 1, Qt::AlignLeft);
         grid->addWidget(text(amount), row, 2, Qt::AlignRight);
         add_text_line((is_key ? qtTrId("tip.key") + u" "_s : QString()) + QString::fromStdString(material.get_item_name()) + u" "_s + amount);
     }
@@ -89,7 +100,7 @@ void gear_details::add_weapon_ways(QBoxLayout* to, const int weapon) {
         add_heading(to, qtTrId("reference.upgrade-from"));
         QStringList names;
         for (const int from : upgrade->get_from()) {
-            to->addWidget(link(gear_ref(gear_kind::weapon, from)));
+            to->addWidget(link(gear_ref(gear_kind::weapon, from)), 0, Qt::AlignLeft);
             names << name_of(gear_ref(gear_kind::weapon, from));
         }
         add_text_line(qtTrId("cost.upgrade-from").arg(names.join(u" "_s + qtTrId("common.or") + u" "_s)));

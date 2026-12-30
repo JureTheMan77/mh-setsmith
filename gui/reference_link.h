@@ -43,6 +43,9 @@ public:
     [[nodiscard]] QSize sizeHint() const override;
     [[nodiscard]] QSize minimumSizeHint() const override;
 
+    // where the name is drawn, cut when it is longer
+    [[nodiscard]] QRect name_place() const;
+
     void refresh_colours() override;
 
 Q_SIGNALS:

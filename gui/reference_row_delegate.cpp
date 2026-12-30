@@ -9,11 +9,16 @@
 
 namespace {
     constexpr int PADDING = 6;
+    constexpr int ROOM_FOR_NOTES = 220;
+}
+
+QString reference_row_delegate::note_of(const QStyleOptionViewItem& option, const QModelIndex& index) {
+    return option.rect.width() < ROOM_FOR_NOTES ? QString() : index.data(reference_list_model::note_role).toString();
 }
 
 void reference_row_delegate::initStyleOption(QStyleOptionViewItem* option, const QModelIndex& index) const {
     QStyledItemDelegate::initStyleOption(option, index);
-    if (const QString note = index.data(reference_list_model::note_role).toString(); !note.isEmpty()) {
+    if (const QString note = note_of(*option, index); !note.isEmpty()) {
         const int room = option->rect.width() - option->decorationSize.width() - option->fontMetrics.horizontalAdvance(note) - 4 * PADDING;
         option->text = option->fontMetrics.elidedText(option->text, Qt::ElideRight, room);
     }
@@ -31,7 +36,7 @@ void reference_row_delegate::paint(QPainter* painter, const QStyleOptionViewItem
         return;
     }
     QStyledItemDelegate::paint(painter, option, index);
-    const QString note = index.data(reference_list_model::note_role).toString();
+    const QString note = note_of(option, index);
     if (note.isEmpty()) {
         return;
     }

@@ -52,9 +52,9 @@ void item_details::add_combinations(const int item) {
                 notes << qtTrId("tip.makes").arg(way_words::made_amount(one));
             }
             const int row = grid->rowCount();
-            grid->addWidget(link(one.get_first()), row, 0);
+            grid->addWidget(link(one.get_first()), row, 0, Qt::AlignLeft);
             grid->addWidget(quiet(u"+"_s), row, 1);
-            grid->addWidget(link(one.get_second()), row, 2);
+            grid->addWidget(link(one.get_second()), row, 2, Qt::AlignLeft);
             const QString chance = add_end(grid, row, 3, notes, one);
             add_text_line(name_of(one.get_first()) + u" + "_s + name_of(one.get_second()) + u", "_s + (notes << chance).join(u", "_s));
         }
@@ -70,9 +70,9 @@ void item_details::add_combinations(const int item) {
         const QString amount = one.get_most() > 1 ? u" ×%1"_s.arg(way_words::made_amount(one)) : QString();
         const QStringList notes = one.is_alchemy() ? QStringList(qtTrId("tip.alchemy")) : QStringList();
         const int row = grid->rowCount();
-        grid->addWidget(link(one.other_than(item)), row, 0);
+        grid->addWidget(link(one.other_than(item)), row, 0, Qt::AlignLeft);
         grid->addWidget(quiet(u"→"_s), row, 1);
-        grid->addWidget(link(one.get_result()), row, 2);
+        grid->addWidget(link(one.get_result()), row, 2, Qt::AlignLeft);
         grid->addWidget(text(amount.trimmed()), row, 3);
         const QString chance = add_end(grid, row, 4, notes, one);
         add_text_line(name_of(one.other_than(item)) + u" → "_s + name_of(one.get_result()) + amount + u", "_s + (QStringList(notes) << chance).join(u", "_s));
@@ -98,7 +98,6 @@ void item_details::add_uses(const int item) {
     }
     const std::vector<user_data::gear_ref>& key_for = smithy.key_for(item);
     QGridLayout* grid = add_grid(rows(), 4);
-    grid->setHorizontalSpacing(2 * GAP);
     for (const user_data::material_use& use : uses) {
         const int row = grid->rowCount();
         // an upgrade shows once the weapon is there, only a forge waits for the key
@@ -107,7 +106,7 @@ void item_details::add_uses(const int item) {
             grid->addWidget(key_sign(), row, 0);
         }
         const QString amount = u"×%1"_s.arg(use.get_amount());
-        grid->addWidget(link(use.get_gear()), row, 1);
+        grid->addWidget(link(use.get_gear()), row, 1, Qt::AlignLeft);
         grid->addWidget(quiet(way_name(use.get_way())), row, 2);
         grid->addWidget(text(amount), row, 3, Qt::AlignRight);
         add_text_line((is_key ? qtTrId("tip.key") + u" "_s : QString()) + QStringList({name_of(use.get_gear()), way_name(use.get_way()), amount}).join(u" | "_s));

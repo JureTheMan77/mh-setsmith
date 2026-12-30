@@ -1,5 +1,6 @@
 #include "reference_page.h"
 
+#include <algorithm>
 #include <functional>
 #include <utility>
 
@@ -27,9 +28,9 @@ namespace {
     using user_data::reference_place;
     using user_data::reference_subject;
 
-    // the width of the list and the panel at first
+    // the list takes a third of the page between these two
+    constexpr int LEAST_LIST_WIDTH = 170;
     constexpr int LIST_WIDTH = 300;
-    constexpr int PANEL_WIDTH = 620;
 }
 
 reference_page::reference_page(QWidget* parent) : QWidget(parent) {
@@ -65,7 +66,7 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
     }
     layout->addWidget(kinds);
 
-    auto* split = new QSplitter(this);
+    split = new QSplitter(this);
     split->setObjectName("reference_split");
     split->setChildrenCollapsible(false);
     list_pages = new QStackedWidget(split);
@@ -88,7 +89,7 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
     split->addWidget(panel);
     split->setStretchFactor(0, 0);
     split->setStretchFactor(1, 1);
-    split->setSizes({LIST_WIDTH, PANEL_WIDTH});
+    connect(split, &QSplitter::splitterMoved, this, [this] { split_moved = true; });
     layout->addWidget(split, 1);
 
     connect(back, &QToolButton::clicked, this, [this] { go(&reference_history::back); });
@@ -156,6 +157,14 @@ void reference_page::need_data() {
     rows->set_data(data);
     panel->set_data(data);
     rows->show_kind(chosen_kind());
+}
+
+void reference_page::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    if (!split_moved) {
+        const int list = std::clamp(width() / 3, LEAST_LIST_WIDTH, LIST_WIDTH);
+        split->setSizes({list, std::max(1, width() - list)});
+    }
 }
 
 std::optional<reference_subject> reference_page::subject_of(const shown_thing& thing) {

@@ -10,22 +10,29 @@
 
 namespace {
     constexpr int GAP = 5;
+    // a name gives way down to this, the tip has it whole
+    constexpr int LEAST_NAME = 50;
 }
 
 reference_link::reference_link(const reference_data& data, const user_data::reference_subject& subject, QWidget* parent)
     : QWidget(parent), subject(subject), look(data.get_game(), data.get_icons(), thing_of(subject)) {
     setCursor(Qt::PointingHandCursor);
-    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     show_gear(this, thing_of(subject));
     refresh_colours();
 }
 
 QSize reference_link::sizeHint() const {
-    return {ICON_SIZE + GAP + fontMetrics().horizontalAdvance(look.get_name()), std::max(ICON_SIZE, fontMetrics().height())};
+    // the advance is rounded
+    return {ICON_SIZE + GAP + fontMetrics().horizontalAdvance(look.get_name()) + 1, std::max(ICON_SIZE, fontMetrics().height())};
 }
 
 QSize reference_link::minimumSizeHint() const {
-    return sizeHint();
+    return sizeHint().boundedTo({ICON_SIZE + GAP + LEAST_NAME, QWIDGETSIZE_MAX});
+}
+
+QRect reference_link::name_place() const {
+    return rect().adjusted(ICON_SIZE + GAP, 0, 0, 0);
 }
 
 void reference_link::refresh_colours() {
@@ -41,7 +48,8 @@ void reference_link::paintEvent(QPaintEvent*) {
     shown.setUnderline(underMouse());
     painter.setFont(shown);
     painter.setPen(palette().color(QPalette::WindowText));
-    painter.drawText(rect().adjusted(ICON_SIZE + GAP, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, look.get_name());
+    const QRect place = name_place();
+    painter.drawText(place, Qt::AlignLeft | Qt::AlignVCenter, fontMetrics().elidedText(look.get_name(), Qt::ElideRight, place.width()));
 }
 
 void reference_link::enterEvent(QEnterEvent* event) {

@@ -138,6 +138,7 @@
 #include "reference_link.h"
 #include "reference_opener.h"
 #include "reference_page.h"
+#include "reference_row_delegate.h"
 #include "reference_panel.h"
 #include "reference_thing.h"
 #include "saved_sets_page.h"

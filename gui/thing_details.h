@@ -64,6 +64,10 @@ protected:
     void add_draws(QBoxLayout* to, const std::vector<data_structures::weapon_draw>& draws, bool of_stone);
 
 public:
+    // the panel is this wide
+    virtual void fit(int) {
+    }
+
     // what it says, line by line
     [[nodiscard]] const QStringList& text_lines() const {
         return lines;

@@ -37,12 +37,15 @@ namespace user_data {
         return out;
     }
 
-    std::vector<std::vector<shot_aim>> aim_book::aims(const std::vector<flying_piece>& shot, const blast& explosion, const std::vector<double>& usual) const {
-        return body.empty() ? aims_without_body(shot, explosion, usual) : aims_at(body, parts, shot, explosion);
+    aim_book::known_aims aim_book::aims(const std::vector<flying_piece>& shot, const blast& explosion, const std::vector<double>& usual) const {
+        if (body.empty()) {
+            return {aims_without_body(shot, explosion, usual), nullptr};
+        }
+        return {{}, std::make_unique<const aim_search>(body, parts, shot, explosion)};
     }
 
     const std::vector<shot_aim>& aim_book::arrows_at(const std::size_t part, const int shot_kind, const int charge, const move_book& book, const bool close_range, const shell_deviation deviation) const {
-        const std::scoped_lock lock(guard);
+        std::unique_lock lock(guard);
         const arrow_key key(shot_kind, charge, close_range, deviation);
         auto place = of_arrows.find(key);
         if (place == of_arrows.end()) {
@@ -55,15 +58,17 @@ namespace user_data {
             }
             place = of_arrows.emplace(key, aims(shot, blast(), usual)).first;
         }
+        lock.unlock();
         return place->second.at(part);
     }
 
     const std::vector<shot_aim>& aim_book::ammo_at(const std::size_t part, const ammo& one, const bowgun_stats& gun) const {
-        const std::scoped_lock lock(guard);
+        std::unique_lock lock(guard);
         const flying_piece shot(ammo_flight(one, gun), one.get_power());
         const auto known = std::ranges::find_if(of_ammo, [&](const ammo_aims& other) { return other.shot == shot && other.explosion.reaches_like(one.get_blast()); });
         const ammo_aims& aimed = known != of_ammo.end() ? *known : of_ammo.emplace_back(shot, one.get_blast(), aims({shot}, one.get_blast(), {usual_hits_of(one)}));
-        return aimed.found.at(part);
+        lock.unlock();
+        return aimed.aims.at(part);
     }
 
     int aim_book::fire_at(const std::size_t part, const int key, const std::vector<shell_shape>& shell, const move_book& book) const {

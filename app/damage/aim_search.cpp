@@ -5,14 +5,17 @@
 #include <cmath>
 #include <cstddef>
 #include <map>
+#include <mutex>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <set>
 
 #include "aim_ways.h"
 #include "bomb_landing.h"
 #include "flying_shot.h"
 #include "point.h"
+#include "shared_work.h"
 #include "shot_chance.h"
 #include "shot_rules.h"
 #include "search_session/weapon_attribute.h"
@@ -185,12 +188,12 @@ namespace user_data {
         };
 
         // the corners of the best border between two of the worths
-        void keep_corners(const std::vector<tried_aim>& aims, const std::size_t second, std::set<std::size_t>& kept) {
+        void keep_corners(const std::vector<const tried_aim*>& aims, const std::size_t second, std::set<std::size_t>& kept) {
             std::vector<std::size_t> order(aims.size());
             for (std::size_t place = 0; place < order.size(); place++) {
                 order.at(place) = place;
             }
-            const auto value = [&](const std::size_t aim, const std::size_t which) { return aims.at(aim).value.at(which); };
+            const auto value = [&](const std::size_t aim, const std::size_t which) { return aims.at(aim)->value.at(which); };
             std::ranges::stable_sort(order, [&](const std::size_t one, const std::size_t other) {
                 return value(one, 0) != value(other, 0) ? value(one, 0) > value(other, 0) : value(one, second) > value(other, second);
             });
@@ -343,37 +346,103 @@ namespace user_data {
         };
     }
 
-    std::vector<std::vector<shot_aim>> aims_at(const std::vector<body_sphere>& body, const std::vector<target_part>& parts, const std::vector<flying_piece>& shot, const blast& explosion) {
-        const bool spreads = std::ranges::any_of(shot, [](const flying_piece& one) { return one.first.get_angle() != 0; });
-        const std::size_t times = spreads ? 4 : 8;
-        constexpr std::size_t chosen_times = 256;
-        const std::vector<way> ways = spreads ? ways_to(body, 8, {0.3}) : ways_to(body, 16, {0, 0.6});
-        const std::vector<int> frames = frames_to_try(shot);
-        const std::vector<bounded_sphere> spheres = bounded(body);
-        std::vector<std::vector<tried_aim>> tried(parts.size());
-        for (const way& line : ways) {
-            const aimed_way aimed(body, parts, shot, explosion, line, spheres);
+    class aim_search::state {
+    private:
+        // the best of thousands was lucky in its few shots, so it is shot again
+        static constexpr std::size_t chosen_times = 256;
+
+        //// these fields cannot be changed
+        const std::vector<body_sphere>& body;
+        const std::vector<target_part>& parts;
+        std::vector<flying_piece> shot;
+        blast explosion;
+        bool spreads;
+        std::vector<way> ways;
+        std::vector<int> frames;
+        std::vector<bounded_sphere> spheres;
+        ////
+
+        shared_work trying;
+        std::vector<std::vector<tried_aim>> tried; // by the way
+        std::once_flag all_tried;
+        std::vector<std::pair<std::size_t, const tried_aim*>> chosen; // with the part
+        std::unique_ptr<shared_work> shooting;
+        std::vector<std::optional<shot_aim>> shot_again;
+        std::once_flag all_shot;
+        std::vector<std::vector<shot_aim>> out;
+
+        void try_way(const std::size_t number) {
+            const std::size_t times = spreads ? 4 : 8;
+            const aimed_way aimed(body, parts, shot, explosion, ways.at(number), spheres);
             if (!aimed.meets_body()) {
-                continue;
+                return;
             }
             for (const int frame : frames) {
                 if (tried_aim aim = aimed.shot_from(frame, times); !aim.first.empty()) {
-                    tried.at(std::ranges::max_element(aim.first, {}, &std::pair<const std::size_t, int>::second)->first).push_back(std::move(aim));
+                    tried.at(number).push_back(std::move(aim));
                 }
             }
         }
-        std::vector<std::vector<shot_aim>> out;
-        for (const std::vector<tried_aim>& aims : tried) {
-            std::set<std::size_t> kept;
-            for (std::size_t second = 1; second < worth{}.size(); second++) {
-                keep_corners(aims, second, kept);
+
+        void choose() {
+            std::vector<std::vector<const tried_aim*>> by_part(parts.size());
+            for (const tried_aim& aim : tried | std::views::join) {
+                by_part.at(std::ranges::max_element(aim.first, {}, &std::pair<const std::size_t, int>::second)->first).push_back(&aim);
             }
-            std::vector<shot_aim>& chosen = out.emplace_back();
-            for (const std::size_t place : kept) {
-                // the best of thousands was lucky in its few shots
-                chosen.push_back(aim_of(aimed_way(body, parts, shot, explosion, *aims.at(place).line, spheres).shot_from(aims.at(place).frame, chosen_times)));
+            for (std::size_t part = 0; part < by_part.size(); part++) {
+                std::set<std::size_t> kept;
+                for (std::size_t second = 1; second < worth{}.size(); second++) {
+                    keep_corners(by_part.at(part), second, kept);
+                }
+                for (const std::size_t place : kept) {
+                    chosen.emplace_back(part, by_part.at(part).at(place));
+                }
             }
+            shot_again.resize(chosen.size());
+            shooting = std::make_unique<shared_work>(chosen.size());
         }
-        return out;
+
+        void shoot_again(const std::size_t number) {
+            const tried_aim& aim = *chosen.at(number).second;
+            shot_again.at(number) = aim_of(aimed_way(body, parts, shot, explosion, *aim.line, spheres).shot_from(aim.frame, chosen_times));
+        }
+
+        void collect() {
+            out.resize(parts.size());
+            for (std::size_t number = 0; number < chosen.size(); number++) {
+                out.at(chosen.at(number).first).push_back(std::move(*shot_again.at(number)));
+            }
+            chosen = {};
+            tried = {};
+            shot_again = {};
+        }
+
+    public:
+        state(const std::vector<body_sphere>& body, const std::vector<target_part>& parts, std::vector<flying_piece> its_shot, const blast& explosion)
+            : body(body), parts(parts), shot(std::move(its_shot)), explosion(explosion), spreads(std::ranges::any_of(shot, [](const flying_piece& one) { return one.first.get_angle() != 0; })),
+              ways(spreads ? ways_to(body, 8, {0.3}) : ways_to(body, 16, {0, 0.6})), frames(frames_to_try(shot)), spheres(bounded(body)), trying(ways.size()), tried(ways.size()) {
+        }
+
+        const std::vector<std::vector<shot_aim>>& found() {
+            trying.join([this](const std::size_t number) { try_way(number); });
+            std::call_once(all_tried, [this] { choose(); });
+            shooting->join([this](const std::size_t number) { shoot_again(number); });
+            std::call_once(all_shot, [this] { collect(); });
+            return out;
+        }
+    };
+
+    aim_search::aim_search(const std::vector<body_sphere>& body, const std::vector<target_part>& parts, std::vector<flying_piece> shot, const blast& explosion)
+        : all(std::make_unique<state>(body, parts, std::move(shot), explosion)) {
+    }
+
+    aim_search::~aim_search() = default;
+
+    const std::vector<std::vector<shot_aim>>& aim_search::found() const {
+        return all->found();
+    }
+
+    std::vector<std::vector<shot_aim>> aims_at(const std::vector<body_sphere>& body, const std::vector<target_part>& parts, const std::vector<flying_piece>& shot, const blast& explosion) {
+        return aim_search(body, parts, shot, explosion).found();
     }
 } // user_data

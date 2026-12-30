@@ -121,6 +121,8 @@ add_library(mhfu_app STATIC
         damage/shell_deviation.h
         damage/shell_search.cpp
         damage/shell_search.h
+        damage/shared_work.cpp
+        damage/shared_work.h
         damage/shell_shape.h
         damage/shot_aim.h
         damage/shot_book.h

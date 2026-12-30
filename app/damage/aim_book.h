@@ -1,5 +1,5 @@
 //
-// The aims at one monster by what is shot at it. They take a while to find, so each is found once, when it is first asked for.
+// The aims at one monster by what is shot at it. They take a while to find, so each is found once, when it is first asked for. Threads that wait for the same ones look for them together.
 //
 
 #ifndef MHFU_APP_AIM_BOOK_H
@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <tuple>
 #include <utility>
@@ -30,11 +31,20 @@ namespace user_data {
         // the kind of the shot, the charge, whether it is strong from near and the skill
         using arrow_key = std::tuple<int, int, bool, shell_deviation>;
 
+        struct known_aims {
+            std::vector<std::vector<shot_aim>> without_body;
+            std::unique_ptr<const aim_search> search; // nothing without a body
+
+            [[nodiscard]] const std::vector<shot_aim>& at(const std::size_t part) const {
+                return (search != nullptr ? search->found() : without_body).at(part);
+            }
+        };
+
         // the levels of Clust S only differ in how many bombs there are
         struct ammo_aims {
             flying_piece shot;
             blast explosion;
-            std::vector<std::vector<shot_aim>> found;
+            known_aims aims;
         };
 
         //// these fields cannot be changed
@@ -42,15 +52,15 @@ namespace user_data {
         std::vector<target_part> parts;
         ////
 
-        // several threads ask one monster
+        // several threads ask one monster, the aims are looked for outside of it
         mutable std::mutex guard;
-        mutable std::map<arrow_key, std::vector<std::vector<shot_aim>>> of_arrows;
+        mutable std::map<arrow_key, known_aims> of_arrows;
         mutable std::deque<ammo_aims> of_ammo; // what is given out stays where it is
         mutable std::map<int, std::vector<int>> shell_fires; // by the kind of the shells
 
         // every hit on the part itself, each piece of the shot hits that often
         [[nodiscard]] std::vector<std::vector<shot_aim>> aims_without_body(const std::vector<flying_piece>& shot, const blast& explosion, const std::vector<double>& usual) const;
-        [[nodiscard]] std::vector<std::vector<shot_aim>> aims(const std::vector<flying_piece>& shot, const blast& explosion, const std::vector<double>& usual) const;
+        [[nodiscard]] known_aims aims(const std::vector<flying_piece>& shot, const blast& explosion, const std::vector<double>& usual) const;
 
         [[nodiscard]] int fire_at(std::size_t part, int key, const std::vector<shell_shape>& shell, const move_book& book) const;
 

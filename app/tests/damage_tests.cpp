@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -20,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -33,6 +35,7 @@
 #include "damage/bomb_landing.h"
 #include "damage/bow_shots.h"
 #include "damage/shell_deviation.h"
+#include "damage/shared_work.h"
 #include "damage/shell_search.h"
 #include "damage/shot_chance.h"
 #include "damage/shot_flight.h"
@@ -1158,6 +1161,82 @@ namespace {
         const std::vector<user_data::shot_aim> blasts = aims_at({ball, tail}, {soft, hard}, {{way_of(ends, 1, 150), 3}}, user_data::blast(20, 0, 1, 100)).at(1);
         check(!blasts.empty() && blasts.front().get_blast().size() == 1, "an explosion lands on one part");
         check(on_ball(way_of(ends, 1, 150)).front().get_blast().empty(), "no explosion without a radius");
+    }
+
+    void threads_share_their_work() {
+        constexpr std::size_t pieces = 40;
+        user_data::shared_work work(pieces);
+        std::array<std::atomic<int>, pieces> done{};
+        std::atomic<int> inside = 0;
+        std::atomic<bool> together = false;
+        std::atomic<int> too_early = 0;
+        const auto given_up = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        {
+            std::vector<std::jthread> threads;
+            for (int number = 0; number < 4; number++) {
+                threads.emplace_back([&] {
+                    work.join([&](const std::size_t piece) {
+                        inside++;
+                        // the first ones wait for a second thread, alone they would give up
+                        while (!together && std::chrono::steady_clock::now() < given_up) {
+                            together = together || inside > 1;
+                            std::this_thread::yield();
+                        }
+                        inside--;
+                        done.at(piece)++;
+                    });
+                    too_early += std::ranges::all_of(done, [](const std::atomic<int>& times) { return times == 1; }) ? 0 : 1;
+                });
+            }
+        }
+        check(together, "several threads work at once");
+        check(too_early == 0, "everyone gets the whole work, each piece done once");
+        work.join([&](const std::size_t piece) { done.at(piece)++; });
+        check(std::ranges::all_of(done, [](const std::atomic<int>& times) { return times == 1; }), "who comes later does nothing");
+
+        user_data::shared_work failing(3);
+        int failures = 0;
+        for (int time = 0; time < 2; time++) {
+            try {
+                failing.join([](const std::size_t piece) {
+                    if (piece == 1) {
+                        throw std::runtime_error("one piece");
+                    }
+                });
+            }
+            catch (const std::runtime_error&) {
+                failures++;
+            }
+        }
+        check(failures == 2, "everyone hears of a failure");
+    }
+
+    // the same aims, however many threads ask for them at once
+    void threads_find_the_same_aims() {
+        const std::vector<target_part> parts = {{0, 0, 100, 0, 0, 0, 0, 0}, {0, 0, 10, 50, 0, 0, 0, 0}};
+        const std::vector<user_data::body_sphere> body = {{0, 90, {0, 90, 0}, {0, 90, 0}}, {1, 40, {0, 60, 100}, {0, 60, 300}}};
+        const std::vector<user_data::flying_piece> shot = {{way_of(flight_kind::goes_through, 5, 130), 10}};
+        const auto numbers_of = [](const std::vector<std::vector<user_data::shot_aim>>& all) {
+            std::vector<double> out;
+            for (const std::vector<user_data::shot_aim>& aims : all) {
+                out.push_back(static_cast<double>(aims.size()));
+                for (const user_data::aimed_hits& hits : aims | std::views::transform(&user_data::shot_aim::get_hits) | std::views::join) {
+                    out.insert(out.end(), {static_cast<double>(hits.get_part()), hits.get_power(), hits.get_count()});
+                }
+            }
+            return out;
+        };
+        const auto expected = user_data::aims_at(body, parts, shot);
+        const user_data::aim_search search(body, parts, shot, {});
+        std::atomic<int> same = 0;
+        {
+            std::vector<std::jthread> threads;
+            for (int number = 0; number < 8; number++) {
+                threads.emplace_back([&] { same += numbers_of(search.found()) == numbers_of(expected) ? 1 : 0; });
+            }
+        }
+        check(!expected.at(0).empty() && !expected.at(1).empty(), "both parts can be hit");
+        check(same == 8, "every thread gets the same aims");
     }
 
     // the shares are from a calculation of its own with 2000 throws in each direction
@@ -3329,6 +3408,8 @@ int main(const int argc, char** argv) {
         skills_steady_the_shots();
         shots_get_as_high_as_they_fly();
         shots_through_a_body();
+        threads_share_their_work();
+        threads_find_the_same_aims();
         bombs_beside_a_body();
         shells_beside_the_lance();
         poison_builds_up();

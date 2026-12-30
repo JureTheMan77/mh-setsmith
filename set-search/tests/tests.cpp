@@ -3827,6 +3827,8 @@ namespace {
         gun.u16(WEAPON_BASE + 0x100 + 0x18 * 4 + 6, 0x3F4C);
         gun.u16(WEAPON_BASE + 0x100 + 0x18 * 4 + 0x16, 0x3FA0);
         gun.u16(WEAPON_BASE + 0x100 + 0x18 * 4 + 10, 0x3FC0); // 1.5 of the spread
+        gun.u16(WEAPON_BASE + 0x100 + 0x18 * 4 + 0xE, 0x3FE0); // 1.75 of the fall
+        gun.u16(WEAPON_BASE + 0x100 + 0x18 * 4 + 0x12, 0x4030); // 2.75 of the sway
         const auto bowgun = [](const std::string& bytes) {
             game::weapon weapon = weapon_of_class(1);
             game::read_ranged_properties(bytes, 0, weapon);
@@ -3835,6 +3837,7 @@ namespace {
         const game::weapon made = bowgun(gun.bytes);
         CHECK(made.bowgun->reload == 9 && made.bowgun->recoil == 6 && (made.bowgun->stage_attack == std::array<int, 5>{0, 10, 20, 30, 40}));
         CHECK(std::abs(made.bowgun->shot_speed - 0.8) < 1e-6 && made.bowgun->shot_reach == 1.25 && made.bowgun->shot_spread == 1.5);
+        CHECK(made.bowgun->shot_fall == 1.75 && made.bowgun->shot_sway == 2.75);
         CHECK(refuses(gun, 0x100 + 0x18 * 4 + 7, 0, bowgun));
         CHECK(refuses(gun, 35, 7, bowgun));
         CHECK(refuses(gun, 35, 0xFC, bowgun)); // -4

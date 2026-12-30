@@ -252,6 +252,11 @@ try {
     $null = New-Item -ItemType Directory -Path $work, $logs
     $path = $env:PATH
     Set-ScreenSize 1920 1080
+    # Windows starts with the clock hours off and corrects it minutes later. The steady_clock of MinGW follows it, so the time limits of the tests that run then are hours away.
+    $now = Join-Path $results 'clock.txt'
+    [IO.File]::WriteAllText($now, '')
+    $null = Set-Date (Get-Item -LiteralPath $now).LastWriteTime
+    Remove-Item -LiteralPath $now
 
     # the test programs take the libraries and plugins of the zip, only Qt6Test.dll is theirs, and show their windows
     $env:PATH = "$release;$tests;$path"

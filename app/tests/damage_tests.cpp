@@ -1978,16 +1978,21 @@ namespace {
             const attacker one = weapon(name);
             // the shots that poison are others than the ones for the damage
             const bool blade = !is_shooter(one.get_class());
-            const auto hits_on = [&](const bool breaks) {
-                const user_data::damage_split split = user_data::five_minutes(one, one_part(0, breaks, blade), book).get_damage();
-                check(breaks || !blade || split.get(damage_source::poison) > 0, name + " poisons");
+            const auto hits_on = [&](const bool breaks, const bool sick) {
+                const user_data::damage_split split = user_data::five_minutes(one, one_part(0, breaks, sick), book).get_damage();
                 return split.get_total() - split.get(damage_source::poison);
             };
-            const double hits = hits_on(false);
-            const double broken = hits / (1 + hits / user_data::fight_frames * 200 / 100);
-            // the hammer gives up some hits for the poison in one of the two, less than what a part broken by the poison too would cost
-            const double other_chain = name == "Graviton Hammer" ? 0.05 : blade ? 0.003 : 1e-9;
-            near(hits_on(true), broken, broken * other_chain, "only the hits break the part: " + name);
+            const auto broken = [](const double hits) { return hits / (1 + hits / user_data::fight_frames * 200 / 100); };
+            const double hits = broken(hits_on(false, false));
+            near(hits_on(true, false), hits, hits * 1e-9, "the hits break the part: " + name);
+            if (blade) {
+                const double poison = user_data::five_minutes(one, one_part(0, false), book).get_damage().get(damage_source::poison);
+                check(poison > 0, name + " poisons");
+                // the poison may be worth another chain in one of the two, that costs less than half of what a part broken by the poison too would
+                const double alone = hits_on(false, true);
+                const double by_both = alone / (1 + (alone + poison) / user_data::fight_frames * 200 / 100);
+                near(hits_on(true, true), broken(alone), (broken(alone) - by_both) / 2, "the poison does not: " + name);
+            }
         }
         const attacker hammer = weapon("Graviton Hammer");
         const auto raised = [&](const int low) { return damage(hammer, only(one_part(0, false).get_parts().front().raised_to(low), one_part(0, false).get_poison())); };

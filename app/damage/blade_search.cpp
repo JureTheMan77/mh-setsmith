@@ -166,7 +166,7 @@ namespace user_data {
         // a few levels next to each other can do the same and the best one is past the last of them
         const whetstone_use rough = best->fight.get_use();
         for (int level = rough.get_level() - 2 * large; level <= rough.get_level() + 2 * large; level += large / 2) {
-            for (const double thrift : {rough.get_thrift(), 0.25}) {
+            for (const double thrift : {rough.get_thrift(), 0.25, 0.5}) {
                 attempt(level, thrift);
             }
         }

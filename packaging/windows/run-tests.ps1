@@ -266,13 +266,14 @@ try {
     Copy-Item -LiteralPath $other -Destination $database
     # to compare it with the one from Linux
     Copy-Item -LiteralPath $other -Destination $results
-    # the rest runs all at once, the databases are there
+    # the databases are there; first the tests with a time limit, then those that take every core
     $env:SETSMITH_DB = $other
     $running = @(Start-Test 'search_other_letters' $cmake @("-DPROGRAM=$release\setsmith-search.exe", '-P', "$tests\both_signs.cmake"))
     $env:SETSMITH_DB = $database
     $running += Start-Parts 'setsmith_gui_game_tests' (Join-Path $tests 'setsmith_gui_game_tests.exe') 16 @() -ownDesktops
     $running += Start-Test 'setsmith_gui_tests' (Join-Path $tests 'setsmith_gui_tests.exe') @()
-    $running += Start-Parts 'mhfu_app_game_tests' (Join-Path $tests 'mhfu_app_tests.exe') 4 @('--game')
+    Complete-Tests $running
+    $running = @(Start-Parts 'mhfu_app_game_tests' (Join-Path $tests 'mhfu_app_tests.exe') 4 @('--game'))
     $running += Start-Parts 'mhfu_damage_game_tests' (Join-Path $tests 'mhfu_damage_tests.exe') 8 @('--game')
     $running += Start-Test 'mhfu_tests' (Join-Path $tests 'mhfu_tests.exe') @()
     $running += Start-Test 'mhfu_known_sets' (Join-Path $tests 'mhfu_known_sets.exe') @()

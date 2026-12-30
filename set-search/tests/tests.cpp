@@ -4326,9 +4326,11 @@ namespace {
             common::sqlite_statement count = read.prepare("select count(*) from NEXT");
             CHECK(count.step() && count.column_int(0) == 1);
         }
-        const common::sqlite_database written = common::sqlite_database::open_for_writing(target);
-        common::sqlite_statement whole = written.prepare("PRAGMA integrity_check");
-        CHECK(whole.step() && whole.column_text(0) == "ok");
+        {
+            const common::sqlite_database written = common::sqlite_database::open_for_writing(target);
+            common::sqlite_statement whole = written.prepare("PRAGMA integrity_check");
+            CHECK(whole.step() && whole.column_text(0) == "ok");
+        }
         // a database that is no database at all does not stop the import
         std::ofstream(target, std::ios::binary) << "no database";
         std::ofstream(std::filesystem::path(target).concat("-journal"), std::ios::binary) << "no journal";

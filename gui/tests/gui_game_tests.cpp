@@ -5,6 +5,8 @@
 #include <iostream>
 #include <utility>
 
+#include <QCompleter>
+
 #include "test_support.h"
 #include "common/string_tools.h"
 #include "quick_fights.h"
@@ -23,6 +25,7 @@
 #include "monster_tile.h"
 #include "owned_state.h"
 #include "rank_words.h"
+#include "creature_words.h"
 #include "zone_details.h"
 #include "zone_words.h"
 #include "extra_sets_panel.h"
@@ -8585,7 +8588,7 @@ private Q_SLOTS:
         page.open(user_data::reference_subject(user_data::reference_kind::large_monster, 11));
         const auto number = [](const int value) { return QLocale().toString(value); };
         QCOMPARE(panel->text_lines().value(0), QString("Rathalos"));
-        expect({"Weak to Ice 40, Water 30, Dragon 30, Fire 15, Thunder 15", "Cut | Impact | Shot | Fire | Water | Thunder | Ice | Dragon", "High rank | " + number(1920) + "–" + number(4320), "Materials: High rank", "Body ×3", "Tail", "Capture",
+        expect({"Weak to Ice 40, Water 30, Dragon 30, Fire 15, Thunder 15", "Cut | Impact | Shot | Fire element | Water element | Thunder element | Ice element | Dragon element", "High rank | " + number(1920) + "–" + number(4320), "Materials: High rank", "Body ×3", "Tail", "Capture",
                 "Head broken", "Wings broken", "Rathalos Plate | ×1 | 12%"});
         const QStringList lines = panel->text_lines();
         QVERIFY(!lines.filter("Poison | ").isEmpty() && !lines.filter("Stun | ").isEmpty() && !lines.filter("Quests (").isEmpty());
@@ -8624,7 +8627,7 @@ private Q_SLOTS:
             return QStringList("no such monster");
         };
         QCOMPARE(rows_of("Rathalos"), QStringList({"Head | 2 flinches", "Wings | 1 flinch", "Tail | 1 flinch | cut, falls off"}));
-        QCOMPARE(rows_of("Rajang").back(), QString("Tail | 1 flinch | cut + ice, falls off"));
+        QCOMPARE(rows_of("Rajang").back(), QString("Tail | 1 flinch | cut + ice element, falls off"));
         // the element has its icon
         const auto marks = [&] {
             const auto* table = panel->widget()->findChild<link_table*>("creature_breaks");
@@ -8636,7 +8639,7 @@ private Q_SLOTS:
             }
             return out;
         };
-        QCOMPARE(marks(), QStringList({"cut + ice, falls off"}));
+        QCOMPARE(marks(), QStringList({"cut + ice element, falls off"}));
         QVERIFY(!rows_of("Chameleos").isEmpty());
         QCOMPARE(marks().size(), 1);
         QVERIFY(!rows_of("Rathalos").isEmpty());
@@ -9404,7 +9407,7 @@ private Q_SLOTS:
         for (const auto& [zone, item] : links) {
             const std::optional<user_data::reference_subject> subject = data->get_catalog().of_item(item);
             QVERIFY(subject);
-            const zone_details details(data, zone, user_data::rank_filter::all, {}, subject, nullptr);
+            const zone_details details(data, zone, user_data::rank_filter::all, zone_view{.layers = {}}, subject, nullptr);
             const auto* map = details.findChild<zone_map*>("zone_map");
             QVERIFY2(!map->sought_places().empty() && map->sought_places().size() == map->shown_marks() - static_cast<std::size_t>(std::ranges::count_if(book.zone(zone).get_points(), [&](const user_data::gather_point& point) {
                 return map->place_of(map_layer::gathering, point.get_id()) && std::ranges::none_of(point.get_lists() | std::views::keys, [&](const user_data::guide_rank rank) { return point.chance_of(item, rank) > 0; });
@@ -9449,6 +9452,151 @@ private Q_SLOTS:
         const auto* places = child<link_table>(page, "sought_places");
         QCOMPARE(places->model()->index(places->model()->rowCount() - 1, 1).data().toString(), QString("Area 7, Veggie Elder"));
         QVERIFY(cells_of(*child<link_table>(page, "sought_trades")).contains(item_name(trade.get_given_id())));
+    }
+
+    // what the field of a zone offers is on its map
+    void zone_finds_what_is_on_its_map() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        std::size_t offered = 0;
+        for (const int zone : data->get_book().get_zones() | std::views::keys) {
+            const zone_details details(data, zone, user_data::rank_filter::all, {}, std::nullopt, nullptr);
+            const auto* names = details.findChild<QLineEdit*>("zone_find")->completer()->model();
+            for (int row = 0; row < names->rowCount(); row++) {
+                const QModelIndex index = names->index(row, 0);
+                const user_data::reference_subject wanted(static_cast<user_data::reference_kind>(index.data(Qt::UserRole + 1).toInt()), index.data(Qt::UserRole + 2).toInt());
+                const zone_details found(data, zone, user_data::rank_filter::all, {}, wanted, nullptr);
+                QVERIFY2(!found.findChild<zone_map*>("zone_map")->sought_places().empty(), qPrintable(index.data().toString()));
+                offered++;
+            }
+        }
+        QVERIFY(offered > 1000);
+    }
+
+    void zone_marks_what_was_typed() {
+        reference_page page;
+        open_reference_page(page);
+        page.show();
+        open_zone(page, "SnwyMntains(Day)");
+        auto* find = child<QLineEdit>(page, "zone_find");
+        QTest::keyClicks(find, "zzz");
+        QVERIFY(!child<QLabel>(page, "zone_find_nothing")->isHidden());
+        find->clear();
+        QVERIFY(child<QLabel>(page, "zone_find_nothing")->isHidden());
+        // a part of the name is enough
+        QTest::keyClicks(find, "chalite");
+        QTest::keyClick(find, Qt::Key_Return);
+        settle();
+        drop_old_panels();
+        QCOMPARE(child<zone_map>(page, "zone_map")->sought_places().size(), std::size_t{7});
+        QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("Machalite Ore"));
+        // the whole name goes before the longer ones, HvnlyTigrexScale is first in the list
+        find = child<QLineEdit>(page, "zone_find");
+        QTest::keyClicks(find, "tigrex");
+        QCOMPARE(find->completer()->currentCompletion(), QString("HvnlyTigrexScale"));
+        QTest::keyClick(find, Qt::Key_Return);
+        settle();
+        drop_old_panels();
+        QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("Tigrex") && !child<zone_map>(page, "zone_map")->sought_places().empty());
+        child<QToolButton>(page, "reference_back")->click();
+        drop_old_panels();
+        QCOMPARE(child<zone_map>(page, "zone_map")->sought_places().size(), std::size_t{7});
+        // one chosen in the list
+        auto* names = child<QLineEdit>(page, "zone_find")->completer();
+        names->setCompletionPrefix("HvnlyTigrex");
+        Q_EMIT names->activated(names->completionModel()->index(0, 0));
+        settle();
+        drop_old_panels();
+        QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("HvnlyTigrexScale"));
+    }
+
+    void map_can_be_brought_nearer() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(1850, 1000);
+        open_zone(page, "Frst&Hills(Day)");
+        QCOMPARE(child<zone_map>(page, "zone_map")->get_zoom(), 3.0);
+        for (int step = 0; step < 3; step++) {
+            child<QToolButton>(page, "zoom_in")->click();
+        }
+        auto* map = child<zone_map>(page, "zone_map");
+        const user_data::reference_book book = reference_book_of_game();
+        const user_data::zone_page& zone = book.zone(zone_called("Frst&Hills(Day)"));
+        QCOMPARE(map->get_zoom(), 6.0);
+        QCOMPARE(map->width(), 6 * zone.get_picture().get_width());
+        // a click still finds the point
+        const user_data::gather_point& point = zone.get_points().back();
+        QTest::mouseClick(map, Qt::LeftButton, {}, map->place_of(map_layer::gathering, point.get_id())->center().toPoint());
+        QVERIFY(child<QWidget>(page, "point_told") != nullptr);
+        // the next zone is as near
+        open_zone(page, "Desert(Day)");
+        drop_old_panels();
+        QCOMPARE(child<zone_map>(page, "zone_map")->get_zoom(), 6.0);
+        for (int step = 0; step < 9; step++) {
+            child<QToolButton>(page, "zoom_out")->click();
+        }
+        QCOMPARE(child<zone_map>(page, "zone_map")->get_zoom(), 1.0);
+        QVERIFY(!child<QToolButton>(page, "zoom_out")->isEnabled() && child<QToolButton>(page, "zoom_in")->isEnabled());
+    }
+
+    void a_map_larger_than_its_room_is_dragged() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(552, 700);
+        page.open(user_data::reference_subject(user_data::reference_kind::zone, zone_called("Frst&Hills(Day)")));
+        settle();
+        auto* map = child<zone_map>(page, "zone_map");
+        const int room = map->width();
+        // the point under the mouse stays there
+        const QPointF kept = map->place_of(map_layer::veggie_elder, 0)->center();
+        const auto turn = [&](const Qt::KeyboardModifiers keys) {
+            QWheelEvent event(kept, map->mapToGlobal(kept), {}, {0, 120}, Qt::NoButton, keys, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(map, &event);
+        };
+        const double before = map->get_zoom();
+        turn(Qt::NoModifier);
+        QCOMPARE(map->get_zoom(), before);
+        for (int step = 0; step < 4; step++) {
+            turn(Qt::ControlModifier);
+        }
+        QVERIFY(map->get_zoom() > before && map->width() <= room);
+        const QPointF moved = map->place_of(map_layer::veggie_elder, 0)->center() - kept;
+        QVERIFY2(std::hypot(moved.x(), moved.y()) <= 4, qPrintable(QString("%1 %2").arg(moved.x()).arg(moved.y())));
+        const QPointF start = map->place_of(map_layer::veggie_elder, 0)->center();
+        QSignalSpy clicked(map, &zone_map::point_clicked);
+        const QPoint from = map->rect().center();
+        QTest::mousePress(map, Qt::LeftButton, {}, from);
+        QTest::mouseMove(map, from + QPoint(-30, 20));
+        QTest::mouseMove(map, from + QPoint(-60, -40));
+        QTest::mouseRelease(map, Qt::LeftButton, {}, from + QPoint(-60, -40));
+        QCOMPARE(map->place_of(map_layer::veggie_elder, 0)->center() - start, QPointF(-60, -40));
+        QCOMPARE(clicked.count(), 0);
+        // a narrower window keeps the middle
+        const QPointF middle = map->place_of(map_layer::veggie_elder, 0)->center() - QRectF(map->rect()).center();
+        const int before_narrow = map->width();
+        map->fit(before_narrow - 100);
+        const QPointF after = map->place_of(map_layer::veggie_elder, 0)->center() - QRectF(map->rect()).center();
+        QVERIFY(map->width() == before_narrow - 100 && std::hypot(after.x() - middle.x(), after.y() - middle.y()) <= 2);
+        // what is looked for is in sight
+        page.open(shown_thing(*reference()->game->find_item("Honey")));
+        Q_EMIT child<reference_panel>(page, "reference_panel")->link_clicked({user_data::reference_kind::zone, zone_called("Frst&Hills(Day)")});
+        settle();
+        drop_old_panels();
+        const auto* shown = child<zone_map>(page, "zone_map");
+        QVERIFY(std::ranges::any_of(shown->sought_places(), [&](const QRectF& one) { return QRectF(shown->rect()).contains(one); }));
+    }
+
+    void monster_tells_its_type() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_book book = reference_book_of_game();
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        page.open(book.subject_of_creature(11));
+        QCOMPARE(panel->text_lines().value(1), QString("Flying Wyvern"));
+        // and what a break needs in full
+        const auto fire = std::ranges::find_if(book.get_creatures(), [](const auto& one) { return std::ranges::any_of(one.second.get_breaks(), [](const user_data::creature_break& broken) { return creature_words::needed_element(broken).has_value(); }); });
+        QVERIFY(fire != book.get_creatures().end());
+        page.open(book.subject_of_creature(fire->first));
+        QVERIFY(!panel->text_lines().filter(QRegularExpression("\\| .*(fire|water|thunder|ice|dragon) element")).isEmpty());
     }
 
     // he is where the game puts him, what crowds him moves aside

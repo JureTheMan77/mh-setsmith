@@ -16,6 +16,7 @@
 #include "map_mark.h"
 #include "reference/zone_picture.h"
 #include "sheet_source.h"
+#include "zone_view.h"
 
 class zone_map : public QWidget, public sheet_source {
     Q_OBJECT
@@ -33,8 +34,21 @@ private:
     std::optional<int> chosen; // the point
     std::vector<std::size_t> sought; // of marks, in the order of their numbers
     QRectF secret; // on the picture of the game
-    double zoom = MOST_ZOOM; // whole pixels keep the picture sharp
+    double zoom = FITTING_ZOOM; // whole pixels keep the picture sharp
+    int wanted_zoom; // 0 as large as it fits
+    std::optional<int> room; // the width it may take, nothing before the first fit
+    QPointF offset; // of what is shown when the map is larger than its room
+    std::optional<QPointF> pressed;
+    QPointF offset_at_press;
+    bool dragged = false;
+    int turned = 0; // of the wheel, a touchpad sends small parts of a step
 
+    [[nodiscard]] QSizeF full_size() const;
+    // for the room, whole pixels where there are enough
+    [[nodiscard]] double fitting_zoom() const;
+    // what is under the point stays there
+    void apply_zoom(double new_zoom, const QPointF& kept);
+    void move_to(const QPointF& new_offset);
     void place_marks();
     // from 1, nothing for one that is not sought
     [[nodiscard]] std::optional<int> number_of(std::size_t mark) const;
@@ -49,11 +63,14 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    // with Ctrl, without it the panel scrolls
+    void wheelEvent(QWheelEvent* event) override;
 
 public:
-    static constexpr int MOST_ZOOM = 3;
+    static constexpr int FITTING_ZOOM = 3; // at most, without a choice of the user
+    static constexpr int MOST_ZOOM = 8;
 
-    zone_map(const user_data::zone_picture& picture, std::vector<map_mark> marks, std::set<map_layer> layers, QWidget* parent);
+    zone_map(const user_data::zone_picture& picture, std::vector<map_mark> marks, const zone_view& view, QWidget* parent);
 
     // the game has no drawing of the secret area, a frame with its name stands for it; an empty one draws nothing
     void frame_secret(const QRectF& place);
@@ -78,6 +95,15 @@ public:
     // as large as the width allows
     void fit(int width);
 
+    // a whole step nearer or farther
+    void step_zoom(bool nearer, const QPointF& kept);
+
+    [[nodiscard]] bool can_step(bool nearer) const;
+
+    [[nodiscard]] double get_zoom() const {
+        return zoom;
+    }
+
     // where the icon of a shown mark is
     [[nodiscard]] std::optional<QRectF> place_of(map_layer layer, int id) const;
 
@@ -90,6 +116,7 @@ public:
 Q_SIGNALS:
     void point_clicked(int point_id);
     void creature_clicked(int creature_id);
+    void zoom_chosen(int zoom);
 };
 
 #endif //SETSMITH_ZONE_MAP_H

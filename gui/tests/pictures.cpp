@@ -1098,6 +1098,19 @@ private Q_SLOTS:
                 Q_EMIT child<reference_panel>(page, "reference_panel")->link_clicked({user_data::reference_kind::zone, zone_called("Frst&Hills(Day)")});
                 settle();
                 auto* map = child<zone_map>(page, "zone_map");
+                page.resize(1850, 1200);
+                settle();
+                for (int step = 0; step < 3; step++) {
+                    child<QToolButton>(page, "zoom_in")->click();
+                }
+                settle();
+                QVERIFY(save(page, "near"));
+                page.resize(552, 900);
+                settle();
+                QVERIFY(save(page, "near-552"));
+                for (int step = 0; step < 3; step++) {
+                    child<QToolButton>(page, "zoom_out")->click();
+                }
                 QVERIFY(save_tip(*map, map->sought_places().front().center().toPoint(), "point"));
                 QVERIFY(save_tip(*map, map->place_of(map_layer::veggie_elder, 0)->center().toPoint(), "elder"));
             }

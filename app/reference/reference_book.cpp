@@ -220,7 +220,7 @@ void user_data::reference_book::load_creatures(const common::sqlite_database& da
             }
         }
     }
-    common::sqlite_statement rows = database.prepare("SELECT ID, NAME, ICON, LARGE FROM CREATURE");
+    common::sqlite_statement rows = database.prepare("SELECT ID, NAME, ICON, LARGE, TYPE FROM CREATURE");
     while (rows.step()) {
         const int id = rows.column_int(0);
         std::ranges::sort(statuses[id], {}, &creature_status::get_kind);
@@ -230,7 +230,7 @@ void user_data::reference_book::load_creatures(const common::sqlite_database& da
             ranges.emplace_back(rank, health.first, health.second);
         }
         std::ranges::stable_sort(met_in[id], {}, [this](const int quest) { return std::pair(quests.at(quest).get_sign().get_section(), quests.at(quest).get_sign().get_stars()); });
-        creatures.emplace(id, creature_page(rows.column_text(1), rows.column_int(2), rows.column_int(3) != 0, std::move(parts[id]), std::move(breaks[id]), std::move(statuses[id]), std::move(gains[id]), std::move(ranges), std::move(met_in[id])));
+        creatures.emplace(id, creature_page(rows.column_text(1), rows.column_text(4), rows.column_int(2), rows.column_int(3) != 0, std::move(parts[id]), std::move(breaks[id]), std::move(statuses[id]), std::move(gains[id]), std::move(ranges), std::move(met_in[id])));
     }
 }
 

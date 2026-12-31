@@ -18,7 +18,7 @@ namespace {
 
     constexpr int rock = 29;
 
-    game::creature creature_of(const game::loaded_module& eboot, const game::loaded_module& task, const game::subfile_reader& subfile, const int kind, std::string name, const bool large, const int icon) {
+    game::creature creature_of(const game::loaded_module& eboot, const game::loaded_module& task, const game::subfile_reader& subfile, const int kind, std::string name, const bool large, const int icon, std::string type) {
         std::set<int> numbers;
         const std::vector<game::sphere_record> spheres = game::read_sphere_records(task, game::read_monster_files(subfile, kind), kind);
         for (const game::sphere_record& sphere : spheres) {
@@ -28,22 +28,23 @@ namespace {
         for (const int number : numbers) {
             parts.push_back({number, game::part_of(task, kind, number)});
         }
-        return {kind, std::move(name), large, icon, std::move(parts), game::poison_of(task, kind), game::statuses_of(task, kind), large ? game::read_breaks(eboot, task, spheres, kind) : std::vector<game::creature_break>()};
+        return {kind, std::move(name), large, icon, std::move(type), std::move(parts), game::poison_of(task, kind), game::statuses_of(task, kind), large ? game::read_breaks(eboot, task, spheres, kind) : std::vector<game::creature_break>()};
     }
 }
 
-std::vector<game::creature> game::read_creatures(const loaded_module& eboot, const loaded_module& task, const subfile_reader& subfile, const std::vector<std::string>& names, const std::vector<monster>& monsters) {
+std::vector<game::creature> game::read_creatures(const loaded_module& eboot, const loaded_module& task, const subfile_reader& subfile, const std::vector<std::string>& texts, const std::vector<std::string>& names, const std::vector<monster>& monsters) {
+    const auto type = [&](const int kind) { return type_of(eboot, texts, names, kind); };
     std::vector<creature> out;
     for (const monster& one : monsters) {
-        out.push_back(creature_of(eboot, task, subfile, one.kind, one.name, true, one.icon));
+        out.push_back(creature_of(eboot, task, subfile, one.kind, one.name, true, one.icon, type(one.kind)));
     }
     const auto first = std::ranges::find(monsters, names.at(other_rajang), &monster::name);
     if (first == monsters.end()) {
         throw std::runtime_error("The second Rajang has no first one");
     }
-    out.push_back(creature_of(eboot, task, subfile, other_rajang, other_rajang_name, true, first->icon));
+    out.push_back(creature_of(eboot, task, subfile, other_rajang, other_rajang_name, true, first->icon, type(other_rajang)));
     for (const auto& [kind, icon] : small_monster_icons(eboot)) {
-        out.push_back(creature_of(eboot, task, subfile, kind, names.at(static_cast<std::size_t>(kind)), false, icon));
+        out.push_back(creature_of(eboot, task, subfile, kind, names.at(static_cast<std::size_t>(kind)), false, icon, type(kind)));
     }
     return out;
 }

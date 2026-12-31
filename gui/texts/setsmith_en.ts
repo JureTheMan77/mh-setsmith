@@ -497,6 +497,7 @@ Supported version: 1.4.0</translation></message>
 <message id="creature.monsters"><translation>Monsters</translation></message>
 <message id="creature.weak-to"><translation>Weak to</translation></message>
 <message id="creature.parts"><translation>Parts</translation></message>
+<message id="creature.element"><translation>%1 element</translation></message>
 <message id="creature.cut"><translation>Cut</translation></message>
 <message id="creature.impact"><translation>Impact</translation></message>
 <message id="creature.shot"><translation>Shot</translation></message>
@@ -538,6 +539,10 @@ Supported version: 1.4.0</translation></message>
 <message id="zone.one-of-places"><translation>In one of two places</translation></message>
 <message id="zone.either"><translation>%1 or %2</translation></message>
 <message id="zone.no-trade"><translation>Without a trade</translation></message>
+<message id="zone.find"><translation>Find in this zone</translation></message>
+<message id="zone.zoom-in"><translation>Zoom in</translation></message>
+<message id="zone.zoom-out"><translation>Zoom out</translation></message>
+<message id="zone.starts-in"><translation>Starts in: %1</translation></message>
 <message id="zone.whole-zone"><translation>Whole Zone</translation></message>
 <message id="zone.veggie-give"><translation>You give</translation></message>
 <message id="zone.veggie-get"><translation>You get, %1</translation></message>

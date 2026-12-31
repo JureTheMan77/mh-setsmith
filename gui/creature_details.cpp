@@ -54,7 +54,7 @@ namespace {
 }
 
 creature_details::creature_details(std::shared_ptr<const reference_data> data_arg, const int creature_id, const user_data::rank_filter filter, QWidget* parent)
-    : thing_details(data_arg, data_arg->get_book().subject_of_creature(creature_id), {}, parent), id(creature_id), creature(get_data().get_book().creature(creature_id)) {
+    : thing_details(data_arg, data_arg->get_book().subject_of_creature(creature_id), QString::fromStdString(data_arg->get_book().creature(creature_id).get_type()), parent), id(creature_id), creature(get_data().get_book().creature(creature_id)) {
     add_weakness();
     numbers.emplace(rows());
     add_parts();
@@ -78,7 +78,7 @@ void creature_details::add_weakness() {
         // closer together in a narrow panel
         row->addItem(new QSpacerItem(GAP, 0, QSizePolicy::Maximum));
         auto* icon = new ratio_label([element, icons = get_data().get_icons()](const qreal ratio) { return attribute_icon(element, *icons).pixmap({ICON, ICON}, ratio); }, ICON, this);
-        icon->setToolTip(element_name(element));
+        icon->setToolTip(creature_words::element_name(element));
         row->addWidget(icon);
         row->addWidget(share > 0 ? text(number(share)) : quiet(number(share)));
         told << element_name(element) + u" "_s + number(share);
@@ -95,7 +95,7 @@ void creature_details::add_parts() {
     add_table_heading(table, qtTrId("creature.parts"));
     std::vector head{table_cell::quiet({}), table_cell::head(qtTrId("creature.cut")), table_cell::head(qtTrId("creature.impact")), table_cell::head(qtTrId("creature.shot"))};
     for (const weapon_attribute element : ELEMENTS) {
-        head.push_back(table_cell::icon(attribute_icon(element, *get_data().get_icons()), element_name(element)));
+        head.push_back(table_cell::icon(attribute_icon(element, *get_data().get_icons()), creature_words::element_name(element)));
     }
     add_table_row(table, std::move(head));
     for (const user_data::creature_part& part : creature.get_parts()) {

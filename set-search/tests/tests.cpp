@@ -4120,10 +4120,10 @@ namespace {
     void test_model_writes_what_creatures_give() {
         game::data game = small_game();
         const game::monster_part hide{.cut = 50, .impact = 40, .shot = 30, .fire = 5, .water = 6, .ice = 7, .thunder = 8, .dragon = 9, .stun = 10};
-        game.creatures = {{.kind = 11, .name = "Test Wyvern ", .large = true, .icon = 3, .parts = {{0, hide}, {2, hide}}, .poison = {110, 150, 10, 0, 0, 0, 75},
+        game.creatures = {{.kind = 11, .name = "Test Wyvern ", .large = true, .icon = 3, .type = "Flying Wyvern", .parts = {{0, hide}, {2, hide}}, .poison = {110, 150, 10, 0, 0, 0, 75},
                            .statuses = {{.kind = game::status::sleep, .threshold = 150, .drain_frames = 300, .drain = 5, .growth = 50}},
                            .breaks = {{.number = 0, .part = 2, .times = 2, .needs = {game::attack_kind::cut, game::attack_kind::ice}, .below = 60, .all_of_them = true}, {.number = std::nullopt, .part = 0, .times = 1, .falls_off = true}}},
-                          {.kind = 16, .name = "Test Raptor", .large = false, .icon = 0, .parts = {{0, hide}}, .poison = {-1, 0, 0, 0, 0, 0, 0}, .statuses = {}}};
+                          {.kind = 16, .name = "Test Raptor", .large = false, .icon = 0, .type = "Bird Wyvern", .parts = {{0, hide}}, .poison = {-1, 0, 0, 0, 0, 0, 0}, .statuses = {}}};
         const game::chance_list ores = {{1, 1, 100}};
         const game::chance_list scales = {{2, 1, 60}, {3, 2, 40}};
         // the raptor of the second wave stands where the first one did
@@ -4134,6 +4134,7 @@ namespace {
         const model::database database = model::build(game);
         CHECK(column_of(database, "CREATURE", "NAME") == (std::vector<std::string>{"'Test Wyvern'", "'Test Raptor'"}));
         CHECK(column_of(database, "CREATURE", "LARGE") == (std::vector<std::string>{"true", "false"}) && column_of(database, "CREATURE", "ICON") == (std::vector<std::string>{"3", "0"}));
+        CHECK(column_of(database, "CREATURE", "TYPE") == (std::vector<std::string>{"'Flying Wyvern'", "'Bird Wyvern'"}));
         CHECK(column_of(database, "CREATURE_PART", "POSITION") == (std::vector<std::string>{"0", "2", "0"}));
         CHECK(column_of(database, "CREATURE_PART", "CUT").front() == "50" && column_of(database, "CREATURE_PART", "ICE").front() == "7" && column_of(database, "CREATURE_PART", "STUN").front() == "10");
         CHECK(column_of(database, "CREATURE_BREAK", "CREATURE_ID") == (std::vector<std::string>{"11", "11"}) && column_of(database, "CREATURE_BREAK", "NUMBER") == (std::vector<std::string>{"0", "NULL"}));

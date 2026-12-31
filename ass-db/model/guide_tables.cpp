@@ -174,14 +174,14 @@ namespace {
     }
 
     void add_creatures(const game::data& from_game, std::vector<model::table>& out) {
-        model::table creatures = {"CREATURE", {"ID", "NAME", "ICON", "LARGE"}, {}};
+        model::table creatures = {"CREATURE", {"ID", "NAME", "ICON", "LARGE", "TYPE"}, {}};
         model::table parts = {"CREATURE_PART", {"CREATURE_ID", "POSITION", "CUT", "IMPACT", "SHOT", "FIRE", "WATER", "ICE", "THUNDER", "DRAGON", "STUN"}, {}};
         model::table statuses = {"CREATURE_STATUS", {"CREATURE_ID", "STATUS", "THRESHOLD", "GROWTH", "DRAIN", "DRAIN_FRAMES"}, {}};
         model::table breaks = {"CREATURE_BREAK", {"CREATURE_ID", "POSITION", "NUMBER", "PART", "TIMES", "BELOW", "ALL_OF_THEM", "FALLS_OFF"}, {}};
         model::table needs = {"CREATURE_BREAK_NEED", {"CREATURE_ID", "POSITION", "KIND"}, {}};
         for (const game::creature& one : from_game.creatures) {
             const value id = value::number(one.kind);
-            creatures.rows.push_back({id, value::text(util::string_tools::trim(one.name)), value::number(one.icon), value::flag(one.large)});
+            creatures.rows.push_back({id, value::text(util::string_tools::trim(one.name)), value::number(one.icon), value::flag(one.large), value::text(one.type)});
             for (const auto& [number, part] : one.parts) {
                 parts.rows.push_back({id, value::number(number), value::number(part.cut), value::number(part.impact), value::number(part.shot), value::number(part.fire), value::number(part.water), value::number(part.ice),
                                       value::number(part.thunder), value::number(part.dragon), value::number(part.stun)});

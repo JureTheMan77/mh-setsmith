@@ -54,13 +54,15 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
         details = new quest_details(data, subject.get_id(), nullptr);
     }
     else if (!thing && subject.get_kind() == user_data::reference_kind::zone) {
-        auto* zone = new zone_details(data, subject.get_id(), filter, layers, sought, nullptr);
+        auto* zone = new zone_details(data, subject.get_id(), filter, view, sought, nullptr);
+        connect(zone, &zone_details::zoom_chosen, this, [this](const int zoom) { view.zoom = zoom; });
+        connect(zone, &zone_details::sought_chosen, this, [this, subject](const user_data::reference_subject& wanted) { Q_EMIT sought_chosen(subject, wanted); });
         connect(zone, &zone_details::layer_switched, this, [this](const map_layer layer, const bool on) {
             if (on) {
-                layers.insert(layer);
+                view.layers.insert(layer);
             }
             else {
-                layers.erase(layer);
+                view.layers.erase(layer);
             }
         });
         connect(zone, &zone_details::part_wanted, this, [this](QWidget* part) {

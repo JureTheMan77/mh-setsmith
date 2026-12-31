@@ -5117,7 +5117,7 @@ namespace {
         const user_data::reference_book book = user_data::reference_book::load(file);
         const user_data::creature_page& rathalos = book.creature(11);
         using user_data::guide_rank;
-        CHECK(rathalos.get_name() == "Rathalos" && rathalos.is_large() && rathalos.get_parts().size() == 7);
+        CHECK(rathalos.get_name() == "Rathalos" && rathalos.get_type() == "Flying Wyvern" && rathalos.is_large() && rathalos.get_parts().size() == 7);
         const std::vector<user_data::health_range>& healths = rathalos.get_healths();
         CHECK(std::ranges::contains(healths, user_data::health_range(guide_rank::high, 1920, 4320)) && std::ranges::contains(healths, user_data::health_range(guide_rank::g, 3200, 6080)));
         CHECK(user_data::weakest_elements(rathalos.get_parts()) == std::vector{user_data::weapon_attribute::ice});

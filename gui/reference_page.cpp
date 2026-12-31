@@ -147,6 +147,7 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
             open_groups.erase(index.data(reference_list_model::group_role).toString());
         }
     });
+    connect(panel, &reference_panel::sought_chosen, this, [this](const reference_subject& zone, const reference_subject& sought) { open(zone, sought); });
     connect(panel, &reference_panel::link_clicked, this, &reference_page::open_link);
     setEnabled(false);
 }

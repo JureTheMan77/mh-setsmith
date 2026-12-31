@@ -14,8 +14,8 @@
 #include "monster_files.h"
 
 namespace game {
-    // the large ones first, each by kind; names as of monster_names
-    [[nodiscard]] std::vector<creature> read_creatures(const loaded_module& eboot, const loaded_module& task, const subfile_reader& subfile, const std::vector<std::string>& names, const std::vector<monster>& monsters);
+    // the large ones first, each by kind; texts are the section with the names, names as of monster_names
+    [[nodiscard]] std::vector<creature> read_creatures(const loaded_module& eboot, const loaded_module& task, const subfile_reader& subfile, const std::vector<std::string>& texts, const std::vector<std::string>& names, const std::vector<monster>& monsters);
 
     // Fills the area and the health of the creatures of a quest. Leaves out what is no creature, a rock.
     void settle_creatures(const loaded_module& task, const std::vector<map_sheet>& maps, const std::vector<creature>& known, quest& one);

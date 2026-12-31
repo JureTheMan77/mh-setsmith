@@ -15,7 +15,10 @@
 #include "column_pair.h"
 #include "map_mark.h"
 #include "thing_details.h"
+#include "zone_view.h"
 
+class QModelIndex;
+class QStandardItemModel;
 class QToolButton;
 class zone_map;
 
@@ -31,6 +34,10 @@ private:
     std::optional<column_pair> top; // the map beside the monsters
     std::optional<column_pair> veggie_elder; // his trades beside his gifts
     zone_map* map = nullptr;
+    QToolButton* nearer = nullptr;
+    QToolButton* farther = nullptr;
+    int width = 0; // of the panel
+    bool leaving = false; // for what was looked for
     QVBoxLayout* point_place = nullptr; // under the map
     QWidget* point_told = nullptr;
     QLabel* gathering_heading = nullptr;
@@ -53,7 +60,11 @@ private:
     // what the secret area takes of the picture, empty for a zone without one
     [[nodiscard]] QRectF secret_place() const;
     [[nodiscard]] std::vector<const user_data::zone_creature*> shown_creatures(bool large) const;
-    void add_map(std::set<map_layer> layers);
+    void add_map(zone_view view);
+    // everything with a place on the map can be looked for
+    void add_tools(const std::vector<map_mark>& all);
+    [[nodiscard]] QStandardItemModel* findable(const std::vector<map_mark>& all, QObject* parent) const;
+    void seek(const QModelIndex& index);
     void add_creatures(bool large);
     void add_gathering_part();
     void fill_gathering(std::optional<int> area);
@@ -63,12 +74,14 @@ private:
     void tell_point(int point_id);
 
 public:
-    zone_details(std::shared_ptr<const reference_data> data, int zone, user_data::rank_filter filter, const std::set<map_layer>& layers, const std::optional<user_data::reference_subject>& sought, QWidget* parent);
+    zone_details(std::shared_ptr<const reference_data> data, int zone, user_data::rank_filter filter, const zone_view& view, const std::optional<user_data::reference_subject>& sought, QWidget* parent);
 
-    void fit(int width) override;
+    void fit(int new_width) override;
 
 Q_SIGNALS:
     void layer_switched(map_layer layer, bool shown);
+    void zoom_chosen(int zoom);
+    void sought_chosen(const user_data::reference_subject& subject);
     // the panel moves to it
     void part_wanted(QWidget* part);
 };

@@ -6,10 +6,16 @@
 #include <iterator>
 #include <map>
 #include <ranges>
+#include <utility>
 
+#include <QAbstractItemView>
 #include <QCheckBox>
+#include <QCompleter>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
+#include <QLineEdit>
+#include <QStandardItemModel>
 #include <QStringList>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -34,6 +40,11 @@ namespace {
     // the item whose icon the elder has
     const std::string ELDER_ITEM = "VeggieElderTcket";
     constexpr int SOUGHT_ICON = 24;
+    constexpr int FIND_WIDTH = 200;
+    constexpr int NAMES_SHOWN = 12;
+    // of the names that can be looked for
+    constexpr int KIND_ROLE = Qt::UserRole + 1;
+    constexpr int ID_ROLE = Qt::UserRole + 2;
 
     // the item that stands for the way
     const std::string& tool_of(const gather_way way) {
@@ -54,7 +65,7 @@ namespace {
     }
 }
 
-zone_details::zone_details(std::shared_ptr<const reference_data> data_arg, const int zone_id, const user_data::rank_filter filter, const std::set<map_layer>& layers, const std::optional<user_data::reference_subject>& sought_arg, QWidget* parent)
+zone_details::zone_details(std::shared_ptr<const reference_data> data_arg, const int zone_id, const user_data::rank_filter filter, const zone_view& view, const std::optional<user_data::reference_subject>& sought_arg, QWidget* parent)
     : thing_details(data_arg, {user_data::reference_kind::zone, zone_id}, {}, parent), zone_id(zone_id), zone(get_data().get_book().zone(zone_id)), filter(filter), sought(sought_arg) {
     for (const guide_rank rank : RANKS) {
         const std::vector<user_data::gather_share> shares = zone.shares_in(rank);
@@ -65,7 +76,7 @@ zone_details::zone_details(std::shared_ptr<const reference_data> data_arg, const
     }
     top.emplace(rows());
     top->get_left()->addSpacing(PART_GAP);
-    add_map(layers);
+    add_map(view);
     add_creatures(true);
     add_creatures(false);
     top->get_right()->addStretch(1);
@@ -119,7 +130,7 @@ std::vector<map_mark> zone_details::marks() const {
             }
             const thing_look look = look_of(get_data(), get_data().get_book().subject_of_creature(one->get_creature_id()));
             out.push_back({large ? map_layer::large_monsters : map_layer::small_monsters, one->get_creature_id(), one->get_area(), {spot.get_x(), spot.get_y()}, look,
-                           shown_sheet({sheet_line(std::nullopt, look.get_name())}, {sheet_part({}, {sheet_line(std::nullopt, zone_words::area_name(zone, one->get_area()))})})});
+                           shown_sheet({sheet_line(std::nullopt, look.get_name())}, {sheet_part({}, {sheet_line(std::nullopt, qtTrId("zone.starts-in").arg(zone_words::area_name(zone, one->get_area())))})})});
         }
     }
     return out;
@@ -302,7 +313,115 @@ void zone_details::add_sought_table(const std::vector<map_mark>& found) {
     top->get_left()->addWidget(traded);
 }
 
-void zone_details::add_map(std::set<map_layer> layers) {
+namespace {
+    // the whole name, then one that begins so, then any
+    QModelIndex closest(const QAbstractItemModel& names, const QString& words) {
+        for (const Qt::MatchFlag way : {Qt::MatchFixedString, Qt::MatchStartsWith}) {
+            if (const QModelIndexList found = names.match(names.index(0, 0), Qt::DisplayRole, words, 1, way); !found.isEmpty()) {
+                return found.front();
+            }
+        }
+        return names.index(0, 0);
+    }
+}
+
+QStandardItemModel* zone_details::findable(const std::vector<map_mark>& all, QObject* parent) const {
+    std::map<QString, user_data::reference_subject> named;
+    const auto add_item = [&](const int item) {
+        if (const std::optional<user_data::reference_subject> subject = get_data().get_catalog().of_item(item)) {
+            named.emplace(name_of(item), *subject);
+        }
+    };
+    for (const user_data::gather_point& point : zone.get_points()) {
+        for (const guide_rank rank : ranks) {
+            if (const auto list = point.get_lists().find(rank); list != point.get_lists().end()) {
+                std::ranges::for_each(list->second, add_item, &user_data::chance_row::get_item_id);
+            }
+        }
+    }
+    const user_data::vendor_book& vendors = get_data().get_book().get_vendors();
+    if (const auto trades = vendors.get_veggie_trades().find(zone_id); trades != vendors.get_veggie_trades().end()) {
+        std::ranges::for_each(trades->second, add_item, &user_data::veggie_trade::get_first_id);
+        std::ranges::for_each(trades->second, add_item, &user_data::veggie_trade::get_second_id);
+        std::ranges::for_each(vendors.get_veggie_gifts(), add_item, &user_data::chance_row::get_item_id);
+    }
+    for (const map_mark& mark : all) {
+        if (mark.layer == map_layer::large_monsters || mark.layer == map_layer::small_monsters) {
+            named.emplace(mark.look.get_name(), get_data().get_book().subject_of_creature(mark.id));
+        }
+    }
+    auto* out = new QStandardItemModel(parent);
+    for (const auto& [name, subject] : named) {
+        auto* row = new QStandardItem(name);
+        if (const thing_look look = look_of(get_data(), subject); look.has_icon()) {
+            row->setIcon(QIcon(look.draw(link_table::ICON_SIZE, devicePixelRatioF())));
+        }
+        row->setData(static_cast<int>(subject.get_kind()), KIND_ROLE);
+        row->setData(subject.get_id(), ID_ROLE);
+        out->appendRow(row);
+    }
+    return out;
+}
+
+void zone_details::seek(const QModelIndex& index) {
+    // Enter in the list of names comes from the field too
+    if (index.isValid() && !std::exchange(leaving, true)) {
+        // the names are filtered again before the panel is done with the field
+        const user_data::reference_subject wanted(static_cast<user_data::reference_kind>(index.data(KIND_ROLE).toInt()), index.data(ID_ROLE).toInt());
+        QMetaObject::invokeMethod(this, [this, wanted] { Q_EMIT sought_chosen(wanted); }, Qt::QueuedConnection);
+    }
+}
+
+void zone_details::add_tools(const std::vector<map_mark>& all) {
+    auto* row = new QHBoxLayout();
+    row->setSpacing(GAP);
+    auto* find = new QLineEdit(this);
+    find->setObjectName("zone_find");
+    find->setPlaceholderText(qtTrId("zone.find"));
+    find->setClearButtonEnabled(true);
+    find->setFixedWidth(FIND_WIDTH);
+    auto* names = new QCompleter(find);
+    names->setModel(findable(all, names));
+    names->setCaseSensitivity(Qt::CaseInsensitive);
+    names->setFilterMode(Qt::MatchContains);
+    names->setMaxVisibleItems(NAMES_SHOWN);
+    find->setCompleter(names);
+    connect(names, qOverload<const QModelIndex&>(&QCompleter::activated), this, &zone_details::seek);
+    connect(find, &QLineEdit::returnPressed, this, [this, find, names] {
+        if (!find->text().trimmed().isEmpty()) {
+            names->setCompletionPrefix(find->text().trimmed());
+            seek(closest(*names->completionModel(), find->text().trimmed()));
+        }
+    });
+    row->addWidget(find);
+    QWidget* nothing = quiet(qtTrId("reference.nothing"));
+    nothing->setObjectName("zone_find_nothing");
+    nothing->hide();
+    connect(find, &QLineEdit::textChanged, this, [names, nothing](const QString& words) {
+        names->setCompletionPrefix(words.trimmed());
+        nothing->setVisible(!words.trimmed().isEmpty() && names->completionCount() == 0);
+    });
+    const auto step = [&](const char* name, const char* icon, const QString& sign, const QString& tip, const bool near) {
+        auto* button = new QToolButton(this);
+        button->setObjectName(name);
+        button->setIcon(QIcon::fromTheme(icon));
+        if (button->icon().isNull()) {
+            button->setText(sign);
+        }
+        button->setToolTip(tip);
+        connect(button, &QToolButton::clicked, this, [this, near] { map->step_zoom(near, QRectF(map->rect()).center()); });
+        row->addWidget(button);
+        return button;
+    };
+    farther = step("zoom_out", "zoom-out", u"−"_s, qtTrId("zone.zoom-out"), false);
+    nearer = step("zoom_in", "zoom-in", u"+"_s, qtTrId("zone.zoom-in"), true);
+    row->addWidget(nothing);
+    row->addStretch(1);
+    top->get_left()->addLayout(row);
+    top->get_left()->addSpacing(GAP);
+}
+
+void zone_details::add_map(zone_view view) {
     std::vector<map_mark> all = marks();
     std::vector<std::size_t> wanted = sought_of(all);
     if (sought && !sought_item() && wanted.empty()) {
@@ -313,8 +432,9 @@ void zone_details::add_map(std::set<map_layer> layers) {
     for (const std::size_t number : wanted) {
         found.push_back(all[number]);
         // for this page only
-        layers.insert(all[number].layer);
+        view.layers.insert(all[number].layer);
     }
+    add_tools(all);
     if (sought) {
         add_sought_head();
     }
@@ -323,14 +443,14 @@ void zone_details::add_map(std::set<map_layer> layers) {
     for (const map_layer layer : {map_layer::gathering, map_layer::large_monsters, map_layer::small_monsters, map_layer::veggie_elder}) {
         auto* box = new QCheckBox(layer_name(layer), this);
         box->setObjectName(QString("zone_layer_%1").arg(static_cast<int>(layer)));
-        box->setChecked(layers.contains(layer));
+        box->setChecked(view.layers.contains(layer));
         box->setEnabled(std::ranges::contains(all, layer, &map_mark::layer));
         boxes->addWidget(box);
         switches.push_back(box);
     }
     top->get_left()->addLayout(boxes);
     top->get_left()->addSpacing(GAP);
-    map = new zone_map(zone.get_picture(), std::move(all), layers, this);
+    map = new zone_map(zone.get_picture(), std::move(all), view, this);
     map->frame_secret(secret_place());
     map->setObjectName("zone_map");
     map->seek(std::move(wanted));
@@ -347,6 +467,10 @@ void zone_details::add_map(std::set<map_layer> layers) {
             Q_EMIT layer_switched(layer, shown);
         });
     }
+    connect(map, &zone_map::zoom_chosen, this, [this](const int zoom) {
+        fit(width);
+        Q_EMIT zoom_chosen(zoom);
+    });
     connect(map, &zone_map::point_clicked, this, &zone_details::tell_point);
     connect(map, &zone_map::creature_clicked, this, [this](const int creature) { Q_EMIT link_clicked(get_data().get_book().subject_of_creature(creature)); });
 }
@@ -569,10 +693,13 @@ void zone_details::add_veggie_elder() {
     }
 }
 
-void zone_details::fit(const int width) {
+void zone_details::fit(const int new_width) {
+    width = new_width;
     const QMargins edges = rows()->contentsMargins();
     const int room = width - edges.left() - edges.right();
     map->fit(room);
+    nearer->setEnabled(map->can_step(true));
+    farther->setEnabled(map->can_step(false));
     column_pair::fit({&*top, 1}, room);
     if (veggie_elder) {
         column_pair::fit({&*veggie_elder, 1}, room);

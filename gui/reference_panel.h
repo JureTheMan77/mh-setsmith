@@ -14,9 +14,9 @@
 
 #include "reference/rank_filter.h"
 #include "reference/reference_subject.h"
-#include "map_mark.h"
 #include "reference_data.h"
 #include "vendor_choices.h"
+#include "zone_view.h"
 
 class thing_details;
 
@@ -29,7 +29,7 @@ private:
     std::optional<user_data::reference_subject> shown;
     std::optional<user_data::reference_subject> sought; // on the map
     user_data::rank_filter filter = user_data::rank_filter::all;
-    std::set<map_layer> layers{map_layer::gathering, map_layer::veggie_elder}; // of every map until the program ends
+    zone_view view;
     vendor_choices choices;
 
 protected:
@@ -55,6 +55,8 @@ public:
 
 Q_SIGNALS:
     void link_clicked(const user_data::reference_subject& subject);
+    // on the map of the zone
+    void sought_chosen(const user_data::reference_subject& zone, const user_data::reference_subject& sought);
 };
 
 #endif //SETSMITH_REFERENCE_PANEL_H

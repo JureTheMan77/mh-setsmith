@@ -39,6 +39,7 @@ namespace game {
         std::string name;
         bool large;
         int icon; // the cell of the picture in the monster list
+        std::string type; // as the monster list calls it
         std::vector<creature_part> parts; // only the ones that can be hit
         monster_poison poison;
         std::vector<monster_status> statuses;

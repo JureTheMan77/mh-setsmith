@@ -35,7 +35,8 @@
 -- version 19 MONSTER_ATTACK.MIGHT, MONSTER_RANK.ATTACK and MONSTER_RAGE.ATTACK, version 20 MONSTER_FIGHT,
 -- version 21 BOX_ORDER of the gear and what the reference tells of quests, monsters, zones and vendors.
 -- version 22 QUEST_TARGET, VEGGIE_SPOT and the offers of the travelling merchant.
-PRAGMA user_version = 22;
+-- version 23 CREATURE.TYPE.
+PRAGMA user_version = 23;
 
 
 -- Armor piece types.
@@ -536,6 +537,7 @@ CREATE TABLE IF NOT EXISTS CREATURE
     NAME  TEXT    NOT NULL COLLATE NOCASE,
     ICON  INTEGER NOT NULL, -- As MONSTER.ICON.
     LARGE INTEGER NOT NULL,
+    TYPE  TEXT    NOT NULL, -- As the monster list of the game calls it, "Flying Wyvern".
     PRIMARY KEY (ID),
     CONSTRAINT XAK_CREATURE_NAME UNIQUE (NAME)
 );

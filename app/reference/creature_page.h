@@ -20,6 +20,7 @@ namespace user_data {
     private:
         //// these fields cannot be changed
         std::string name;
+        std::string type;
         int icon;
         bool large;
         std::vector<creature_part> parts;
@@ -31,12 +32,17 @@ namespace user_data {
         ////
 
     public:
-        creature_page(std::string name, const int icon, const bool large, std::vector<creature_part> parts, std::vector<creature_break> breaks, std::vector<creature_status> statuses, std::vector<creature_gain> gains, std::vector<health_range> healths, std::vector<int> quests)
-            : name(std::move(name)), icon(icon), large(large), parts(std::move(parts)), breaks(std::move(breaks)), statuses(std::move(statuses)), gains(std::move(gains)), healths(std::move(healths)), quests(std::move(quests)) {
+        creature_page(std::string name, std::string type, const int icon, const bool large, std::vector<creature_part> parts, std::vector<creature_break> breaks, std::vector<creature_status> statuses, std::vector<creature_gain> gains, std::vector<health_range> healths, std::vector<int> quests)
+            : name(std::move(name)), type(std::move(type)), icon(icon), large(large), parts(std::move(parts)), breaks(std::move(breaks)), statuses(std::move(statuses)), gains(std::move(gains)), healths(std::move(healths)), quests(std::move(quests)) {
         }
 
         [[nodiscard]] const std::string& get_name() const {
             return name;
+        }
+
+        // "Flying Wyvern"
+        [[nodiscard]] const std::string& get_type() const {
+            return type;
         }
 
         // the cell of its picture, as MONSTER.ICON

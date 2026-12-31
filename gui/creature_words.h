@@ -15,6 +15,9 @@
 #include "search_session/weapon_attribute.h"
 
 namespace creature_words {
+    // "Fire element"
+    [[nodiscard]] QString element_name(user_data::weapon_attribute element);
+
     // "cut, falls off", empty when every hit counts
     [[nodiscard]] QString break_note(const user_data::creature_break& one);
 

@@ -460,6 +460,12 @@ namespace {
                 check(part == one.parts.at(static_cast<std::size_t>(number)), std::format("part {} of {}", number, one.name));
             }
         }
+        // the subspecies are not in the list of the game
+        const std::map<std::string, std::string> types{{"Yian Kut-Ku", "Bird Wyvern"}, {"Yian Garuga", "Bird Wyvern"}, {"Rathalos", "Flying Wyvern"}, {"Gold Rathian", "Flying Wyvern"}, {"Rajang", "Pelagus"}, {"Green Plesioth", "Piscine Wyvern"},
+                                                       {"Plum D.Hermitaur", "Carapaceon"}, {"White Fatalis", "Elder Dragon"}, {"Kirin", "Elder Dragon"}, {"Felyne", "Lynian"}, {"Popo", "Herbivore"}, {"Vespoid", "Neopteron"}};
+        for (const auto& [name, type] : types) {
+            check(creature_called(game, name).type == type, std::format("{} is a {}", name, creature_called(game, name).type));
+        }
         for (const int kind : small) {
             check(std::ranges::contains(game.tables.icons, std::format("monster_{}", std::ranges::find(game.tables.creatures, kind, &game::creature::kind)->icon), &game::icon::name), std::format("the picture of monster {}", kind));
         }

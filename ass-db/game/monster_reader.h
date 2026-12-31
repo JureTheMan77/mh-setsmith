@@ -21,6 +21,9 @@ namespace game {
     [[nodiscard]] monster_poison poison_of(const loaded_module& task, int kind);
 
     // the small monsters the game lists, by kind with the cell of their picture
+    // as the monster list calls it, "Flying Wyvern"; names as of monster_names
+    [[nodiscard]] std::string type_of(const loaded_module& eboot, const std::vector<std::string>& texts, const std::vector<std::string>& names, int kind);
+
     [[nodiscard]] std::map<int, int> small_monster_icons(const loaded_module& eboot);
 
     // the names are unique, one that the game gives to several gets a number

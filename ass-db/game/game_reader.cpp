@@ -763,7 +763,8 @@ game::data game::read_tables(const iso::iso_image& image) {
     read_lobby(image, out);
     read_quests(image, out);
     const loaded_module task = loaded_module::overlay(iso::data_bin::subfile(image, task_subfile), task_name, task_load_address);
-    const std::vector<std::string> names = monster_names(archive.strings(monster_name_section));
+    const std::vector<std::string> texts = archive.strings(monster_name_section);
+    const std::vector<std::string> names = monster_names(texts);
     out.monsters = read_monsters(eboot, task, names);
     const std::vector<quest_content> quests = read_contents(image, eboot, out.quests);
     const subfile_reader subfile = [&image](const size_t number) { return iso::data_bin::subfile(image, number); };
@@ -774,7 +775,7 @@ game::data game::read_tables(const iso::iso_image& image) {
     for (monster& one : out.monsters) {
         one.ranks = ranks_of(task, quests, one.kind);
     }
-    out.creatures = read_creatures(eboot, task, subfile, names, out.monsters);
+    out.creatures = read_creatures(eboot, task, subfile, texts, names, out.monsters);
     read_materials(eboot, task, sub, out);
     read_vendors(image, eboot, task, sub, archive, out);
     for (const map_sheet& map : out.maps) {

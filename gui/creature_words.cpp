@@ -51,12 +51,16 @@ std::optional<user_data::weapon_attribute> creature_words::needed_element(const 
     return std::nullopt;
 }
 
+QString creature_words::element_name(const user_data::weapon_attribute element) {
+    return qtTrId("creature.element").arg(QString::fromStdString(user_data::attribute_name(element)));
+}
+
 QString creature_words::break_note(const user_data::creature_break& one) {
     using user_data::hit_need;
     QStringList needs;
     for (const hit_need need : one.get_needs()) {
         const auto element = element_of(need);
-        needs << (element ? QString::fromStdString(user_data::attribute_name(*element)) : need == hit_need::cut ? qtTrId("creature.cut") : qtTrId("creature.impact"));
+        needs << (element ? element_name(*element) : need == hit_need::cut ? qtTrId("creature.cut") : qtTrId("creature.impact"));
     }
     QStringList out;
     if (!needs.isEmpty()) {

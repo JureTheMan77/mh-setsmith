@@ -5069,7 +5069,7 @@ namespace {
         common::sqlite_statement items = database.prepare("SELECT ID FROM ITEM");
         while (items.step()) {
             for (const user_data::material_source& one : book.sources_of(items.column_int(0))) {
-                if (one.get_way() < user_data::source_way::carve) {
+                if (one.get_way() < user_data::source_way::carve || one.get_way() > user_data::source_way::broken_part) {
                     continue;
                 }
                 const user_data::creature_gain& gain = book.creature(one.get_from().get_id()).get_gains().at(static_cast<std::size_t>(one.get_detail()));
@@ -5154,6 +5154,73 @@ namespace {
         CHECK(giadrome.get_sign() == user_data::quest_sign(user_data::quest_giver::village, user_data::guide_rank::low, 2));
     }
 
+    void zones_are_read(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        using user_data::gather_share;
+        using user_data::gather_way;
+        using user_data::guide_rank;
+        const user_data::zone_page& hills = book.zone(2);
+        CHECK(hills.get_name() == "Frst&Hills(Day)" && hills.get_points().size() == 48 && hills.get_picture().get_pixels().size() == 160 * 160 * 4 && hills.label_of(0) == 0);
+        CHECK(book.zone(13).get_name() == "Tower 1" && book.zone(14).get_name() == "Tower 2" && book.zone(15).get_name() == "Tower 3");
+        // what the picture of these two shows is not known
+        CHECK(!book.zone(14).is_charted() && !book.zone(15).is_charted() && book.zone(13).is_charted() && !book.zone(14).label_of(1));
+        CHECK(book.zone(10).get_points().empty() && !book.zone(10).get_creatures().empty());
+        // the areas come as they are numbered on the picture, the hidden one last
+        const std::vector<gather_share> snow = book.zone(11).shares_in(guide_rank::high);
+        CHECK(book.zone(11).label_of(snow.front().get_area()) == 1 && !book.zone(11).label_of(snow.back().get_area()));
+        CHECK(book.zone(6).label_of(book.zone(6).shares_in(guide_rank::high).front().get_area()) == 0);
+        int training_changes = 0;
+        for (const auto& [id, zone] : book.get_zones()) {
+            CHECK(!zone.get_quests().empty() && zone.get_picture().get_width() == 160);
+            for (const int quest : zone.get_quests()) {
+                CHECK(book.quest(quest).get_zone_id() == id);
+                const std::vector<gather_share> changed = zone.shares_of(book.quest(quest).get_changes());
+                CHECK(changed.empty() == book.quest(quest).get_changes().empty());
+                training_changes += !changed.empty() && book.quest(quest).get_sign().get_rank() == guide_rank::training ? 1 : 0;
+            }
+            for (const user_data::quest_creature& one : book.quest(zone.get_quests().front()).get_creatures()) {
+                CHECK(std::ranges::contains(zone.get_creatures(), one.get_creature_id(), &user_data::zone_creature::get_creature_id));
+            }
+        }
+        CHECK(training_changes == 1);
+    }
+
+    // every share of a zone is a source of its item and the other way round
+    void sources_and_gathering_agree(const std::filesystem::path& file) {
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        using user_data::guide_rank;
+        using user_data::source_way;
+        const std::map<user_data::gather_way, source_way> ways{{user_data::gather_way::gather, source_way::gather}, {user_data::gather_way::mine, source_way::mine}, {user_data::gather_way::bugs, source_way::bugs}};
+        using key = std::tuple<int, source_way, int, guide_rank>;
+        std::set<key> given;
+        std::set<int> items;
+        for (const auto& [id, zone] : book.get_zones()) {
+            for (const guide_rank rank : {guide_rank::first, guide_rank::low, guide_rank::high, guide_rank::g, guide_rank::treasure, guide_rank::training}) {
+                for (const user_data::gather_share& one : zone.shares_in(rank)) {
+                    items.insert(one.get_item_id());
+                    CHECK(one.get_least() > 0 && one.get_least() <= one.get_most() && one.get_most() <= 100);
+                    if (rank != guide_rank::treasure && rank != guide_rank::training) {
+                        given.emplace(one.get_item_id(), ways.at(one.get_way()), id, rank);
+                    }
+                }
+            }
+        }
+        std::set<key> told;
+        for (const int item : items) {
+            for (const user_data::material_source& one : book.sources_of(item)) {
+                if (one.get_from().get_kind() == reference_kind::zone) {
+                    CHECK(told.emplace(item, one.get_way(), one.get_from().get_id(), *one.get_rank()).second);
+                }
+            }
+        }
+        CHECK(std::ranges::includes(given, told) && told.size() > 1000);
+        for (const auto& [item, way, zone, rank] : given) {
+            // the low rank stands for the first quests where they give the same
+            CHECK(told.contains({item, way, zone, rank}) || (rank == guide_rank::first && told.contains({item, way, zone, guide_rank::low})));
+        }
+    }
+
     // the sections in their order, each without a quest of another giver
     void village_and_guild_quests_stay_apart_in_the_catalog(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
@@ -5191,7 +5258,7 @@ namespace {
         CHECK(catalog.entries(reference_kind::armor).size() == 2075);
         CHECK(catalog.entries(reference_kind::weapon).size() == 1502);
         CHECK(catalog.entries(reference_kind::quest).size() == 502);
-        CHECK(catalog.entries(reference_kind::large_monster).size() == 60 && catalog.entries(reference_kind::small_monster).size() == 23);
+        CHECK(catalog.entries(reference_kind::large_monster).size() == 60 && catalog.entries(reference_kind::small_monster).size() == 23 && catalog.entries(reference_kind::zone).size() == 29);
         const std::set<std::string> materials = names_of(catalog.entries(reference_kind::material));
         CHECK(materials.contains("Potion") && materials.contains("Iron Ore"));
         CHECK(!materials.contains("Dummy") && !materials.contains("No Coating") && !materials.contains("Guts Jewel"));
@@ -5440,6 +5507,8 @@ int game_part() {
         RUN_CHOSEN(sources_and_carves_agree, database);
         RUN_CHOSEN(a_monster_page_tells_what_the_game_has, database);
         RUN_CHOSEN(health_is_a_range, database);
+        RUN_CHOSEN(zones_are_read, database);
+        RUN_CHOSEN(sources_and_gathering_agree, database);
         RUN_CHOSEN(rathalos_plate_comes_from_four_quests, database);
         RUN_CHOSEN(village_and_guild_quests_stay_apart_in_the_catalog, database);
         RUN_CHOSEN(catalog_keeps_the_order_of_the_game, database);

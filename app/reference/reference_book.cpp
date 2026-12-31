@@ -18,6 +18,9 @@ namespace {
     using user_data::ailment;
     using user_data::chance_row;
     using user_data::gain_way;
+    using user_data::gather_way;
+    using user_data::picture_spot;
+    using user_data::source_way;
     using user_data::guide_rank;
     using user_data::quest_creature;
     using user_data::quest_giver;
@@ -58,6 +61,16 @@ namespace {
     gain_way place_named(const std::string& name) {
         using enum gain_way;
         return named(std::to_array<std::pair<std::string_view, gain_way>>({{"body", body}, {"tail", tail}, {"dropped", dropped}}), name);
+    }
+
+    gather_way gathering_named(const std::string& name) {
+        using enum gather_way;
+        return named(std::to_array<std::pair<std::string_view, gather_way>>({{"gather", gather}, {"mine", mine}, {"bugs", bugs}}), name);
+    }
+
+    // from two columns beside each other
+    std::optional<picture_spot> spot_in(const common::sqlite_statement& row, const int column) {
+        return row.column_is_null(column) ? std::nullopt : std::optional(picture_spot(row.column_double(column), row.column_double(column + 1)));
     }
 
     std::map<int, std::vector<chance_row>> chance_lists(const common::sqlite_database& database) {
@@ -101,8 +114,10 @@ user_data::reference_book user_data::reference_book::load(const std::filesystem:
     out.load_items(database);
     out.load_quests(database);
     out.load_creatures(database);
+    out.load_zones(database);
     out.add_quest_sources();
     out.add_creature_sources();
+    out.add_zone_sources();
     out.sort_sources();
     return out;
 }
@@ -131,13 +146,18 @@ void user_data::reference_book::load_quests(const common::sqlite_database& datab
     while (standing.step()) {
         add_creature(met[standing.column_int(0)], standing.column_int(1), standing.column_int(2), standing.column_int(3));
     }
-    common::sqlite_statement rows = database.prepare("SELECT ID, GIVER, RANK, STARS, NAME, GOAL, CLIENT, DESCRIPTION, FEE, REWARD, PENALTY, FRAMES, REQUIREMENT FROM QUESTS");
+    std::map<int, std::vector<gather_change>> changes;
+    common::sqlite_statement other = database.prepare("SELECT QUEST_ID, POINT_ID, LIST_ID FROM QUEST_GATHER ORDER BY QUEST_ID, POINT_ID");
+    while (other.step()) {
+        changes[other.column_int(0)].emplace_back(other.column_int(1), other.column_is_null(2) ? std::vector<chance_row>() : lists.at(other.column_int(2)));
+    }
+    common::sqlite_statement rows = database.prepare("SELECT ID, GIVER, RANK, STARS, NAME, GOAL, CLIENT, DESCRIPTION, FEE, REWARD, PENALTY, FRAMES, REQUIREMENT, MAP_ID FROM QUESTS");
     while (rows.step()) {
         const int id = rows.column_int(0);
         quests.emplace(id, quest_page(id, quest_sign(giver_named(rows.column_text(1)), rank_named(rows.column_text(2)), rows.column_int(3)),
                                       quest_texts(rows.column_text(4), rows.column_text(5), rows.column_text(6), rows.column_text(7)),
                                       quest_terms(rows.column_int(8), rows.column_int(9), rows.column_int(10), rows.column_int(11) / FRAMES_A_MINUTE, rows.column_is_null(12) ? "" : rows.column_text(12)),
-                                      std::move(rewards[id]), std::move(supplies[id]), std::move(met[id])));
+                                      std::move(rewards[id]), std::move(supplies[id]), std::move(met[id]), rows.column_int(13), std::move(changes[id])));
     }
 }
 
@@ -191,6 +211,47 @@ void user_data::reference_book::load_creatures(const common::sqlite_database& da
     }
 }
 
+void user_data::reference_book::load_zones(const common::sqlite_database& database) {
+    const std::map<int, std::vector<chance_row>> lists = chance_lists(database);
+    std::map<int, std::map<int, std::optional<int>>> labels;
+    common::sqlite_statement areas = database.prepare("SELECT MAP_ID, AREA, LABEL FROM MAP_AREA");
+    while (areas.step()) {
+        labels[areas.column_int(0)].emplace(areas.column_int(1), areas.column_is_null(2) ? std::nullopt : std::optional(areas.column_int(2)));
+    }
+    std::map<int, std::map<guide_rank, std::vector<chance_row>>> given;
+    common::sqlite_statement usual = database.prepare("SELECT POINT_ID, RANK, LIST_ID FROM GATHER_LIST");
+    while (usual.step()) {
+        given[usual.column_int(0)].emplace(rank_named(usual.column_text(1)), lists.at(usual.column_int(2)));
+    }
+    std::map<int, std::vector<gather_point>> points;
+    common::sqlite_statement places = database.prepare("SELECT ID, MAP_ID, AREA, KIND, X, Y FROM GATHER_POINT ORDER BY ID");
+    while (places.step()) {
+        const int id = places.column_int(0);
+        points[places.column_int(1)].emplace_back(id, places.column_int(2), gathering_named(places.column_text(3)), spot_in(places, 4), std::move(given[id]));
+    }
+    std::map<int, std::vector<zone_creature>> met;
+    // the quests put a monster of an area in the same place or near it
+    common::sqlite_statement standing = database.prepare("SELECT Q.MAP_ID, M.CREATURE_ID, Q.RANK, M.AREA, M.PICTURE_X, M.PICTURE_Y, MIN(1000 * M.QUEST_ID + M.POSITION) FROM QUEST_MONSTER M JOIN QUESTS Q ON Q.ID = M.QUEST_ID"
+                                                         " GROUP BY Q.MAP_ID, M.CREATURE_ID, Q.RANK, M.AREA ORDER BY Q.MAP_ID, M.CREATURE_ID, M.AREA, Q.RANK");
+    while (standing.step()) {
+        met[standing.column_int(0)].emplace_back(standing.column_int(1), rank_named(standing.column_text(2)), standing.column_int(3), spot_in(standing, 4));
+    }
+    std::map<int, std::vector<int>> quests_in;
+    for (const auto& [id, page] : quests) {
+        quests_in[page.get_zone_id()].push_back(id);
+    }
+    // the game has three of one name
+    std::map<std::string, int> counts;
+    common::sqlite_statement rows = database.prepare("SELECT M.ID, M.NAME, P.WIDTH, P.HEIGHT, P.PIXELS, COUNT(*) OVER (PARTITION BY M.NAME) FROM MAP M JOIN MAP_PICTURE P ON P.ID = M.PICTURE_ID ORDER BY M.ID");
+    while (rows.step()) {
+        const int id = rows.column_int(0);
+        const std::string name = rows.column_text(1);
+        std::ranges::stable_sort(quests_in[id], {}, [this](const int quest) { return std::pair(quests.at(quest).get_sign().get_section(), quests.at(quest).get_sign().get_stars()); });
+        zones.emplace(id, zone_page(rows.column_int(5) > 1 ? std::format("{} {}", name, ++counts[name]) : name, zone_picture(rows.column_int(2), rows.column_int(3), rows.column_blob(4)), std::move(labels[id]),
+                                    std::move(points[id]), std::move(met[id]), std::move(quests_in[id])));
+    }
+}
+
 void user_data::reference_book::add_quest_sources() {
     for (const auto& [id, page] : quests) {
         const reference_subject from(reference_kind::quest, id);
@@ -222,6 +283,29 @@ void user_data::reference_book::add_creature_sources() {
     }
 }
 
+void user_data::reference_book::add_zone_sources() {
+    for (const auto& [id, page] : zones) {
+        const auto by_item = [&page](const guide_rank rank) {
+            std::map<std::pair<int, gather_way>, std::vector<gather_share>> out;
+            for (const gather_share& one : page.shares_in(rank)) {
+                out[{one.get_item_id(), one.get_way()}].push_back(one);
+            }
+            return out;
+        };
+        const auto low = by_item(guide_rank::low);
+        // a hunter keeps nothing of a treasure hunt and of the training
+        for (const guide_rank rank : {guide_rank::first, guide_rank::low, guide_rank::high, guide_rank::g}) {
+            for (const auto& [key, shares] : by_item(rank)) {
+                // the first quests of the guild mostly give what the low rank does
+                if (const auto same = low.find(key); rank == guide_rank::first && same != low.end() && same->second == shares) {
+                    continue;
+                }
+                sources[key.first].emplace_back(way_of(key.second), reference_subject(reference_kind::zone, id), rank, 1, std::nullopt, 0);
+            }
+        }
+    }
+}
+
 void user_data::reference_book::sort_sources() {
     const auto place = [this](const material_source& one) { return std::tuple(one.get_way(), one.get_rank(), name_of(one.get_from()), one.get_from().get_id(), one.get_detail()); };
     for (std::vector<material_source>& all : sources | std::views::values) {
@@ -230,6 +314,9 @@ void user_data::reference_book::sort_sources() {
 }
 
 const std::string& user_data::reference_book::name_of(const reference_subject& subject) const {
+    if (subject.get_kind() == reference_kind::zone) {
+        return zones.at(subject.get_id()).get_name();
+    }
     return subject.get_kind() == reference_kind::quest ? quests.at(subject.get_id()).get_texts().get_name() : creatures.at(subject.get_id()).get_name();
 }
 
@@ -243,6 +330,10 @@ const user_data::creature_page& user_data::reference_book::creature(const int id
 
 const user_data::quest_page& user_data::reference_book::quest(const int id) const {
     return quests.at(id);
+}
+
+const user_data::zone_page& user_data::reference_book::zone(const int id) const {
+    return zones.at(id);
 }
 
 const user_data::item_facts& user_data::reference_book::facts_of(const int item_id) const {

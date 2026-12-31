@@ -27,6 +27,7 @@ private:
     void add_statuses();
     void add_gains(user_data::rank_filter filter);
     void add_gain(QVBoxLayout* to, const std::vector<const user_data::creature_gain*>& of_column);
+    void add_zones(user_data::rank_filter filter);
     void add_quests(user_data::rank_filter filter);
 
 public:

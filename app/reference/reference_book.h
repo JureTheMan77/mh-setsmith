@@ -15,6 +15,7 @@
 #include "item_facts.h"
 #include "material_source.h"
 #include "quest_page.h"
+#include "zone_page.h"
 
 namespace user_data {
     class reference_book {
@@ -22,6 +23,7 @@ namespace user_data {
         std::map<int, quest_page> quests;
         std::map<int, creature_page> creatures;
         std::map<int, item_facts> facts;
+        std::map<int, zone_page> zones; // by MAP.ID
         std::map<int, std::vector<material_source>> sources; // by item id
 
         reference_book() = default;
@@ -29,8 +31,10 @@ namespace user_data {
         void load_items(const common::sqlite_database& database);
         void load_quests(const common::sqlite_database& database);
         void load_creatures(const common::sqlite_database& database);
+        void load_zones(const common::sqlite_database& database);
         void add_quest_sources();
         void add_creature_sources();
+        void add_zone_sources();
         void sort_sources();
         // the name of what a source is from
         [[nodiscard]] const std::string& name_of(const reference_subject& subject) const;
@@ -49,11 +53,17 @@ namespace user_data {
             return creatures;
         }
 
+        // by MAP.ID
+        [[nodiscard]] const std::map<int, zone_page>& get_zones() const {
+            return zones;
+        }
+
         [[nodiscard]] reference_subject subject_of_creature(int id) const;
 
         // out_of_range for an unknown one
         [[nodiscard]] const quest_page& quest(int id) const;
         [[nodiscard]] const creature_page& creature(int id) const;
+        [[nodiscard]] const zone_page& zone(int id) const;
         [[nodiscard]] const item_facts& facts_of(int item_id) const;
 
         // by way, then by rank and name; empty for an item nothing gives

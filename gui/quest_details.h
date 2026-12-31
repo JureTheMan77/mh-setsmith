@@ -18,6 +18,7 @@ private:
     std::optional<column_pair> columns; // the rewards and the box
 
     void add_creatures(const user_data::quest_page& quest);
+    void add_changes(const user_data::quest_page& quest);
     void add_rewards(const user_data::quest_page& quest);
     void add_supplies(const user_data::quest_page& quest);
 

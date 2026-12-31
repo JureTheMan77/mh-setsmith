@@ -113,7 +113,7 @@ class gui_game_tests : public QObject {
                 QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
             }
         }
-        QCOMPARE(number, 5420);
+        QCOMPARE(number, 5449);
         QVERIFY(links > 20000 / OPENING_PARTS);
     }
 
@@ -7740,9 +7740,9 @@ private Q_SLOTS:
         open_reference_page(page);
         const auto* kinds = child<QTabBar>(page, "reference_kinds");
         const auto* list = child<QListView>(page, "reference_list");
-        const std::vector<std::pair<QString, int>> expected = {{"Materials", 1090}, {"Decorations", 168}, {"Armor", 2075}, {"Weapons", 1502}, {"Quests", 511}, {"Large Monsters", 60}, {"Small Monsters", 23}}; // the quests with nine headings
-        QCOMPARE(kinds->count(), 7);
-        for (int tab = 0; tab < 7; tab++) {
+        const std::vector<std::pair<QString, int>> expected = {{"Materials", 1090}, {"Decorations", 168}, {"Armor", 2075}, {"Weapons", 1502}, {"Quests", 511}, {"Large Monsters", 60}, {"Small Monsters", 23}, {"Zones", 29}}; // the quests with nine headings
+        QCOMPARE(kinds->count(), 8);
+        for (int tab = 0; tab < 8; tab++) {
             QCOMPARE(kinds->tabText(tab), expected.at(static_cast<std::size_t>(tab)).first);
             click_reference_tab(page, tab);
             QCOMPARE(kinds->currentIndex(), tab);
@@ -8590,6 +8590,165 @@ private Q_SLOTS:
             qInfo("%s: %lld ms", name.c_str(), time.elapsed());
             QVERIFY(time.elapsed() < 600);
         }
+    }
+
+    static void open_zone(reference_page& page, const std::string& name) {
+        page.open(user_data::reference_subject(user_data::reference_kind::zone, zone_called(name)));
+        settle();
+    }
+
+    void map_starts_with_gathering() {
+        reference_page page;
+        open_reference_page(page);
+        open_zone(page, "Frst&Hills(Day)");
+        const auto layer = [&page](const int which) { return child<QCheckBox>(page, QString("zone_layer_%1").arg(which).toUtf8().constData()); };
+        QVERIFY(layer(0)->isChecked() && !layer(1)->isChecked() && !layer(2)->isChecked());
+        QCOMPARE(child<zone_map>(page, "zone_map")->shown_marks(), 48U);
+        layer(1)->click();
+        const std::size_t both = child<zone_map>(page, "zone_map")->shown_marks();
+        QVERIFY(both > 48);
+        // the next zone keeps the choice
+        open_zone(page, "Desert(Day)");
+        QVERIFY(layer(0)->isChecked() && layer(1)->isChecked() && !layer(2)->isChecked());
+        layer(0)->click();
+        open_zone(page, "Frst&Hills(Day)");
+        QCOMPARE(child<zone_map>(page, "zone_map")->shown_marks(), both - 48);
+        // the rank leaves only its own
+        child<QComboBox>(page, "reference_rank")->setCurrentText("Training");
+        QVERIFY(child<zone_map>(page, "zone_map")->shown_marks() < both - 48);
+    }
+
+    void map_click_tells_the_point() {
+        reference_page page;
+        open_reference_page(page);
+        open_zone(page, "Frst&Hills(Day)");
+        const user_data::reference_book book = reference_book_of_game();
+        const user_data::zone_page& zone = book.zone(zone_called("Frst&Hills(Day)"));
+        auto* map = child<zone_map>(page, "zone_map");
+        for (const user_data::gather_point& point : zone.get_points()) {
+            const std::optional<QRectF> place = map->place_of(map_layer::gathering, point.get_id());
+            QVERIFY(place);
+            QTest::mouseClick(map, Qt::LeftButton, {}, place->center().toPoint());
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            const auto* items = child<link_table>(page, "point_items");
+            QStringList told;
+            for (int row = 1; row < items->model()->rowCount(); row++) {
+                told << items->model()->index(row, 0).data().toString();
+            }
+            std::set<QString> expected;
+            for (const auto& [rank, rows] : point.get_lists()) {
+                int sum = 0;
+                for (const user_data::chance_row& row : rows) {
+                    expected.insert(QString::fromStdString(reference()->game->get_item_names().at(row.get_item_id())));
+                    sum += row.get_chance();
+                }
+                if (sum < 100) {
+                    expected.insert("Nothing");
+                }
+            }
+            QCOMPARE(std::set<QString>(told.begin(), told.end()), expected);
+        }
+    }
+
+    void whole_area_limits_the_table() {
+        reference_page page;
+        open_reference_page(page);
+        open_zone(page, "SnwyMntains(Day)");
+        auto* map = child<zone_map>(page, "zone_map");
+        const user_data::reference_book book = reference_book_of_game();
+        const user_data::zone_page& zone = book.zone(zone_called("SnwyMntains(Day)"));
+        const user_data::gather_point& point = zone.get_points().front();
+        const auto headings = [&page] {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            const auto* table = child<link_table>(page, "gathering");
+            QStringList out;
+            for (int row = 0; row < table->model()->rowCount(); row++) {
+                if (table->get_rows().is_heading(row)) {
+                    out << table->model()->index(row, 0).data().toString();
+                }
+            }
+            return out;
+        };
+        // as they are numbered on the picture
+        QCOMPARE(headings(), QStringList({"Area 1", "Area 2", "Area 3", "Area 4", "Area 5", "Area 6", "Area 7", "Area 8", "Secret"}));
+        QVERIFY(child<QToolButton>(page, "all_areas")->isHidden());
+        QTest::mouseClick(map, Qt::LeftButton, {}, map->place_of(map_layer::gathering, point.get_id())->center().toPoint());
+        child<QToolButton>(page, "whole_area")->click();
+        QCOMPARE(headings(), QStringList(QString("Area %1").arg(*zone.label_of(point.get_area()))));
+        QCOMPARE(child<QLabel>(page, "gathering_heading")->text(), QString("Gathering: Area %1").arg(*zone.label_of(point.get_area())));
+        settle();
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        QVERIFY(panel->viewport()->rect().contains(child<QLabel>(page, "gathering_heading")->mapTo(panel->viewport(), QPoint())));
+        QVERIFY(panel->viewport()->rect().contains(child<link_table>(page, "gathering")->mapTo(panel->viewport(), QPoint())));
+        child<QToolButton>(page, "all_areas")->click();
+        QCOMPARE(headings().size(), 9);
+    }
+
+    void map_click_opens_the_monster() {
+        reference_page page;
+        open_reference_page(page);
+        open_zone(page, "Frst&Hills(Day)");
+        child<QCheckBox>(page, "zone_layer_0")->click();
+        child<QCheckBox>(page, "zone_layer_1")->click();
+        const auto* map = child<zone_map>(page, "zone_map");
+        const std::optional<QRectF> place = map->place_of(map_layer::large_monsters, 11);
+        QVERIFY(place);
+        QTest::mouseClick(child<zone_map>(page, "zone_map"), Qt::LeftButton, {}, place->center().toPoint());
+        QCOMPARE(child<reference_panel>(page, "reference_panel")->text_lines().value(0), QString("Rathalos"));
+        // and back over the link of the monster
+        const QStringList lines = child<reference_panel>(page, "reference_panel")->text_lines();
+        QVERIFY(lines.contains("Found In") && !lines.filter(QRegularExpression("^Frst&Hills\\(Day\\) \\| Areas? \\d")).isEmpty());
+    }
+
+    void zone_without_points() {
+        reference_page page;
+        open_reference_page(page);
+        open_zone(page, "Arena");
+        QCOMPARE(child<zone_map>(page, "zone_map")->shown_marks(), 0U);
+        QVERIFY(!child<QCheckBox>(page, "zone_layer_0")->isEnabled() && child<QCheckBox>(page, "zone_layer_1")->isEnabled());
+        QVERIFY(page.findChild<link_table*>("gathering") == nullptr);
+        QVERIFY(!child<reference_panel>(page, "reference_panel")->text_lines().contains("Gathering"));
+        // the picture of this one tells no areas
+        open_zone(page, "Tower 3");
+        QCOMPARE(child<zone_map>(page, "zone_map")->shown_marks(), 0U);
+        const auto* table = child<link_table>(page, "gathering");
+        QVERIFY(table->model()->rowCount() > 5);
+        for (int row = 0; row < table->model()->rowCount(); row++) {
+            QVERIFY(!table->get_rows().is_heading(row));
+        }
+    }
+
+    void quest_tells_what_differs() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        int others = 0;
+        for (const auto& [id, quest] : reference_book_of_game().get_quests()) {
+            if (quest.get_changes().empty()) {
+                continue;
+            }
+            others++;
+            page.open(user_data::reference_subject(user_data::reference_kind::quest, id));
+            QVERIFY(panel->text_lines().contains("Different Here") && panel->text_lines().contains("Zone"));
+            page.open(user_data::reference_subject(user_data::reference_kind::zone, quest.get_zone_id()));
+            const QStringList lines = panel->text_lines();
+            const qsizetype heading = lines.indexOf("Different In");
+            QVERIFY(heading > 0 && !lines.mid(heading, 5).filter(QString::fromStdString(quest.get_texts().get_name())).isEmpty());
+        }
+        QCOMPARE(others, 14);
+        page.open(user_data::reference_subject(user_data::reference_kind::quest, 10104));
+        QVERIFY(!panel->text_lines().contains("Different Here") && panel->text_lines().contains("SnwyMntains(Day)"));
+    }
+
+    void material_tells_where_it_is_gathered() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        page.open(shown_thing(*reference()->game->find_item("Machalite Ore")));
+        const QStringList lines = panel->text_lines();
+        QVERIFY(!lines.filter(QRegularExpression("^Mining \\(\\d+\\)$")).isEmpty());
+        QVERIFY2(!lines.filter(QRegularExpression("^Volcano\\(Day\\) \\| High rank \\| .*Areas? .* \\| ×1 \\| \\d+(–\\d+)?%$")).isEmpty(), qPrintable(lines.join(" / ")));
+        QVERIFY(lines.filter("Treasure Hunt | ").isEmpty());
     }
 
     // minutes in one go, side by side as neighbours they fall into other parts of ctest

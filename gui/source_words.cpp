@@ -16,6 +16,9 @@ QString source_words::way_name(const source_way way) {
         case source_way::carve: return qtTrId("source.carves");
         case source_way::capture: return qtTrId("source.captures");
         case source_way::broken_part: return qtTrId("source.broken-parts");
+        case source_way::gather: return qtTrId("source.gathering");
+        case source_way::mine: return qtTrId("source.mining");
+        case source_way::bugs: return qtTrId("source.bugs");
     }
     return {};
 }

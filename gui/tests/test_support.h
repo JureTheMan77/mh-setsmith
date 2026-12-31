@@ -108,6 +108,8 @@
 #include "goal_state.h"
 #include "icons.h"
 #include "slot_row.h"
+#include "spread.h"
+#include "zone_map.h"
 #include "rarity_colors.h"
 #include "ratio_label.h"
 #include "main_window.h"
@@ -742,6 +744,12 @@ namespace gui_test {
     // what reference_page reads on its own
     inline user_data::reference_book reference_book_of_game() {
         return user_data::reference_book::load(game_file());
+    }
+
+    inline int zone_called(const std::string& name) {
+        const user_data::reference_book book = reference_book_of_game();
+        const auto found = std::ranges::find_if(book.get_zones(), [&name](const auto& one) { return one.second.get_name() == name; });
+        return found != book.get_zones().end() ? found->first : 0;
     }
 
     inline void open_reference_page(reference_page& page) {

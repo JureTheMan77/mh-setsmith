@@ -176,11 +176,16 @@ add_library(mhfu_app STATIC
         reference/creature_page.h
         reference/creature_part.h
         reference/creature_status.h
+        reference/gather_change.h
+        reference/gather_point.h
+        reference/gather_share.h
+        reference/gather_way.h
         reference/guide_rank.h
         reference/health_range.h
         reference/item_facts.h
         reference/material_source.h
         reference/material_use.h
+        reference/picture_spot.h
         reference/quest_creature.h
         reference/quest_giver.h
         reference/quest_page.h
@@ -204,6 +209,10 @@ add_library(mhfu_app STATIC
         reference/supply_row.h
         reference/weak_elements.cpp
         reference/weak_elements.h
+        reference/zone_creature.h
+        reference/zone_page.cpp
+        reference/zone_page.h
+        reference/zone_picture.h
         save_game/aes128.cpp
         save_game/aes128.h
         save_game/box_entry.h

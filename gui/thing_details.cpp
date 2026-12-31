@@ -1,6 +1,9 @@
 #include "thing_details.h"
 
 #include <algorithm>
+#include <climits>
+#include <map>
+#include <tuple>
 #include <utility>
 
 #include <QGridLayout>
@@ -18,6 +21,7 @@
 #include "thing_look.h"
 #include "tinted_label.h"
 #include "way_words.h"
+#include "zone_words.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -62,7 +66,13 @@ thing_details::thing_details(std::shared_ptr<const reference_data> data_arg, con
 }
 
 void thing_details::add_text_line(const QString& line) {
-    lines << line;
+    if (!text_ended) {
+        lines << line;
+    }
+}
+
+void thing_details::end_text() {
+    text_ended = true;
 }
 
 void thing_details::add_heading(QBoxLayout* to, const QString& words) {
@@ -113,13 +123,51 @@ void thing_details::add_table_row(link_table* table, std::vector<table_cell> cel
             told << cell.get_text();
         }
     }
-    lines << told.join(u" | "_s);
+    add_text_line(told.join(u" | "_s));
     table->add_row(std::move(cells));
 }
 
 void thing_details::add_table_heading(link_table* table, const QString& heading) {
-    lines << heading;
+    add_text_line(heading);
     table->add_heading(heading);
+}
+
+void thing_details::add_gathering(link_table* table, const user_data::zone_page& zone, const std::vector<gather_column>& columns, const std::optional<int> area) {
+    using user_data::gather_share;
+    table->set_gap(link_table::SMALL_GAP);
+    if (std::ranges::any_of(columns, [](const gather_column& one) { return !one.name.isEmpty(); })) {
+        std::vector head{table_cell::quiet({}), table_cell::quiet({})};
+        for (const gather_column& one : columns) {
+            head.push_back(table_cell::head(one.name));
+        }
+        add_table_row(table, std::move(head));
+    }
+    // the areas by the numbers on the picture, without them all in one
+    std::map<std::tuple<int, int, user_data::gather_way, int>, std::vector<std::optional<gather_share>>> rows_of;
+    for (std::size_t column = 0; column < columns.size(); column++) {
+        for (const gather_share& share : columns[column].shares) {
+            if (area && share.get_area() != *area) {
+                continue;
+            }
+            const int place = zone.is_charted() ? share.get_area() : 0;
+            std::vector<std::optional<gather_share>>& cells = rows_of[{zone.label_of(place).value_or(INT_MAX), place, share.get_way(), share.get_item_id()}];
+            cells.resize(columns.size());
+            cells[column] = cells[column] ? cells[column]->with(share.get_least()).with(share.get_most()) : share;
+        }
+    }
+    std::optional<int> shown;
+    for (const auto& [key, cells] : rows_of) {
+        const auto& [label, place, way, item] = key;
+        if (shown != place && zone.is_charted()) {
+            add_table_heading(table, zone_words::area_name(zone, place));
+        }
+        shown = place;
+        std::vector row{item_cell(item), table_cell::quiet(zone_words::way_name(way))};
+        for (const std::optional<gather_share>& share : cells) {
+            row.push_back(table_cell::number(share ? zone_words::chance(*share) : QString()));
+        }
+        add_table_row(table, std::move(row));
+    }
 }
 
 table_cell thing_details::item_cell(const int item_id) const {

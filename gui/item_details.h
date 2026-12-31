@@ -17,9 +17,10 @@ private:
         QString name;
         QString place;
         QString note;
+        QString chance;
     };
 
-    [[nodiscard]] source_line line_of(const user_data::material_source& source) const;
+    [[nodiscard]] source_line line_of(int item, const user_data::material_source& source) const;
     void add_sources(int item, user_data::rank_filter filter);
     void add_combinations(int item);
     void add_uses(int item);

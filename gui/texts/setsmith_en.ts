@@ -441,6 +441,7 @@ Supported version: 1.4.0</translation></message>
 <message id="reference.quests"><translation>Quests</translation></message>
 <message id="reference.large-monsters"><translation>Large Monsters</translation></message>
 <message id="reference.small-monsters"><translation>Small Monsters</translation></message>
+<message id="reference.zones"><translation>Zones</translation></message>
 <message id="reference.none-in-rank"><translation>Nothing in this rank</translation></message>
 <message id="reference.unreadable"><translation>The game data cannot be read</translation></message>
 <message id="rank.all"><translation>All ranks</translation></message>
@@ -450,6 +451,11 @@ Supported version: 1.4.0</translation></message>
 <message id="rank.g"><translation>G rank</translation></message>
 <message id="rank.treasure"><translation>Treasure Hunt</translation></message>
 <message id="rank.training"><translation>Training</translation></message>
+<message id="rank.first-short"><translation>Low ★1–2</translation></message>
+<message id="rank.low-short"><translation>Low</translation></message>
+<message id="rank.high-short"><translation>High</translation></message>
+<message id="rank.g-short"><translation>G</translation></message>
+<message id="rank.treasure-short"><translation>Treasure</translation></message>
 <message id="quest.village"><translation>Village</translation></message>
 <message id="quest.nekoht"><translation>Nekoht</translation></message>
 <message id="quest.guild"><translation>Guild</translation></message>
@@ -493,6 +499,21 @@ Supported version: 1.4.0</translation></message>
 <message id="creature.capture"><translation>Capture</translation></message>
 <message id="creature.dropped"><translation>Dropped</translation></message>
 <message id="creature.broken"><translation>%1 broken</translation></message>
+<message id="creature.found-in"><translation>Found In</translation></message>
+<message id="zone.zone"><translation>Zone</translation></message>
+<message id="zone.camp"><translation>Camp</translation></message>
+<message id="zone.secret"><translation>Secret</translation></message>
+<message id="zone.areas" numerus="yes"><translation><numerusform>Area %1</numerusform><numerusform>Areas %1</numerusform></translation></message>
+<message id="zone.gather"><translation>Gather</translation></message>
+<message id="zone.mine"><translation>Mine</translation></message>
+<message id="zone.bugs"><translation>Bugs</translation></message>
+<message id="zone.nothing"><translation>Nothing</translation></message>
+<message id="zone.gathering"><translation>Gathering</translation></message>
+<message id="zone.gathering-in"><translation>Gathering: %1</translation></message>
+<message id="zone.whole-area"><translation>Whole Area</translation></message>
+<message id="zone.all-areas"><translation>All Areas</translation></message>
+<message id="zone.different-in"><translation>Different In</translation></message>
+<message id="zone.different-here"><translation>Different Here</translation></message>
 <message id="item.rarity"><translation>Rarity</translation></message>
 <message id="item.carry"><translation>Carry</translation></message>
 <message id="item.sells-for"><translation>Sells for</translation></message>
@@ -503,6 +524,9 @@ Supported version: 1.4.0</translation></message>
 <message id="source.carves"><translation>Carves</translation></message>
 <message id="source.captures"><translation>Captures</translation></message>
 <message id="source.broken-parts"><translation>Broken parts</translation></message>
+<message id="source.gathering"><translation>Gathering</translation></message>
+<message id="source.mining"><translation>Mining</translation></message>
+<message id="source.bugs"><translation>Bug catching</translation></message>
 <message id="source.extra"><translation>Extra reward</translation></message>
 <message id="source.slain"><translation>If slain</translation></message>
 <message id="source.hunted"><translation>%1 hunted</translation></message>

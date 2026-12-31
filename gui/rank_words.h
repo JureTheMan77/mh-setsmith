@@ -16,6 +16,9 @@ namespace rank_words {
 
     [[nodiscard]] QString rank_name(user_data::guide_rank rank);
 
+    // above a column of a table
+    [[nodiscard]] QString short_name(user_data::guide_rank rank);
+
     // the heading above the quests of one section
     [[nodiscard]] QString section_name(user_data::quest_section section);
 

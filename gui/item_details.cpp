@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <set>
 #include <utility>
 
 #include <QGridLayout>
@@ -13,6 +14,7 @@
 #include "rank_words.h"
 #include "source_words.h"
 #include "way_words.h"
+#include "zone_words.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -74,25 +76,38 @@ void item_details::add_sources(const int item, const user_data::rank_filter filt
             const auto count = std::ranges::count(shown, *way, &user_data::material_source::get_way);
             add_table_heading(table, qtTrId("reference.hits").arg(source_words::way_name(*way)).arg(count));
         }
-        const source_line told = line_of(*one);
+        const source_line told = line_of(item, *one);
         add_table_row(table, {table_cell::link(told.name, one->get_from()), table_cell::quiet(told.place), table_cell::quiet(told.note),
-                              table_cell::number(source_words::amount(one->get_amount())), table_cell::number(one->get_chance() ? source_words::chance(*one->get_chance()) : QString())});
+                              table_cell::number(source_words::amount(one->get_amount())), table_cell::number(told.chance)});
     }
     table->finish();
     rows()->addWidget(table);
 }
 
-item_details::source_line item_details::line_of(const user_data::material_source& source) const {
+item_details::source_line item_details::line_of(const int item, const user_data::material_source& source) const {
     const user_data::reference_book& book = get_data().get_book();
     const int id = source.get_from().get_id();
+    if (source.get_from().get_kind() == user_data::reference_kind::zone) {
+        const user_data::zone_page& zone = book.zone(id);
+        std::set<int> areas;
+        std::optional<user_data::gather_share> all;
+        for (const user_data::gather_share& one : zone.shares_in(*source.get_rank())) {
+            if (one.get_item_id() == item && user_data::way_of(one.get_way()) == source.get_way()) {
+                areas.insert(one.get_area());
+                all = all ? all->with(one.get_least()).with(one.get_most()) : one;
+            }
+        }
+        return {QString::fromStdString(zone.get_name()), rank_words::rank_name(*source.get_rank()), zone_words::areas(zone, areas), all ? zone_words::chance(*all) : QString()};
+    }
+    const QString chance = source.get_chance() ? source_words::chance(*source.get_chance()) : QString();
     const auto detail = static_cast<std::size_t>(source.get_detail());
     if (source.get_from().get_kind() == user_data::reference_kind::quest) {
         const user_data::quest_page& quest = book.quest(id);
         return {QString::fromStdString(quest.get_texts().get_name()), rank_words::place(quest.get_sign()),
-                source.get_way() == user_data::source_way::reward ? source_words::reward_note(quest.get_rewards().at(detail)) : QString()};
+                source.get_way() == user_data::source_way::reward ? source_words::reward_note(quest.get_rewards().at(detail)) : QString(), chance};
     }
     const user_data::creature_page& creature = book.creature(id);
-    return {QString::fromStdString(creature.get_name()), source.get_rank() ? rank_words::rank_name(*source.get_rank()) : QString(), creature_words::gain_note(id, creature, creature.get_gains().at(detail))};
+    return {QString::fromStdString(creature.get_name()), source.get_rank() ? rank_words::rank_name(*source.get_rank()) : QString(), creature_words::gain_note(id, creature, creature.get_gains().at(detail)), chance};
 }
 
 void item_details::add_combinations(const int item) {

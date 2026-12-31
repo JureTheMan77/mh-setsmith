@@ -44,7 +44,7 @@ namespace user_data {
             return amount;
         }
 
-        // in percent, nothing where it is no chance
+        // in percent, nothing where it is no chance and for a zone, whose points differ
         [[nodiscard]] std::optional<int> get_chance() const {
             return chance;
         }

@@ -7,12 +7,14 @@
 
 #include <memory>
 #include <optional>
+#include <set>
 
 #include <QScrollArea>
 #include <QStringList>
 
 #include "reference/rank_filter.h"
 #include "reference/reference_subject.h"
+#include "map_mark.h"
 #include "reference_data.h"
 
 class thing_details;
@@ -25,6 +27,7 @@ private:
     thing_details* details = nullptr;
     std::optional<user_data::reference_subject> shown;
     user_data::rank_filter filter = user_data::rank_filter::all;
+    std::set<map_layer> layers{map_layer::gathering}; // of every map until the program ends
 
 protected:
     void resizeEvent(QResizeEvent* event) override;

@@ -10,6 +10,7 @@
 #include "item_details.h"
 #include "quest_details.h"
 #include "reference_thing.h"
+#include "zone_details.h"
 
 reference_panel::reference_panel(QWidget* parent) : QScrollArea(parent) {
     setWidgetResizable(true);
@@ -48,6 +49,24 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
     const std::optional<shown_thing> thing = thing_of(subject);
     if (!thing && subject.get_kind() == user_data::reference_kind::quest) {
         details = new quest_details(data, subject.get_id(), nullptr);
+    }
+    else if (!thing && subject.get_kind() == user_data::reference_kind::zone) {
+        auto* zone = new zone_details(data, subject.get_id(), filter, layers, nullptr);
+        connect(zone, &zone_details::layer_switched, this, [this](const map_layer layer, const bool on) {
+            if (on) {
+                layers.insert(layer);
+            }
+            else {
+                layers.erase(layer);
+            }
+        });
+        connect(zone, &zone_details::part_wanted, this, [this](QWidget* part) {
+            // it is new, the panel does not know its place yet
+            details->layout()->activate();
+            details->adjustSize();
+            ensureWidgetVisible(part, 0, 0);
+        });
+        details = zone;
     }
     else if (!thing) {
         details = new creature_details(data, subject.get_id(), filter, nullptr);

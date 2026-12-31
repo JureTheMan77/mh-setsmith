@@ -1,0 +1,331 @@
+#include "zone_details.h"
+
+#include <algorithm>
+#include <array>
+#include <climits>
+#include <iterator>
+#include <map>
+#include <ranges>
+
+#include <QCheckBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#include "link_table.h"
+#include "rank_words.h"
+#include "reference_thing.h"
+#include "source_words.h"
+#include "zone_map.h"
+#include "zone_words.h"
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+    using user_data::gather_way;
+    using user_data::guide_rank;
+
+    constexpr std::array RANKS{guide_rank::first, guide_rank::low, guide_rank::high, guide_rank::g, guide_rank::treasure, guide_rank::training};
+
+    // the item that stands for the way
+    const std::string& tool_of(const gather_way way) {
+        static const std::string herb = "Herb";
+        static const std::string pickaxe = "Iron Pickaxe";
+        static const std::string net = "Bugnet";
+        return way == gather_way::gather ? herb : way == gather_way::mine ? pickaxe : net;
+    }
+
+    QString layer_name(const map_layer layer) {
+        switch (layer) {
+            case map_layer::gathering: return qtTrId("zone.gathering");
+            case map_layer::large_monsters: return qtTrId("reference.large-monsters");
+            case map_layer::small_monsters: return qtTrId("reference.small-monsters");
+        }
+        return {};
+    }
+}
+
+zone_details::zone_details(std::shared_ptr<const reference_data> data_arg, const int zone_id, const user_data::rank_filter filter, const std::set<map_layer>& layers, QWidget* parent)
+    : thing_details(data_arg, {user_data::reference_kind::zone, zone_id}, {}, parent), zone(get_data().get_book().zone(zone_id)), filter(filter) {
+    for (const guide_rank rank : RANKS) {
+        const std::vector<user_data::gather_share> shares = zone.shares_in(rank);
+        // the first quests of the guild mostly give what the low rank does
+        if (user_data::shows(filter, rank) && !shares.empty() && !(rank == guide_rank::first && shares == zone.shares_in(guide_rank::low))) {
+            ranks.push_back(rank);
+        }
+    }
+    top.emplace(rows());
+    top->get_left()->addSpacing(PART_GAP);
+    add_map(layers);
+    add_creatures(true);
+    add_creatures(false);
+    top->get_right()->addStretch(1);
+    add_gathering_part();
+    add_other_quests();
+    add_quests();
+    rows()->addStretch(1);
+    end_text();
+}
+
+std::vector<const user_data::zone_creature*> zone_details::shown_creatures(const bool large) const {
+    std::vector<const user_data::zone_creature*> out;
+    for (const user_data::zone_creature& one : zone.get_creatures()) {
+        if (user_data::shows(filter, one.get_rank()) && get_data().get_book().creature(one.get_creature_id()).is_large() == large) {
+            out.push_back(&one);
+        }
+    }
+    return out;
+}
+
+std::vector<map_mark> zone_details::marks() const {
+    std::vector<map_mark> out;
+    for (const user_data::gather_point& point : zone.get_points()) {
+        const bool shown = std::ranges::any_of(point.get_lists() | std::views::keys, [this](const guide_rank rank) { return user_data::shows(filter, rank); });
+        if (!shown || !point.get_spot()) {
+            continue;
+        }
+        const int tool = get_data().get_game().find_item(tool_of(point.get_way())).value_or(0);
+        out.push_back({map_layer::gathering, point.get_id(), {point.get_spot()->get_x(), point.get_spot()->get_y()}, thing_look(get_data().get_game(), get_data().get_icons(), tool), zone_words::way_name(point.get_way())});
+    }
+    const QRectF frame(0, 0, zone.get_picture().get_width(), zone.get_picture().get_height());
+    for (const bool large : {true, false}) {
+        std::set<std::pair<int, int>> seen;
+        for (const user_data::zone_creature* one : shown_creatures(large)) {
+            // the ranks have it in the same place or near it
+            const std::optional<user_data::picture_spot>& spot = one->get_spot();
+            // some come from outside of the picture
+            if (!spot || !frame.contains(QPointF(spot->get_x(), spot->get_y())) || !seen.emplace(one->get_creature_id(), one->get_area()).second) {
+                continue;
+            }
+            const thing_look look = look_of(get_data(), get_data().get_book().subject_of_creature(one->get_creature_id()));
+            out.push_back({large ? map_layer::large_monsters : map_layer::small_monsters, one->get_creature_id(), {spot->get_x(), spot->get_y()}, look, look.get_name()});
+        }
+    }
+    return out;
+}
+
+void zone_details::add_map(const std::set<map_layer>& layers) {
+    std::vector<map_mark> all = marks();
+    auto* boxes = new QHBoxLayout();
+    boxes->setSpacing(PART_GAP);
+    std::vector<QCheckBox*> switches;
+    for (const map_layer layer : {map_layer::gathering, map_layer::large_monsters, map_layer::small_monsters}) {
+        auto* box = new QCheckBox(layer_name(layer), this);
+        box->setObjectName(QString("zone_layer_%1").arg(static_cast<int>(layer)));
+        box->setChecked(layers.contains(layer));
+        box->setEnabled(std::ranges::contains(all, layer, &map_mark::layer));
+        boxes->addWidget(box);
+        switches.push_back(box);
+    }
+    boxes->addStretch(1);
+    top->get_left()->addLayout(boxes);
+    top->get_left()->addSpacing(GAP);
+    map = new zone_map(zone.get_picture(), std::move(all), layers, this);
+    map->setObjectName("zone_map");
+    top->get_left()->addWidget(map);
+    point_place = new QVBoxLayout();
+    top->get_left()->addLayout(point_place);
+    top->get_left()->addStretch(1);
+    for (std::size_t number = 0; number < switches.size(); number++) {
+        connect(switches[number], &QCheckBox::toggled, this, [this, layer = static_cast<map_layer>(number)](const bool shown) {
+            map->show_layer(layer, shown);
+            Q_EMIT layer_switched(layer, shown);
+        });
+    }
+    connect(map, &zone_map::point_clicked, this, &zone_details::tell_point);
+    connect(map, &zone_map::creature_clicked, this, [this](const int creature) { Q_EMIT link_clicked(get_data().get_book().subject_of_creature(creature)); });
+}
+
+void zone_details::add_creatures(const bool large) {
+    std::map<int, std::set<int>> areas;
+    for (const user_data::zone_creature* one : shown_creatures(large)) {
+        areas[one->get_creature_id()].insert(one->get_area());
+    }
+    if (areas.empty()) {
+        return;
+    }
+    const user_data::reference_book& book = get_data().get_book();
+    std::vector<int> named;
+    std::ranges::copy(areas | std::views::keys, std::back_inserter(named));
+    std::ranges::sort(named, {}, [&book](const int id) { return book.creature(id).get_name(); });
+    link_table* table = new_table(2);
+    add_table_heading(table, qtTrId("reference.hits").arg(layer_name(large ? map_layer::large_monsters : map_layer::small_monsters)).arg(named.size()));
+    for (const int id : named) {
+        add_table_row(table, {table_cell::link(QString::fromStdString(book.creature(id).get_name()), book.subject_of_creature(id)), table_cell::quiet(zone_words::areas(zone, areas.at(id)))});
+    }
+    table->finish();
+    top->get_right()->addSpacing(PART_GAP);
+    top->get_right()->addWidget(table);
+}
+
+void zone_details::add_gathering_part() {
+    if (zone.get_points().empty()) {
+        return;
+    }
+    auto* head = new QHBoxLayout();
+    head->setSpacing(PART_GAP);
+    add_heading(head, {});
+    gathering_heading = static_cast<QLabel*>(head->itemAt(head->count() - 1)->widget());
+    gathering_heading->setObjectName("gathering_heading");
+    all_areas = new QToolButton(this);
+    all_areas->setObjectName("all_areas");
+    all_areas->setText(qtTrId("zone.all-areas"));
+    connect(all_areas, &QToolButton::clicked, this, [this] { fill_gathering(std::nullopt); });
+    head->addWidget(all_areas);
+    head->addStretch(1);
+    rows()->addSpacing(PART_GAP);
+    rows()->addLayout(head);
+    add_text_line(qtTrId("zone.gathering"));
+    gathering_place = new QVBoxLayout();
+    rows()->addLayout(gathering_place);
+    if (ranks.empty()) {
+        gathering_heading->setText(qtTrId("zone.gathering"));
+        all_areas->hide();
+        gathering_place->addWidget(quiet(qtTrId("reference.none-in-rank")));
+        add_text_line(qtTrId("reference.none-in-rank"));
+        return;
+    }
+    fill_gathering(std::nullopt);
+}
+
+void zone_details::fill_gathering(const std::optional<int> area) {
+    const QString name = area ? zone_words::area_name(zone, *area) : QString();
+    gathering_heading->setText(name.isEmpty() ? qtTrId("zone.gathering") : qtTrId("zone.gathering-in").arg(name));
+    all_areas->setVisible(area.has_value());
+    if (gathering != nullptr) {
+        gathering->hide();
+        gathering->deleteLater();
+    }
+    std::vector<gather_column> columns;
+    for (const guide_rank rank : ranks) {
+        columns.push_back({rank_words::short_name(rank), zone.shares_in(rank)});
+    }
+    gathering = new_table(2 + static_cast<int>(columns.size()));
+    gathering->setObjectName("gathering");
+    add_gathering(gathering, zone, columns, area);
+    gathering->finish();
+    gathering_place->addWidget(gathering);
+    // a hidden one has no place yet
+    gathering->show();
+}
+
+void zone_details::tell_point(const int point_id) {
+    const user_data::gather_point& point = zone.point(point_id);
+    map->choose(point_id);
+    if (point_told != nullptr) {
+        point_told->hide();
+        point_told->deleteLater();
+    }
+    point_told = new QWidget(this);
+    point_told->setObjectName("point_told");
+    auto* column = new QVBoxLayout(point_told);
+    column->setContentsMargins({});
+    column->setSpacing(ROW_GAP);
+    auto* head = new QHBoxLayout();
+    head->setSpacing(PART_GAP);
+    add_heading(head, zone_words::area_name(zone, point.get_area()) + u", "_s + zone_words::way_name(point.get_way()));
+    auto* whole = new QToolButton(point_told);
+    whole->setObjectName("whole_area");
+    whole->setText(qtTrId("zone.whole-area"));
+    connect(whole, &QToolButton::clicked, this, [this, area = point.get_area()] {
+        fill_gathering(area);
+        Q_EMIT part_wanted(gathering);
+        // more than the panel holds is read from its start
+        Q_EMIT part_wanted(gathering_heading);
+    });
+    head->addWidget(whole);
+    head->addStretch(1);
+    column->addSpacing(PART_GAP);
+    column->addLayout(head);
+    std::vector<const std::vector<user_data::chance_row>*> lists;
+    std::vector head_row{table_cell::quiet({})};
+    std::map<int, std::vector<int>> chances;
+    for (const guide_rank rank : ranks) {
+        const auto list = point.get_lists().find(rank);
+        if (list == point.get_lists().end()) {
+            continue;
+        }
+        head_row.push_back(table_cell::head(rank_words::short_name(rank)));
+        lists.push_back(&list->second);
+    }
+    for (std::size_t number = 0; number < lists.size(); number++) {
+        int left = 100;
+        for (const user_data::chance_row& row : *lists[number]) {
+            std::vector<int>& of_item = chances[row.get_item_id()];
+            of_item.resize(lists.size());
+            of_item[number] += row.get_chance();
+            left -= row.get_chance();
+        }
+        if (left > 0) {
+            // after every item
+            std::vector<int>& nothing = chances[INT_MAX];
+            nothing.resize(lists.size());
+            nothing[number] = left;
+        }
+    }
+    link_table* table = new_table(1 + static_cast<int>(lists.size()));
+    table->setObjectName("point_items");
+    add_table_row(table, std::move(head_row));
+    for (auto& [item, of_item] : chances) {
+        of_item.resize(lists.size());
+        std::vector row{item == INT_MAX ? table_cell::quiet(qtTrId("zone.nothing")) : item_cell(item)};
+        for (const int chance : of_item) {
+            row.push_back(table_cell::number(chance > 0 ? source_words::chance(chance) : QString()));
+        }
+        add_table_row(table, std::move(row));
+    }
+    table->finish();
+    column->addWidget(table);
+    point_place->addWidget(point_told);
+    point_told->show();
+}
+
+// the quests whose points give something else
+void zone_details::add_other_quests() {
+    std::vector<const user_data::quest_page*> others;
+    for (const int id : zone.get_quests()) {
+        const user_data::quest_page& quest = get_data().get_book().quest(id);
+        if (!quest.get_changes().empty() && user_data::shows(filter, quest.get_sign().get_rank())) {
+            others.push_back(&quest);
+        }
+    }
+    if (others.empty()) {
+        return;
+    }
+    link_table* table = new_table(2);
+    add_table_heading(table, qtTrId("zone.different-in"));
+    for (const user_data::quest_page* quest : others) {
+        add_table_row(table, {table_cell::link(QString::fromStdString(quest->get_texts().get_name()), {user_data::reference_kind::quest, quest->get_id()}), table_cell::quiet(rank_words::place(quest->get_sign()))});
+    }
+    table->finish();
+    rows()->addSpacing(PART_GAP);
+    rows()->addWidget(table);
+}
+
+void zone_details::add_quests() {
+    std::vector<const user_data::quest_page*> shown;
+    for (const int id : zone.get_quests()) {
+        if (const user_data::quest_page& quest = get_data().get_book().quest(id); user_data::shows(filter, quest.get_sign().get_rank())) {
+            shown.push_back(&quest);
+        }
+    }
+    link_table* table = new_table(2);
+    add_table_heading(table, shown.empty() ? qtTrId("reference.quests") : qtTrId("reference.hits").arg(qtTrId("reference.quests")).arg(shown.size()));
+    for (const user_data::quest_page* quest : shown) {
+        add_table_row(table, {table_cell::link(QString::fromStdString(quest->get_texts().get_name()), {user_data::reference_kind::quest, quest->get_id()}), table_cell::quiet(rank_words::place(quest->get_sign()))});
+    }
+    if (shown.empty()) {
+        add_table_row(table, {table_cell::quiet(qtTrId("reference.none-in-rank")), table_cell::quiet({})});
+    }
+    table->finish();
+    rows()->addSpacing(PART_GAP);
+    rows()->addWidget(table);
+}
+
+void zone_details::fit(const int width) {
+    const QMargins edges = rows()->contentsMargins();
+    const int room = width - edges.left() - edges.right();
+    map->fit(room);
+    column_pair::fit({&*top, 1}, room);
+}

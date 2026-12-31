@@ -6,6 +6,7 @@
 #define SETSMITH_THING_DETAILS_H
 
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include <QWidget>
 
 #include "data_structures/weapon_tree.h"
+#include "gather_column.h"
 #include "reference/reference_subject.h"
 #include "reference_data.h"
 #include "shown_gear.h"
@@ -30,6 +32,7 @@ private:
     std::shared_ptr<const reference_data> data;
     QVBoxLayout* body = nullptr;
     QStringList lines;
+    bool text_ended = false;
 
 protected:
     static constexpr int GAP = 8;
@@ -51,6 +54,8 @@ protected:
     }
 
     void add_text_line(const QString& line);
+    // what a click changes later is not in the text
+    void end_text();
     // bold, with room above it
     void add_heading(QBoxLayout* to, const QString& text);
     // a new grid at the end of the layout, the column takes the room that is left
@@ -64,6 +69,8 @@ protected:
     // the row goes into the text too
     void add_table_row(link_table* table, std::vector<table_cell> cells);
     void add_table_heading(link_table* table, const QString& heading);
+    // a row for an item of an area with its chances in every column, under the names of the areas; of one area only when it is given
+    void add_gathering(link_table* table, const user_data::zone_page& zone, const std::vector<gather_column>& columns, std::optional<int> area = std::nullopt);
     // a link for an item the reference has, otherwise its name
     [[nodiscard]] table_cell item_cell(int item_id) const;
 

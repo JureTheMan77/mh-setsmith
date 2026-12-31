@@ -1005,6 +1005,27 @@ private Q_SLOTS:
                 click_reference_row(page, name);
                 QVERIFY(save(page, "narrow-" + QString(name).remove(' ').toLower()));
             }
+            for (const auto& [name, width] : {std::pair<QString, int>("Frst&Hills(Day)", 1400), {"SnwyMntains(Day)", 1000}, {"Desert(Day)", 552}, {"Tower 2", 1400}, {"Arena", 1400}}) {
+                page.resize(width, 1600);
+                click_reference_tab(page, 7);
+                click_reference_row(page, name);
+                auto* map = child<zone_map>(page, "zone_map");
+                if (map->shown_marks() > 0) {
+                    QTest::mouseClick(map, Qt::LeftButton, {}, map->place_of(map_layer::gathering, reference_book_of_game().zone(zone_called(name.toStdString())).get_points().front().get_id())->center().toPoint());
+                    QCoreApplication::processEvents();
+                }
+                QVERIFY(save(page, "zone-" + QString(name).remove(' ').remove('&').toLower()));
+            }
+            page.resize(1400, 1400);
+            for (const auto& [id, zone] : reference_book_of_game().get_zones()) {
+                page.open(user_data::reference_subject(user_data::reference_kind::zone, id));
+                if (id == 1) {
+                    child<QCheckBox>(page, "zone_layer_1")->setChecked(true);
+                    child<QCheckBox>(page, "zone_layer_2")->setChecked(true);
+                }
+                QCoreApplication::processEvents();
+                QVERIFY(child<zone_map>(page, "zone_map")->grab().save(QDir(pictures).filePath(QString("map-%1-%2.png").arg(id).arg(dark ? "dark" : "light"))));
+            }
             page.resize(1400, 900);
             child<QLineEdit>(page, "reference_find")->clear();
             for (const auto& [name, tab] : {std::pair<QString, int>("Machalite Ore", 0), {"Rathalos Mail", 2}, {"Buster Blade", 3}, {"Rathalos", 5}}) {

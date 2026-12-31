@@ -86,13 +86,14 @@ user_data::reference_catalog::reference_catalog(const loaded_game& game, const r
                 named.emplace_back(reference_subject(kind, id), page.get_name());
             }
         }
-        std::ranges::sort(named, {}, &reference_entry::get_folded_name);
-        numbered.clear();
-        for (reference_entry& entry : named) {
-            numbered.emplace_back(static_cast<long>(numbered.size()), std::move(entry));
-        }
-        add_list(kind, std::move(numbered));
+        add_named(kind, std::move(named));
     }
+
+    std::vector<reference_entry> zones;
+    for (const auto& [id, page] : book.get_zones()) {
+        zones.emplace_back(reference_subject(reference_kind::zone, id), page.get_name());
+    }
+    add_named(reference_kind::zone, std::move(zones));
 
     for (const int weapon : ids_by_name(weapons, [](const data_structures::weapon& one) { return std::pair(one.get_name(), one.get_id()); })) {
         add_uses(game, {gear_kind::weapon, weapon});
@@ -120,6 +121,15 @@ void user_data::reference_catalog::add_list(const reference_kind kind, std::vect
         known.insert(entry.get_subject());
         list.push_back(std::move(entry));
     }
+}
+
+void user_data::reference_catalog::add_named(const reference_kind kind, std::vector<reference_entry> named) {
+    std::ranges::sort(named, {}, &reference_entry::get_folded_name);
+    std::vector<std::pair<long, reference_entry>> numbered;
+    for (reference_entry& entry : named) {
+        numbered.emplace_back(static_cast<long>(numbered.size()), std::move(entry));
+    }
+    add_list(kind, std::move(numbered));
 }
 
 void user_data::reference_catalog::add_uses(const loaded_game& game, const gear_ref& gear) {

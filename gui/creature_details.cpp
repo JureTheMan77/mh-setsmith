@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <set>
 
 #include <QHBoxLayout>
 #include <QLocale>
@@ -17,6 +18,7 @@
 #include "reference/weak_elements.h"
 #include "search_session/weapon_words.h"
 #include "source_words.h"
+#include "zone_words.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -58,6 +60,7 @@ creature_details::creature_details(std::shared_ptr<const reference_data> data_ar
     add_healths();
     add_statuses();
     add_gains(filter);
+    add_zones(filter);
     add_quests(filter);
     rows()->addStretch(1);
 }
@@ -179,6 +182,29 @@ void creature_details::add_gain(QVBoxLayout* to, const std::vector<const creatur
     table->finish();
     to->addWidget(table);
     to->addStretch(1);
+}
+
+void creature_details::add_zones(const user_data::rank_filter filter) {
+    std::map<int, std::set<int>> areas;
+    for (const auto& [zone, page] : get_data().get_book().get_zones()) {
+        for (const user_data::zone_creature& one : page.get_creatures()) {
+            if (one.get_creature_id() == id && user_data::shows(filter, one.get_rank())) {
+                areas[zone].insert(one.get_area());
+            }
+        }
+    }
+    if (areas.empty()) {
+        return;
+    }
+    add_heading(rows(), qtTrId("creature.found-in"));
+    add_text_line(qtTrId("creature.found-in"));
+    link_table* table = new_table(2);
+    for (const auto& [zone, in_zone] : areas) {
+        const user_data::zone_page& page = get_data().get_book().zone(zone);
+        add_table_row(table, {table_cell::link(QString::fromStdString(page.get_name()), {user_data::reference_kind::zone, zone}), table_cell::quiet(zone_words::areas(page, in_zone))});
+    }
+    table->finish();
+    rows()->addWidget(table);
 }
 
 void creature_details::add_quests(const user_data::rank_filter filter) {

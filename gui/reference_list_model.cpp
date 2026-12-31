@@ -37,6 +37,7 @@ QString reference_list_model::kind_name(const reference_kind kind) {
         case reference_kind::quest: return qtTrId("reference.quests");
         case reference_kind::large_monster: return qtTrId("reference.large-monsters");
         case reference_kind::small_monster: return qtTrId("reference.small-monsters");
+        case reference_kind::zone: return qtTrId("reference.zones");
     }
     return {};
 }

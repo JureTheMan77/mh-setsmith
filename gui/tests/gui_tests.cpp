@@ -91,6 +91,49 @@ class gui_tests : public QObject {
 
     // Qt Test takes a function whose name ends in _data for the data of another one and never runs it
 private Q_SLOTS:
+    void spread_keeps_icons_apart() {
+        const QRectF frame(0, 0, 480, 480);
+        std::vector<QRectF> wanted(10, QRectF(100, 100, 18, 18));
+        wanted.emplace_back(300, 300, 26, 26);
+        wanted.emplace_back(310, 305, 18, 18);
+        const std::vector<QRectF> placed = spread(wanted, frame);
+        QCOMPARE(placed.size(), wanted.size());
+        for (std::size_t one = 0; one < placed.size(); one++) {
+            QCOMPARE(placed[one].size(), wanted[one].size());
+            for (std::size_t other = 0; other < one; other++) {
+                QVERIFY(!placed[one].intersects(placed[other]));
+            }
+            // none goes farther than ten icons need
+            QVERIFY(QLineF(placed[one].center(), wanted[one].center()).length() < 60);
+        }
+        // the first of a place and one that is alone stay
+        QCOMPARE(placed[0], wanted[0]);
+        QCOMPARE(placed[10], wanted[10]);
+        QVERIFY(spread(wanted, frame) == placed);
+    }
+
+    void spread_stays_inside() {
+        const QRectF frame(0, 0, 160, 160);
+        std::vector<QRectF> wanted;
+        for (const QPointF& corner : {QPointF(-10, -10), QPointF(155, -3), QPointF(158, 158), QPointF(-20, 400)}) {
+            for (int number = 0; number < 5; number++) {
+                wanted.emplace_back(corner, QSizeF(18, 18));
+            }
+        }
+        const std::vector<QRectF> placed = spread(wanted, frame);
+        for (std::size_t one = 0; one < placed.size(); one++) {
+            QVERIFY(frame.contains(placed[one]));
+            for (std::size_t other = 0; other < one; other++) {
+                QVERIFY(!placed[one].intersects(placed[other]));
+            }
+        }
+        // more than there is room for
+        for (const QRectF& one : spread(std::vector<QRectF>(200, QRectF(0, 0, 18, 18)), frame)) {
+            QVERIFY(frame.contains(one));
+        }
+        QVERIFY(spread({}, frame).empty());
+    }
+
     void layout_puts_a_group_beside_its_children() {
         using kind = diagram_place::kind;
         const std::vector<diagram_place> expected = {

@@ -227,6 +227,16 @@ add_library(setsmith_window STATIC
         link_table_delegate.h
         link_table_model.cpp
         link_table_model.h
+        gather_column.h
+        map_mark.h
+        spread.cpp
+        spread.h
+        zone_details.cpp
+        zone_details.h
+        zone_map.cpp
+        zone_map.h
+        zone_words.cpp
+        zone_words.h
         quest_details.cpp
         quest_details.h
         rank_words.cpp

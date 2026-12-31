@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "gather_change.h"
 #include "quest_creature.h"
 #include "quest_reward.h"
 #include "quest_sign.h"
@@ -26,11 +27,13 @@ namespace user_data {
         std::vector<quest_reward> rewards;
         std::vector<supply_row> supplies;
         std::vector<quest_creature> creatures;
+        int zone_id;
+        std::vector<gather_change> changes;
         ////
 
     public:
-        quest_page(const int id, quest_sign sign, quest_texts texts, quest_terms terms, std::vector<quest_reward> rewards, std::vector<supply_row> supplies, std::vector<quest_creature> creatures)
-            : id(id), sign(std::move(sign)), texts(std::move(texts)), terms(std::move(terms)), rewards(std::move(rewards)), supplies(std::move(supplies)), creatures(std::move(creatures)) {
+        quest_page(const int id, quest_sign sign, quest_texts texts, quest_terms terms, std::vector<quest_reward> rewards, std::vector<supply_row> supplies, std::vector<quest_creature> creatures, const int zone_id, std::vector<gather_change> changes)
+            : id(id), sign(std::move(sign)), texts(std::move(texts)), terms(std::move(terms)), rewards(std::move(rewards)), supplies(std::move(supplies)), creatures(std::move(creatures)), zone_id(zone_id), changes(std::move(changes)) {
         }
 
         [[nodiscard]] int get_id() const {
@@ -61,6 +64,16 @@ namespace user_data {
         // in the order of the quest, the large ones first
         [[nodiscard]] const std::vector<quest_creature>& get_creatures() const {
             return creatures;
+        }
+
+        // MAP.ID
+        [[nodiscard]] int get_zone_id() const {
+            return zone_id;
+        }
+
+        // the points that give something else here than in the other quests of the rank
+        [[nodiscard]] const std::vector<gather_change>& get_changes() const {
+            return changes;
         }
     };
 } // user_data

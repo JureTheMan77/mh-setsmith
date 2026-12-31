@@ -49,6 +49,18 @@ QString rank_words::rank_name(const guide_rank rank) {
     return {};
 }
 
+QString rank_words::short_name(const guide_rank rank) {
+    switch (rank) {
+        case guide_rank::first: return qtTrId("rank.first-short");
+        case guide_rank::low: return qtTrId("rank.low-short");
+        case guide_rank::high: return qtTrId("rank.high-short");
+        case guide_rank::g: return qtTrId("rank.g-short");
+        case guide_rank::treasure: return qtTrId("rank.treasure-short");
+        case guide_rank::training: return qtTrId("rank.training");
+    }
+    return {};
+}
+
 QString rank_words::section_name(const quest_section section) {
     switch (section) {
         case quest_section::village: return qtTrId("quest.village");

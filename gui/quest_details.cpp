@@ -7,6 +7,7 @@
 #include "link_table.h"
 #include "rank_words.h"
 #include "source_words.h"
+#include "zone_words.h"
 
 using namespace Qt::Literals::StringLiterals;
 
@@ -41,25 +42,41 @@ quest_details::quest_details(std::shared_ptr<const reference_data> data_arg, con
     columns.emplace(rows());
     add_rewards(page);
     add_supplies(page);
+    add_changes(page);
     rows()->addStretch(1);
 }
 
 void quest_details::add_creatures(const user_data::quest_page& quest) {
-    if (quest.get_creatures().empty()) {
-        return;
-    }
     const user_data::reference_book& book = get_data().get_book();
-    link_table* table = new_table(3);
-    add_table_heading(table, qtTrId("creature.monsters"));
+    const user_data::zone_page& zone = book.zone(quest.get_zone_id());
+    link_table* table = new_table(4);
+    add_table_heading(table, qtTrId("zone.zone"));
+    add_table_row(table, {table_cell::link(QString::fromStdString(zone.get_name()), {user_data::reference_kind::zone, quest.get_zone_id()}), table_cell::quiet({}), table_cell::quiet({}), table_cell::quiet({})});
+    if (!quest.get_creatures().empty()) {
+        add_table_heading(table, qtTrId("creature.monsters"));
+    }
     for (const user_data::quest_creature& one : quest.get_creatures()) {
         const user_data::creature_page& creature = book.creature(one.get_creature_id());
         // the small ones come back, their number tells nothing
         const QString count = creature.is_large() && one.get_count() > 1 ? source_words::amount(one.get_count()) : QString();
-        add_table_row(table, {table_cell::link(QString::fromStdString(creature.get_name()), book.subject_of_creature(one.get_creature_id())), table_cell::number(count),
+        add_table_row(table, {table_cell::link(QString::fromStdString(creature.get_name()), book.subject_of_creature(one.get_creature_id())), table_cell::quiet(zone_words::areas(zone, one.get_areas())), table_cell::number(count),
                               table_cell::number(qtTrId("creature.health-of").arg(QLocale().toString(one.get_health())))});
     }
     table->finish();
     rows()->addSpacing(PART_GAP);
+    rows()->addWidget(table);
+}
+
+void quest_details::add_changes(const user_data::quest_page& quest) {
+    if (quest.get_changes().empty()) {
+        return;
+    }
+    const user_data::zone_page& zone = get_data().get_book().zone(quest.get_zone_id());
+    add_heading(rows(), qtTrId("zone.different-here"));
+    add_text_line(qtTrId("zone.different-here"));
+    link_table* table = new_table(3);
+    add_gathering(table, zone, {{{}, zone.shares_of(quest.get_changes())}});
+    table->finish();
     rows()->addWidget(table);
 }
 

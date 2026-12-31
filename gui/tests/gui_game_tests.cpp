@@ -27,6 +27,8 @@
 #include "owned_state.h"
 #include "rank_words.h"
 #include "creature_words.h"
+#include "quest_card.h"
+#include "quest_details.h"
 #include "zone_details.h"
 #include "zone_words.h"
 #include "extra_sets_panel.h"
@@ -8565,17 +8567,77 @@ private Q_SLOTS:
         page.open(user_data::reference_subject(user_data::reference_kind::quest, 10104));
         const QStringList lines = panel->text_lines();
         QCOMPARE(lines.value(0), QString("The Carnivorous Leader"));
-        QVERIFY(lines.value(1).startsWith("It seems that I can trust you with a difficult job"));
-        for (const QString line : {"Given by Village ★2", "Rank Low rank", "Type Hunting Quest", "Goal Hunt the Giadrome", "Client Pokke Village Chief", "Time 50 min", "Reward 900z", "Fee 150z", "Penalty 300z", "Reward", "Giadrome Claw | ×1 | Always", "Screamer | ×2 | 28%", "Supply Box", "Map | ×1", "Poison Coating | ×15"}) {
+        for (const QString line : {"Given by Village ★2", "Rank Low rank", "Goal Hunt the Giadrome", "Penalty 300z", "Hunting Quest", "Reward: 900z", "ContractFee: 150z", "Time Limit: 50 mins", "Location: SnwyMntains(Day)", "Main Monsters: Giadrome Giaprey", "Special Conditions: No", "Quest Level: ★★", "Fail Condition: Reward Zero Time Over", "Client: Pokke Village Chief", "Reward", "Giadrome Claw | ×1 | Always", "Screamer | ×2 | 28%", "Supply Box", "Map | ×1", "Poison Coating | ×15"}) {
             QVERIFY2(lines.contains(line), qPrintable(line + " in " + lines.join(" / ")));
         }
-        QVERIFY(lines.filter("Requires").isEmpty());
+        QCOMPARE(lines.filter("Quest Details: It seems that I can trust you with a difficult job").size(), 1);
         page.open(user_data::reference_subject(user_data::reference_kind::quest, 1220));
         QVERIFY(panel->text_lines().contains("Reward for 4 Hunted") && panel->text_lines().contains("Extra Reward"));
         page.open(user_data::reference_subject(user_data::reference_kind::quest, 22001));
         QVERIFY(panel->text_lines().contains("Reward Within 5 min"));
         page.open(user_data::reference_subject(user_data::reference_kind::quest, 3230));
-        QVERIFY(panel->text_lines().contains("Reward If Slain") && panel->text_lines().contains("Requires HR 9 Or Above Only"));
+        QVERIFY(panel->text_lines().contains("Reward If Slain") && panel->text_lines().contains("Special Conditions: HR 9 Or Above Only"));
+        // 11 stars of the guild are three of G rank, those of the village stay stars
+        const auto stars_of = [&](const user_data::quest_giver giver, const int stars) {
+            for (const auto& [id, quest] : reference_book_of_game().get_quests()) {
+                if (quest.get_sign().get_giver() == giver && quest.get_sign().get_stars() == stars) {
+                    page.open(user_data::reference_subject(user_data::reference_kind::quest, id));
+                    return panel->text_lines().filter("Quest Level: ").value(0).mid(13);
+                }
+            }
+            return QString();
+        };
+        QCOMPARE(stars_of(user_data::quest_giver::guild, 11), QString("G★★★"));
+        QCOMPARE(stars_of(user_data::quest_giver::guild, 8), QString("★★★★★★★★"));
+        QCOMPARE(stars_of(user_data::quest_giver::nekoht, 9), QString("★★★★★★★★★"));
+    }
+
+    void card_of_a_quest_shows_the_pages_it_has_room_for() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        quest_details details(data, 10104, {287}, nullptr);
+        auto* card = child<quest_card>(details, "quest_card");
+        auto* back = child<QToolButton>(details, "card_back");
+        auto* forward = child<QToolButton>(details, "card_next");
+        const auto fits = [&](const int width) {
+            details.fit(width);
+            QVERIFY2(card->width() <= width, qPrintable(QString("%1 in %2").arg(card->width()).arg(width)));
+        };
+        fits(1400);
+        QCOMPARE(card->get_shown(), 3);
+        QVERIFY(back->isHidden() && forward->isHidden());
+        fits(343);
+        QCOMPARE(card->get_shown(), 1);
+        QVERIFY(!back->isHidden() && !back->isEnabled() && forward->isEnabled());
+        const QImage front = card->grab().toImage();
+        forward->click();
+        QCOMPARE(card->get_first(), 1);
+        QVERIFY(front != card->grab().toImage() && back->isEnabled());
+        QTest::mouseClick(card, Qt::LeftButton);
+        QCOMPARE(card->get_first(), 2);
+        QVERIFY(!forward->isEnabled());
+        // a wider panel has room for the ones before it
+        fits(800);
+        QCOMPARE(card->get_shown(), 2);
+        QCOMPARE(card->get_first(), 1);
+        fits(343);
+        forward->click();
+        QTest::mouseClick(card, Qt::LeftButton);
+        QCOMPARE(card->get_first(), 0);
+        fits(200);
+        QCOMPARE(card->get_shown(), 1);
+        // the game writes CLEAR!! on it
+        quest_details open(data, 10104, {321}, nullptr);
+        open.fit(343);
+        QVERIFY(front != child<quest_card>(open, "quest_card")->grab().toImage());
+    }
+
+    // no name or line of a quest is pressed until it cannot be read
+    void every_card_has_room_for_its_texts() {
+        const user_data::reference_book& book = reference_book_of_game();
+        for (const auto& [id, quest] : book.get_quests()) {
+            const quest_card card(book, id, true, nullptr);
+            QVERIFY2(card.narrowest_text() > 0.8, qPrintable(QString("%1 keeps %2").arg(QString::fromStdString(quest.get_texts().get_name())).arg(card.narrowest_text())));
+        }
     }
 
     void panel_tells_a_monster() {

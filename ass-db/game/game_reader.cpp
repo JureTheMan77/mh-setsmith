@@ -788,6 +788,7 @@ game::data game::read_tables(const iso::iso_image& image) {
             out.map_pictures.emplace(map.picture, map_picture_of(map, tmh_images(iso::data_bin::subfile(image, map.picture)).at(0)));
         }
     }
+    read_signs(loaded_module::overlay(iso::data_bin::subfile(image, lobby_subfile), lobby_name, lobby_load_address), out.maps);
     out.note_colours = read_note_colours(eboot);
     out.songs = read_songs(eboot, task, iso::text_archive::from_iso(image, quest_text_subfile).strings(quest_text_section));
     hunter_moves hunter = read_hunter_moves({eboot, task, sub}, subfile);
@@ -806,6 +807,7 @@ game::data game::read_tables(const iso::iso_image& image) {
     const std::vector<rgba_image> marks = tmh_images(iso::data_bin::subfile(image, status_subfile));
     std::ranges::move(read_status_icons(binary, marks), std::back_inserter(out.icons));
     out.icons.push_back(read_note_icon(binary, marks));
+    out.card_pictures = read_card_pictures(binary, marks, tmh_images(iso::data_bin::subfile(image, sign_subfile)), out.maps);
     std::set<int> item_icons;
     for (size_t item = 0; item < out.item_names.size(); item++) {
         out.item_looks.push_back(item_look_of(binary, static_cast<int>(item)));

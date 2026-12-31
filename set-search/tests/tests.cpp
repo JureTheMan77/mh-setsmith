@@ -4159,7 +4159,9 @@ namespace {
 
     void test_model_writes_what_zones_give() {
         game::data game = small_game();
-        game.maps = {{11, "Test Zone(Day)", 700, {{40, 0}, {41, 3}, {42, std::nullopt}}, false}, {16, "Test Zone(Nght)", 700, {{40, 0}}, false}, {14, "Test Tower", 701, {{50, 0}, {51, 1}}, true}};
+        game.maps = {{11, "Test Zone(Day)", 700, {{40, 0}, {41, 3}, {42, std::nullopt}}, false, 423}, {16, "Test Zone(Nght)", 700, {{40, 0}}, false, 423}, {14, "Test Tower", 701, {{50, 0}, {51, 1}}, true, 426}};
+        game.card_pictures = {{"parchment", {1, 1, "ijkl"}}, {"zone_423", {1, 1, "mnop"}}};
+        game.quests.at(0).monsters = "Test Wyvern,\nTest Raptor";
         game.map_pictures = {{700, {1, 1, "abcd"}}, {701, {1, 1, "efgh"}}};
         const game::chance_list ores = {{1, 1, 100}};
         const game::chance_list plants = {{2, 1, 60}, {3, 1, 30}};
@@ -4178,6 +4180,8 @@ namespace {
         const model::database database = model::build(game);
         CHECK(column_of(database, "MAP", "ID") == (std::vector<std::string>{"11", "16", "14"}) && column_of(database, "MAP", "PICTURE_ID") == (std::vector<std::string>{"1", "1", "2"}));
         CHECK(column_of(database, "MAP_PICTURE", "ID") == (std::vector<std::string>{"1", "2"}));
+        CHECK(column_of(database, "MAP", "SIGN") == (std::vector<std::string>{"423", "423", "426"}) && column_of(database, "CARD_PICTURE", "NAME") == (std::vector<std::string>{"'parchment'", "'zone_423'"}));
+        CHECK(column_of(database, "QUESTS", "MONSTERS").at(0) == "'Test Wyvern,\nTest Raptor'");
         CHECK(column_of(database, "MAP_AREA", "MAP_ID") == (std::vector<std::string>{"11", "11", "11", "16", "14", "14"}) && column_of(database, "MAP_AREA", "LABEL") == (std::vector<std::string>{"0", "3", "NULL", "0", "0", "1"}));
         CHECK(column_of(database, "GATHER_POINT", "AREA") == (std::vector<std::string>{"1", "1", "2"}) && column_of(database, "GATHER_POINT", "KIND") == (std::vector<std::string>{"'mine'", "'mine'", "'mine'"}));
         CHECK(column_of(database, "GATHER_POINT", "X").at(0) == "2.5" && column_of(database, "GATHER_POINT", "X").at(2) == "9.5");

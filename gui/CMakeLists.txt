@@ -262,6 +262,8 @@ add_library(setsmith_window STATIC
         zone_words.cpp
         zone_view.h
         zone_words.h
+        quest_card.cpp
+        quest_card.h
         quest_details.cpp
         quest_details.h
         rank_words.cpp

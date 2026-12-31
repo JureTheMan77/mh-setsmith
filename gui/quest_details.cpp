@@ -23,30 +23,61 @@ namespace {
 }
 
 quest_details::quest_details(std::shared_ptr<const reference_data> data_arg, const int quest, const std::set<int>& cleared, QWidget* parent)
-    : thing_details(data_arg, {user_data::reference_kind::quest, quest}, in_one_line(data_arg->get_book().quest(quest).get_texts().get_description()), parent) {
+    : thing_details(data_arg, {user_data::reference_kind::quest, quest}, {}, parent) {
     const user_data::quest_page& page = get_data().get_book().quest(quest);
-    const user_data::quest_terms& terms = page.get_terms();
+    const bool noted = !cleared.empty() && page.get_clear_bit();
+    const bool done = noted && cleared.contains(*page.get_clear_bit());
     rows()->addSpacing(PART_GAP);
     add_facts(rows(), {
-        {qtTrId("quest.cleared"), cleared.empty() || !page.get_clear_bit() ? QString() : cleared.contains(*page.get_clear_bit()) ? qtTrId("quest.yes") : qtTrId("quest.no")},
+        {qtTrId("quest.cleared"), !noted ? QString() : done ? qtTrId("quest.yes") : qtTrId("quest.no")},
         {qtTrId("quest.given-by"), rank_words::place(page.get_sign())},
         // where the first quests of the guild stand is above, those of the village are of the same rank
         {qtTrId("quest.rank"), page.get_sign().get_rank() == user_data::guide_rank::first ? qtTrId("rank.low") : rank_words::rank_name(page.get_sign().get_rank())},
-        {qtTrId("quest.type"), rank_words::type_name(page.get_type())},
         {qtTrId("quest.goal"), in_one_line(page.get_texts().get_goal())},
-        {qtTrId("quest.client"), in_one_line(page.get_texts().get_client())},
-        {qtTrId("quest.requires"), in_one_line(terms.get_requirement())},
-        {qtTrId("quest.time"), qtTrId("quest.minutes").arg(terms.get_minutes())},
-        {qtTrId("quest.money"), money(terms.get_reward())},
-        {qtTrId("quest.fee"), money(terms.get_fee())},
-        {qtTrId("quest.penalty"), money(terms.get_penalty())},
+        {qtTrId("quest.penalty"), money(page.get_terms().get_penalty())},
     });
+    add_card(quest, done);
     add_creatures(page);
     columns.emplace(rows());
     add_rewards(page);
     add_supplies(page);
     add_changes(page);
     rows()->addStretch(1);
+}
+
+void quest_details::add_card(const int quest, const bool cleared) {
+    rows()->addSpacing(PART_GAP);
+    card = new quest_card(get_data().get_book(), quest, cleared, this);
+    rows()->addWidget(card);
+    for (const QString& line : card->text_lines()) {
+        add_text_line(line);
+    }
+    auto* turns = new QHBoxLayout();
+    const auto turn = [&](const char* name, const char* icon, const Qt::ArrowType arrow, const QString& tip, const int by) {
+        auto* button = new QToolButton(this);
+        button->setObjectName(name);
+        button->setIcon(QIcon::fromTheme(icon));
+        if (button->icon().isNull()) {
+            button->setArrowType(arrow);
+        }
+        button->setToolTip(tip);
+        connect(button, &QToolButton::clicked, card, [this, by] { card->turn(by); });
+        turns->addWidget(button);
+        return button;
+    };
+    back = turn("card_back", "go-previous", Qt::LeftArrow, qtTrId("card.previous"), -1);
+    forward = turn("card_next", "go-next", Qt::RightArrow, qtTrId("card.next"), 1);
+    turns->addStretch(1);
+    rows()->addLayout(turns);
+    connect(card, &quest_card::turned, this, &quest_details::show_turns);
+}
+
+void quest_details::show_turns() {
+    for (QToolButton* const button : {back, forward}) {
+        button->setVisible(card->get_shown() < quest_card::PAGES);
+    }
+    back->setEnabled(card->can_turn(-1));
+    forward->setEnabled(card->can_turn(1));
 }
 
 void quest_details::add_creatures(const user_data::quest_page& quest) {
@@ -115,5 +146,8 @@ void quest_details::add_supplies(const user_data::quest_page& quest) {
 
 void quest_details::fit(const int width) {
     const QMargins edges = rows()->contentsMargins();
-    column_pair::fit({&*columns, 1}, width - edges.left() - edges.right());
+    const int room = width - edges.left() - edges.right();
+    card->fit(room);
+    show_turns();
+    column_pair::fit({&*columns, 1}, room);
 }

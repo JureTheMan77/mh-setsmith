@@ -9,7 +9,10 @@
 #include <optional>
 #include <set>
 
+#include <QToolButton>
+
 #include "column_pair.h"
+#include "quest_card.h"
 #include "thing_details.h"
 
 class quest_details : public thing_details {
@@ -17,7 +20,13 @@ class quest_details : public thing_details {
 
 private:
     std::optional<column_pair> columns; // the rewards and the box
+    quest_card* card = nullptr;
+    // the pages of the card there is no room for
+    QToolButton* back = nullptr;
+    QToolButton* forward = nullptr;
 
+    void add_card(int quest, bool cleared);
+    void show_turns();
     void add_creatures(const user_data::quest_page& quest);
     void add_changes(const user_data::quest_page& quest);
     void add_rewards(const user_data::quest_page& quest);

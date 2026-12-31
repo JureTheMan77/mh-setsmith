@@ -14,13 +14,16 @@ namespace user_data {
         //// these fields cannot be changed
         std::string name;
         std::string goal;
-        std::string client;
+        std::string failure;
         std::string description;
+        std::string monsters;
+        std::string client;
         ////
 
     public:
-        quest_texts(std::string name, std::string goal, std::string client, std::string description)
-            : name(std::move(name)), goal(std::move(goal)), client(std::move(client)), description(std::move(description)) {
+        // in the order of the game
+        quest_texts(std::string name, std::string goal, std::string failure, std::string description, std::string monsters, std::string client)
+            : name(std::move(name)), goal(std::move(goal)), failure(std::move(failure)), description(std::move(description)), monsters(std::move(monsters)), client(std::move(client)) {
         }
 
         [[nodiscard]] const std::string& get_name() const {
@@ -29,6 +32,16 @@ namespace user_data {
 
         [[nodiscard]] const std::string& get_goal() const {
             return goal;
+        }
+
+        // how it is lost
+        [[nodiscard]] const std::string& get_failure() const {
+            return failure;
+        }
+
+        // the ones the game names, not all that are there
+        [[nodiscard]] const std::string& get_monsters() const {
+            return monsters;
         }
 
         [[nodiscard]] const std::string& get_client() const {

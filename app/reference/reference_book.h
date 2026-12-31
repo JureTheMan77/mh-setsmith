@@ -26,6 +26,7 @@ namespace user_data {
         std::map<int, creature_page> creatures;
         std::map<int, item_facts> facts;
         std::map<int, zone_page> zones; // by MAP.ID
+        std::map<std::string, game_picture> card_pictures; // by CARD_PICTURE.NAME
         vendor_book vendors;
         std::map<int, std::vector<material_source>> sources; // by item id
         std::set<int> lent; // item ids that a treasure hunt or the training gives, a hunter keeps none of them
@@ -36,6 +37,7 @@ namespace user_data {
         void load_quests(const common::sqlite_database& database);
         void load_creatures(const common::sqlite_database& database);
         void load_zones(const common::sqlite_database& database);
+        void load_card_pictures(const common::sqlite_database& database);
         void add_quest_sources();
         void add_creature_sources();
         void add_zone_sources();
@@ -51,6 +53,11 @@ namespace user_data {
         // by number
         [[nodiscard]] const std::map<int, quest_page>& get_quests() const {
             return quests;
+        }
+
+        // what the game draws on the card of a quest by CARD_PICTURE.NAME, out_of_range for another name
+        [[nodiscard]] const game_picture& card_picture(const std::string& name) const {
+            return card_pictures.at(name);
         }
 
         // by CREATURE.ID

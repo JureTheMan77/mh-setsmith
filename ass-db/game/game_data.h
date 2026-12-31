@@ -23,6 +23,7 @@
 
 #include "../iso/iso_image.h"
 #include "icon_sheet.h"
+#include "quest_card.h"
 #include "save_keys.h"
 
 #include "animation_reader.h"
@@ -265,6 +266,7 @@ namespace game {
         std::vector<quest> event_quests; // apart, the fights know nothing of them
         std::vector<map_sheet> maps;
         std::map<std::size_t, rgba_image> map_pictures; // by map_sheet::picture
+        std::vector<card_picture> card_pictures; // of the quests
         std::vector<monster> monsters;
         std::vector<creature> creatures; // all of them, for the reference
         std::vector<carve> carves;

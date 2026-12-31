@@ -151,7 +151,7 @@ namespace {
     }
 
     void add_quests(const game::data& from_game, chance_lists& lists, std::vector<model::table>& out) {
-        model::table quests = {"QUESTS", {"ID", "NAME", "GIVER", "RANK", "STARS", "MAP_ID", "GOAL", "FAILURE", "DESCRIPTION", "CLIENT", "FEE", "REWARD", "PENALTY", "FRAMES", "REQUIREMENT", "TYPE", "CLEAR_BIT"}, {}};
+        model::table quests = {"QUESTS", {"ID", "NAME", "GIVER", "RANK", "STARS", "MAP_ID", "GOAL", "FAILURE", "DESCRIPTION", "CLIENT", "FEE", "REWARD", "PENALTY", "FRAMES", "REQUIREMENT", "TYPE", "CLEAR_BIT", "MONSTERS"}, {}};
         model::table rewards = {"QUEST_REWARD", {"QUEST_ID", "POSITION", "KIND", "CONDITION", "LIST_ID"}, {}};
         model::table supplies = {"QUEST_SUPPLY", {"QUEST_ID", "POSITION", "ITEM_ID", "AMOUNT"}, {}};
         for (const auto& [number, quest] : quests_by_id(from_game)) {
@@ -159,7 +159,7 @@ namespace {
             quests.rows.push_back({id, value::text(util::string_tools::trim(quest->name)), value::text(giver_name(quest->giver)), value::text(rank_name(quest->rank)), value::number(quest->stars),
                                    value::number(quest->map), value::text(quest->goal), value::text(quest->failure), value::text(quest->description), value::text(quest->client), value::number(quest->fee),
                                    value::number(quest->reward), value::number(quest->penalty), value::number(quest->frames), quest->requirement.empty() ? value::null() : value::text(quest->requirement), value::text(type_name(quest->type)),
-                                   quest->clear_bit ? value::number(*quest->clear_bit) : value::null()});
+                                   quest->clear_bit ? value::number(*quest->clear_bit) : value::null(), value::text(quest->monsters)});
             long long position = 0;
             for (const game::quest_reward& reward : quest->rewards) {
                 rewards.rows.push_back({id, value::number(position++), value::text(kind_name(reward.kind)), reward.condition == 0 ? value::null() : value::number(reward.condition), lists.id_of(reward.list)});
@@ -233,16 +233,20 @@ namespace {
             ids.emplace(subfile, id);
             pictures.rows.push_back({value::number(id), value::number(image.width), value::number(image.height), value::blob(image.pixels)});
         }
-        model::table maps = {"MAP", {"ID", "NAME", "PICTURE_ID"}, {}};
+        model::table maps = {"MAP", {"ID", "NAME", "PICTURE_ID", "SIGN"}, {}};
         model::table areas = {"MAP_AREA", {"MAP_ID", "AREA", "LABEL"}, {}};
         for (const game::map_sheet& map : from_game.maps) {
-            maps.rows.push_back({value::number(map.number), value::text(map.name), value::number(ids.at(map.picture))});
+            maps.rows.push_back({value::number(map.number), value::text(map.name), value::number(ids.at(map.picture)), value::number(map.sign)});
             for (std::size_t area = 0; area < map.areas.size(); area++) {
                 const std::optional<int> label = map.areas[area].label;
                 areas.rows.push_back({value::number(map.number), value::number(static_cast<long long>(area)), label ? value::number(*label) : value::null()});
             }
         }
-        for (model::table* const one : {&pictures, &maps, &areas}) {
+        model::table cards = {"CARD_PICTURE", {"NAME", "WIDTH", "HEIGHT", "PIXELS"}, {}};
+        for (const auto& [name, image] : from_game.card_pictures) {
+            cards.rows.push_back({value::text(name), value::number(image.width), value::number(image.height), value::blob(image.pixels)});
+        }
+        for (model::table* const one : {&pictures, &maps, &areas, &cards}) {
             out.push_back(std::move(*one));
         }
     }

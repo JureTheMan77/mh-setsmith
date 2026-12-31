@@ -238,7 +238,7 @@ add_library(mhfu_app STATIC
         reference/zone_creature.h
         reference/zone_page.cpp
         reference/zone_page.h
-        reference/zone_picture.h
+        reference/game_picture.h
         save_game/aes128.cpp
         save_game/aes128.h
         save_game/box_entry.h

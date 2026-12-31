@@ -35,6 +35,9 @@ namespace game {
     // every image of a TMH0.14 file, runtime_error on anything else
     std::vector<rgba_image> tmh_images(const std::string& file);
 
+    // one part of the images by the sprite tables of the EBOOT, runtime_error when it belongs to another page of them
+    rgba_image read_sprite(const std::string& eboot, const std::vector<rgba_image>& sheet, int id, int page);
+
     // the 36 icons cut from the images of the icon subfile by the sprite tables of the EBOOT
     std::vector<icon> read_icons(const std::string& eboot, const std::vector<rgba_image>& sheet);
 

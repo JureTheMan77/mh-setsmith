@@ -179,6 +179,10 @@ std::vector<game::rgba_image> game::tmh_images(const std::string& file) {
     return images;
 }
 
+game::rgba_image game::read_sprite(const std::string& eboot, const std::vector<rgba_image>& sheet, const int id, const int page) {
+    return cut(sheet, sprite_of(eboot, id, page), id);
+}
+
 std::vector<game::icon> game::read_icons(const std::string& eboot, const std::vector<rgba_image>& sheet) {
     std::vector<icon> out;
     const auto add = [&](const std::string& name, const int large, const int small) {

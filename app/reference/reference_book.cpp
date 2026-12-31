@@ -72,6 +72,15 @@ namespace {
         return user_data::named_value(std::to_array<std::pair<std::string_view, gather_way>>({{"gather", gather}, {"mine", mine}, {"bugs", bugs}}), name);
     }
 
+    // width, height and pixels from this column on
+    user_data::game_picture picture_in(const common::sqlite_statement& row, const int column, const std::string& of) {
+        user_data::game_picture out(row.column_int(column), row.column_int(column + 1), row.column_blob(column + 2));
+        if (out.get_width() < 1 || out.get_height() < 1 || out.get_pixels().size() != 4 * static_cast<std::size_t>(out.get_width()) * static_cast<std::size_t>(out.get_height())) {
+            throw std::runtime_error(std::format("The picture of {} is damaged", of));
+        }
+        return out;
+    }
+
     // from two columns beside each other
     picture_spot spot_in(const common::sqlite_statement& row, const int column) {
         return picture_spot(row.column_double(column), row.column_double(column + 1));
@@ -119,6 +128,7 @@ user_data::reference_book user_data::reference_book::load(const std::filesystem:
     out.load_quests(database);
     out.load_creatures(database);
     out.load_zones(database);
+    out.load_card_pictures(database);
     out.vendors = vendor_book(database);
     out.add_quest_sources();
     out.add_creature_sources();
@@ -162,11 +172,11 @@ void user_data::reference_book::load_quests(const common::sqlite_database& datab
     while (other.step()) {
         changes[other.column_int(0)].emplace_back(other.column_int(1), other.column_is_null(2) ? std::vector<chance_row>() : lists.at(other.column_int(2)));
     }
-    common::sqlite_statement rows = database.prepare("SELECT ID, GIVER, RANK, STARS, NAME, GOAL, CLIENT, DESCRIPTION, FEE, REWARD, PENALTY, FRAMES, REQUIREMENT, MAP_ID, TYPE, CLEAR_BIT FROM QUESTS");
+    common::sqlite_statement rows = database.prepare("SELECT ID, GIVER, RANK, STARS, NAME, GOAL, CLIENT, DESCRIPTION, FEE, REWARD, PENALTY, FRAMES, REQUIREMENT, MAP_ID, TYPE, CLEAR_BIT, FAILURE, MONSTERS FROM QUESTS");
     while (rows.step()) {
         const int id = rows.column_int(0);
         quests.emplace(id, quest_page(id, quest_sign(giver_named(rows.column_text(1)), rank_named(rows.column_text(2)), rows.column_int(3)), type_named(rows.column_text(14)),
-                                      quest_texts(rows.column_text(4), rows.column_text(5), rows.column_text(6), rows.column_text(7)),
+                                      quest_texts(rows.column_text(4), rows.column_text(5), rows.column_text(16), rows.column_text(7), rows.column_text(17), rows.column_text(6)),
                                       quest_terms(rows.column_int(8), rows.column_int(9), rows.column_int(10), rows.column_int(11) / FRAMES_A_MINUTE, rows.column_is_null(12) ? "" : rows.column_text(12)),
                                       std::move(rewards[id]), std::move(supplies[id]), std::move(met[id]), std::move(targets[id]), rows.column_int(13), std::move(changes[id]),
                                       rows.column_is_null(15) ? std::nullopt : std::optional(rows.column_int(15))));
@@ -266,17 +276,22 @@ void user_data::reference_book::load_zones(const common::sqlite_database& databa
     }
     // the game has three of one name
     std::map<std::string, int> counts;
-    common::sqlite_statement rows = database.prepare("SELECT M.ID, M.NAME, P.WIDTH, P.HEIGHT, P.PIXELS, COUNT(*) OVER (PARTITION BY M.NAME) FROM MAP M JOIN MAP_PICTURE P ON P.ID = M.PICTURE_ID ORDER BY M.ID");
+    common::sqlite_statement rows = database.prepare("SELECT M.ID, M.NAME, P.WIDTH, P.HEIGHT, P.PIXELS, COUNT(*) OVER (PARTITION BY M.NAME), M.SIGN FROM MAP M JOIN MAP_PICTURE P ON P.ID = M.PICTURE_ID ORDER BY M.ID");
     while (rows.step()) {
         const int id = rows.column_int(0);
         const std::string name = rows.column_text(1);
         std::ranges::stable_sort(quests_in[id], {}, [this](const int quest) { return std::pair(quests.at(quest).get_sign().get_section(), quests.at(quest).get_sign().get_stars()); });
-        zone_picture picture(rows.column_int(2), rows.column_int(3), rows.column_blob(4));
-        if (picture.get_width() < 1 || picture.get_height() < 1 || picture.get_pixels().size() != 4 * static_cast<std::size_t>(picture.get_width()) * static_cast<std::size_t>(picture.get_height())) {
-            throw std::runtime_error(std::format("The picture of map {} is damaged", id));
-        }
-        zones.emplace(id, zone_page(rows.column_int(5) > 1 ? std::format("{} {}", name, ++counts[name]) : name, std::move(picture), std::move(labels[id]),
+        game_picture picture = picture_in(rows, 2, std::format("map {}", id));
+        zones.emplace(id, zone_page(rows.column_int(5) > 1 ? std::format("{} {}", name, ++counts[name]) : name, std::move(picture), std::format("zone_{}", rows.column_int(6)), std::move(labels[id]),
                                     std::move(points[id]), std::move(met[id]), std::move(quests_in[id])));
+    }
+}
+
+void user_data::reference_book::load_card_pictures(const common::sqlite_database& database) {
+    common::sqlite_statement rows = database.prepare("SELECT NAME, WIDTH, HEIGHT, PIXELS FROM CARD_PICTURE");
+    while (rows.step()) {
+        const std::string name = rows.column_text(0);
+        card_pictures.emplace(name, picture_in(rows, 1, name));
     }
 }
 

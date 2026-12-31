@@ -35,7 +35,7 @@ namespace {
     constexpr int WHEEL_STEP = 120;
 }
 
-zone_map::zone_map(const user_data::zone_picture& picture_arg, std::vector<map_mark> marks_arg, const zone_view& view, QWidget* parent)
+zone_map::zone_map(const user_data::game_picture& picture_arg, std::vector<map_mark> marks_arg, const zone_view& view, QWidget* parent)
     : QWidget(parent), picture(QImage(reinterpret_cast<const uchar*>(picture_arg.get_pixels().data()), picture_arg.get_width(), picture_arg.get_height(), 4 * picture_arg.get_width(), QImage::Format_RGBA8888).copy()),
       marks(std::move(marks_arg)), layers(view.layers), wanted_zoom(view.zoom) {
     setMouseTracking(true);

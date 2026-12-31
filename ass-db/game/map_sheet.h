@@ -22,6 +22,7 @@ namespace game {
         std::size_t picture; // the subfile with it, by day and night often the same
         std::vector<map_area> areas; // the camp first
         bool two_floors; // the picture has them beside each other
+        int sign = 0; // the sprite on the card of its quests
     };
 }
 

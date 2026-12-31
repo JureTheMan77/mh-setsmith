@@ -293,6 +293,7 @@ namespace {
             .goal = text_of(file, header, goal),
             .failure = text_of(file, header, failure),
             .description = text_of(file, header, description),
+            .monsters = text_of(file, header, monsters),
             .client = text_of(file, header, client),
             .fee = number(fee_at),
             .reward = number(reward_at),

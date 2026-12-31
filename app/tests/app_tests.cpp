@@ -5251,6 +5251,20 @@ namespace {
         }
     }
 
+    // everything the card of a quest needs
+    void cards_of_quests_are_read(const std::filesystem::path& file) {
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        const user_data::quest_texts& texts = book.quest(10104).get_texts();
+        CHECK(texts.get_monsters() == "Giadrome\nGiaprey" && texts.get_failure() == "Reward Zero\nTime Over" && texts.get_goal() == "Hunt the Giadrome" && texts.get_client() == "Pokke Village Chief");
+        CHECK(book.card_picture("parchment").get_width() == 132 && book.card_picture("parchment").get_height() == 128);
+        for (const std::string name : {"slaying", "gathering", "hunting", "hunting_other", "special", "treasure"}) {
+            CHECK(book.card_picture(name).get_width() == 22);
+        }
+        for (const auto& [id, zone] : book.get_zones()) {
+            CHECK(book.card_picture(zone.get_card_sign()).get_width() == 64);
+        }
+    }
+
     // every share of a zone is a source of its item and the other way round
     void sources_and_gathering_agree(const std::filesystem::path& file) {
         const user_data::reference_book book = user_data::reference_book::load(file);
@@ -5692,6 +5706,7 @@ int game_part() {
         RUN_CHOSEN(a_monster_page_tells_what_the_game_has, database);
         RUN_CHOSEN(health_is_a_range, database);
         RUN_CHOSEN(zones_are_read, database);
+        RUN_CHOSEN(cards_of_quests_are_read, database);
         RUN_CHOSEN(sources_and_gathering_agree, database);
         RUN_CHOSEN(rathalos_plate_comes_from_four_quests, database);
         RUN_CHOSEN(village_and_guild_quests_stay_apart_in_the_catalog, database);

@@ -456,6 +456,28 @@ namespace {
         check(std::ranges::none_of(game.tables.event_quests, [](const game::quest& one) { return one.clear_bit.has_value(); }), "the game does not note the events");
     }
 
+    const game::map_sheet& map_called(const world& game, const std::string& name) {
+        return *std::ranges::find(game.tables.maps, name, &game::map_sheet::name);
+    }
+
+    void the_card_of_a_quest_is_read(const world& game) {
+        const auto monsters_of = [&](const int id) { return std::ranges::find(game.tables.quests, id, &game::quest::id)->monsters; };
+        check(monsters_of(10104) == "Giadrome\nGiaprey" && monsters_of(3009) == "2 Hypnocatrices", "the monsters as the card names them");
+        std::set<std::string> names;
+        for (const game::card_picture& one : game.tables.card_pictures) {
+            check(names.insert(one.name).second, one.name + " is there once");
+            const auto [width, height] = one.name == "parchment" ? std::pair(132, 128) : one.name.starts_with("zone_") ? std::pair(64, 64) : std::pair(22, 22);
+            check(one.image.width == width && one.image.height == height && one.image.pixels.size() == static_cast<std::size_t>(4 * width * height), "the size of " + one.name);
+        }
+        for (const game::map_sheet& map : game.tables.maps) {
+            check(names.contains(std::format("zone_{}", map.sign)), "the sign of " + map.name);
+        }
+        // 6 types, the hunts have two by turns, and 13 zones
+        check(names.size() == 1 + 6 + 13 && names.contains("hunting") && names.contains("hunting_other") && names.contains("treasure"), "the pictures of the cards");
+        const auto sign_of = [&](const std::string& name) { return map_called(game, name).sign; };
+        check(sign_of("SnwyMntains(Day)") == 423 && sign_of("SnwMntains(Nght)") == 423 && sign_of("Swamp(Day)") != 423, "the same mountains by day and night");
+    }
+
     void every_creature_is_read(const world& game) {
         std::set<int> large;
         std::set<int> small;
@@ -643,10 +665,6 @@ namespace {
         }
         check_same(read, 15869, "gathering points in the files");
         check(others.size() < 2000, std::format("{} points differ from the usual", others.size()));
-    }
-
-    const game::map_sheet& map_called(const world& game, const std::string& name) {
-        return *std::ranges::find(game.tables.maps, name, &game::map_sheet::name);
     }
 
     void every_zone_is_read(const world& game) {
@@ -963,7 +981,7 @@ int main(const int arguments, const char* const* const values) {
         {"chances_must_add_up", chances_must_add_up}, {"item_fields", item_fields}, {"every_quest_is_read", every_quest_is_read}, {"every_reward_has_its_condition", every_reward_has_its_condition},
         {"every_quest_has_its_giver", every_quest_has_its_giver}, {"a_quest_as_the_game_shows_it", a_quest_as_the_game_shows_it}, {"event_quests_are_read", event_quests_are_read},
         {"missing_event_quests_are_told", missing_event_quests_are_told}, {"a_broken_quest_names_itself", a_broken_quest_names_itself},
-        {"rathalos_tail_as_the_game_has_it", rathalos_tail_as_the_game_has_it}, {"the_monsters_choose_carves_too", the_monsters_choose_carves_too}, {"every_large_monster_is_carved", every_large_monster_is_carved}, {"no_filler_is_a_source", no_filler_is_a_source}, {"monsters_break", monsters_break}, {"every_gift_has_a_giver_and_a_reason", every_gift_has_a_giver_and_a_reason}, {"every_quest_has_its_type", every_quest_has_its_type}, {"every_quest_has_its_targets", every_quest_has_its_targets}, {"the_granny_has_her_offers", the_granny_has_her_offers}, {"every_quest_of_the_disc_can_be_cleared", every_quest_of_the_disc_can_be_cleared}, {"every_creature_is_read", every_creature_is_read},
+        {"rathalos_tail_as_the_game_has_it", rathalos_tail_as_the_game_has_it}, {"the_monsters_choose_carves_too", the_monsters_choose_carves_too}, {"every_large_monster_is_carved", every_large_monster_is_carved}, {"no_filler_is_a_source", no_filler_is_a_source}, {"monsters_break", monsters_break}, {"every_gift_has_a_giver_and_a_reason", every_gift_has_a_giver_and_a_reason}, {"every_quest_has_its_type", every_quest_has_its_type}, {"every_quest_has_its_targets", every_quest_has_its_targets}, {"the_granny_has_her_offers", the_granny_has_her_offers}, {"every_quest_of_the_disc_can_be_cleared", every_quest_of_the_disc_can_be_cleared}, {"every_creature_is_read", every_creature_is_read}, {"the_card_of_a_quest_is_read", the_card_of_a_quest_is_read},
         {"every_quest_places_its_creatures", every_quest_places_its_creatures}, {"every_quest_gathers_as_its_file", every_quest_gathers_as_its_file},
         {"every_zone_is_read", every_zone_is_read}, {"treasure_hunts_have_their_own_lists", treasure_hunts_have_their_own_lists}, {"points_lie_on_the_picture", points_lie_on_the_picture},
         {"shops_grow", shops_grow}, {"trenya_chances_add_up", trenya_chances_add_up}, {"farm_chances_add_up", farm_chances_add_up}, {"veggie_lists_are_read", veggie_lists_are_read},

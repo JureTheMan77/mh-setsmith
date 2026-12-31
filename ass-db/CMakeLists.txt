@@ -65,6 +65,7 @@ add_library(mhfu_ass_db_model STATIC
         game/progress_reader.cpp
         game/quest_content.cpp
         game/quest_file.cpp
+        game/quest_card.cpp
         game/quest_sheet.cpp
         game/shop_reader.cpp
         game/shot_reader.cpp

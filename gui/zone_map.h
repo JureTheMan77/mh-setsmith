@@ -14,7 +14,7 @@
 #include <QWidget>
 
 #include "map_mark.h"
-#include "reference/zone_picture.h"
+#include "reference/game_picture.h"
 #include "sheet_source.h"
 #include "zone_view.h"
 
@@ -70,7 +70,7 @@ public:
     static constexpr int FITTING_ZOOM = 3; // at most, without a choice of the user
     static constexpr int MOST_ZOOM = 8;
 
-    zone_map(const user_data::zone_picture& picture, std::vector<map_mark> marks, const zone_view& view, QWidget* parent);
+    zone_map(const user_data::game_picture& picture, std::vector<map_mark> marks, const zone_view& view, QWidget* parent);
 
     // the game has no drawing of the secret area, a frame with its name stands for it; an empty one draws nothing
     void frame_secret(const QRectF& place);

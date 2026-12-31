@@ -35,8 +35,8 @@
 -- version 19 MONSTER_ATTACK.MIGHT, MONSTER_RANK.ATTACK and MONSTER_RAGE.ATTACK, version 20 MONSTER_FIGHT,
 -- version 21 BOX_ORDER of the gear and what the reference tells of quests, monsters, zones and vendors.
 -- version 22 QUEST_TARGET, VEGGIE_SPOT and the offers of the travelling merchant.
--- version 23 CREATURE.TYPE, version 24 QUESTS.CLEAR_BIT.
-PRAGMA user_version = 24;
+-- version 23 CREATURE.TYPE, version 24 QUESTS.CLEAR_BIT, version 25 QUESTS.MONSTERS, MAP.SIGN and CARD_PICTURE.
+PRAGMA user_version = 25;
 
 
 -- Armor piece types.
@@ -458,8 +458,20 @@ CREATE TABLE IF NOT EXISTS MAP
     ID         INTEGER NOT NULL, -- As the game counts them, 24 and 25 do not exist.
     NAME       TEXT    NOT NULL, -- The three of the Tower have the same one.
     PICTURE_ID INTEGER NOT NULL,
+    SIGN       INTEGER NOT NULL, -- On the card of a quest, CARD_PICTURE zone_<SIGN>.
     PRIMARY KEY (ID),
     CONSTRAINT XFK_MAP_PICTURE__MAP_PICTURE FOREIGN KEY (PICTURE_ID) REFERENCES MAP_PICTURE (ID)
+);
+
+
+-- What the game draws on the card of a quest.
+CREATE TABLE IF NOT EXISTS CARD_PICTURE
+(
+    NAME   TEXT    NOT NULL, -- parchment, zone_<MAP.SIGN> or a QUESTS.TYPE. A hunt has hunting and hunting_other by turns, an epic one the same.
+    WIDTH  INTEGER NOT NULL,
+    HEIGHT INTEGER NOT NULL,
+    PIXELS BLOB    NOT NULL, -- RGBA, row after row.
+    PRIMARY KEY (NAME)
 );
 
 
@@ -495,6 +507,7 @@ CREATE TABLE IF NOT EXISTS QUESTS
     REQUIREMENT TEXT,                     -- What the game asks of the hunter.
     TYPE TEXT    NOT NULL,                -- slaying, gathering, hunting, special, treasure or epic.
     CLEAR_BIT INTEGER,                    -- Of the save, set once the hunter cleared it. The game notes no event and no challenge.
+    MONSTERS TEXT NOT NULL,               -- As the card of the quest names them, up to two lines.
     PRIMARY KEY (ID),
     CONSTRAINT XFK_QUESTS_MAP__MAP FOREIGN KEY (MAP_ID) REFERENCES MAP (ID)
 );

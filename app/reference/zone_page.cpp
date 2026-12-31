@@ -29,8 +29,8 @@ namespace {
     }
 }
 
-user_data::zone_page::zone_page(std::string name, zone_picture picture, std::map<int, std::optional<int>> labels, std::vector<gather_point> points, std::vector<zone_creature> creatures, std::vector<int> quests)
-    : name(std::move(name)), picture(std::move(picture)), labels(std::move(labels)), points(std::move(points)), creatures(std::move(creatures)), quests(std::move(quests)) {
+user_data::zone_page::zone_page(std::string name, game_picture picture, std::string card_sign, std::map<int, std::optional<int>> labels, std::vector<gather_point> points, std::vector<zone_creature> creatures, std::vector<int> quests)
+    : name(std::move(name)), picture(std::move(picture)), card_sign(std::move(card_sign)), labels(std::move(labels)), points(std::move(points)), creatures(std::move(creatures)), quests(std::move(quests)) {
 }
 
 std::optional<int> user_data::zone_page::label_of(const int area) const {

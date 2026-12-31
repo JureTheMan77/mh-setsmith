@@ -1,15 +1,15 @@
 //
-// The map of a zone as the game draws it.
+// A picture of the game: the map of a zone or a part of the card of a quest.
 //
 
-#ifndef MHFU_APP_ZONE_PICTURE_H
-#define MHFU_APP_ZONE_PICTURE_H
+#ifndef MHFU_APP_GAME_PICTURE_H
+#define MHFU_APP_GAME_PICTURE_H
 
 #include <string>
 #include <utility>
 
 namespace user_data {
-    class zone_picture {
+    class game_picture {
     private:
         //// these fields cannot be changed
         int width;
@@ -18,7 +18,7 @@ namespace user_data {
         ////
 
     public:
-        zone_picture(const int width, const int height, std::string pixels) : width(width), height(height), pixels(std::move(pixels)) {
+        game_picture(const int width, const int height, std::string pixels) : width(width), height(height), pixels(std::move(pixels)) {
         }
 
         [[nodiscard]] int get_width() const {
@@ -36,4 +36,4 @@ namespace user_data {
     };
 } // user_data
 
-#endif //MHFU_APP_ZONE_PICTURE_H
+#endif //MHFU_APP_GAME_PICTURE_H

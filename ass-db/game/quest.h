@@ -86,6 +86,7 @@ namespace game {
         std::string goal = {}; // the texts keep the line breaks of the game
         std::string failure = {};
         std::string description = {};
+        std::string monsters = {}; // as the card of the quest names them
         std::string client = {};
         int fee = 0;
         int reward = 0;

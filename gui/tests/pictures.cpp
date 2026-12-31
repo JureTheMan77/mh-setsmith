@@ -1036,6 +1036,14 @@ private Q_SLOTS:
             page.open(shown_thing(*reference()->game->find_item("Armor Stone")));
             QCoreApplication::processEvents();
             QVERIFY(save(page, "vendor-sources-552"));
+            page.set_cleared({287});
+            for (const int width : {552, 1000, 1400}) {
+                page.resize(width, 900);
+                page.open(user_data::reference_subject(user_data::reference_kind::quest, 10104));
+                settle();
+                QVERIFY(save(page, QString("quest-10104-%1").arg(width)));
+            }
+            page.set_cleared({});
             for (const int width : {552, 1400}) {
                 page.resize(width, 1100);
                 page.open(user_data::reference_subject(user_data::reference_kind::zone, zone_called("Frst&Hills(Day)")));

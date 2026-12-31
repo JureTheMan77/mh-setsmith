@@ -534,6 +534,145 @@ namespace {
             }
         }
     }
+
+    std::vector<game::shop_item> sold_by(const world& game, const game::shop seller) {
+        std::vector<game::shop_item> out;
+        std::ranges::copy_if(game.tables.sellers.shops, std::back_inserter(out), [seller](const game::shop_item& one) { return one.seller == seller; });
+        return out;
+    }
+
+    void shops_grow(const world& game) {
+        using enum game::shop;
+        const auto at_first = [](const std::vector<game::shop_item>& all) { return std::ranges::count_if(all, [](const game::shop_item& one) { return one.after.quests.empty(); }); };
+        for (const auto& [seller, first, all] : {std::tuple{village, 53, 83}, std::tuple{guild, 49, 79}, std::tuple{points, 2, 12}}) {
+            check_same<std::ptrdiff_t>(at_first(sold_by(game, seller)), first, "items at the start");
+            check_same<std::size_t>(sold_by(game, seller).size(), static_cast<std::size_t>(all), "items at the end");
+        }
+        const std::vector<game::shop_item> offered = sold_by(game, traveller);
+        check_same<std::size_t>(offered.size(), 76, "items of the traveller");
+        check(std::ranges::any_of(offered, &game::shop_item::sometimes) && !std::ranges::all_of(offered, &game::shop_item::sometimes), "the traveller has some items always");
+        for (const game::shop_item& one : offered) {
+            check(one.least_price == one.price || one.least_price == one.price / 2, "an item of the traveller at half the price");
+        }
+        const auto after = [&](const std::string& name) {
+            const std::vector<game::shop_item> all = sold_by(game, game::shop::points);
+            return std::ranges::find(all, game.item(name), &game::shop_item::item_index)->after;
+        };
+        check(after("Armor Sphere") == game::unlock{false, {10104}}, "Armor Sphere for points");
+        check(after("Armor Sphere+") == game::unlock{false, {10401}}, "Armor Sphere+ for points");
+        check(after("Suiko Jewel") == game::unlock{}, "Suiko Jewel for points");
+        // the last stock of the guild asks for the key quests of G3 too
+        check(std::ranges::contains(sold_by(game, guild), game::unlock{false, {3228, 3201, 3205, 3206, 3209, 3210, 3229}}, &game::shop_item::after), "the last stock of the guild");
+    }
+
+    void trenya_chances_add_up(const world& game) {
+        const game::vendors& sellers = game.tables.sellers;
+        check(sellers.trenya_places == std::vector<std::string>{"Mountains", "Jungle", "Desert", "Swamp", "Forest&Hills", "Volcano", "Great Forest"}, "the places of Trenya");
+        std::map<std::pair<int, int>, double> sums;
+        std::set<int> items;
+        for (const game::trenya_item& one : sellers.trenya) {
+            sums[{one.place, one.cost}] += one.chance;
+            items.insert(one.item_index);
+        }
+        check_same<std::size_t>(sums.size(), 35, "places and costs");
+        for (const auto& [where, sum] : sums) {
+            check(std::abs(sum - 100) < 1e-9, std::format("Trenya at {} for {} brings {} percent", where.first, where.second, sum));
+        }
+        check_same<std::size_t>(items.size(), 221, "items of Trenya");
+        // By hand for 200 points: the luck has weights 7, 2, 2, 3, 1, 1 and the things brought are 5.875 for the first three and 4 for the others.
+        // Level 0 comes 30 and 70 of 100 times with the fourth and fifth luck.
+        const double things = 11 * 5.875 + 5 * 4;
+        const std::map<int, double> shares = {{0, (3 * 4 * 0.3 + 4 * 0.7) / things},
+                                              {1, (5.875 * (7 * 0.7 + 2 * 0.45) + 4 * (3 * 0.5 + 0.3 + 0.4)) / things},
+                                              {2, (5.875 * (7 * 0.3 + 2 * 0.35 + 2 * 0.4) + 4 * (3 * 0.2 + 0.6)) / things},
+                                              {3, 5.875 * (2 * 0.2 + 2 * 0.6) / things}};
+        const game::loaded_module sub = game::loaded_module::overlay(game.subfile(55), "game_sub.ovl", 0x09C14280);
+        std::map<std::pair<int, int>, double> expected;
+        for (const auto& [level, share] : shares) {
+            for (std::uint32_t at = sub.u32(0x09CCDF08 + 4 * static_cast<std::uint32_t>(level)); sub.u16(at) != 0; at += 4) {
+                expected[{sub.u16(at), sub.u8(at + 2)}] += share * sub.u8(at + 3);
+            }
+        }
+        std::size_t found = 0;
+        for (const game::trenya_item& one : sellers.trenya) {
+            if (one.place == 0 && one.cost == 200) {
+                found++;
+                check(std::abs(expected[{one.item_index, one.amount}] - one.chance) < 1e-9, std::format("Trenya brings {} from the mountains", game.tables.item_names.at(static_cast<std::size_t>(one.item_index))));
+            }
+        }
+        check_same(found, expected.size(), "what Trenya brings from the mountains");
+    }
+
+    void farm_chances_add_up(const world& game) {
+        std::map<std::pair<game::farm_place, int>, std::pair<double, double>> sums;
+        std::map<int, game::unlock> mine;
+        for (const game::farm_item& one : game.tables.sellers.farm) {
+            auto& [least, most] = sums[{one.place, one.level}];
+            least += one.least;
+            most += one.most;
+            check(one.least <= one.most && one.most > 0, "an item of the farm has a chance");
+            if (one.place == game::farm_place::mine) {
+                mine[one.level] = one.after;
+            }
+        }
+        check_same<std::size_t>(sums.size(), 6 + 5 + 5, "lists of the farm");
+        for (const auto& [where, sum] : sums) {
+            const bool ranged = where.first == game::farm_place::mine || where.first == game::farm_place::bugs;
+            check(ranged ? sum.first <= 100 && sum.second >= 100 : sum.first == 100 && sum.second == 100, "the chances of a place of the farm");
+        }
+        check(mine.at(0) == game::unlock{} && mine.at(1) == game::unlock{true, {10509, 1218}} && mine.at(2) == game::unlock{true, {11107, 2120}} && mine.at(5) == game::unlock{false, {3233}}, "the levels of the mine");
+        // the last list has the weights 4, 6 and 10 for one Tru Armor Sphere, the spots go from 40, 50 and 10 percent of them to 0, 80 and 20
+        const auto sphere = std::ranges::find_if(game.tables.sellers.farm, [&](const game::farm_item& one) { return one.level == 5 && one.item_index == game.item("Tru Armor Sphere") && one.amount == 1; });
+        check(sphere != game.tables.sellers.farm.end() && std::abs(sphere->least - 5.2) < 1e-9 && std::abs(sphere->most - 7.6) < 1e-9, "Tru Armor Sphere in the mine");
+    }
+
+    void veggie_lists_are_read(const world& game) {
+        const game::vendors& sellers = game.tables.sellers;
+        std::map<int, int> trades;
+        for (const game::veggie_trade& one : sellers.veggie_trades) {
+            trades[one.map]++;
+        }
+        check(trades == std::map<int, int>{{2, 109}, {3, 109}, {4, 109}, {6, 109}, {11, 109}, {16, 109}, {17, 109}, {18, 109}, {20, 109}, {21, 109}, {26, 109}, {28, 109}}, "trades by map");
+        for (const auto& [map, count] : trades) {
+            check(std::ranges::contains(game.tables.maps, map, &game::map_sheet::number), std::format("the zone {} of a Veggie Elder", map));
+        }
+        check_same<std::size_t>(sellers.veggie_gifts.size(), 17, "gifts of the Veggie Elder");
+    }
+
+    void kitchen_as_the_code_has_it(const world& game) {
+        const game::kitchen& cooks = game.tables.sellers.cooks;
+        check_same<std::size_t>(cooks.ingredients.size(), 80, "ingredients");
+        check(cooks.ingredients.front().name == "Meat Scraps" && cooks.ingredients.front().cook_level == 1 && cooks.ingredients.back().name == "Goldenfish Brew" && cooks.ingredients.back().cook_level == 9, "the first and the last ingredient");
+        check(cooks.prices == std::vector<int>{0, 50, 100, 200, 400}, "prices of the meals");
+        std::map<game::meal_effect, int> fruit_and_milk;
+        for (const game::meal& one : cooks.meals) {
+            if (one.cooks == 5 && one.first == game::food_kind::fruit && one.second == game::food_kind::milk) {
+                fruit_and_milk[one.effect] = one.value;
+            }
+        }
+        check(fruit_and_milk == std::map<game::meal_effect, int>{{game::meal_effect::health, 50}, {game::meal_effect::dragon, 5}}, "fruit and milk of five cooks");
+        check_same<std::size_t>(cooks.skills.size(), 49, "skills of the Felynes");
+        const auto gunpowder = std::ranges::find(cooks.skills, std::string("Felyne Gunpowder"), &game::felyne_skill::name);
+        check(gunpowder != cooks.skills.end() && gunpowder->description.contains("Barrel-Bombs"), "what Felyne Gunpowder does");
+        for (const game::felyne_skill& one : cooks.skills) {
+            check(one.description.empty() == (one.name == "Mega Lucky Cat"), one.name + " has a description if the game has one");
+            check(!one.description.starts_with('-'), one.name + " has a description without its title");
+        }
+    }
+
+    void gifts_are_read(const world& game) {
+        const std::vector<game::gift>& gifts = game.tables.sellers.gifts;
+        const auto is_given = [&](const std::string& name, const int amount, const game::unlock& after) {
+            return std::ranges::any_of(gifts, [&](const game::gift& one) { return one.item_index == game.item(name) && one.amount == amount && one.after == after; });
+        };
+        check(is_given("Armor Sphere", 5, {false, {10104}}), "Armor Spheres from a villager");
+        check(is_given("Commendation G", 3, {false, {3009}}), "Commendation G from the guild");
+        check(is_given("Hrd Armor Sphere", 3, {true, {1218, 11005}}) && is_given("Hrd Armor Sphere", 5, {false, {1218, 11005}}), "spheres for either and both quests");
+        const auto all = std::ranges::find_if(gifts, [&](const game::gift& one) { return one.item_index == game.item("Tru Armor Sphere") && one.amount == 20; });
+        check(all != gifts.end() && all->after && all->after->quests.size() == 25 + 27 + 33, "Tru Armor Spheres for every quest of G rank");
+        check_same<std::ptrdiff_t>(std::ranges::count_if(gifts, [](const game::gift& one) { return one.after.has_value(); }), 36, "gifts with known quests");
+        check_same<std::size_t>(gifts.size(), 52, "gifts");
+    }
 }
 
 int main(const int arguments, const char* const* const values) {
@@ -551,6 +690,8 @@ int main(const int arguments, const char* const* const values) {
         {"rathalos_tail_as_the_game_has_it", rathalos_tail_as_the_game_has_it}, {"no_filler_is_a_source", no_filler_is_a_source}, {"every_creature_is_read", every_creature_is_read},
         {"every_quest_places_its_creatures", every_quest_places_its_creatures}, {"every_quest_gathers_as_its_file", every_quest_gathers_as_its_file},
         {"every_zone_is_read", every_zone_is_read}, {"treasure_hunts_have_their_own_lists", treasure_hunts_have_their_own_lists}, {"points_lie_on_the_picture", points_lie_on_the_picture},
+        {"shops_grow", shops_grow}, {"trenya_chances_add_up", trenya_chances_add_up}, {"farm_chances_add_up", farm_chances_add_up}, {"veggie_lists_are_read", veggie_lists_are_read},
+        {"kitchen_as_the_code_has_it", kitchen_as_the_code_has_it}, {"gifts_are_read", gifts_are_read},
     };
     for (const auto& [name, test] : tests) {
         if (arguments > 1 && name != values[1]) {

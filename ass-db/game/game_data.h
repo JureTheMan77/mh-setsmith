@@ -38,6 +38,7 @@
 #include "quest.h"
 #include "shot.h"
 #include "song.h"
+#include "vendors.h"
 
 namespace game {
     // the five armor piece types, with the same ids as mhfu.ARMOR_PIECE_TYPES
@@ -268,6 +269,7 @@ namespace game {
         std::vector<creature> creatures; // all of them, for the reference
         std::vector<carve> carves;
         std::vector<creature_reward> creature_rewards;
+        vendors sellers;
         std::vector<int> note_colours; // of the notes 1 to 7, 0xRRGGBB
         std::vector<song> songs;
         std::map<int, animation_lengths> animations; // by weapon class, -1 for the ones every class has

@@ -44,10 +44,13 @@ add_library(mhfu_ass_db_model STATIC
         game/combination_reader.cpp
         game/description_reader.cpp
         game/event_quests.cpp
+        game/farm_reader.cpp
         game/felyne_shop.cpp
+        game/gift_reader.cpp
         game/hit_reach.cpp
         game/hunter_moves.cpp
         game/item_record.cpp
+        game/kitchen_reader.cpp
         game/loaded_module.cpp
         game/area_ground.cpp
         game/monster_attacks.cpp
@@ -58,12 +61,17 @@ add_library(mhfu_ass_db_model STATIC
         game/monster_reader.cpp
         game/monster_state_reader.cpp
         game/pose_reader.cpp
+        game/progress_reader.cpp
         game/quest_content.cpp
         game/quest_file.cpp
         game/quest_sheet.cpp
+        game/shop_reader.cpp
         game/shot_reader.cpp
         game/skeleton_reader.cpp
         game/song_reader.cpp
+        game/trenya_reader.cpp
+        game/veggie_reader.cpp
+        game/weighted_list.cpp
         game/animation_reader.cpp
         game/move_list.cpp
         game/move_reader.cpp

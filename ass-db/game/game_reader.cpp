@@ -137,6 +137,11 @@ namespace {
     constexpr std::uint32_t sub_load_address = 0x09C14280;
     constexpr size_t monster_name_section = 1;
     constexpr size_t quest_text_subfile = 4755;
+    // the texts of the village, among them the guides
+    constexpr size_t village_text_subfile = 4756;
+    constexpr size_t village_words_section = 1;
+    constexpr size_t village_guides_section = 4;
+    const std::string first_trenya_place = "Mountains";
     constexpr size_t quest_text_section = 2;
     constexpr int hunting_horn_class = 8;
     constexpr int gunlance_class = 9;
@@ -612,6 +617,44 @@ namespace {
         out.creature_rewards = game::read_creature_rewards(sub, lived, out.item_names);
     }
 
+    // a quest that is asked for has to be in the reference
+    void check_unlock(const game::data& from_game, const game::unlock& after) {
+        for (const int id : after.quests) {
+            if (!std::ranges::contains(from_game.quests, id, &game::quest::id)) {
+                throw std::runtime_error(std::format("A vendor waits for the quest {}, which is not in the game", id));
+            }
+        }
+    }
+
+    void read_vendors(const iso::iso_image& image, const game::loaded_module& eboot, const game::loaded_module& task, const game::loaded_module& sub, const iso::text_archive& archive, game::data& out) {
+        const game::loaded_module lobby = game::loaded_module::overlay(iso::data_bin::subfile(image, lobby_subfile), lobby_name, lobby_load_address);
+        const game::progress_reader progress(eboot, sub);
+        const int items = static_cast<int>(out.item_names.size());
+        const std::vector<std::string> names = archive.strings(skill_section);
+        const iso::text_archive village = iso::text_archive::from_iso(image, village_text_subfile);
+        const auto places = std::ranges::find(names, first_trenya_place);
+        if (names.end() - places < game::trenya_places) {
+            throw std::runtime_error("The game does not name the places Trenya goes to");
+        }
+        out.sellers = {game::read_shops(eboot, lobby, progress),
+                       {places, places + game::trenya_places},
+                       game::read_trenya(lobby, sub, items),
+                       game::read_farm(sub, progress, items),
+                       game::read_veggie_trades(task, items),
+                       game::read_veggie_gifts(task, items),
+                       game::read_gifts(lobby, progress, items),
+                       game::read_kitchen(sub, names, village.strings(village_words_section), village.strings(village_guides_section))};
+        for (const game::shop_item& one : out.sellers.shops) {
+            check_unlock(out, one.after);
+        }
+        for (const game::farm_item& one : out.sellers.farm) {
+            check_unlock(out, one.after);
+        }
+        for (const game::gift& one : out.sellers.gifts) {
+            check_unlock(out, one.after.value_or(game::unlock{}));
+        }
+    }
+
     // what the smithy draws and what the Felyne sells
     void read_lobby(const iso::iso_image& image, game::data& out) {
         const std::string module = iso::data_bin::subfile(image, lobby_subfile);
@@ -731,6 +774,7 @@ game::data game::read_tables(const iso::iso_image& image) {
     }
     out.creatures = read_creatures(eboot, task, subfile, names, out.monsters);
     read_materials(eboot, task, sub, out);
+    read_vendors(image, eboot, task, sub, archive, out);
     for (const map_sheet& map : out.maps) {
         if (!out.map_pictures.contains(map.picture)) {
             out.map_pictures.emplace(map.picture, tmh_images(iso::data_bin::subfile(image, map.picture)).at(0));

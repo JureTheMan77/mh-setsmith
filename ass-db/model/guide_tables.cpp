@@ -270,6 +270,177 @@ namespace {
         }
     }
 
+    // every different condition once
+    class unlocks {
+    private:
+        std::map<game::unlock, int> ids;
+        model::table conditions = {"UNLOCK", {"ID", "ANY_QUEST"}, {}};
+        model::table quests = {"UNLOCK_QUEST", {"UNLOCK_ID", "POSITION", "QUEST_ID"}, {}};
+
+    public:
+        // nothing for what is there from the start
+        [[nodiscard]] value id_of(const game::unlock& after) {
+            if (after.quests.empty()) {
+                return value::null();
+            }
+            const auto [found, added] = ids.emplace(after, static_cast<int>(ids.size()) + 1);
+            const value id = value::number(found->second);
+            if (added) {
+                conditions.rows.push_back({id, value::number(after.any ? 1 : 0)});
+                long long position = 0;
+                for (const int quest : after.quests) {
+                    quests.rows.push_back({id, value::number(position++), value::number(quest)});
+                }
+            }
+            return id;
+        }
+
+        void hand_over(std::vector<model::table>& out) {
+            out.push_back(std::move(conditions));
+            out.push_back(std::move(quests));
+        }
+    };
+
+    std::string shop_name(const game::shop seller) {
+        switch (seller) {
+            case game::shop::village: return "village";
+            case game::shop::guild: return "guild";
+            case game::shop::traveller: return "traveller";
+            case game::shop::points: return "points";
+        }
+        throw std::logic_error("A shop without a name");
+    }
+
+    std::string farm_name(const game::farm_place place) {
+        switch (place) {
+            case game::farm_place::mine: return "mine";
+            case game::farm_place::bugs: return "bugs";
+            case game::farm_place::net: return "net";
+            case game::farm_place::field: return "field";
+            case game::farm_place::field_red: return "field_red";
+            case game::farm_place::field_green: return "field_green";
+            case game::farm_place::field_yellow: return "field_yellow";
+        }
+        throw std::logic_error("A place of the farm without a name");
+    }
+
+    std::string food_name(const game::food_kind kind) {
+        switch (kind) {
+            case game::food_kind::meat: return "meat";
+            case game::food_kind::vegetable: return "vegetable";
+            case game::food_kind::fish: return "fish";
+            case game::food_kind::bran: return "bran";
+            case game::food_kind::fruit: return "fruit";
+            case game::food_kind::milk: return "milk";
+            case game::food_kind::drink: return "drink";
+        }
+        throw std::logic_error("Food without a name");
+    }
+
+    std::string effect_name(const game::meal_effect effect) {
+        switch (effect) {
+            case game::meal_effect::attack: return "attack";
+            case game::meal_effect::defence: return "defence";
+            case game::meal_effect::health: return "health";
+            case game::meal_effect::stamina: return "stamina";
+            case game::meal_effect::fire: return "fire";
+            case game::meal_effect::water: return "water";
+            case game::meal_effect::thunder: return "thunder";
+            case game::meal_effect::dragon: return "dragon";
+            case game::meal_effect::ice: return "ice";
+        }
+        throw std::logic_error("An effect without a name");
+    }
+
+    // the place of the next row of a table
+    value place_in(const model::table& table) {
+        return value::number(static_cast<long long>(table.rows.size()));
+    }
+
+    void add_shops(const game::vendors& sellers, unlocks& conditions, std::vector<model::table>& out) {
+        model::table items = {"SHOP_ITEM", {"SHOP", "POSITION", "ITEM_ID", "PRICE", "LEAST_PRICE", "UNLOCK_ID", "SOMETIMES"}, {}};
+        for (const game::shop_item& one : sellers.shops) {
+            items.rows.push_back({value::text(shop_name(one.seller)), place_in(items), value::number(one.item_index), value::number(one.price), value::number(one.least_price), conditions.id_of(one.after), value::number(one.sometimes ? 1 : 0)});
+        }
+        model::table gifts = {"GIFT", {"POSITION", "ITEM_ID", "AMOUNT", "UNLOCK_ID"}, {}};
+        for (const game::gift& one : sellers.gifts) {
+            gifts.rows.push_back({place_in(gifts), value::number(one.item_index), one.amount ? value::number(*one.amount) : value::null(), conditions.id_of(one.after.value_or(game::unlock{}))});
+        }
+        out.push_back(std::move(items));
+        out.push_back(std::move(gifts));
+    }
+
+    void add_farm(const game::vendors& sellers, unlocks& conditions, std::vector<model::table>& out) {
+        model::table items = {"FARM_ITEM", {"PLACE", "LEVEL", "POSITION", "UNLOCK_ID", "ITEM_ID", "AMOUNT", "LEAST", "MOST"}, {}};
+        for (const game::farm_item& one : sellers.farm) {
+            items.rows.push_back({value::text(farm_name(one.place)), value::number(one.level), place_in(items), conditions.id_of(one.after), value::number(one.item_index), value::number(one.amount), value::real(one.least), value::real(one.most)});
+        }
+        out.push_back(std::move(items));
+    }
+
+    void add_travels(const game::vendors& sellers, std::vector<model::table>& out) {
+        model::table places = {"TRENYA_PLACE", {"ID", "NAME"}, {}};
+        for (const std::string& name : sellers.trenya_places) {
+            places.rows.push_back({place_in(places), value::text(name)});
+        }
+        model::table items = {"TRENYA_ITEM", {"PLACE_ID", "COST", "ITEM_ID", "AMOUNT", "CHANCE"}, {}};
+        for (const game::trenya_item& one : sellers.trenya) {
+            items.rows.push_back({value::number(one.place), value::number(one.cost), value::number(one.item_index), value::number(one.amount), value::real(one.chance)});
+        }
+        out.push_back(std::move(places));
+        out.push_back(std::move(items));
+    }
+
+    void add_veggie_elder(const game::vendors& sellers, std::vector<model::table>& out) {
+        model::table trades = {"VEGGIE_TRADE", {"MAP_ID", "POSITION", "GIVEN_ID", "FIRST_ID", "SECOND_ID"}, {}};
+        for (const game::veggie_trade& one : sellers.veggie_trades) {
+            trades.rows.push_back({value::number(one.map), place_in(trades), value::number(one.given), value::number(one.first), value::number(one.second)});
+        }
+        model::table gifts = {"VEGGIE_GIFT", {"POSITION", "ITEM_ID", "CHANCE"}, {}};
+        for (const game::chance_item& one : sellers.veggie_gifts) {
+            gifts.rows.push_back({place_in(gifts), value::number(one.item_index), value::number(one.chance)});
+        }
+        out.push_back(std::move(trades));
+        out.push_back(std::move(gifts));
+    }
+
+    void add_kitchen(const game::kitchen& cooks, std::vector<model::table>& out) {
+        model::table ingredients = {"INGREDIENT", {"ID", "NAME", "KIND", "COOKS", "COOK_LEVEL"}, {}};
+        for (const game::ingredient& one : cooks.ingredients) {
+            ingredients.rows.push_back({place_in(ingredients), value::text(one.name), value::text(food_name(one.kind)), value::number(one.cooks), value::number(one.cook_level)});
+        }
+        model::table prices = {"MEAL_PRICE", {"COOKS", "PRICE"}, {}};
+        for (const int price : cooks.prices) {
+            prices.rows.push_back({value::number(static_cast<long long>(prices.rows.size()) + 1), value::number(price)});
+        }
+        model::table meals = {"MEAL", {"COOKS", "FIRST_KIND", "SECOND_KIND", "EFFECT", "VALUE"}, {}};
+        for (const game::meal& one : cooks.meals) {
+            meals.rows.push_back({value::number(one.cooks), value::text(food_name(one.first)), value::text(food_name(one.second)), value::text(effect_name(one.effect)), value::number(one.value)});
+        }
+        model::table skills = {"FELYNE_SKILL", {"ID", "NAME", "DESCRIPTION"}, {}};
+        for (const game::felyne_skill& one : cooks.skills) {
+            skills.rows.push_back({value::number(one.number), value::text(one.name), value::text(one.description)});
+        }
+        for (model::table* const one : {&ingredients, &prices, &meals, &skills}) {
+            out.push_back(std::move(*one));
+        }
+    }
+
+    // the conditions stand before what they are for
+    void add_vendors(const game::vendors& sellers, std::vector<model::table>& out) {
+        unlocks conditions;
+        std::vector<model::table> rest;
+        add_shops(sellers, conditions, rest);
+        add_farm(sellers, conditions, rest);
+        add_travels(sellers, rest);
+        add_veggie_elder(sellers, rest);
+        add_kitchen(sellers.cooks, rest);
+        conditions.hand_over(out);
+        for (model::table& one : rest) {
+            out.push_back(std::move(one));
+        }
+    }
+
     void add_materials(const game::data& from_game, chance_lists& lists, std::vector<model::table>& out) {
         model::table carves = {"CARVE", {"CREATURE_ID", "RANK", "PLACE", "TIMES", "LIST_ID"}, {}};
         for (const game::carve& one : from_game.carves) {
@@ -294,6 +465,7 @@ std::vector<model::table> model::guide_tables(const game::data& from_game) {
     add_creatures(from_game, rest);
     add_materials(from_game, lists, rest);
     add_points(from_game, lists, rest);
+    add_vendors(from_game.sellers, rest);
     std::vector<table> out;
     lists.hand_over(out);
     for (table& one : rest) {

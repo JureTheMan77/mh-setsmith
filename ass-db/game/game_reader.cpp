@@ -7,6 +7,7 @@
 #include "loaded_module.h"
 #include "carve_reader.h"
 #include "creature_reader.h"
+#include "map_reader.h"
 #include "monster_motion.h"
 #include "monster_quests.h"
 #include "monster_reader.h"
@@ -63,6 +64,8 @@ namespace {
     constexpr int skill_count = 99;
     // the texts for what a quest asks of the hunter, in the section of the skills
     const std::string requirement_anchor = "HR 2 Or Above Only"; // the second one, the first asks for nothing
+    // the first of the maps
+    const std::string first_map = "Fortress";
     constexpr std::ptrdiff_t requirement_count = 22;
     constexpr int threshold_name_count = 217; // name index 0 is "No Skill" and belongs to no threshold
     constexpr size_t item_section = 2;
@@ -559,13 +562,22 @@ namespace {
         return out;
     }
 
-    game::quest_words read_quest_words(const iso::text_archive& archive, const int item_count) {
+    // the names of the maps are right before what the quests ask for
+    game::quest_words read_quest_words(const game::loaded_module& eboot, const game::loaded_module& sub, const iso::text_archive& archive, game::data& out) {
         const std::vector<std::string> strings = archive.strings(skill_section);
         const auto anchor = std::ranges::find(strings, requirement_anchor);
-        if (anchor == strings.begin() || strings.end() - anchor < requirement_count) {
+        if (anchor - strings.begin() <= game::map_count || strings.end() - anchor < requirement_count) {
             throw std::runtime_error("The text archive holds no text " + requirement_anchor + ", so what the quests ask for cannot be found");
         }
-        return {item_count, {anchor - 1, anchor - 1 + requirement_count}};
+        if (*(anchor - 1 - game::map_count) != first_map) {
+            throw std::runtime_error("The text archive holds no name " + first_map + " where the maps should be");
+        }
+        out.maps = game::read_maps(eboot, sub, {anchor - 1 - game::map_count, anchor - 1});
+        std::map<int, int> areas;
+        for (const game::map_sheet& map : out.maps) {
+            areas.emplace(map.number, static_cast<int>(map.areas.size()));
+        }
+        return {static_cast<int>(out.item_names.size()), {anchor - 1, anchor - 1 + requirement_count}, std::move(areas)};
     }
 
     // the lists hold only names, the rest is in the files. The names in both have to be the same.
@@ -585,11 +597,12 @@ namespace {
     }
 
     // what the monsters give in the ranks they are met in
-    void read_materials(const game::loaded_module& task, const game::loaded_module& sub, game::data& out) {
+    void read_materials(const game::loaded_module& eboot, const game::loaded_module& task, const game::loaded_module& sub, game::data& out) {
         game::lived_ranks lived;
         for (std::vector<game::quest>* const list : {&out.quests, &out.event_quests}) {
             for (game::quest& quest : *list) {
-                game::settle_creatures(task, sub, out.creatures, quest);
+                game::settle_creatures(task, out.maps, out.creatures, quest);
+                game::settle_spots(eboot, sub, out.maps, quest);
                 for (const game::quest_creature& one : quest.creatures) {
                     lived[one.kind].insert(quest.rank);
                 }
@@ -709,15 +722,20 @@ game::data game::read_tables(const iso::iso_image& image) {
     out.monsters = read_monsters(eboot, task, names);
     const std::vector<quest_content> quests = read_contents(image, eboot, out.quests);
     const subfile_reader subfile = [&image](const size_t number) { return iso::data_bin::subfile(image, number); };
-    const quest_words words = read_quest_words(archive, static_cast<int>(out.item_names.size()));
+    const loaded_module sub = loaded_module::overlay(iso::data_bin::subfile(image, sub_subfile), sub_name, sub_load_address);
+    const quest_words words = read_quest_words(eboot, sub, archive, out);
     read_quest_sheets(image, eboot, words, out.quests);
     out.event_quests = read_event_quests(eboot, subfile, words);
     for (monster& one : out.monsters) {
         one.ranks = ranks_of(task, quests, one.kind);
     }
-    const loaded_module sub = loaded_module::overlay(iso::data_bin::subfile(image, sub_subfile), sub_name, sub_load_address);
     out.creatures = read_creatures(eboot, task, subfile, names, out.monsters);
-    read_materials(task, sub, out);
+    read_materials(eboot, task, sub, out);
+    for (const map_sheet& map : out.maps) {
+        if (!out.map_pictures.contains(map.picture)) {
+            out.map_pictures.emplace(map.picture, tmh_images(iso::data_bin::subfile(image, map.picture)).at(0));
+        }
+    }
     out.note_colours = read_note_colours(eboot);
     out.songs = read_songs(eboot, task, iso::text_archive::from_iso(image, quest_text_subfile).strings(quest_text_section));
     hunter_moves hunter = read_hunter_moves({eboot, task, sub}, subfile);

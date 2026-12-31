@@ -48,7 +48,9 @@ namespace {
         game.weapon_recipes = {{false, 0, {{TEST_ORE, 1, true}}}, {true, 0, {{TEST_ORE, 1, true}}}};
         // the quests that open the stages of the Felyne
         game.quests = {{.id = 10104, .name = "First Quest", .stars = 2, .map = 11, .goal = "Hunt the ore", .failure = "Time Over", .description = "Bring ore.", .client = "Tester", .fee = 150, .reward = 900, .penalty = 300, .frames = 90000,
-                         .rewards = {{game::reward_kind::main, 0, {{TEST_ORE, 2, 100}}}}, .supplies = {{TEST_ORE, 5}}}, {10302, "Second Quest"}, {10501, "Third Quest"}};
+                         .rewards = {{game::reward_kind::main, 0, {{TEST_ORE, 2, 100}}}}, .supplies = {{TEST_ORE, 5}}}, {.id = 10302, .name = "Second Quest", .map = 11}, {.id = 10501, .name = "Third Quest", .map = 11}};
+        game.maps = {{11, "Test Zone", 1, {{0, 0}, {1, 1}}, true}};
+        game.map_pictures = {{1, {2, 2, std::string(16, 'p')}}};
         for (int value = 0; value < 256; value++) {
             game.save.decode_table.push_back(static_cast<char>(value));
         }

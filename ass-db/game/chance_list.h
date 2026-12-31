@@ -20,8 +20,8 @@ namespace game {
 
     using chance_list = std::vector<chance_item>;
 
-    // runtime_error that names what when the chances do not add up to 100 or the game has no such item
-    void check_chances(const chance_list& list, int item_count, const std::string& what);
+    // runtime_error that names what when the chances do not add up or the game has no such item
+    void check_chances(const chance_list& list, int item_count, const std::string& what, int expected = 100);
 }
 
 #endif //MHFU_ASS_DB_CHANCE_LIST_H

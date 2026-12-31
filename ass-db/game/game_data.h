@@ -30,6 +30,7 @@
 #include "code_value.h"
 #include "combination.h"
 #include "item_record.h"
+#include "map_sheet.h"
 #include "creature.h"
 #include "monster.h"
 #include "motion_watch.h"
@@ -261,6 +262,8 @@ namespace game {
         std::vector<felyne_weapon> felyne_weapons;
         std::vector<quest> quests;
         std::vector<quest> event_quests; // apart, the fights know nothing of them
+        std::vector<map_sheet> maps;
+        std::map<std::size_t, rgba_image> map_pictures; // by map_sheet::picture
         std::vector<monster> monsters;
         std::vector<creature> creatures; // all of them, for the reference
         std::vector<carve> carves;

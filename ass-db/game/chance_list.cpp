@@ -3,7 +3,7 @@
 #include <format>
 #include <stdexcept>
 
-void game::check_chances(const chance_list& list, const int item_count, const std::string& what) {
+void game::check_chances(const chance_list& list, const int item_count, const std::string& what, const int expected) {
     int sum = 0;
     for (const chance_item& one : list) {
         if (one.item_index < 1 || one.item_index >= item_count) {
@@ -11,7 +11,7 @@ void game::check_chances(const chance_list& list, const int item_count, const st
         }
         sum += one.chance;
     }
-    if (sum != 100) {
-        throw std::runtime_error(std::format("The chances of {} add up to {} and not to 100", what, sum));
+    if (sum != expected) {
+        throw std::runtime_error(std::format("The chances of {} add up to {} and not to {}", what, sum, expected));
     }
 }

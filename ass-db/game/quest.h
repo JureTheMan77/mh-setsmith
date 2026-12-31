@@ -5,6 +5,7 @@
 #ifndef MHFU_ASS_DB_QUEST_H
 #define MHFU_ASS_DB_QUEST_H
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,14 @@ namespace game {
         bool operator==(const supply&) const = default;
     };
 
+    // on the picture of the map
+    struct picture_spot {
+        double x;
+        double y;
+
+        auto operator<=>(const picture_spot&) const = default;
+    };
+
     // one of the monsters of a quest, a small one can stand in it only for a time
     struct quest_creature {
         int kind = 0;
@@ -42,6 +51,19 @@ namespace game {
         double z = 0;
         int area = 0; // of the map, 0 is the camp
         int health = 0;
+        std::optional<picture_spot> spot = {}; // nothing where the picture does not show the area
+    };
+
+    enum class gather_kind { gather, mine, bugs };
+
+    // where a hunter gathers in a quest
+    struct quest_point {
+        int area = 0;
+        gather_kind kind = gather_kind::gather;
+        double x = 0; // in the room
+        double z = 0;
+        chance_list list = {}; // adds up to less than 100 when it sometimes gives nothing
+        std::optional<picture_spot> spot = {};
     };
 
     // a list of quests holds only the number and the name, the file of the quest the rest
@@ -65,6 +87,7 @@ namespace game {
         std::vector<supply> supplies = {};
         int stage = 0; // of the table with the strength of the monsters
         std::vector<quest_creature> creatures = {};
+        std::vector<quest_point> points = {};
     };
 }
 

@@ -3,6 +3,7 @@
 //
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -26,6 +27,8 @@
 #include "game/quest_sheet.h"
 #include "iso/data_bin.h"
 #include "iso/iso_image.h"
+#include "model/guide_tables.h"
+#include "util/bytes.h"
 
 namespace {
     constexpr int skipped = 77;
@@ -62,7 +65,15 @@ namespace {
 
         [[nodiscard]] std::string subfile(const std::size_t number) const { return iso::data_bin::subfile(image, number); }
 
-        [[nodiscard]] game::quest_words words() const { return {static_cast<int>(tables.item_names.size()), std::vector<std::string>(30, "Asks for something")}; }
+        [[nodiscard]] game::quest_words words() const { return {static_cast<int>(tables.item_names.size()), std::vector<std::string>(30, "Asks for something"), areas()}; }
+
+        [[nodiscard]] std::map<int, int> areas() const {
+            std::map<int, int> out;
+            for (const game::map_sheet& map : tables.maps) {
+                out.emplace(map.number, static_cast<int>(map.areas.size()));
+            }
+            return out;
+        }
 
         [[nodiscard]] int item(const std::string& name) const {
             const auto found = std::ranges::find(tables.item_names, name);
@@ -227,7 +238,7 @@ namespace {
         std::string astray = open;
         astray.replace(0x0C, 4, "\xFF\xFF\xFF\x7F");
         check(error_of([&] { (void)game::read_quest_sheet(game.eboot, astray, 10104, words); }).contains("10104"), "a pointer past the end is told");
-        check(error_of([&] { (void)game::read_quest_sheet(game.eboot, open, 10104, {3, words.requirements}); }).contains("10104"), "an item the game does not have is told");
+        check(error_of([&] { (void)game::read_quest_sheet(game.eboot, open, 10104, {3, words.requirements, words.areas}); }).contains("10104"), "an item the game does not have is told");
     }
 
     const game::creature& creature_called(const world& game, const std::string& name) {
@@ -359,9 +370,172 @@ namespace {
         const auto giadrome = std::ranges::find(leader.creatures, creature_called(game, "Giadrome").kind, &game::quest_creature::kind);
         check(giadrome != leader.creatures.end() && giadrome->area > 0, "the Giadrome of The Carnivorous Leader");
     }
+
+    const model::table& table_of(const std::vector<model::table>& tables, const std::string& name) {
+        return *std::ranges::find(tables, name, &model::table::name);
+    }
+
+    // the numbers of the columns, -1 for nothing
+    std::vector<std::vector<int>> numbers_of(const model::table& table, const std::vector<std::size_t>& columns) {
+        std::vector<std::vector<int>> out;
+        for (const auto& row : table.rows) {
+            std::vector<int> numbers;
+            for (const std::size_t column : columns) {
+                const std::string text = row.at(column).literal();
+                numbers.push_back(text == "NULL" ? -1 : std::stoi(text));
+            }
+            out.push_back(std::move(numbers));
+        }
+        return out;
+    }
+
+    // Item and chance of every point by its area, read here once more: the file of the quest against what the tables say of it.
+    using gathered = std::multiset<std::pair<int, std::vector<std::pair<int, int>>>>;
+
+    gathered in_file(const std::string& open, const int areas, int& lists) {
+        gathered out;
+        for (int area = 0; area < areas; area++) {
+            // the Tower has a point twice, one above the other
+            std::set<std::pair<std::string, std::vector<std::pair<int, int>>>> seen;
+            for (std::size_t at = bytes::u32(open, bytes::u32(open, 0x1C) + 4 * static_cast<std::size_t>(area)); at != 0 && bytes::u32(open, at) != 0xBF800000; at += 24) {
+                lists++;
+                std::vector<std::pair<int, int>> list;
+                for (std::size_t pair = bytes::u32(open, bytes::u32(open, 0x24) + 4 * static_cast<std::size_t>(bytes::u16(open, at + 16))); bytes::u16(open, pair) != 0xFFFF; pair += 4) {
+                    if (bytes::u16(open, pair + 2) != 0) {
+                        list.emplace_back(bytes::u16(open, pair + 2), bytes::u16(open, pair));
+                    }
+                }
+                if (!list.empty() && seen.emplace(open.substr(at, 4) + open.substr(at + 8, 4) + open.substr(at + 20, 2), list).second) {
+                    out.emplace(area, std::move(list));
+                }
+            }
+        }
+        return out;
+    }
+
+    void every_quest_gathers_as_its_file(const world& game) {
+        const std::vector<model::table> tables = model::guide_tables(game.tables);
+        std::map<int, std::vector<std::pair<int, int>>> lists;
+        for (const auto& row : numbers_of(table_of(tables, "CHANCE_LIST_ITEM"), {0, 2, 4})) {
+            lists[row[0]].emplace_back(row[1], row[2]);
+        }
+        std::map<int, std::map<int, int>> points; // by map the area of each
+        for (const auto& row : numbers_of(table_of(tables, "GATHER_POINT"), {0, 1, 2})) {
+            points[row[1]].emplace(row[0], row[2]);
+        }
+        const std::vector<std::string> ranks = {"'first'", "'low'", "'high'", "'g'", "'treasure'", "'training'"};
+        std::map<std::pair<int, std::string>, int> usual;
+        for (const auto& row : table_of(tables, "GATHER_LIST").rows) {
+            usual.emplace(std::pair(std::stoi(row.at(0).literal()), row.at(1).literal()), std::stoi(row.at(2).literal()));
+        }
+        std::map<std::pair<int, int>, int> others;
+        for (const auto& row : numbers_of(table_of(tables, "QUEST_GATHER"), {0, 1, 2})) {
+            others.emplace(std::pair(row[0], row[1]), row[2]);
+        }
+        int read = 0;
+        for (const auto& [id, quest] : game.quests()) {
+            const std::string open = game::open_quest(game.eboot, id, game.subfile(game::quest_subfile_of(game.eboot, id)));
+            gathered told;
+            for (const auto& [point, area] : points[quest.map]) {
+                const auto other = others.find({id, point});
+                const auto common = usual.find({point, ranks.at(static_cast<std::size_t>(quest.rank))});
+                const int list = other != others.end() ? other->second : common != usual.end() ? common->second : -1;
+                if (list >= 0) {
+                    told.emplace(area, lists.at(list));
+                }
+            }
+            check(told == in_file(open, game.areas().at(quest.map), read), std::format("what quest {} gives to gather", id));
+        }
+        check_same(read, 15869, "gathering points in the files");
+        check(others.size() < 2000, std::format("{} points differ from the usual", others.size()));
+    }
+
+    const game::map_sheet& map_called(const world& game, const std::string& name) {
+        return *std::ranges::find(game.tables.maps, name, &game::map_sheet::name);
+    }
+
+    void every_zone_is_read(const world& game) {
+        check_same<std::size_t>(game.tables.maps.size(), 29, "zones");
+        std::set<int> visited;
+        std::map<std::pair<int, game::guide_rank>, std::set<std::size_t>> counts;
+        for (const game::quest& quest : all_quests(game)) {
+            visited.insert(quest.map);
+            counts[{quest.map, quest.rank}].insert(quest.points.size());
+        }
+        check_same<std::size_t>(visited.size(), 29, "zones with quests");
+        for (const game::map_sheet& map : game.tables.maps) {
+            check(visited.contains(map.number) && !map.name.empty(), "zone " + map.name);
+            const game::rgba_image& picture = game.tables.map_pictures.at(map.picture);
+            check(picture.width == 160 && picture.height == 160 && picture.pixels.size() == 160 * 160 * 4, "the picture of " + map.name);
+        }
+        using enum game::guide_rank;
+        const auto points = [&](const std::string& name, const game::guide_rank rank) { return counts.at({map_called(game, name).number, rank}); };
+        for (const game::guide_rank rank : {first, low, high, g, treasure}) {
+            check(points("Frst&Hills(Day)", rank) == std::set<std::size_t>{48}, "Frst&Hills(Day) has 48 points");
+        }
+        check(points("Desert(Day)", low) == std::set<std::size_t>{40} && points("Desert(Day)", high) == std::set<std::size_t>{44}, "Desert(Day) has more points from high rank on");
+        check(points("Arena", high) == std::set<std::size_t>{0}, "the Arena has nothing to gather");
+        check(map_called(game, "Frst&Hills(Day)").picture == map_called(game, "Frst&Hills(Nght)").picture && map_called(game, "Desert(Day)").picture != map_called(game, "Desert(Night)").picture, "day and night share some pictures");
+        const std::vector<game::map_area>& snow = map_called(game, "SnwyMntains(Day)").areas;
+        check(snow.at(0).label == 0 && snow.at(1).label == 4 && snow.at(8).label == 6 && snow.at(9).label == std::nullopt, "the areas of SnwyMntains(Day) as they are drawn");
+    }
+
+    void treasure_hunts_have_their_own_lists(const world& game) {
+        const int hills = map_called(game, "Frst&Hills(Day)").number;
+        const auto first_of = [&](const game::guide_rank rank) {
+            for (const game::quest& quest : all_quests(game)) {
+                if (quest.map == hills && quest.rank == rank) {
+                    return std::ranges::find(quest.points, 1, &game::quest_point::area)->list;
+                }
+            }
+            throw std::runtime_error("no such quest");
+        };
+        check(first_of(game::guide_rank::low) == game::chance_list{{game.item("Needleberry"), 1, 60}, {game.item("Huskberry"), 1, 40}}, "the first point of Frst&Hills(Day) at low rank");
+        std::set<int> items;
+        for (const game::chance_item& one : first_of(game::guide_rank::treasure)) {
+            items.insert(one.item_index);
+        }
+        check(items == std::set<int>{game.item("Map"), game.item("Farcaster"), game.item("Psychoserum"), game.item("Boomerang")}, "the same point in a treasure hunt");
+    }
+
+    // the picture is drawn there or at most two dots away
+    bool is_drawn(const game::rgba_image& picture, const game::picture_spot& spot) {
+        const int x = static_cast<int>(std::floor(spot.x));
+        const int y = static_cast<int>(std::floor(spot.y));
+        for (int row = std::max(0, y - 2); row <= std::min(picture.height - 1, y + 2); row++) {
+            for (int column = std::max(0, x - 2); column <= std::min(picture.width - 1, x + 2); column++) {
+                if (picture.pixels.at(static_cast<std::size_t>(4 * (row * picture.width + column) + 3)) != 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    void points_lie_on_the_picture(const world& game) {
+        std::map<std::string, std::set<std::tuple<int, int, int>>> astray;
+        int placed = 0;
+        for (const game::quest& quest : all_quests(game)) {
+            const game::map_sheet& map = *std::ranges::find(game.tables.maps, quest.map, &game::map_sheet::number);
+            for (const game::quest_point& point : quest.points) {
+                check(point.spot.has_value() == (map.charted && map.areas.at(static_cast<std::size_t>(point.area)).label.has_value()), std::format("a point in area {} of {}", point.area, map.name));
+                if (point.spot) {
+                    placed++;
+                    if (!is_drawn(game.tables.map_pictures.at(map.picture), *point.spot)) {
+                        astray[map.name].emplace(point.area, static_cast<int>(point.spot->x), static_cast<int>(point.spot->y));
+                    }
+                }
+            }
+        }
+        check(placed > 14000, std::format("{} points on a picture", placed));
+        for (const auto& [name, points] : astray) {
+            for (const auto& [area, x, y] : points) {
+                check(false, std::format("{} has a point of area {} beside the picture at {}, {}", name, area, x, y));
+            }
+        }
+    }
 }
 
-// the name of a test runs only that one
 int main(const int arguments, const char* const* const values) {
     const char* const path = std::getenv("SETSMITH_ISO");
     if (path == nullptr || !std::filesystem::is_regular_file(path)) {
@@ -375,7 +549,8 @@ int main(const int arguments, const char* const* const values) {
         {"every_quest_has_its_giver", every_quest_has_its_giver}, {"a_quest_as_the_game_shows_it", a_quest_as_the_game_shows_it}, {"event_quests_are_read", event_quests_are_read},
         {"missing_event_quests_are_told", missing_event_quests_are_told}, {"a_broken_quest_names_itself", a_broken_quest_names_itself},
         {"rathalos_tail_as_the_game_has_it", rathalos_tail_as_the_game_has_it}, {"no_filler_is_a_source", no_filler_is_a_source}, {"every_creature_is_read", every_creature_is_read},
-        {"every_quest_places_its_creatures", every_quest_places_its_creatures},
+        {"every_quest_places_its_creatures", every_quest_places_its_creatures}, {"every_quest_gathers_as_its_file", every_quest_gathers_as_its_file},
+        {"every_zone_is_read", every_zone_is_read}, {"treasure_hunts_have_their_own_lists", treasure_hunts_have_their_own_lists}, {"points_lie_on_the_picture", points_lie_on_the_picture},
     };
     for (const auto& [name, test] : tests) {
         if (arguments > 1 && name != values[1]) {

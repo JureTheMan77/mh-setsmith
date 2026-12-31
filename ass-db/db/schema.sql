@@ -439,6 +439,39 @@ CREATE TABLE IF NOT EXISTS CHANCE_LIST_ITEM
 CREATE INDEX IF NOT EXISTS XIE_CHANCE_LIST_ITEM_ITEM ON CHANCE_LIST_ITEM (ITEM_ID);
 
 
+-- The pictures of the maps with the numbers of their areas, cut from the player's own copy of the game.
+CREATE TABLE IF NOT EXISTS MAP_PICTURE
+(
+    ID     INTEGER NOT NULL,
+    WIDTH  INTEGER NOT NULL,
+    HEIGHT INTEGER NOT NULL,
+    PIXELS BLOB    NOT NULL, -- RGBA, row after row.
+    PRIMARY KEY (ID)
+);
+
+
+-- Where the quests are, by day and night two of them.
+CREATE TABLE IF NOT EXISTS MAP
+(
+    ID         INTEGER NOT NULL, -- As the game counts them, 24 and 25 do not exist.
+    NAME       TEXT    NOT NULL, -- The three of the Tower have the same one.
+    PICTURE_ID INTEGER NOT NULL,
+    PRIMARY KEY (ID),
+    CONSTRAINT XFK_MAP_PICTURE__MAP_PICTURE FOREIGN KEY (PICTURE_ID) REFERENCES MAP_PICTURE (ID)
+);
+
+
+-- The areas of a map. Two maps of the Tower have none here, what of their pictures is which area is not known.
+CREATE TABLE IF NOT EXISTS MAP_AREA
+(
+    MAP_ID INTEGER NOT NULL,
+    AREA   INTEGER NOT NULL, -- 0 is the camp.
+    LABEL  INTEGER,          -- The number on the picture, 0 for the camp, nothing for an area it does not show.
+    PRIMARY KEY (MAP_ID, AREA),
+    CONSTRAINT XFK_MAP_AREA_MAP__MAP FOREIGN KEY (MAP_ID) REFERENCES MAP (ID)
+);
+
+
 -- Every quest of the game by its number, from the quest subfiles of DATA.BIN. 10104 is the fourth quest
 -- of the village elder at 2 stars, common/felyne_quests.h names the three that open the Felyne stages.
 CREATE TABLE IF NOT EXISTS QUESTS
@@ -458,7 +491,8 @@ CREATE TABLE IF NOT EXISTS QUESTS
     PENALTY INTEGER NOT NULL,             -- For every faint.
     FRAMES INTEGER NOT NULL,              -- Until it is lost, 30 a second.
     REQUIREMENT TEXT,                     -- What the game asks of the hunter.
-    PRIMARY KEY (ID)
+    PRIMARY KEY (ID),
+    CONSTRAINT XFK_QUESTS_MAP__MAP FOREIGN KEY (MAP_ID) REFERENCES MAP (ID)
 );
 
 
@@ -546,6 +580,8 @@ CREATE TABLE IF NOT EXISTS QUEST_MONSTER
     CREATURE_ID INTEGER NOT NULL,
     AREA        INTEGER NOT NULL, -- Of the map of the quest, 0 is the camp. Not always the number on the map.
     HEALTH      INTEGER NOT NULL,
+    PICTURE_X   REAL,             -- Where it is on the picture of the map, nothing where that does not show the area.
+    PICTURE_Y   REAL,
     PRIMARY KEY (QUEST_ID, POSITION),
     CONSTRAINT XFK_QUEST_MONSTER_QUEST__QUESTS FOREIGN KEY (QUEST_ID) REFERENCES QUESTS (ID),
     CONSTRAINT XFK_QUEST_MONSTER_CREATURE__CREATURE FOREIGN KEY (CREATURE_ID) REFERENCES CREATURE (ID)
@@ -586,6 +622,46 @@ CREATE TABLE IF NOT EXISTS CREATURE_REWARD
 );
 
 CREATE INDEX IF NOT EXISTS XIE_CREATURE_REWARD_LIST ON CREATURE_REWARD (LIST_ID);
+
+
+-- Where a hunter gathers, in any quest of the map.
+CREATE TABLE IF NOT EXISTS GATHER_POINT
+(
+    ID     INTEGER NOT NULL,
+    MAP_ID INTEGER NOT NULL,
+    AREA   INTEGER NOT NULL, -- MAP_AREA.AREA, 0 is the camp.
+    KIND   TEXT    NOT NULL, -- gather, mine or bugs.
+    X      REAL,             -- On the picture of the map, nothing where that does not show the area.
+    Y      REAL,
+    PRIMARY KEY (ID),
+    CONSTRAINT XFK_GATHER_POINT_MAP__MAP FOREIGN KEY (MAP_ID) REFERENCES MAP (ID)
+);
+
+
+-- What a point gives in most quests of the rank. The chances add up to less than 100 when it sometimes gives nothing.
+CREATE TABLE IF NOT EXISTS GATHER_LIST
+(
+    POINT_ID INTEGER NOT NULL,
+    RANK     TEXT    NOT NULL, -- As QUESTS.RANK, without a row the point is not there.
+    LIST_ID  INTEGER NOT NULL,
+    PRIMARY KEY (POINT_ID, RANK),
+    CONSTRAINT XFK_GATHER_LIST_POINT__GATHER_POINT FOREIGN KEY (POINT_ID) REFERENCES GATHER_POINT (ID),
+    CONSTRAINT XFK_GATHER_LIST_LIST__CHANCE_LIST FOREIGN KEY (LIST_ID) REFERENCES CHANCE_LIST (ID)
+);
+
+
+-- The points that give something else in a quest than in the others of its rank.
+CREATE TABLE IF NOT EXISTS QUEST_GATHER
+(
+    QUEST_ID INTEGER NOT NULL,
+    POINT_ID INTEGER NOT NULL,
+    LIST_ID  INTEGER,          -- Nothing when the point is not there.
+    PRIMARY KEY (QUEST_ID, POINT_ID),
+    CONSTRAINT XFK_QUEST_GATHER_QUEST__QUESTS FOREIGN KEY (QUEST_ID) REFERENCES QUESTS (ID),
+    CONSTRAINT XFK_QUEST_GATHER_POINT__GATHER_POINT FOREIGN KEY (POINT_ID) REFERENCES GATHER_POINT (ID),
+    CONSTRAINT XFK_QUEST_GATHER_LIST__CHANCE_LIST FOREIGN KEY (LIST_ID) REFERENCES CHANCE_LIST (ID)
+);
+
 
 
 -- The large monsters, by the number the game gives a kind. A name the game gives to several has a number.

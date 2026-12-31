@@ -6,7 +6,6 @@
 #include <stdexcept>
 #include <utility>
 
-#include "map_reader.h"
 #include "monster_quests.h"
 #include "monster_reader.h"
 #include "monster_state_reader.h"
@@ -47,18 +46,21 @@ std::vector<game::creature> game::read_creatures(const loaded_module& eboot, con
     return out;
 }
 
-void game::settle_creatures(const loaded_module& task, const loaded_module& sub, const std::vector<creature>& known, quest& one) {
+void game::settle_creatures(const loaded_module& task, const std::vector<map_sheet>& maps, const std::vector<creature>& known, quest& one) {
     std::erase_if(one.creatures, [](const quest_creature& creature) { return creature.kind == rock; });
-    const std::vector<int> rooms = rooms_of(sub, one.map);
+    const auto map = std::ranges::find(maps, one.map, &map_sheet::number);
+    if (map == maps.end()) {
+        throw std::runtime_error(std::format("Quest {} is on the unknown map {}", one.id, one.map));
+    }
     for (quest_creature& creature : one.creatures) {
         if (!std::ranges::contains(known, creature.kind, &game::creature::kind)) {
             throw std::runtime_error(std::format("Quest {} has the unknown monster {}", one.id, creature.kind));
         }
-        const auto room = std::ranges::find(rooms, creature.room);
-        if (room == rooms.end()) {
+        const auto room = std::ranges::find(map->areas, creature.room, &map_area::room);
+        if (room == map->areas.end()) {
             throw std::runtime_error(std::format("Quest {} puts monster {} into room {}, which its map does not have", one.id, creature.kind, creature.room));
         }
-        creature.area = static_cast<int>(room - rooms.begin());
+        creature.area = static_cast<int>(room - map->areas.begin());
         creature.health = health_in(task, one.stage, creature.row, creature.kind);
     }
 }

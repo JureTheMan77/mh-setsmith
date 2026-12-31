@@ -4148,6 +4148,37 @@ namespace {
         CHECK(paid == (std::vector<std::string>{carved.at(1), carved.at(0), carved.at(0)}) && column_of(database, "CHANCE_LIST", "ID").size() == 2);
     }
 
+    void test_model_writes_what_zones_give() {
+        game::data game = small_game();
+        game.maps = {{11, "Test Zone(Day)", 700, {{40, 0}, {41, 3}, {42, std::nullopt}}, true}, {16, "Test Zone(Nght)", 700, {{40, 0}}, true}, {14, "Test Tower", 701, {{50, 0}, {51, 1}}, false}};
+        game.map_pictures = {{700, {1, 1, "abcd"}}, {701, {1, 1, "efgh"}}};
+        const game::chance_list ores = {{1, 1, 100}};
+        const game::chance_list plants = {{2, 1, 60}, {3, 1, 30}};
+        const auto point = [](const int area, const double x, const game::chance_list& list) {
+            return game::quest_point{.area = area, .kind = game::gather_kind::mine, .x = x, .z = 5, .list = list, .spot = area == 1 ? std::optional(game::picture_spot{x + 0.5, 7}) : std::nullopt};
+        };
+        for (game::quest& quest : game.quests) {
+            quest.map = 11;
+            quest.rank = game::guide_rank::low;
+        }
+        // the third quest has another list and is without the second point, the fourth is the only one of its rank
+        game.quests.at(0).points = {point(1, 2, ores), point(2, 9, plants)};
+        game.quests.at(1).points = {point(1, 2, ores), point(2, 9, plants)};
+        game.quests.at(2).points = {point(1, 2, plants)};
+        game.event_quests = {{.id = 60001, .name = "Event Quest", .rank = game::guide_rank::g, .giver = game::quest_giver::event, .map = 11, .points = {point(1, 2, plants), point(1, 3, ores)}}};
+        const model::database database = model::build(game);
+        CHECK(column_of(database, "MAP", "ID") == (std::vector<std::string>{"11", "16", "14"}) && column_of(database, "MAP", "PICTURE_ID") == (std::vector<std::string>{"1", "1", "2"}));
+        CHECK(column_of(database, "MAP_PICTURE", "ID") == (std::vector<std::string>{"1", "2"}));
+        CHECK(column_of(database, "MAP_AREA", "MAP_ID") == (std::vector<std::string>{"11", "11", "11", "16"}) && column_of(database, "MAP_AREA", "LABEL") == (std::vector<std::string>{"0", "3", "NULL", "0"}));
+        CHECK(column_of(database, "GATHER_POINT", "AREA") == (std::vector<std::string>{"1", "1", "2"}) && column_of(database, "GATHER_POINT", "KIND") == (std::vector<std::string>{"'mine'", "'mine'", "'mine'"}));
+        CHECK(column_of(database, "GATHER_POINT", "X").at(0) == "2.5" && column_of(database, "GATHER_POINT", "X").at(2) == "NULL");
+        CHECK(column_of(database, "GATHER_LIST", "POINT_ID") == (std::vector<std::string>{"1", "1", "2", "3"}) && column_of(database, "GATHER_LIST", "RANK") == (std::vector<std::string>{"'low'", "'g'", "'g'", "'low'"}));
+        const std::vector<std::string> lists = column_of(database, "GATHER_LIST", "LIST_ID");
+        CHECK(lists.at(0) == lists.at(2) && lists.at(1) == lists.at(3) && lists.at(0) != lists.at(1));
+        CHECK(column_of(database, "QUEST_GATHER", "QUEST_ID") == (std::vector<std::string>{"10501", "10501"}) && column_of(database, "QUEST_GATHER", "POINT_ID") == (std::vector<std::string>{"1", "3"}));
+        CHECK(column_of(database, "QUEST_GATHER", "LIST_ID") == (std::vector<std::string>{lists.at(1), "NULL"}));
+    }
+
     void test_model_rejects_quest_with_two_names() {
         game::data game = small_game();
         game.quests.push_back({10104, "Other Quest"});
@@ -5127,6 +5158,7 @@ int main() {
     RUN(test_model_writes_quests);
     RUN(test_model_writes_what_quests_give);
     RUN(test_model_writes_what_creatures_give);
+    RUN(test_model_writes_what_zones_give);
     RUN(test_model_rejects_quest_with_two_names);
     RUN(test_model_rejects_missing_felyne_quest);
     RUN(test_model_rejects_felyne_piece_of_wrong_sex);

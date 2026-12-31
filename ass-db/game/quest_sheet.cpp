@@ -1,5 +1,6 @@
 #include "quest_sheet.h"
 
+#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +15,8 @@ namespace {
     constexpr std::size_t header_pointer = 0x0;
     constexpr std::size_t box_pointer = 0x8;
     constexpr std::size_t rewards_pointer = 0xC;
+    constexpr std::size_t points_pointer = 0x1C;
+    constexpr std::size_t gather_pointer = 0x24;
     constexpr std::size_t rank_at = 0x44;
 
     // fields of the header
@@ -30,6 +33,15 @@ namespace {
     // where a monster stands, in its record
     constexpr std::size_t x_at = 0x20;
     constexpr std::size_t z_at = 0x28;
+
+    // a point where the hunter gathers, x and z are as in the record of a monster
+    constexpr std::size_t point_length = 24;
+    constexpr std::size_t point_z_at = 8;
+    constexpr std::size_t point_list_at = 16;
+    constexpr std::size_t point_kind_at = 20;
+    constexpr std::uint32_t end_of_points = 0xBF800000; // -1
+    constexpr std::size_t most_points = 100; // more than any area has
+    constexpr int nothing = 0; // the item of a list that gives nothing
 
     // the order of the texts
     enum text { name, goal, failure, description, monsters, client };
@@ -139,13 +151,64 @@ namespace {
         return out;
     }
 
+    double coordinate_in(const std::string& record, const std::size_t at) {
+        return static_cast<double>(std::bit_cast<float>(bytes::u32(record, at)));
+    }
+
+    game::gather_kind gather_kind_of(const int number) {
+        switch (number) {
+            case 0: return game::gather_kind::gather;
+            case 3: return game::gather_kind::mine;
+            case 4: return game::gather_kind::bugs;
+            default: throw std::runtime_error(std::format("the kind {} of a gathering point is unknown", number));
+        }
+    }
+
+    // the chances add up with the empty one, which then goes
+    game::chance_list gathered_in(const std::string& file, const std::size_t number, const int item_count) {
+        game::chance_list out;
+        int empty = 0;
+        for (std::size_t at = bytes::u32(file, bytes::u32(file, gather_pointer) + 4 * number); bytes::u16(file, at) != end_of_list; at += 4) {
+            const int chance = bytes::u16(file, at);
+            const int item = bytes::u16(file, at + 2);
+            if (item == nothing) {
+                empty += chance;
+            }
+            else {
+                out.push_back({item, 1, chance});
+            }
+        }
+        game::check_chances(out, item_count, std::format("gathering list {}", number), 100 - empty);
+        return out;
+    }
+
+    std::vector<game::quest_point> points_in(const std::string& file, const int areas, const int item_count) {
+        std::vector<game::quest_point> out;
+        for (int area = 0; area < areas; area++) {
+            const std::size_t first = bytes::u32(file, bytes::u32(file, points_pointer) + 4 * static_cast<std::size_t>(area));
+            std::size_t count = 0;
+            for (std::size_t at = first; first != 0 && bytes::u32(file, at) != end_of_points; at += point_length) {
+                if (++count > most_points) {
+                    throw std::runtime_error(std::format("the gathering points of area {} do not end", area));
+                }
+                game::quest_point point{.area = area, .kind = gather_kind_of(bytes::u16(file, at + point_kind_at)), .x = coordinate_in(file, at), .z = coordinate_in(file, at + point_z_at),
+                                        .list = gathered_in(file, bytes::u16(file, at + point_list_at), item_count)};
+                // one quest at the Tower has a point twice
+                const bool known = std::ranges::any_of(out, [&](const game::quest_point& one) { return one.area == area && one.kind == point.kind && one.x == point.x && one.z == point.z && one.list == point.list; });
+                if (!known && !point.list.empty()) {
+                    out.push_back(std::move(point));
+                }
+            }
+        }
+        return out;
+    }
+
     std::vector<game::quest_creature> creatures_in(const std::string& file) {
         std::vector<game::placed_monster> placed = game::large_monsters_in(file);
         placed.append_range(game::small_monsters_in(file));
         std::vector<game::quest_creature> out;
         for (const game::placed_monster& one : placed) {
-            const auto coordinate = [&](const std::size_t at) { return static_cast<double>(std::bit_cast<float>(bytes::u32(one.record, at))); };
-            out.push_back({.kind = one.kind, .row = one.row, .room = one.area, .x = coordinate(x_at), .z = coordinate(z_at)});
+            out.push_back({.kind = one.kind, .row = one.row, .room = one.area, .x = coordinate_in(one.record, x_at), .z = coordinate_in(one.record, z_at)});
         }
         return out;
     }
@@ -188,6 +251,7 @@ namespace {
             .supplies = supplies_in(file, words.item_count),
             .stage = game::stage_in(file),
             .creatures = creatures_in(file),
+            .points = points_in(file, words.areas.at(bytes::u8(file, header + map_at)), words.item_count),
         };
     }
 }

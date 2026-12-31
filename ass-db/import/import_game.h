@@ -16,7 +16,7 @@ namespace importer {
         import_stopped() : std::runtime_error("The import was stopped") {}
     };
 
-    // the fights of the monsters take nearly all the time of an import, later is for importer::monster_fights
+    // the fights of the monsters and their ways take nearly all the time of an import, later is for importer::monster_fights
     enum class fights { included, later };
 
     // the whole run, the earlier database stays as it was when anything fails

@@ -1,5 +1,5 @@
 //
-// The fights of one monster after an import without them, for the window program, which needs nothing of the model of the ISO.
+// The fights of one monster and its ways through the zones after an import without them, for the window program, which needs nothing of the model of the ISO.
 //
 
 #ifndef MHFU_ASS_DB_MONSTER_FIGHTS_H

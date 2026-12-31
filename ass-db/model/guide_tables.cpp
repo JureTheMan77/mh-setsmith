@@ -1,7 +1,9 @@
 #include "guide_tables.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <format>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -209,28 +211,12 @@ namespace {
     }
 
     void add_routes(const game::data& from_game, std::vector<model::table>& out) {
-        model::table routes = {"ROUTE", {"ID", "CREATURE_ID", "MAP_ID", "RETURNS", "NEST_AREA", "NEST_X", "NEST_Y"}, {}};
-        model::table steps = {"ROUTE_STEP", {"ROUTE_ID", "POSITION", "AREA"}, {}};
-        model::table areas = {"ROUTE_AREA", {"ROUTE_ID", "AREA", "SHARE", "PICTURE_X", "PICTURE_Y"}, {}};
-        model::table ways = {"ROUTE_WAY", {"ROUTE_ID", "FROM_AREA", "TO_AREA", "TIMES"}, {}};
+        model::table routes = {"ROUTE", {"ID", "CREATURE_ID", "MAP_ID"}, {}};
         for (const game::creature_route& route : from_game.routes) {
-            const value id = value::number(static_cast<long long>(routes.rows.size()) + 1);
-            routes.rows.push_back({id, value::number(route.kind), value::number(route.map), value::flag(route.returns), route.nest ? value::number(route.nest->area) : value::null(),
-                                   route.nest ? value::real(route.nest->spot.x) : value::null(), route.nest ? value::real(route.nest->spot.y) : value::null()});
-            long long position = 0;
-            for (const int area : route.round) {
-                steps.rows.push_back({id, value::number(position++), value::number(area)});
-            }
-            for (const game::route_area& one : route.areas) {
-                areas.rows.push_back({id, value::number(one.area), value::real(one.share), value::real(one.spot.x), value::real(one.spot.y)});
-            }
-            for (const game::route_way& way : route.ways) {
-                ways.rows.push_back({id, value::number(way.from), value::number(way.to), value::number(way.times)});
-            }
+            routes.rows.push_back({value::number(static_cast<long long>(routes.rows.size()) + 1), value::number(route.kind), value::number(route.map)});
         }
-        for (model::table* const one : {&routes, &steps, &areas, &ways}) {
-            out.push_back(std::move(*one));
-        }
+        out.push_back(std::move(routes));
+        std::ranges::move(model::walk_tables(from_game.routes), std::back_inserter(out));
     }
 
     void add_quest_monsters(const game::data& from_game, std::vector<model::table>& out) {
@@ -588,4 +574,30 @@ std::vector<model::table> model::guide_tables(const game::data& from_game) {
         out.push_back(std::move(one));
     }
     return out;
+}
+
+std::vector<model::table> model::walk_tables(const std::vector<game::creature_route>& routes) {
+    table walks = {"ROUTE_WALK", {"ROUTE_ID", "RETURNS", "NEST_AREA", "NEST_X", "NEST_Y"}, {}};
+    table steps = {"ROUTE_STEP", {"ROUTE_ID", "POSITION", "AREA"}, {}};
+    table areas = {"ROUTE_AREA", {"ROUTE_ID", "AREA", "SHARE", "PICTURE_X", "PICTURE_Y"}, {}};
+    table ways = {"ROUTE_WAY", {"ROUTE_ID", "FROM_AREA", "TO_AREA", "TIMES"}, {}};
+    for (std::size_t number = 0; number < routes.size(); number++) {
+        const game::creature_route& route = routes[number];
+        if (route.round.empty()) {
+            continue;
+        }
+        const value id = value::number(static_cast<long long>(number) + 1);
+        walks.rows.push_back({id, value::flag(route.returns), route.nest ? value::number(route.nest->area) : value::null(), route.nest ? value::real(route.nest->spot.x) : value::null(), route.nest ? value::real(route.nest->spot.y) : value::null()});
+        long long position = 0;
+        for (const int area : route.round) {
+            steps.rows.push_back({id, value::number(position++), value::number(area)});
+        }
+        for (const game::route_area& one : route.areas) {
+            areas.rows.push_back({id, value::number(one.area), value::real(one.share), value::real(one.spot.x), value::real(one.spot.y)});
+        }
+        for (const game::route_way& way : route.ways) {
+            ways.rows.push_back({id, value::number(way.from), value::number(way.to), value::number(way.times)});
+        }
+    }
+    return {std::move(walks), std::move(steps), std::move(areas), std::move(ways)};
 }

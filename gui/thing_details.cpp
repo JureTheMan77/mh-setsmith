@@ -216,28 +216,38 @@ link_table* thing_details::routes_table(const user_data::zone_page& zone, const 
     const QIcon asleep = attribute_icon(user_data::weapon_attribute::sleep, *data->get_icons());
     for (std::size_t number = 0; number < routes.size(); number++) {
         const auto& [creature, route] = routes[number];
+        const table_cell name = table_cell::link(QString::fromStdString(data->get_book().creature(creature).get_name()), data->get_book().subject_of_creature(creature));
+        if (route == nullptr) {
+            add_table_row(table, {name, table_cell::quiet(qtTrId("creature.not-simulated")), table_cell::quiet({})});
+            continue;
+        }
         const auto& nest = route->get_nest();
         const table_cell sleeps = table_cell::plain(nest ? zone_words::area_name(zone, nest->get_area()) : QString());
-        add_table_row(table, {table_cell::link(QString::fromStdString(data->get_book().creature(creature).get_name()), data->get_book().subject_of_creature(creature)),
-                              table_cell::plain(zone_words::route(zone, *route)).with_mark(route_drawing::sign(number, devicePixelRatioF())), nest ? sleeps.with_mark(asleep) : sleeps});
+        add_table_row(table, {name, table_cell::plain(zone_words::route(zone, *route)).with_mark(route_drawing::sign(number, devicePixelRatioF())), nest ? sleeps.with_mark(asleep) : sleeps});
     }
     table->finish();
     return table;
 }
 
 void thing_details::add_drawn_routes(QBoxLayout* to, zone_map* map, const std::vector<shown_route>& routes) {
-    if (routes.empty()) {
+    if (std::ranges::all_of(routes, [](const shown_route& one) { return one.route == nullptr; })) {
         return;
     }
     auto* switches = new flow_layout(PART_GAP);
     std::vector<map_route> drawn;
     for (std::size_t number = 0; number < routes.size(); number++) {
-        drawn.push_back(route_drawing::on_map(*routes[number].route, number));
-        auto* box = new QCheckBox(QString::fromStdString(data->get_book().creature(routes[number].creature_id).get_name()), this);
+        const auto& [creature, route] = routes[number];
+        if (route == nullptr) {
+            continue;
+        }
+        const std::size_t place = drawn.size();
+        // the others keep their colours when it is simulated
+        drawn.push_back(route_drawing::on_map(*route, number));
+        auto* box = new QCheckBox(QString::fromStdString(data->get_book().creature(creature).get_name()), this);
         box->setObjectName("route_switch");
         box->setIcon(route_drawing::sign(number, devicePixelRatioF()));
         box->setChecked(true);
-        connect(box, &QCheckBox::toggled, map, [map, number](const bool shown) { map->show_route(number, shown); });
+        connect(box, &QCheckBox::toggled, map, [map, place](const bool shown) { map->show_route(place, shown); });
         switches->addWidget(box);
     }
     map->show_routes(std::move(drawn), attribute_icon(user_data::weapon_attribute::sleep, *data->get_icons()));

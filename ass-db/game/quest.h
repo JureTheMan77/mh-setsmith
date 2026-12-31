@@ -48,7 +48,7 @@ namespace game {
         int health = 0;
         picture_spot spot = {};
         std::string record = {}; // as the game hands it over to make the monster
-        std::optional<std::size_t> route = {}; // of a large one, its place in data::routes
+        std::optional<std::size_t> route = {}; // of a large one, its place in data::routes, nothing on a map with a single area
     };
 
     enum class gather_kind { gather, mine, bugs };

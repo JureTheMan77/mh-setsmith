@@ -116,7 +116,7 @@ void quest_details::add_routes(const user_data::quest_page& quest) {
     std::vector<map_mark> starts;
     for (const user_data::quest_creature& one : quest.get_creatures()) {
         for (const int route : one.get_routes()) {
-            routes.push_back({one.get_creature_id(), &book.route(route)});
+            routes.push_back({one.get_creature_id(), book.route(route)});
         }
         for (const user_data::zone_creature& start : zone.get_creatures()) {
             if (!one.get_routes().empty() && start.get_creature_id() == one.get_creature_id() && start.get_rank() == quest.get_sign().get_rank() && one.get_areas().contains(start.get_area())) {

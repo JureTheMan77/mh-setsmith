@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "game/fight_sources.h"
 #include "game/game_data.h"
 #include "game/route_summary.h"
 #include "iso/iso_image.h"
@@ -86,6 +87,30 @@ namespace {
         const game::creature_route route = game::summary_of({{1, 100, 10, 20}, {2, 50, 7, 8}, {1, 300, 50, 60}});
         check(route.areas.size() == 2 && route.areas.at(0).x == 40 && route.areas.at(0).z == 50, "every frame counts the same");
         check(route.areas.size() == 2 && route.areas.at(1).x == 7 && route.areas.at(1).z == 8, "the only stay in an area");
+    }
+
+    // the tables tell which ways there are, nobody has gone them yet
+    void the_tables_know_no_way(const game::data& game) {
+        check(!game.routes.empty() && std::ranges::all_of(game.routes, [](const game::creature_route& one) { return one.round.empty() && one.kind > 0; }), "the ways are only planned");
+    }
+
+    // the second Rajang has no fights of its own
+    void a_monster_brings_its_ways(const game::data& game, const game::fight_sources& sources) {
+        const auto rajang = std::ranges::find(sources.get_monsters(), 53, &game::monster::kind);
+        int last = 0;
+        int all_told = 0;
+        const game::simulated_monsters one = sources.simulate_one(static_cast<std::size_t>(rajang - sources.get_monsters().begin()), {.progress = [&](const int done, const int all) {
+            check(done == last + 1 && (all_told == 0 || all == all_told), "the fights and the ways are counted together");
+            last = done;
+            all_told = all;
+        }});
+        check(last == all_told && last > 0, "all of it is told");
+        check(one.monsters.size() == 1 && one.monsters.front().fought && one.routes.size() == game.routes.size(), "one monster with the list of the ways");
+        for (std::size_t number = 0; number < one.routes.size(); number++) {
+            const game::creature_route& route = one.routes[number];
+            const bool own = route.kind == 53 || route.kind == 89;
+            check(own ? route.round == game.routes[number].round && route.areas == game.routes[number].areas : route.round.empty(), std::format("way {} of monster {} with Rajang", number, route.kind));
+        }
     }
 
     const game::creature_route& route_in(const game::data& game, const int quest, const int kind) {
@@ -161,7 +186,10 @@ int main() {
         try {
             const iso::iso_image image(path);
             game::data game = game::read_tables(image);
-            game::read_routes(image, game, {});
+            the_tables_know_no_way(game);
+            const game::fight_sources sources(image, game);
+            game.routes = sources.follow_all({});
+            a_monster_brings_its_ways(game, sources);
             every_large_monster_has_a_way(game);
             khezu_goes_as_its_file_says(game);
             nests_are_where_hunters_know_them(game);

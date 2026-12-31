@@ -62,7 +62,7 @@ protected:
 
     struct shown_route {
         int creature_id;
-        const user_data::creature_route* route; // of the data
+        const user_data::creature_route* route; // of the data, nullptr when the monster is not simulated yet
     };
 
     void add_text_line(const QString& line);

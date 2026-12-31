@@ -270,7 +270,7 @@ namespace game {
         std::vector<card_picture> card_pictures; // of the quests
         std::vector<monster> monsters;
         std::vector<creature> creatures; // all of them, for the reference
-        std::vector<creature_route> routes; // of the large ones, only read_routes fills it
+        std::vector<creature_route> routes; // of the large ones, read_tables only plans them
         std::vector<carve> carves;
         std::vector<creature_reward> creature_rewards;
         vendors sellers;
@@ -303,11 +303,8 @@ namespace game {
     // a material called "... Ticket" marks the recipe as the ticket variant of the same piece
     bool is_ticket(const std::string& item_name);
 
-    // everything but the fights of the monsters, which take most of the time
+    // everything but the fights and the ways of the monsters, which take most of the time
     data read_tables(const iso::iso_image& image);
-
-    // Lets every large monster of the quests go its way for a while. Throws reading_stopped when the watch asks it to stop.
-    void read_routes(const iso::iso_image& image, data& tables, const motion_watch& watch);
 
     // throws reading_stopped when the watch asks it to stop
     data read(const iso::iso_image& image, const motion_watch& watch = {});

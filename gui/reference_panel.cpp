@@ -1,5 +1,6 @@
 #include "reference_panel.h"
 
+#include <algorithm>
 #include <utility>
 
 #include <QLayout>
@@ -37,6 +38,18 @@ void reference_panel::set_filter(const user_data::rank_filter new_filter) {
 void reference_panel::set_cleared(std::set<int> bits) {
     cleared = std::move(bits);
     if (shown && shown->get_kind() == user_data::reference_kind::quest) {
+        show_again();
+    }
+}
+
+void reference_panel::take_new_routes(const std::set<int>& creatures) {
+    if (!shown) {
+        return;
+    }
+    const auto is_new = [&](const user_data::reference_subject& one) { return one.get_kind() == user_data::reference_kind::large_monster && creatures.contains(one.get_id()); };
+    const bool in_quest = shown->get_kind() == user_data::reference_kind::quest
+                          && std::ranges::any_of(data->get_book().quest(shown->get_id()).get_creatures(), [&](const user_data::quest_creature& one) { return creatures.contains(one.get_creature_id()) && !one.get_routes().empty(); });
+    if (in_quest || is_new(*shown) || std::ranges::any_of(sought, is_new)) {
         show_again();
     }
 }

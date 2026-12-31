@@ -1,6 +1,7 @@
 #include "monster_fights.h"
 
 #include <algorithm>
+#include <iterator>
 #include <stdexcept>
 #include <utility>
 
@@ -61,8 +62,10 @@ void importer::monster_fights::simulate(const std::string& monster, const std::f
     }
     model::database built;
     try {
-        built.tables = model::fight_tables({sources->fight_one(static_cast<std::size_t>(found - all.begin()),
-                                                               {.progress = watch.progress, .stop = watch.stop, .threads = watch.threads, .thread_started = watch.thread_started})});
+        const game::simulated_monsters simulated = sources->simulate_one(static_cast<std::size_t>(found - all.begin()),
+                                                                         {.progress = watch.progress, .stop = watch.stop, .threads = watch.threads, .thread_started = watch.thread_started});
+        built.tables = model::fight_tables(simulated.monsters);
+        std::ranges::move(model::walk_tables(simulated.routes), std::back_inserter(built.tables));
     }
     catch (const game::reading_stopped&) {
         throw import_stopped();

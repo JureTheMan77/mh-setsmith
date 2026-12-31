@@ -6,6 +6,7 @@
 #define MHFU_ASS_DB_CREATURE_ROUTE_H
 
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "picture_spot.h"
@@ -41,6 +42,9 @@ namespace game {
     struct creature_route {
         int kind = 0;
         int map = 0;
+        int room = 0; // where it starts
+        std::string record = {}; // of the first quest that asks for it, as in quest_creature
+        // from here on empty until somebody has followed it
         std::vector<int> round = {}; // the areas it usually goes through, in this order
         bool returns = false; // after the last one it begins again, otherwise it stays there
         std::vector<route_area> areas = {}; // the longest first

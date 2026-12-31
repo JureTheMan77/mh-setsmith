@@ -251,6 +251,9 @@ void creature_details::add_zones(const user_data::rank_filter filter) {
                 row[3] = table_cell::plain(route->get_nest() ? zone_words::area_name(page, route->get_nest()->get_area()) : QString());
                 add_table_row(table, std::exchange(row, std::vector(4, table_cell::quiet({}))));
             }
+            if (book.misses_routes(id, zone, filter)) {
+                row[2] = table_cell::quiet(qtTrId("creature.not-simulated"));
+            }
             // another way through the same zone took it
             if (row.front().get_text().isEmpty()) {
                 continue;

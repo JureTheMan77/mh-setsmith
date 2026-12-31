@@ -42,7 +42,7 @@ private:
     std::shared_ptr<const game_icons> icons;
     std::filesystem::path file; // the game was read from it
     // made when the page is first needed
-    std::shared_ptr<const reference_data> data;
+    std::shared_ptr<reference_data> data;
     user_data::reference_history history;
     std::optional<user_data::reference_subject> shown;
     QToolButton* back = nullptr;
@@ -92,6 +92,9 @@ public:
 
     // the bits of the quests the hunter of the save cleared, empty without a save
     void set_cleared(const std::set<int>& bits);
+
+    // another monster is simulated, its ways are in the file
+    void read_new_routes();
 
     // whether open has something to show
     [[nodiscard]] bool knows(const shown_thing& thing);

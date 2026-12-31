@@ -13,27 +13,22 @@ namespace {
     // how many rows one INSERT carries, the same batches as before so that --sql stays comparable
     constexpr size_t rows_per_statement = 500;
 
-    std::function<void(int, int)> tell_tenths(std::ostream& log, std::string what) {
-        return [&log, what = std::move(what), told = 0](const int done, const int all) mutable {
-            if (const int tenth = 10 * done / all; tenth > told) {
-                told = tenth;
-                log << what << ", " << done << " of " << all << "\n";
-            }
-        };
-    }
 }
 
 std::function<void(int, int)> importer::tell_fights(std::ostream& log) {
-    return tell_tenths(log, "watching the monsters fight");
+    return [&log, told = 0](const int done, const int all) mutable {
+        if (const int tenth = 10 * done / all; tenth > told) {
+            told = tenth;
+            log << "watching the monsters fight, " << done << " of " << all << "\n";
+        }
+    };
 }
 
 game::data importer::read_game(const std::filesystem::path& iso, std::ostream& log, std::stop_token stop, const fights which) {
     log << "reading " << util::string_tools::path_text(iso) << "\n";
     const iso::iso_image image(iso);
     try {
-        game::data out = which == fights::later ? game::read_tables(image) : game::read(image, {.progress = tell_fights(log), .stop = stop});
-        game::read_routes(image, out, {.progress = tell_tenths(log, "following the monsters"), .stop = std::move(stop)});
-        return out;
+        return which == fights::later ? game::read_tables(image) : game::read(image, {.progress = tell_fights(log), .stop = std::move(stop)});
     }
     catch (const game::reading_stopped&) {
         throw import_stopped();

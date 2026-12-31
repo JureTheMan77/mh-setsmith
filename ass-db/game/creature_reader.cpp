@@ -37,12 +37,14 @@ std::vector<game::creature> game::read_creatures(const loaded_module& eboot, con
     std::vector<creature> out;
     for (const monster& one : monsters) {
         out.push_back(creature_of(eboot, task, subfile, one.kind, one.name, true, one.icon, type(one.kind)));
+        out.back().fighter = one.kind;
     }
     const auto first = std::ranges::find(monsters, names.at(other_rajang), &monster::name);
     if (first == monsters.end()) {
         throw std::runtime_error("The second Rajang has no first one");
     }
     out.push_back(creature_of(eboot, task, subfile, other_rajang, other_rajang_name, true, first->icon, type(other_rajang)));
+    out.back().fighter = first->kind;
     for (const auto& [kind, icon] : small_monster_icons(eboot)) {
         out.push_back(creature_of(eboot, task, subfile, kind, names.at(static_cast<std::size_t>(kind)), false, icon, type(kind)));
     }

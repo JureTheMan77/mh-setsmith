@@ -121,6 +121,7 @@ main_window::main_window(app_files files, QSettings& settings, QWidget* parent, 
     connect(&fighter, &fight_control::simulated, this, [this](const std::shared_ptr<const user_data::monster_list>& list) {
         monsters = list;
         owned_list->get_monster()->set_monsters(list);
+        reference->read_new_routes();
     });
     connect(owned_list->get_monster(), &monster_state::changed, &fighter, [this] {
         fighter.choose(owned_list->get_monster()->get().get_name());

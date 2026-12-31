@@ -5,7 +5,9 @@
 #ifndef SETSMITH_REFERENCE_DATA_H
 #define SETSMITH_REFERENCE_DATA_H
 
+#include <filesystem>
 #include <memory>
+#include <set>
 #include <utility>
 
 #include "card_parts.h"
@@ -37,6 +39,11 @@ public:
 
     [[nodiscard]] const user_data::reference_book& get_book() const {
         return book;
+    }
+
+    // as user_data::reference_book::read_new_routes
+    std::set<int> read_new_routes(const std::filesystem::path& file) {
+        return book.read_new_routes(file);
     }
 
     [[nodiscard]] const user_data::reference_catalog& get_catalog() const {

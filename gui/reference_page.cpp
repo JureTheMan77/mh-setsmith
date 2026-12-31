@@ -18,6 +18,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include "common/sqlite_error.h"
 #include "empty_state.h"
 #include "game_icons.h"
 #include "rank_words.h"
@@ -184,6 +185,18 @@ void reference_page::set_cleared(const std::set<int>& bits) {
     panel->set_cleared(bits);
 }
 
+void reference_page::read_new_routes() {
+    if (data == nullptr) {
+        return;
+    }
+    try {
+        panel->take_new_routes(data->read_new_routes(file));
+    }
+    catch (const common::sqlite_error&) {
+        // locked for a moment, the next one brings them too
+    }
+}
+
 void reference_page::showEvent(QShowEvent* event) {
     if (game != nullptr && !shown) {
         need_data();
@@ -200,7 +213,7 @@ void reference_page::need_data() {
         return;
     }
     try {
-        data = std::make_shared<const reference_data>(game, icons, user_data::reference_book::load(file));
+        data = std::make_shared<reference_data>(game, icons, user_data::reference_book::load(file));
     }
     catch (const std::exception& failure) {
         // the file was fine when the game was read from it

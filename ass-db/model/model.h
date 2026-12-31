@@ -59,6 +59,9 @@ namespace model {
 
     // the tables that only the fights of the monsters fill, with the rows of those that fought
     std::vector<table> fight_tables(const std::vector<game::monster>& monsters);
+
+    // the same for their ways, with the rows of those that somebody has followed; the numbers are those of the whole list
+    std::vector<table> walk_tables(const std::vector<game::creature_route>& routes);
 }
 
 #endif //MHFU_ASS_DB_MODEL_H

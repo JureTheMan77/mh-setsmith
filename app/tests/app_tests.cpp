@@ -5452,7 +5452,8 @@ namespace {
             for (const user_data::quest_creature& one : quest.get_creatures()) {
                 CHECK(book.creature(one.get_creature_id()).is_large() || one.get_routes().empty());
                 for (const int number : one.get_routes()) {
-                    const user_data::creature_route& route = book.route(number);
+                    CHECK(book.route(number) != nullptr);
+                    const user_data::creature_route& route = *book.route(number);
                     routes++;
                     CHECK(!route.get_round().empty() && !route.get_stays().empty());
                     const std::vector<int>& round = route.get_round();
@@ -5465,6 +5466,34 @@ namespace {
             }
         }
         CHECK(routes > 500);
+    }
+
+    // the ways come with the fights of a monster, the book reads them while it is open
+    void routes_come_with_the_fights(const std::filesystem::path& database) {
+        const std::filesystem::path file = fresh_directory("later-routes") / "game.sqlite3";
+        test_support::copy_without_fights(database, file);
+        constexpr int khezu = 15;
+        constexpr int rajang = 53;
+        constexpr int other_rajang = 89;
+        constexpr int snowy_mountains = 11;
+        constexpr auto all = user_data::rank_filter::all;
+        user_data::reference_book book = user_data::reference_book::load(file);
+        const user_data::reference_book whole = user_data::reference_book::load(database);
+        CHECK(book.routes_of(khezu, snowy_mountains, all).empty() && book.misses_routes(khezu, snowy_mountains, all));
+        CHECK(!whole.misses_routes(khezu, snowy_mountains, all));
+        CHECK(book.read_new_routes(file).empty());
+        test_support::finish_fights_of("Khezu", database, file);
+        CHECK(book.read_new_routes(file) == std::set{khezu});
+        CHECK(!book.misses_routes(khezu, snowy_mountains, all));
+        const auto routes = book.routes_of(khezu, snowy_mountains, all);
+        const auto expected = whole.routes_of(khezu, snowy_mountains, all);
+        CHECK(!routes.empty() && std::ranges::equal(routes, expected, [](const auto* one, const auto* other) { return one->looks_like(*other); }));
+        // what was read before stays where it is
+        test_support::finish_fights_of("Rajang", database, file);
+        CHECK(book.read_new_routes(file) == (std::set{rajang, other_rajang}));
+        CHECK(book.routes_of(khezu, snowy_mountains, all) == routes);
+        constexpr int velociprey = 16;
+        CHECK(!book.misses_routes(velociprey, snowy_mountains, all));
     }
 
     void routes_of_a_zone_are_told_once(const std::filesystem::path& file) {
@@ -5746,6 +5775,7 @@ int game_part() {
         RUN_CHOSEN(vendors_are_read, database);
         RUN_CHOSEN(sources_and_vendors_agree, database);
         RUN_CHOSEN(quests_know_the_ways_of_their_monsters, database);
+        RUN_CHOSEN(routes_come_with_the_fights, database);
         RUN_CHOSEN(routes_of_a_zone_are_told_once, database);
         RUN_CHOSEN(catalog_has_everything, database);
         RUN_CHOSEN(sources_and_rewards_agree, database);

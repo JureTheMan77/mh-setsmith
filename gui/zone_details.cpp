@@ -335,6 +335,9 @@ std::vector<thing_details::shown_route> zone_details::sought_routes() const {
             for (const user_data::creature_route* const route : book.routes_of(one.get_id(), zone_id, filter)) {
                 out.push_back({one.get_id(), route});
             }
+            if (book.misses_routes(one.get_id(), zone_id, filter)) {
+                out.push_back({one.get_id(), nullptr});
+            }
         }
     }
     return out;

@@ -9532,6 +9532,51 @@ private Q_SLOTS:
         QVERIFY(with > 200);
     }
 
+    // 2234 has Yian Kut-Ku, Velocidrome and Rathalos
+    void routes_appear_when_the_monster_is_simulated() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = game_data_waiting_for(directory, settings, {"Khezu", "Velocidrome"});
+        const fight_gate gate;
+        main_window window(files, settings, nullptr, quick_import(), gate.fights());
+        window.show();
+        auto* page = child<reference_page>(window, "reference_page");
+        child<QTabWidget>(window, "right_tabs")->setCurrentWidget(page);
+        const user_data::reference_book book = reference_book_of_game();
+        page->open(user_data::reference_subject(user_data::reference_kind::quest, 2234));
+        settle();
+        QCOMPARE(child<zone_map>(*page, "quest_map")->get_routes().size(), std::size_t{2});
+        const auto cells_in = [&](const char* table) { return cells_of(*child<link_table>(*page, table)); };
+        const QStringList before = cells_in("quest_routes");
+        QCOMPARE(before.at(before.lastIndexOf("Velocidrome") + 1), QString("Not simulated yet"));
+        QCOMPARE(before.count("Not simulated yet"), 1);
+        const QColor colour = child<zone_map>(*page, "quest_map")->get_routes().back().colour;
+        auto* panel = child<reference_panel>(*page, "reference_panel");
+        panel->verticalScrollBar()->setValue(200);
+        gate.let_go();
+        QTRY_VERIFY_WITH_TIMEOUT(child<zone_map>(*page, "quest_map")->get_routes().size() == 3, 300000);
+        // the others keep their colours
+        QCOMPARE(child<zone_map>(*page, "quest_map")->get_routes().back().colour, colour);
+        QVERIFY(!cells_in("quest_routes").contains("Not simulated yet"));
+        QCOMPARE(panel->scroll(), 200);
+    }
+
+    void pages_without_fights_say_so() {
+        QTemporaryDir directory;
+        const std::filesystem::path file = to_path(directory.filePath("game.sqlite3"));
+        test_support::copy_without_fights(to_path(qEnvironmentVariable("SETSMITH_DB")), file);
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, user_data::reference_book::load(file));
+        const creature_details monster(data, 15, user_data::rank_filter::all, nullptr);
+        const QStringList cells = cells_of(*monster.findChild<link_table*>("creature_zones"));
+        QCOMPARE(cells.at(cells.indexOf("SnwyMntains(Day)") + 2), QString("Not simulated yet"));
+        const zone_details zone(data, zone_called("SnwyMntains(Day)"), user_data::rank_filter::all, {}, {data->get_book().subject_of_creature(15)}, nullptr);
+        QVERIFY(zone.findChild<zone_map*>("zone_map")->get_routes().empty() && zone.findChildren<QCheckBox*>("route_switch").empty());
+        QVERIFY(cells_of(*zone.findChild<link_table*>("sought_routes")).contains("Not simulated yet"));
+        const quest_details quest(data, 2234, {}, nullptr);
+        QVERIFY(quest.findChild<zone_map*>("quest_map")->get_routes().empty());
+        QCOMPARE(cells_of(*quest.findChild<link_table*>("quest_routes")).count("Not simulated yet"), 3);
+    }
+
     // 2234 has three large monsters, two of them sleep in the same area
     void routes_can_be_hidden() {
         const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());

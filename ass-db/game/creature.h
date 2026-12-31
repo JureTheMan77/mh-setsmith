@@ -44,6 +44,7 @@ namespace game {
         monster_poison poison;
         std::vector<monster_status> statuses;
         std::vector<creature_break> breaks{};
+        int fighter = 0; // the monster whose fights are its own too, 0 for a small one
     };
 
     // the back while it lives, the body also while it plays dead

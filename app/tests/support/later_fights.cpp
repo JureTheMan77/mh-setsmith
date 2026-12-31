@@ -1,6 +1,8 @@
 #include "later_fights.h"
 
 #include <array>
+#include <format>
+#include <string>
 #include <string_view>
 
 #include "common/sqlite_database.h"
@@ -10,6 +12,16 @@
 namespace {
     // children of nothing else, so any order does
     constexpr std::array<std::string_view, 6> tables = {"MONSTER_FIGHT", "MONSTER_BODY", "MONSTER_STATUS", "MONSTER_STANCE", "MONSTER_ATTACK", "MONSTER_BREAK"};
+    constexpr std::array<std::string_view, 4> walks = {"ROUTE_WALK", "ROUTE_STEP", "ROUTE_AREA", "ROUTE_WAY"};
+
+    // the other Rajang is simulated with the first
+    constexpr std::string_view of_monster = " WHERE ROUTE_ID IN (SELECT R.ID FROM ROUTE R JOIN CREATURE C ON C.ID = R.CREATURE_ID WHERE C.NAME = ?1 OR C.NAME = ?1 || ' (Child of Destruction)')";
+
+    void run_for(const common::sqlite_database& database, const std::string& sql, const std::string& monster) {
+        common::sqlite_statement one = database.prepare(sql);
+        one.bind(1, monster);
+        static_cast<void>(one.step());
+    }
 }
 
 void test_support::copy_without_fights(const std::filesystem::path& whole, const std::filesystem::path& later, const std::vector<std::string>& monsters) {
@@ -21,9 +33,15 @@ void test_support::copy_without_fights(const std::filesystem::path& whole, const
             database.execute(std::format("DELETE FROM {}", table));
         }
         for (const std::string& monster : monsters) {
-            common::sqlite_statement forget = database.prepare(std::format("DELETE FROM {} WHERE MONSTER_ID = (SELECT ID FROM MONSTER WHERE NAME = ?)", table));
-            forget.bind(1, monster);
-            static_cast<void>(forget.step());
+            run_for(database, std::format("DELETE FROM {} WHERE MONSTER_ID = (SELECT ID FROM MONSTER WHERE NAME = ?)", table), monster);
+        }
+    }
+    for (const std::string_view table : walks) {
+        if (monsters.empty()) {
+            database.execute(std::format("DELETE FROM {}", table));
+        }
+        for (const std::string& monster : monsters) {
+            run_for(database, std::format("DELETE FROM {}{}", table, of_monster), monster);
         }
     }
     database.execute("COMMIT");
@@ -38,10 +56,10 @@ void test_support::finish_fights_of(const std::string& monster, const std::files
     }
     database.execute("BEGIN IMMEDIATE");
     for (const std::string_view table : tables) {
-        const std::string name(table);
-        common::sqlite_statement copy = database.prepare("INSERT INTO main." + name + " SELECT * FROM WHOLE." + name + " WHERE MONSTER_ID = (SELECT ID FROM MONSTER WHERE NAME = ?)");
-        copy.bind(1, monster);
-        static_cast<void>(copy.step());
+        run_for(database, std::format("INSERT INTO main.{0} SELECT * FROM WHOLE.{0} WHERE MONSTER_ID = (SELECT ID FROM MONSTER WHERE NAME = ?)", table), monster);
+    }
+    for (const std::string_view table : walks) {
+        run_for(database, std::format("INSERT INTO main.{0} SELECT * FROM WHOLE.{0}{1}", table, of_monster), monster);
     }
     database.execute("COMMIT");
 }

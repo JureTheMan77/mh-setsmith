@@ -47,6 +47,9 @@ public:
     // by user_data::quest_page::get_clear_bit
     void set_cleared(std::set<int> bits);
 
+    // the data have ways of these monsters now, only a page that waits for one of them changes
+    void take_new_routes(const std::set<int>& creatures);
+
     // hides the rows of the other ranks
     void set_filter(user_data::rank_filter new_filter);
 

@@ -103,10 +103,9 @@ namespace {
     }
 }
 
-std::vector<game::creature_route> game::read_routes(const code_modules& modules, const subfile_reader& files, const std::vector<map_sheet>& maps, const std::vector<creature>& creatures, const std::vector<quest*>& quests, const motion_watch& watch) {
+std::vector<game::creature_route> game::plan_routes(const std::vector<map_sheet>& maps, const std::vector<creature>& creatures, const std::vector<quest*>& quests) {
     std::map<walk_key, std::size_t> known;
-    std::map<int, monster_files> files_of;
-    std::vector<walk_job> jobs;
+    std::vector<creature_route> out;
     for (quest* const one : quests) {
         const auto map = std::ranges::find(maps, one->map, &map_sheet::number);
         for (quest_creature& monster : one->creatures) {
@@ -115,28 +114,38 @@ std::vector<game::creature_route> game::read_routes(const code_modules& modules,
                 continue;
             }
             const std::string choices = monster.record.substr(first_choice_at, first_choice_length) + monster.record.substr(second_choice_at, second_choice_length);
-            const auto [found, added] = known.try_emplace({monster.kind, one->map, choices}, jobs.size());
+            const auto [found, added] = known.try_emplace({monster.kind, one->map, choices}, out.size());
             if (added) {
-                auto own = files_of.find(monster.kind);
-                if (own == files_of.end()) {
-                    own = files_of.emplace(monster.kind, read_monster_files(files, monster.kind)).first;
-                }
-                jobs.push_back({&*map, &own->second, {.kind = monster.kind, .place = {one->map, monster.room, monster.record}, .seed = seed, .alone = true}});
+                out.push_back({.kind = monster.kind, .map = one->map, .room = monster.room, .record = monster.record});
             }
             monster.route = found->second;
         }
     }
-    std::vector<creature_route> out(jobs.size());
-    work_off(jobs.size(), watch, [&](const std::size_t number, const std::stop_token& stop) {
-        const walk_job& job = jobs.at(number);
-        creature_route route = summary_of(walk_of(modules, job, stop));
-        route.kind = job.setup.kind;
-        route.map = job.map->number;
-        route.nest = nest_of(modules, job, true, stop);
-        if (!route.nest) {
-            route.nest = nest_of(modules, job, false, stop);
-        }
-        out.at(number) = std::move(route);
-    });
     return out;
+}
+
+void game::follow_routes(const code_modules& modules, const std::vector<map_sheet>& maps, const std::function<const monster_files&(int kind)>& files_of, const std::vector<std::size_t>& numbers, std::vector<creature_route>& routes, const motion_watch& watch) {
+    std::vector<walk_job> jobs;
+    for (const std::size_t number : numbers) {
+        const creature_route& route = routes.at(number);
+        const auto map = std::ranges::find(maps, route.map, &map_sheet::number);
+        if (map == maps.end()) {
+            throw std::runtime_error(std::format("Monster {} goes through the unknown map {}", route.kind, route.map));
+        }
+        jobs.push_back({&*map, &files_of(route.kind), {.kind = route.kind, .place = {route.map, route.room, route.record}, .seed = seed, .alone = true}});
+    }
+    work_off(jobs.size(), watch, [&](const std::size_t at, const std::stop_token& stop) {
+        const walk_job& job = jobs.at(at);
+        creature_route followed = summary_of(walk_of(modules, job, stop));
+        followed.nest = nest_of(modules, job, true, stop);
+        if (!followed.nest) {
+            followed.nest = nest_of(modules, job, false, stop);
+        }
+        creature_route& route = routes.at(numbers.at(at));
+        route.round = std::move(followed.round);
+        route.returns = followed.returns;
+        route.areas = std::move(followed.areas);
+        route.ways = std::move(followed.ways);
+        route.nest = followed.nest;
+    });
 }

@@ -39,6 +39,7 @@ namespace {
 
     using rows = std::vector<std::vector<std::string>>;
 
+    const std::vector<std::string> route_tables = {"ROUTE_WALK", "ROUTE_STEP", "ROUTE_AREA", "ROUTE_WAY"};
     const std::vector<std::string> fight_tables = {"MONSTER_BODY", "MONSTER_STATUS", "MONSTER_STANCE", "MONSTER_ATTACK", "MONSTER_BREAK", "MONSTER_FIGHT"};
 
     std::vector<std::string> texts(const common::sqlite_database& database, const std::string& sql) {
@@ -95,6 +96,9 @@ namespace {
             for (const std::string& table : fight_tables) {
                 std::ranges::move(rows_of(database, table, " WHERE MONSTER_ID = (SELECT ID FROM MONSTER WHERE NAME = '" + monster + "')"), std::back_inserter(out));
             }
+            for (const std::string& table : route_tables) {
+                std::ranges::move(rows_of(database, table, " WHERE ROUTE_ID IN (SELECT R.ID FROM ROUTE R JOIN CREATURE C ON C.ID = R.CREATURE_ID WHERE C.NAME = '" + monster + "')"), std::back_inserter(out));
+            }
             return out;
         }
     };
@@ -111,7 +115,7 @@ namespace {
         check(texts(later, names) == texts(game.whole, names), "both imports have the same tables");
         for (const std::string& table : texts(game.whole, names)) {
             const rows whole = rows_of(game.whole, table);
-            const bool of_fights = std::ranges::contains(fight_tables, table);
+            const bool of_fights = std::ranges::contains(fight_tables, table) || std::ranges::contains(route_tables, table);
             check(!whole.empty(), table + " has rows in the whole import");
             check(rows_of(later, table) == (of_fights ? rows() : whole), table + (of_fights ? " is empty" : " is as in the whole import"));
         }
@@ -175,11 +179,13 @@ namespace {
         const later_game later(game.imported);
         std::mutex guard;
         std::multiset<std::thread::id> told;
+        // first for the fights, then for its ways
+        const std::size_t ways = std::stoul(texts(game.whole, "SELECT COUNT(*) FROM ROUTE WHERE CREATURE_ID = (SELECT ID FROM MONSTER WHERE NAME = 'Gendrome')").front());
         game.fights.simulate("Gendrome", later.path(), {.thread_started = [&] {
             const std::scoped_lock lock(guard);
             told.insert(std::this_thread::get_id());
         }, .threads = 3});
-        check(told.size() == 3 && std::set(told.begin(), told.end()).size() == 3 && !told.contains(std::this_thread::get_id()), "every thread is told once");
+        check(told.size() == 3 + std::min(ways, std::size_t{3}) && std::set(told.begin(), told.end()).size() >= 3 && !told.contains(std::this_thread::get_id()), "every thread is told once");
     }
 
     // told at once, not after a whole monster
@@ -223,7 +229,7 @@ int main(const int arguments, const char* const* const values) {
     const std::filesystem::path imported = std::filesystem::path(whole).concat(".later");
     std::ostringstream log;
     importer::import_game(iso, imported, log, {}, importer::fights::later);
-    check(!log.str().contains("fight"), "an import without the fights says nothing of them");
+    check(!log.str().contains("fight") && !log.str().contains("following"), "an import without the fights says nothing of them");
     {
         const world game{imported, common::sqlite_database::open_read_only(whole), importer::monster_fights(iso)};
         const std::vector<std::pair<std::string, std::function<void(const world&)>>> tests = {

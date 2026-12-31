@@ -36,8 +36,8 @@
 -- version 21 BOX_ORDER of the gear and what the reference tells of quests, monsters, zones and vendors.
 -- version 22 QUEST_TARGET, VEGGIE_SPOT and the offers of the travelling merchant.
 -- version 23 CREATURE.TYPE, version 24 QUESTS.CLEAR_BIT, version 25 QUESTS.MONSTERS, MAP.SIGN and CARD_PICTURE,
--- version 26 ROUTE, ROUTE_STEP, ROUTE_AREA, ROUTE_WAY and QUEST_MONSTER.ROUTE_ID.
-PRAGMA user_version = 26;
+-- version 26 ROUTE, ROUTE_STEP, ROUTE_AREA, ROUTE_WAY and QUEST_MONSTER.ROUTE_ID, version 27 ROUTE_WALK.
+PRAGMA user_version = 27;
 
 
 -- Armor piece types.
@@ -618,19 +618,29 @@ CREATE TABLE IF NOT EXISTS CREATURE_STATUS
 );
 
 
--- The way of a large creature while no hunter is near it, from half an hour of the code of the game.
+-- A way of a large creature through a map. The quests that ask for the same one share it.
 CREATE TABLE IF NOT EXISTS ROUTE
 (
     ID          INTEGER NOT NULL,
     CREATURE_ID INTEGER NOT NULL,
     MAP_ID      INTEGER NOT NULL,
-    RETURNS     INTEGER NOT NULL, -- 1 when it begins again after the last step, 0 when it stays there.
-    NEST_AREA   INTEGER,          -- Where it sleeps with little health left, NULL when it never did.
-    NEST_X      REAL,             -- On the picture of the map, as in GATHER_POINT.
-    NEST_Y      REAL,
     PRIMARY KEY (ID),
     CONSTRAINT XFK_ROUTE_CREATURE__CREATURE FOREIGN KEY (CREATURE_ID) REFERENCES CREATURE (ID),
     CONSTRAINT XFK_ROUTE_MAP__MAP FOREIGN KEY (MAP_ID) REFERENCES MAP (ID)
+);
+
+
+-- The ways somebody has followed, half an hour of the code of the game without a hunter near. It comes with MONSTER_FIGHT, the others have no rows
+-- in ROUTE_STEP, ROUTE_AREA and ROUTE_WAY.
+CREATE TABLE IF NOT EXISTS ROUTE_WALK
+(
+    ROUTE_ID  INTEGER NOT NULL,
+    RETURNS   INTEGER NOT NULL, -- 1 when it begins again after the last step, 0 when it stays there.
+    NEST_AREA INTEGER,          -- Where it sleeps with little health left, NULL when it never did.
+    NEST_X    REAL,             -- On the picture of the map, as in GATHER_POINT.
+    NEST_Y    REAL,
+    PRIMARY KEY (ROUTE_ID),
+    CONSTRAINT XFK_ROUTE_WALK_ROUTE__ROUTE FOREIGN KEY (ROUTE_ID) REFERENCES ROUTE (ID)
 );
 
 

@@ -27,6 +27,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -824,34 +825,25 @@ game::data game::read_tables(const iso::iso_image& image) {
     }
     std::ranges::move(read_monster_icons(sheet, monster_icons), std::back_inserter(out.icons));
     out.save = read_save_cipher(binary, image.file(preload_path));
+    std::vector<quest*> asking;
+    for (std::vector<quest>* const list : {&out.quests, &out.event_quests}) {
+        std::ranges::transform(*list, std::back_inserter(asking), [](quest& one) { return &one; });
+    }
+    out.routes = plan_routes(out.maps, out.creatures, asking);
     return out;
-}
-
-void game::read_routes(const iso::iso_image& image, data& tables, const motion_watch& watch) {
-    const loaded_module eboot = loaded_module::eboot(image.file(eboot_path));
-    const loaded_module task = loaded_module::overlay(iso::data_bin::subfile(image, task_subfile), task_name, task_load_address);
-    const loaded_module sub = loaded_module::overlay(iso::data_bin::subfile(image, sub_subfile), sub_name, sub_load_address);
-    std::vector<quest*> quests;
-    for (std::vector<quest>* const list : {&tables.quests, &tables.event_quests}) {
-        for (quest& one : *list) {
-            quests.push_back(&one);
-        }
-    }
-    tables.routes = read_routes({eboot, task, sub}, [&image](const size_t number) { return iso::data_bin::subfile(image, number); }, tables.maps, tables.creatures, quests, watch);
-    for (creature_route& one : tables.routes) {
-        settle_spots(eboot, sub, tables.maps, one);
-    }
 }
 
 game::data game::read(const iso::iso_image& image, const motion_watch& watch) {
     data out = read_tables(image);
-    out.monsters = fight_sources(image, out).fight_all(watch);
+    simulated_monsters simulated = fight_sources(image, out).simulate_all(watch);
+    out.monsters = std::move(simulated.monsters);
+    out.routes = std::move(simulated.routes);
     return out;
 }
 
 game::fight_sources::fight_sources(const iso::iso_image& image, const data& tables)
     : eboot(loaded_module::eboot(image.file(eboot_path))), task(loaded_module::overlay(iso::data_bin::subfile(image, task_subfile), task_name, task_load_address)),
-      sub(loaded_module::overlay(iso::data_bin::subfile(image, sub_subfile), sub_name, sub_load_address)), monsters(tables.monsters) {
+      sub(loaded_module::overlay(iso::data_bin::subfile(image, sub_subfile), sub_name, sub_load_address)), monsters(tables.monsters), maps(tables.maps), routes(tables.routes), ways(tables.monsters.size()) {
     const std::vector<quest_content> quests = read_contents(image, eboot, tables.quests);
     const subfile_reader subfile = [&image](const size_t number) { return iso::data_bin::subfile(image, number); };
     for (const monster& one : monsters) {
@@ -860,16 +852,53 @@ game::fight_sources::fight_sources(const iso::iso_image& image, const data& tabl
             lay_grounds(sources.back(), subfile);
         }
     }
+    for (std::size_t number = 0; number < routes.size(); number++) {
+        const int kind = routes[number].kind;
+        const int fighter = std::ranges::find(tables.creatures, kind, &creature::kind)->fighter;
+        ways.at(static_cast<std::size_t>(std::ranges::find(monsters, fighter, &monster::kind) - monsters.begin())).push_back(number);
+        if (fighter != kind && !others.contains(kind)) {
+            others.emplace(kind, read_monster_files(subfile, kind));
+        }
+    }
 }
 
-std::vector<game::monster> game::fight_sources::fight_all(const motion_watch& watch) const {
-    std::vector<monster> out = monsters;
-    read_motion({eboot, task, sub}, sources, out, watch);
+std::vector<game::creature_route> game::fight_sources::follow(const std::vector<std::size_t>& numbers, const motion_watch& watch) const {
+    std::vector<creature_route> out = routes;
+    const auto files_of = [this](const int kind) -> const monster_files& {
+        const auto fighter = std::ranges::find(monsters, kind, &monster::kind);
+        return fighter != monsters.end() ? sources.at(static_cast<std::size_t>(fighter - monsters.begin())).files : others.at(kind);
+    };
+    follow_routes({eboot, task, sub}, maps, files_of, numbers, out, watch);
+    for (creature_route& one : out) {
+        settle_spots(eboot, sub, maps, one);
+    }
     return out;
 }
 
-game::monster game::fight_sources::fight_one(const std::size_t number, const motion_watch& watch) const {
-    std::vector<monster> out = {monsters.at(number)};
-    read_motion({eboot, task, sub}, {sources.at(number)}, out, watch);
-    return std::move(out.front());
+game::simulated_monsters game::fight_sources::simulate(std::vector<monster> fighting, const std::vector<monster_source>& with, const std::vector<std::size_t>& numbers, const motion_watch& watch) const {
+    const int walks = static_cast<int>(numbers.size());
+    int fights = 0;
+    motion_watch of_fights = watch;
+    motion_watch of_walks = watch;
+    if (watch.progress) {
+        of_fights.progress = [&](const int done, const int all) {
+            fights = all;
+            watch.progress(done, all + walks);
+        };
+        of_walks.progress = [&](const int done, const int all) { watch.progress(fights + done, fights + all); };
+    }
+    read_motion({eboot, task, sub}, with, fighting, of_fights);
+    return {std::move(fighting), follow(numbers, of_walks)};
+}
+
+game::simulated_monsters game::fight_sources::simulate_all(const motion_watch& watch) const {
+    return simulate(monsters, sources, std::views::iota(std::size_t{0}, routes.size()) | std::ranges::to<std::vector>(), watch);
+}
+
+game::simulated_monsters game::fight_sources::simulate_one(const std::size_t number, const motion_watch& watch) const {
+    return simulate({monsters.at(number)}, {sources.at(number)}, ways.at(number), watch);
+}
+
+std::vector<game::creature_route> game::fight_sources::follow_all(const motion_watch& watch) const {
+    return follow(std::views::iota(std::size_t{0}, routes.size()) | std::ranges::to<std::vector>(), watch);
 }

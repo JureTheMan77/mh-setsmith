@@ -250,7 +250,14 @@ void user_data::reference_book::load_creatures(const common::sqlite_database& da
     }
 }
 
-void user_data::reference_book::load_routes(const common::sqlite_database& database) {
+std::set<int> user_data::reference_book::read_new_routes(const std::filesystem::path& file) {
+    common::sqlite_database database = common::sqlite_database::open_read_only(file);
+    database.execute("BEGIN");
+    db::controller::require_current_schema(database);
+    return load_routes(database);
+}
+
+std::set<int> user_data::reference_book::load_routes(const common::sqlite_database& database) {
     std::map<int, std::vector<int>> rounds;
     common::sqlite_statement steps = database.prepare("SELECT ROUTE_ID, AREA FROM ROUTE_STEP ORDER BY ROUTE_ID, POSITION");
     while (steps.step()) {
@@ -266,12 +273,18 @@ void user_data::reference_book::load_routes(const common::sqlite_database& datab
     while (moves.step()) {
         ways[moves.column_int(0)].emplace_back(moves.column_int(1), moves.column_int(2), moves.column_int(3));
     }
-    common::sqlite_statement rows = database.prepare("SELECT ID, RETURNS, NEST_AREA, NEST_X, NEST_Y FROM ROUTE");
+    std::set<int> out;
+    common::sqlite_statement rows = database.prepare("SELECT W.ROUTE_ID, W.RETURNS, W.NEST_AREA, W.NEST_X, W.NEST_Y, R.CREATURE_ID FROM ROUTE_WALK W JOIN ROUTE R ON R.ID = W.ROUTE_ID");
     while (rows.step()) {
         const int id = rows.column_int(0);
+        if (routes.contains(id)) {
+            continue;
+        }
+        out.insert(rows.column_int(5));
         routes.emplace(id, creature_route(std::move(rounds[id]), rows.column_int(1) != 0, std::move(stays[id]), std::move(ways[id]),
                                           rows.column_is_null(2) ? std::nullopt : std::optional(route_nest(rows.column_int(2), spot_in(rows, 3)))));
     }
+    return out;
 }
 
 void user_data::reference_book::load_zones(const common::sqlite_database& database) {
@@ -463,8 +476,9 @@ const user_data::zone_page& user_data::reference_book::zone(const int id) const 
     return zones.at(id);
 }
 
-const user_data::creature_route& user_data::reference_book::route(const int id) const {
-    return routes.at(id);
+const user_data::creature_route* user_data::reference_book::route(const int id) const {
+    const auto found = routes.find(id);
+    return found != routes.end() ? &found->second : nullptr;
 }
 
 std::vector<const user_data::creature_route*> user_data::reference_book::routes_of(const int creature_id, const int zone_id, const rank_filter filter) const {
@@ -479,14 +493,26 @@ std::vector<const user_data::creature_route*> user_data::reference_book::routes_
                 continue;
             }
             for (const int id : one.get_routes()) {
-                const creature_route& way = route(id);
-                const auto same = std::ranges::find_if(counted, [&way](const auto& other) { return other.first->looks_like(way); });
-                (same != counted.end() ? *same : counted.emplace_back(&way, 0)).second++;
+                const creature_route* const way = route(id);
+                if (way == nullptr) {
+                    continue;
+                }
+                const auto same = std::ranges::find_if(counted, [way](const auto& other) { return other.first->looks_like(*way); });
+                (same != counted.end() ? *same : counted.emplace_back(way, 0)).second++;
             }
         }
     }
     std::ranges::stable_sort(counted, std::ranges::greater{}, &std::pair<const creature_route*, int>::second);
     return counted | std::views::keys | std::ranges::to<std::vector>();
+}
+
+bool user_data::reference_book::misses_routes(const int creature_id, const int zone_id, const rank_filter filter) const {
+    return std::ranges::any_of(zone(zone_id).get_quests(), [&](const int number) {
+        const quest_page& page = quest(number);
+        return shows(filter, page.get_sign().get_rank()) && std::ranges::any_of(page.get_creatures(), [&](const quest_creature& one) {
+            return one.get_creature_id() == creature_id && std::ranges::any_of(one.get_routes(), [this](const int id) { return route(id) == nullptr; });
+        });
+    });
 }
 
 const user_data::item_facts& user_data::reference_book::facts_of(const int item_id) const {

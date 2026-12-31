@@ -13,9 +13,6 @@ QString zone_words::area_name(const user_data::zone_page& zone, const int area) 
 }
 
 QString zone_words::areas(const user_data::zone_page& zone, const std::set<int>& all) {
-    if (!zone.is_charted()) {
-        return {};
-    }
     std::set<int> labels;
     bool hidden = false;
     for (const int area : all) {

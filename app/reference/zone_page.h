@@ -42,12 +42,7 @@ namespace user_data {
             return picture;
         }
 
-        // false when nobody knows which area is which on the picture
-        [[nodiscard]] bool is_charted() const {
-            return !labels.empty();
-        }
-
-        // the number on the picture, 0 for the camp, nothing for an area it does not show
+        // the number on the picture, 0 for the camp, nothing for the secret area
         [[nodiscard]] std::optional<int> label_of(int area) const;
 
         [[nodiscard]] const std::vector<gather_point>& get_points() const {
@@ -67,7 +62,7 @@ namespace user_data {
             return quests;
         }
 
-        // what the areas give in a rank, by the numbers on the picture and then by way, the ones it does not show last
+        // what the areas give in a rank, by the numbers on the picture and then by way, the secret one last
         [[nodiscard]] std::vector<gather_share> shares_in(guide_rank rank) const;
 
         // the same for the points a quest changes

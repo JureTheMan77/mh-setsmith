@@ -83,11 +83,49 @@ std::vector<condition_line> vendor_words::conditions(const reference_book& book,
     return out;
 }
 
-std::vector<condition_line> vendor_words::gift_conditions(const reference_book& book, const std::optional<unlock_rule>& after) {
-    if (!after) {
-        return {{table_cell::quiet(qtTrId("vendor.unknown")), table_cell::quiet({})}};
+std::vector<condition_line> vendor_words::gift_conditions(const reference_book& book, const user_data::gift_row& gift) {
+    using user_data::gift_deed;
+    if (!gift.get_reason()) {
+        return conditions(book, gift.get_after());
     }
-    return conditions(book, after);
+    const int number = gift.get_reason()->get_number();
+    // one below the other, a narrow panel has no room for the second column
+    const auto line = [](const QString& when, const QString& further = {}) {
+        std::vector<condition_line> out{{table_cell::quiet(when), table_cell::quiet({})}};
+        if (!further.isEmpty()) {
+            out.push_back({table_cell::quiet(further), table_cell::quiet({})});
+        }
+        return out;
+    };
+    const auto rewards = [&](const QString& where) { return line(qtTrId("gift.rewards").arg(money_text(static_cast<std::uint64_t>(number))), where); };
+    switch (gift.get_reason()->get_deed()) {
+        case gift_deed::alchemy: return line(qtTrId("gift.alchemy").arg(number), qtTrId("gift.alchemy-of"));
+        case gift_deed::slain: return {{table_cell::link(qtTrId("gift.slain").arg(QString::fromStdString(book.creature(number).get_name())), book.subject_of_creature(number)), table_cell::quiet({})}};
+        case gift_deed::points_spent: return line(qtTrId("gift.points").arg(points(number)));
+        case gift_deed::meals: return line(qtTrId("gift.meals"), qtTrId("gift.cooks", number).arg(number));
+        case gift_deed::comrade_level: return line(qtTrId("gift.level").arg(qtTrId("owned.level-of").arg(number)), qtTrId("gift.with-another"));
+        case gift_deed::comrade_given: return line(qtTrId("gift.given").arg(number), qtTrId("gift.one-of-two"));
+        case gift_deed::rewards_with_one: return rewards(qtTrId("gift.with-one"));
+        case gift_deed::rewards_with_one_further: return rewards(qtTrId("gift.with-one-further"));
+        case gift_deed::rewards: return rewards(qtTrId("gift.with-all"));
+        case gift_deed::rewards_by_rank: return rewards(qtTrId("gift.by-rank"));
+    }
+    return {};
+}
+
+QString vendor_words::villager_name(const user_data::villager giver) {
+    using user_data::villager;
+    switch (giver) {
+        case villager::chief: return qtTrId("villager.chief");
+        case villager::artisan: return qtTrId("villager.artisan");
+        case villager::granny: return qtTrId("villager.granny");
+        case villager::trenya: return qtTrId("villager.trenya");
+        case villager::nekoht: return qtTrId("villager.nekoht");
+        case villager::kitchen: return qtTrId("villager.kitchen");
+        case villager::comrade: return qtTrId("villager.comrade");
+        case villager::manager: return qtTrId("villager.manager");
+    }
+    return {};
 }
 
 QString vendor_words::stage(const reference_book& book, const std::optional<unlock_rule>& after) {
@@ -126,6 +164,7 @@ QString vendor_words::farm_name(const farm_place place) {
         case farm_place::field_red: return qtTrId("farm.field-red");
         case farm_place::field_green: return qtTrId("farm.field-green");
         case farm_place::field_yellow: return qtTrId("farm.field-yellow");
+        case farm_place::cave: return qtTrId("farm.cave");
     }
     return {};
 }

@@ -169,7 +169,8 @@ namespace {
     constexpr int fights = 1;
     constexpr int calm_groups = 4; // the ones below are its own will
     constexpr int reaction = 4;
-    constexpr int parts = 7;
+    constexpr int parts = 7; // of the resistances
+    constexpr int healths = 8; // the ninth one only copies another
     constexpr int settled = 4; // Fatalis does not feel a hit in the first frames of an action
 
     // a hunter with the weapon away runs 18.4 units a frame, measured in the animation of the sprint
@@ -503,7 +504,7 @@ game::monster_pose game::monster_fight::pose() {
         throw std::runtime_error("The pose of the monster is not settled yet");
     }
     monster_pose out{field<std::uint8_t>(action_group), field<std::uint8_t>(action_number), field<std::uint8_t>(state), is_fighting(), false, {}};
-    for (const auto& [address, part] : spheres) {
+    for (const auto& [address, part, _] : spheres) {
         (void)machine.call(place_sphere, {monster, address, sphere_place}, most_steps_of_frame);
         const attack_shape sphere = placed_shape();
         const double one_height = sphere.from.at(1) - hunter_y;
@@ -532,7 +533,7 @@ game::body_places game::monster_fight::places() {
         throw std::runtime_error("The parts of the monster are not settled yet");
     }
     std::array<std::vector<part_place>, parts> found;
-    for (const auto& [address, part] : spheres) {
+    for (const auto& [address, part, _] : spheres) {
         (void)machine.call(place_sphere, {monster, address, sphere_place}, most_steps_of_frame);
         const attack_shape sphere = placed_shape();
         found.at(static_cast<std::size_t>(part)).push_back({std::midpoint(sphere.from.at(0), sphere.to.at(0)), std::midpoint(sphere.from.at(2), sphere.to.at(2)), sphere.radius});
@@ -572,10 +573,10 @@ std::vector<game::body_sphere> game::monster_fight::body() {
         return point{x * cosine - z * sine, at.at(1) - hunter_y, x * sine + z * cosine};
     };
     std::vector<body_sphere> out;
-    for (const auto& [address, part] : spheres) {
+    for (const auto& [address, part, counted] : spheres) {
         (void)machine.call(place_sphere, {monster, address, sphere_place}, most_steps_of_frame);
         const attack_shape sphere = placed_shape();
-        out.push_back({part, sphere.radius, from_monster(sphere.from), from_monster(sphere.to)});
+        out.push_back({part, counted, sphere.radius, from_monster(sphere.from), from_monster(sphere.to)});
     }
     return out;
 }
@@ -626,7 +627,7 @@ bool game::monster_fight::is_reacting() const {
 }
 
 int game::monster_fight::get_part_count() const {
-    return std::min<int>(field<std::uint8_t>(part_count), parts);
+    return std::min<int>(field<std::uint8_t>(part_count), healths);
 }
 
 void game::monster_fight::give_status(const status which) {

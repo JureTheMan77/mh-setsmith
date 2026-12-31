@@ -4,6 +4,7 @@
 #include <array>
 #include <map>
 #include <set>
+#include <tuple>
 
 #include <QHBoxLayout>
 #include <QLocale>
@@ -109,7 +110,34 @@ void creature_details::add_parts() {
     table->finish();
     numbers->get_left()->addSpacing(PART_GAP);
     numbers->get_left()->addWidget(table);
+    add_breaks();
     numbers->get_left()->addStretch(1);
+}
+
+void creature_details::add_breaks() {
+    if (creature.get_breaks().empty()) {
+        return;
+    }
+    // the stages of a part are in one row, two claws may break the same way
+    std::vector<std::tuple<int, QString, std::set<int>>> told;
+    for (const user_data::creature_break& one : creature.get_breaks()) {
+        const QString note = creature_words::break_note(one);
+        const auto same = std::ranges::find_if(told, [&](const auto& row) { return std::get<0>(row) == one.get_part() && std::get<1>(row) == note; });
+        (same != told.end() ? std::get<2>(*same) : std::get<2>(told.emplace_back(one.get_part(), note, std::set<int>()))).insert(one.get_times());
+    }
+    link_table* table = new_table(3);
+    table->setObjectName("creature_breaks");
+    add_table_heading(table, qtTrId("creature.breakable"));
+    for (const auto& [part, note, times] : told) {
+        QStringList counts;
+        for (const int count : times) {
+            counts << number(count);
+        }
+        add_table_row(table, {table_cell::plain(creature_words::part_name(id, creature, part)), table_cell::plain(qtTrId("creature.flinches", *times.rbegin()).arg(counts.join(u", "_s))), table_cell::quiet(note)});
+    }
+    table->finish();
+    numbers->get_left()->addSpacing(PART_GAP);
+    numbers->get_left()->addWidget(table);
 }
 
 void creature_details::add_healths() {

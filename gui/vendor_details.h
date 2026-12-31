@@ -10,6 +10,7 @@
 #include <optional>
 #include <vector>
 
+#include <QPixmap>
 #include <QStringList>
 
 #include "column_pair.h"
@@ -18,7 +19,10 @@
 #include "thing_details.h"
 #include "vendor_choices.h"
 
+class card_grid;
 class detail_choice;
+class info_card;
+class meal_chart;
 
 class vendor_details : public thing_details {
     Q_OBJECT
@@ -29,6 +33,9 @@ private:
     QWidget* chosen = nullptr;
     QVBoxLayout* chosen_rows = nullptr;
     std::optional<column_pair> columns;
+    std::vector<card_grid*> grids; // of all of the panel
+    std::vector<card_grid*> chosen_grids; // of what the choice changes
+    meal_chart* chart = nullptr;
     int room = 0;
 
     [[nodiscard]] const user_data::vendor_book& vendors() const {
@@ -45,6 +52,15 @@ private:
 
     void add_shop(user_data::vendor seller);
     void add_gifts();
+    // the picture of an item with this name
+    [[nodiscard]] QPixmap draw_item(const std::string& name, int size, qreal ratio) const;
+    [[nodiscard]] QWidget* item_icon(const std::string& name, int size);
+    [[nodiscard]] info_card* new_card(card_grid* to);
+    // a large value over what it is
+    void add_tile(card_grid* to, const QString& value, const QString& words);
+    void add_card_title(QBoxLayout* to, const QString& words);
+    void fit_chosen();
+    void add_ingredients(const user_data::kitchen_table& cooked);
     void add_trenya();
     void add_farm();
     void add_kitchen();

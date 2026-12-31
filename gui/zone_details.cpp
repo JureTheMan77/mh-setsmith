@@ -84,25 +84,42 @@ std::vector<map_mark> zone_details::marks() const {
     std::vector<map_mark> out;
     for (const user_data::gather_point& point : zone.get_points()) {
         const bool shown = std::ranges::any_of(point.get_lists() | std::views::keys, [this](const guide_rank rank) { return user_data::shows(filter, rank); });
-        if (!shown || !point.get_spot()) {
+        if (!shown) {
             continue;
         }
         const int tool = get_data().get_game().find_item(tool_of(point.get_way())).value_or(0);
-        out.push_back({map_layer::gathering, point.get_id(), {point.get_spot()->get_x(), point.get_spot()->get_y()}, thing_look(get_data().get_game(), get_data().get_icons(), tool), zone_words::way_name(point.get_way())});
+        out.push_back({map_layer::gathering, point.get_id(), {point.get_spot().get_x(), point.get_spot().get_y()}, thing_look(get_data().get_game(), get_data().get_icons(), tool), zone_words::way_name(point.get_way())});
     }
     const QRectF frame(0, 0, zone.get_picture().get_width(), zone.get_picture().get_height());
     for (const bool large : {true, false}) {
         std::set<std::pair<int, int>> seen;
         for (const user_data::zone_creature* one : shown_creatures(large)) {
             // the ranks have it in the same place or near it
-            const std::optional<user_data::picture_spot>& spot = one->get_spot();
+            const user_data::picture_spot& spot = one->get_spot();
             // some come from outside of the picture
-            if (!spot || !frame.contains(QPointF(spot->get_x(), spot->get_y())) || !seen.emplace(one->get_creature_id(), one->get_area()).second) {
+            if (!frame.contains(QPointF(spot.get_x(), spot.get_y())) || !seen.emplace(one->get_creature_id(), one->get_area()).second) {
                 continue;
             }
             const thing_look look = look_of(get_data(), get_data().get_book().subject_of_creature(one->get_creature_id()));
-            out.push_back({large ? map_layer::large_monsters : map_layer::small_monsters, one->get_creature_id(), {spot->get_x(), spot->get_y()}, look, look.get_name()});
+            out.push_back({large ? map_layer::large_monsters : map_layer::small_monsters, one->get_creature_id(), {spot.get_x(), spot.get_y()}, look, look.get_name()});
         }
+    }
+    return out;
+}
+
+QRectF zone_details::secret_place() const {
+    QRectF out;
+    const auto widen = [&](const int area, const user_data::picture_spot& spot) {
+        if (!zone.label_of(area)) {
+            // united leaves out a place without a size
+            out = out.united(QRectF(spot.get_x() - 1, spot.get_y() - 1, 2, 2));
+        }
+    };
+    for (const user_data::gather_point& point : zone.get_points()) {
+        widen(point.get_area(), point.get_spot());
+    }
+    for (const user_data::zone_creature& one : zone.get_creatures()) {
+        widen(one.get_area(), one.get_spot());
     }
     return out;
 }
@@ -122,6 +139,7 @@ void zone_details::add_map(const std::set<map_layer>& layers) {
     top->get_left()->addLayout(boxes);
     top->get_left()->addSpacing(GAP);
     map = new zone_map(zone.get_picture(), std::move(all), layers, this);
+    map->frame_secret(secret_place());
     map->setObjectName("zone_map");
     top->get_left()->addWidget(map);
     point_place = new QVBoxLayout();
@@ -331,13 +349,14 @@ void zone_details::add_veggie_elder() {
         return;
     }
     veggie_elder.emplace(rows());
-    link_table* traded = new_table(3);
+    link_table* traded = new_table(4);
     traded->setObjectName("veggie_trades");
-    traded->set_giving({{2, link_table::LEAST_NAME}, {1, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
+    traded->set_giving({{3, link_table::LEAST_NAME}, {2, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
     add_table_heading(traded, qtTrId("zone.veggie-trades"));
-    add_table_row(traded, {table_cell::quiet({}), table_cell::quiet(source_words::chance(100 - vendor_book::SECOND_CHANCE)), table_cell::quiet(source_words::chance(vendor_book::SECOND_CHANCE))});
+    add_table_row(traded, {table_cell::quiet(qtTrId("zone.veggie-give")), table_cell::quiet({}), table_cell::quiet(qtTrId("zone.veggie-get").arg(source_words::chance(100 - vendor_book::SECOND_CHANCE))),
+                           table_cell::quiet(qtTrId("zone.veggie-or").arg(source_words::chance(vendor_book::SECOND_CHANCE)))});
     for (const user_data::veggie_trade& trade : trades->second) {
-        add_table_row(traded, {item_cell(trade.get_given_id()), item_cell(trade.get_first_id()), item_cell(trade.get_second_id())});
+        add_table_row(traded, {item_cell(trade.get_given_id()), table_cell::quiet(u"→"_s), item_cell(trade.get_first_id()), item_cell(trade.get_second_id())});
     }
     traded->finish();
     link_table* given = new_table(2);

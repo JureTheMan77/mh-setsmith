@@ -9,9 +9,16 @@
 
 #include "reference/guide_rank.h"
 #include "reference/quest_sign.h"
+#include "reference/quest_type.h"
 #include "reference/rank_filter.h"
 
 namespace rank_words {
+    // "Hunting Quest"
+    [[nodiscard]] QString type_name(user_data::quest_type type);
+
+    // "Hunting", empty for the treasure hunts, they are all of one type
+    [[nodiscard]] QString short_type(user_data::quest_type type);
+
     [[nodiscard]] QString filter_name(user_data::rank_filter filter);
 
     [[nodiscard]] QString rank_name(user_data::guide_rank rank);

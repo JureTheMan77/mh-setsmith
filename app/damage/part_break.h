@@ -15,7 +15,7 @@ namespace user_data {
     class part_break {
     private:
         //// these fields cannot be changed
-        std::size_t part;
+        std::size_t part; // body_sphere::get_counted
         int health;
         int frames;
         std::vector<body_stance> stances;

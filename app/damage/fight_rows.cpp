@@ -339,10 +339,10 @@ namespace user_data {
                                                                       poison_rows.column_int(5), poison_rows.column_int(6), poison_rows.column_int(7)));
         }
         std::map<int, std::vector<body_sphere>> bodies;
-        common::sqlite_statement body_rows = database.prepare("SELECT MONSTER_ID, PART, RADIUS, FROM_X, FROM_Y, FROM_Z, TO_X, TO_Y, TO_Z FROM MONSTER_BODY ORDER BY MONSTER_ID, POSITION");
+        common::sqlite_statement body_rows = database.prepare("SELECT MONSTER_ID, PART, RADIUS, FROM_X, FROM_Y, FROM_Z, TO_X, TO_Y, TO_Z, COUNTED FROM MONSTER_BODY ORDER BY MONSTER_ID, POSITION");
         while (body_rows.step()) {
             const auto point_from = [&](const int column) { return point{body_rows.column_double(column), body_rows.column_double(column + 1), body_rows.column_double(column + 2)}; };
-            bodies[body_rows.column_int(0)].emplace_back(body_rows.column_int(1), body_rows.column_double(2), point_from(3), point_from(6));
+            bodies[body_rows.column_int(0)].emplace_back(body_rows.column_int(1), body_rows.column_double(2), point_from(3), point_from(6), body_rows.column_int(9));
         }
         std::map<int, std::vector<rank_effect>> ranks = read_ranks(database, read_values(database));
         std::map<int, std::vector<monster_status>> statuses = read_statuses(database);

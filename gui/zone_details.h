@@ -36,6 +36,8 @@ private:
     link_table* gathering = nullptr;
 
     [[nodiscard]] std::vector<map_mark> marks() const;
+    // what the secret area takes of the picture, empty for a zone without one
+    [[nodiscard]] QRectF secret_place() const;
     [[nodiscard]] std::vector<const user_data::zone_creature*> shown_creatures(bool large) const;
     void add_map(const std::set<map_layer>& layers);
     void add_creatures(bool large);

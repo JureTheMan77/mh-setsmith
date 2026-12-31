@@ -177,6 +177,20 @@ namespace {
         check(quests.at(10004).giver == village && quests.at(10511).giver == village && quests.at(11001).giver == nekoht && quests.at(11226).giver == nekoht, "the ends of the village");
     }
 
+    // as 0x09A83630 names them
+    void every_quest_has_its_type(const world& game) {
+        using enum game::quest_type;
+        std::map<game::quest_type, int> types;
+        for (const auto& [id, one] : game.quests()) {
+            types[one.type]++;
+            check((one.type == epic) == one.goal.starts_with("Hunt all of the"), std::format("whether quest {} is an epic hunt", id));
+            check((one.type == treasure) == (one.giver == game::quest_giver::treasure), std::format("whether quest {} is a treasure hunt", id));
+        }
+        check(types == std::map<game::quest_type, int>{{slaying, 132}, {gathering, 53}, {hunting, 223}, {special, 6}, {treasure, 7}, {epic, 29}}, "quests by type");
+        const std::map<int, game::quest> quests = game.quests();
+        check(quests.at(10104).type == hunting && quests.at(3009).type == hunting && quests.at(4001).type == treasure, "quests with a known type");
+    }
+
     void a_quest_as_the_game_shows_it(const world& game) {
         const game::quest one = game.quests().at(10104);
         check(one.name == "The Carnivorous Leader" && one.stars == 2 && one.map == 11, "The Carnivorous Leader");
@@ -390,6 +404,46 @@ namespace {
         check(std::ranges::none_of(game.tables.creature_rewards, [&](const game::creature_reward& one) { return one.kind == 89 && one.broken; }), "the second Rajang breaks nothing");
     }
 
+    void monsters_break(const world& game) {
+        using game::attack_kind;
+        const auto one_of = [&](const std::string& name, const std::optional<int> number) {
+            const std::vector<game::creature_break>& all = creature_called(game, name).breaks;
+            const auto found = std::ranges::find(all, number, &game::creature_break::number);
+            return found == all.end() ? std::nullopt : std::optional(*found);
+        };
+        const auto is = [&](const std::string& name, const std::optional<int> number, const game::creature_break& wanted) {
+            check(one_of(name, number) == wanted, std::format("break {} of {}", number.value_or(-1), name));
+        };
+        is("Rathian", 1, {.number = 1, .part = 0, .times = 2});
+        is("Azure Rathalos", 2, {.number = 2, .part = 5, .times = 1});
+        is("Rathian", std::nullopt, {.number = std::nullopt, .part = 4, .times = 1, .needs = {attack_kind::cut}, .falls_off = true});
+        is("Tigrex", std::nullopt, {.number = std::nullopt, .part = 4, .times = 1, .needs = {attack_kind::cut}, .falls_off = true});
+        // the shell only by blows, both claws
+        is("Daimyo Hermitaur", 1, {.number = 1, .part = 2, .times = 2, .needs = {attack_kind::impact}});
+        is("Plum D.Hermitaur", 2, {.number = 2, .part = 4, .times = 2, .all_of_them = true});
+        is("Shogun Ceanataur", 4, {.number = 4, .part = 4, .times = 1});
+        is("Blangonga", 1, {.number = 1, .part = 0, .times = 1, .needs = {attack_kind::fire}});
+        is("Copper Blangonga", 1, {.number = 1, .part = 0, .times = 1, .needs = {attack_kind::ice}});
+        is("Blangonga", 2, {.number = 2, .part = 4, .times = 1, .needs = {attack_kind::cut}});
+        is("Rajang", 2, {.number = 2, .part = 4, .times = 1, .needs = {attack_kind::cut, attack_kind::ice}, .falls_off = true});
+        is("Shen Gaoren", 1, {.number = 1, .part = 3, .times = 2, .all_of_them = true});
+        is("Teostra", 0, {.number = 0, .part = 0, .times = 2, .needs = {attack_kind::dragon}, .below = 60});
+        is("Kushala Daora", 0, {.number = 0, .part = 0, .times = 2, .below = 60});
+        is("Akantor", 2, {.number = 2, .part = 2, .times = 2, .needs = {attack_kind::impact}});
+        is("Ukanlos", 1, {.number = 1, .part = 0, .times = 4, .below = 50});
+        is("Fatalis", 3, {.number = 3, .part = 5, .times = 5});
+        is("Yian Garuga", 3, {.number = 3, .part = 2, .times = 2});
+        check(!one_of("Blangonga", std::nullopt) && !one_of("Cephadrome", std::nullopt) && !one_of("Kirin", 0), "what does not break");
+        for (const game::creature& one : game.tables.creatures) {
+            check(one.large || one.breaks.empty(), "nothing of the small ones breaks");
+            check(std::ranges::all_of(one.breaks, [&](const game::creature_break& other) { return std::ranges::contains(one.parts, other.part, &game::creature_part::number); }), std::format("a part of {} breaks that nothing can hit", one.name));
+        }
+        for (const game::creature_reward& one : game.tables.creature_rewards) {
+            const auto creature = std::ranges::find(game.tables.creatures, one.kind, &game::creature::kind);
+            check(!one.broken || one_of(creature->name, one.broken).transform([](const game::creature_break& other) { return other.part; }) == one.part, std::format("a reward of {} for a part that does not break", creature->name));
+        }
+    }
+
     void every_creature_is_read(const world& game) {
         std::set<int> large;
         std::set<int> small;
@@ -539,7 +593,9 @@ namespace {
         for (const game::map_sheet& map : game.tables.maps) {
             check(visited.contains(map.number) && !map.name.empty(), "zone " + map.name);
             const game::rgba_image& picture = game.tables.map_pictures.at(map.picture);
-            check(picture.width == 160 && picture.height == 160 && picture.pixels.size() == 160 * 160 * 4, "the picture of " + map.name);
+            // two maps of the Tower have a lower and an upper half beside each other
+            const int width = map.number == 14 || map.number == 15 ? 320 : 160;
+            check(picture.width == width && picture.height == 160 && picture.pixels.size() == static_cast<std::size_t>(width) * 160 * 4, "the picture of " + map.name);
         }
         using enum game::guide_rank;
         const auto points = [&](const std::string& name, const game::guide_rank rank) { return counts.at({map_called(game, name).number, rank}); };
@@ -551,6 +607,8 @@ namespace {
         check(map_called(game, "Frst&Hills(Day)").picture == map_called(game, "Frst&Hills(Nght)").picture && map_called(game, "Desert(Day)").picture != map_called(game, "Desert(Night)").picture, "day and night share some pictures");
         const std::vector<game::map_area>& snow = map_called(game, "SnwyMntains(Day)").areas;
         check(snow.at(0).label == 0 && snow.at(1).label == 4 && snow.at(8).label == 6 && snow.at(9).label == std::nullopt, "the areas of SnwyMntains(Day) as they are drawn");
+        const std::vector<game::map_area>& tower = std::ranges::find(game.tables.maps, 15, &game::map_sheet::number)->areas;
+        check(tower.size() == 11 && tower.at(1).label == 1 && tower.at(3).label == 10 && tower.at(10).label == 9, "the areas of the last Tower as they are drawn");
     }
 
     void treasure_hunts_have_their_own_lists(const world& game) {
@@ -571,12 +629,12 @@ namespace {
         check(items == std::set<int>{game.item("Map"), game.item("Farcaster"), game.item("Psychoserum"), game.item("Boomerang")}, "the same point in a treasure hunt");
     }
 
-    // the picture is drawn there or at most two dots away
-    bool is_drawn(const game::rgba_image& picture, const game::picture_spot& spot) {
+    // the picture is drawn there or at most this far away
+    bool is_drawn(const game::rgba_image& picture, const game::picture_spot& spot, const int away) {
         const int x = static_cast<int>(std::floor(spot.x));
         const int y = static_cast<int>(std::floor(spot.y));
-        for (int row = std::max(0, y - 2); row <= std::min(picture.height - 1, y + 2); row++) {
-            for (int column = std::max(0, x - 2); column <= std::min(picture.width - 1, x + 2); column++) {
+        for (int row = std::max(0, y - away); row <= std::min(picture.height - 1, y + away); row++) {
+            for (int column = std::max(0, x - away); column <= std::min(picture.width - 1, x + away); column++) {
                 if (picture.pixels.at(static_cast<std::size_t>(4 * (row * picture.width + column) + 3)) != 0) {
                     return true;
                 }
@@ -591,15 +649,20 @@ namespace {
         for (const game::quest& quest : all_quests(game)) {
             const game::map_sheet& map = *std::ranges::find(game.tables.maps, quest.map, &game::map_sheet::number);
             for (const game::quest_point& point : quest.points) {
-                check(point.spot.has_value() == (map.charted && map.areas.at(static_cast<std::size_t>(point.area)).label.has_value()), std::format("a point in area {} of {}", point.area, map.name));
-                if (point.spot) {
-                    placed++;
-                    if (!is_drawn(game.tables.map_pictures.at(map.picture), *point.spot)) {
-                        astray[map.name].emplace(point.area, static_cast<int>(point.spot->x), static_cast<int>(point.spot->y));
-                    }
+                placed++;
+                if (!map.areas.at(static_cast<std::size_t>(point.area)).label) {
+                    // the secret area is not drawn, its points lie where the picture is empty, in Swamp on a number
+                    const bool inside = point.spot.x >= 0 && point.spot.x < 160 && point.spot.y >= 0 && point.spot.y < 160;
+                    check(inside && (map.name.starts_with("Swamp") || !is_drawn(game.tables.map_pictures.at(map.picture), point.spot, 0)), std::format("a point in the secret area of {} at {}, {}", map.name, point.spot.x, point.spot.y));
+                }
+                else if (!is_drawn(game.tables.map_pictures.at(map.picture), point.spot, 2)) {
+                    astray[map.name].emplace(point.area, static_cast<int>(point.spot.x), static_cast<int>(point.spot.y));
                 }
             }
         }
+        // one place of the Tower is outside in the game too
+        check_same<std::size_t>(astray["Tower"].size(), 1, "points beside the Tower");
+        astray.erase("Tower");
         check(placed > 14000, std::format("{} points on a picture", placed));
         for (const auto& [name, points] : astray) {
             for (const auto& [area, x, y] : points) {
@@ -676,6 +739,37 @@ namespace {
         check_same(found, expected.size(), "what Trenya brings from the mountains");
     }
 
+    void every_gift_has_a_giver_and_a_reason(const world& game) {
+        using enum game::villager;
+        using enum game::deed;
+        const std::vector<game::gift>& gifts = game.tables.sellers.gifts;
+        std::map<game::villager, int> givers;
+        for (const game::gift& one : gifts) {
+            givers[one.giver]++;
+            check(one.amount > 0 && one.after.quests.empty() == one.reason.has_value(), std::format("what {} is given for", game.tables.item_names.at(static_cast<std::size_t>(one.item_index))));
+        }
+        check(givers == std::map<game::villager, int>{{chief, 6}, {artisan, 14}, {granny, 3}, {trenya, 1}, {nekoht, 3}, {kitchen, 4}, {comrade, 6}, {manager, 18}}, "gifts by giver");
+        check(std::ranges::is_sorted(gifts, {}, &game::gift::giver), "the gifts of one giver stand together");
+        const auto given = [&](const std::string& name) {
+            std::vector<std::tuple<game::villager, int, std::optional<game::feat>>> out;
+            for (const game::gift& one : gifts) {
+                if (one.item_index == game.item(name)) {
+                    out.emplace_back(one.giver, one.amount, one.reason);
+                }
+            }
+            return out;
+        };
+        using rows = std::vector<std::tuple<game::villager, int, std::optional<game::feat>>>;
+        check(given("Alchemy Guide") == rows{{granny, 1, game::feat{alchemy, 18}}}, "Alchemy Guide");
+        check(given("Hero of JumboBio") == rows{{granny, 1, game::feat{slain, creature_called(game, "Lunastra").kind}}}, "Hero of JumboBio");
+        check(given("Wyverian Harp") == rows{{trenya, 1, game::feat{points_spent, 10000}}}, "Wyverian Harp");
+        check(given("FlynMealPassReg") == rows{{kitchen, 2, game::feat{meals, 2}}, {kitchen, 3, game::feat{meals, 3}}, {kitchen, 4, game::feat{meals, 4}}}, "FlynMealPassReg");
+        check(given("Comrade Ticket") == rows{{comrade, 1, game::feat{comrade_level, 5}}, {comrade, 2, game::feat{comrade_level, 15}}, {comrade, 2, game::feat{comrade_level, 30}}, {comrade, 3, game::feat{comrade_level, 50}}}, "Comrade Ticket");
+        check(given("VeggieElderTcket") == rows{{manager, 2, game::feat{rewards_with_one, 20000}}} && given("VegElderTcktSky") == rows{{manager, 1, game::feat{rewards_by_rank, 50000}}}, "tickets for the Veggie Elder");
+        const auto thanks = std::ranges::find(gifts, game.item("Elder Thank You"), &game::gift::item_index);
+        check(thanks->giver == chief && thanks->after == game::unlock{false, {10501, 10509}}, "Elder Thank You");
+    }
+
     void farm_chances_add_up(const world& game) {
         std::map<std::pair<game::farm_place, int>, std::pair<double, double>> sums;
         std::map<int, game::unlock> mine;
@@ -688,12 +782,20 @@ namespace {
                 mine[one.level] = one.after;
             }
         }
-        check_same<std::size_t>(sums.size(), 6 + 5 + 5, "lists of the farm");
+        check_same<std::size_t>(sums.size(), 6 + 5 + 5 + 1, "lists of the farm");
         for (const auto& [where, sum] : sums) {
-            const bool ranged = where.first == game::farm_place::mine || where.first == game::farm_place::bugs;
+            const bool ranged = where.first == game::farm_place::mine || where.first == game::farm_place::bugs || where.first == game::farm_place::cave;
             check(ranged ? sum.first <= 100 && sum.second >= 100 : sum.first == 100 && sum.second == 100, "the chances of a place of the farm");
         }
         check(mine.at(0) == game::unlock{} && mine.at(1) == game::unlock{true, {10509, 1218}} && mine.at(2) == game::unlock{true, {11107, 2120}} && mine.at(5) == game::unlock{false, {3233}}, "the levels of the mine");
+        std::vector<std::tuple<int, double, double>> cave;
+        for (const game::farm_item& one : game.tables.sellers.farm) {
+            if (one.place == game::farm_place::cave) {
+                cave.emplace_back(one.item_index, one.least, one.most);
+                check(one.after == std::ranges::find(game.tables.sellers.gifts, game::unlock{false, {10401}}, &game::gift::after)->after, "the cave opens with the third gift of the chief");
+            }
+        }
+        check(cave == std::vector<std::tuple<int, double, double>>{{game.item("Dark Piece"), 60, 100}, {game.item("Dark Stone"), 0, 40}}, "the cave");
         // the last list has the weights 4, 6 and 10 for one Tru Armor Sphere, the spots go from 40, 50 and 10 percent of them to 0, 80 and 20
         const auto sphere = std::ranges::find_if(game.tables.sellers.farm, [&](const game::farm_item& one) { return one.level == 5 && one.item_index == game.item("Tru Armor Sphere") && one.amount == 1; });
         check(sphere != game.tables.sellers.farm.end() && std::abs(sphere->least - 5.2) < 1e-9 && std::abs(sphere->most - 7.6) < 1e-9, "Tru Armor Sphere in the mine");
@@ -742,9 +844,9 @@ namespace {
         check(is_given("Commendation G", 3, {false, {3009}}), "Commendation G from the guild");
         check(is_given("Hrd Armor Sphere", 3, {true, {1218, 11005}}) && is_given("Hrd Armor Sphere", 5, {false, {1218, 11005}}), "spheres for either and both quests");
         const auto all = std::ranges::find_if(gifts, [&](const game::gift& one) { return one.item_index == game.item("Tru Armor Sphere") && one.amount == 20; });
-        check(all != gifts.end() && all->after && all->after->quests.size() == 25 + 27 + 33, "Tru Armor Spheres for every quest of G rank");
-        check_same<std::ptrdiff_t>(std::ranges::count_if(gifts, [](const game::gift& one) { return one.after.has_value(); }), 36, "gifts with known quests");
-        check_same<std::size_t>(gifts.size(), 52, "gifts");
+        check(all != gifts.end() && all->after.quests.size() == 25 + 27 + 33, "Tru Armor Spheres for every quest of G rank");
+        check_same<std::ptrdiff_t>(std::ranges::count_if(gifts, [](const game::gift& one) { return !one.after.quests.empty(); }), 36, "gifts for quests");
+        check_same<std::size_t>(gifts.size(), 55, "gifts");
     }
 }
 
@@ -760,7 +862,7 @@ int main(const int arguments, const char* const* const values) {
         {"chances_must_add_up", chances_must_add_up}, {"item_fields", item_fields}, {"every_quest_is_read", every_quest_is_read}, {"every_reward_has_its_condition", every_reward_has_its_condition},
         {"every_quest_has_its_giver", every_quest_has_its_giver}, {"a_quest_as_the_game_shows_it", a_quest_as_the_game_shows_it}, {"event_quests_are_read", event_quests_are_read},
         {"missing_event_quests_are_told", missing_event_quests_are_told}, {"a_broken_quest_names_itself", a_broken_quest_names_itself},
-        {"rathalos_tail_as_the_game_has_it", rathalos_tail_as_the_game_has_it}, {"the_monsters_choose_carves_too", the_monsters_choose_carves_too}, {"every_large_monster_is_carved", every_large_monster_is_carved}, {"no_filler_is_a_source", no_filler_is_a_source}, {"every_creature_is_read", every_creature_is_read},
+        {"rathalos_tail_as_the_game_has_it", rathalos_tail_as_the_game_has_it}, {"the_monsters_choose_carves_too", the_monsters_choose_carves_too}, {"every_large_monster_is_carved", every_large_monster_is_carved}, {"no_filler_is_a_source", no_filler_is_a_source}, {"monsters_break", monsters_break}, {"every_gift_has_a_giver_and_a_reason", every_gift_has_a_giver_and_a_reason}, {"every_quest_has_its_type", every_quest_has_its_type}, {"every_creature_is_read", every_creature_is_read},
         {"every_quest_places_its_creatures", every_quest_places_its_creatures}, {"every_quest_gathers_as_its_file", every_quest_gathers_as_its_file},
         {"every_zone_is_read", every_zone_is_read}, {"treasure_hunts_have_their_own_lists", treasure_hunts_have_their_own_lists}, {"points_lie_on_the_picture", points_lie_on_the_picture},
         {"shops_grow", shops_grow}, {"trenya_chances_add_up", trenya_chances_add_up}, {"farm_chances_add_up", farm_chances_add_up}, {"veggie_lists_are_read", veggie_lists_are_read},

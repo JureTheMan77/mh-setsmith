@@ -28,7 +28,8 @@ namespace game {
     // a record of the list of spheres a kind is hit in
     struct sphere_record {
         std::uint32_t address;
-        int part;
+        int part; // of the resistances
+        int counted; // the part whose health it wears down
     };
 
     // The records in the order the game tries them, only the ones a shot can hit. They lie in task or in the overlay of the kind.

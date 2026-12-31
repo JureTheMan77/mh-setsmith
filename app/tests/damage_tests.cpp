@@ -666,7 +666,8 @@ namespace {
     // more of the bar is never worse, but for what the search for the best time leaves out
     void longer_bars(const user_data::loaded_game& game, const weapon_class kind) {
         constexpr int sharpness_1 = 29;
-        const user_data::target& rathian = game.monster_named("Rathian");
+        // more damage makes it angry sooner, and then it takes less
+        const user_data::target rathian = game.monster_named("Rathian").with_statuses(game.monster_named("Rathian").get_statuses(), std::nullopt);
         for (const auto& [name, stats] : weapons_of(game, {kind})) {
             const double plain = in_five_minutes(user_data::five_minutes(user_data::attacker_with(stats, {}, {}), rathian, game.get_moves()));
             const double longer = in_five_minutes(user_data::five_minutes(user_data::attacker_with(stats, {sharpness_1}, {}), rathian, game.get_moves()));
@@ -1329,6 +1330,20 @@ namespace {
         const user_data::chosen_shares poisoned = choice.best(std::vector{1.0, 2.0}, std::vector{0.5, 2.0});
         near(poisoned.get_rate(), 1.5, 1e-12, "poison does not break a part");
         near(poisoned.get_shares().at(0), 0.5, 1e-12, "the leg takes twice as long with poison");
+
+        // the health of the parts is counted by other parts than those that let the damage through
+        const auto counted = [&](std::vector<int> of_leg) {
+            std::vector<user_data::body_sphere> body = {{1, 10, {0, 0, 90}, {0, 0, 90}, 0}};
+            for (const int one : of_leg) {
+                body.emplace_back(0, 10, user_data::point{}, user_data::point{}, one);
+            }
+            const user_data::body_motion trips({{1, true, lows{0, 400}}}, {{7, 100, 200, {{1, true, lows{std::nullopt, 0}}}}});
+            const user_data::target one("", std::vector(2, flesh(100, 100)), std::nullopt, 0, std::move(body), {{user_data::hunt_rank::g, 1, 1, std::make_shared<const user_data::body_motion>(trips)}});
+            return user_data::target_choice(one, {100, 227}, true).best(std::vector{1.0, 2.0}).get_rate();
+        };
+        near(counted({7}), 5.0 / 3, 1e-12, "the leg wears down part 7");
+        near(counted({3}), 1, 1e-12, "the leg wears down a part that does not react");
+        near(counted({3, 7}), 1.5, 1e-12, "half of the leg wears down part 7");
 
         // far away for a quarter of the time, half of it under the ground
         const user_data::body_motion runs({{0.5, true, lows{0}}, {0.25, false, lows{0}}, {0.25, true, lows{std::nullopt}}}, {});
@@ -2669,7 +2684,11 @@ namespace {
             for (const user_data::rank_effect& one : monster.get_ranks()) {
                 const user_data::body_motion& motion = one.get_motion();
                 const auto whole = [](const std::vector<user_data::body_stance>& stances) { return std::abs(std::ranges::fold_left(stances | std::views::transform(&user_data::body_stance::get_share), 0.0, std::plus()) - 1) < 1e-9; };
-                check(whole(motion.get_stances()) && std::ranges::all_of(motion.get_breaks(), [&](const user_data::part_break& other) { return whole(other.get_stances()) && other.get_part() < monster.get_parts().size(); }), "the time of " + name + " adds up");
+                check(whole(motion.get_stances()) && std::ranges::all_of(motion.get_breaks(), [&](const user_data::part_break& other) { return whole(other.get_stances()); }), "the time of " + name + " adds up");
+                // a health nobody can wear down would never break
+                const std::vector<user_data::body_sphere>& body = monster.get_aims().get_body();
+                check(std::ranges::all_of(motion.get_breaks(), [&](const user_data::part_break& other) { return std::ranges::any_of(body, [&](const user_data::body_sphere& sphere) { return std::cmp_equal(sphere.get_counted(), other.get_part()); }); }),
+                      "the body of " + name + " has every part that breaks");
             }
         }
         const auto of = [&](const std::string& name) { return game.monster_named(name); };

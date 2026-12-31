@@ -16,6 +16,9 @@ namespace {
     using user_data::reference_kind;
     using user_data::reference_subject;
 
+    // of a row that is in no group, the others have the number of their group and one
+    constexpr quintptr TOP = 0;
+
     QString type_name(const armor_piece_type type) {
         switch (type) {
             case armor_piece_type::HELMET: return qtTrId("reference.head");
@@ -45,7 +48,7 @@ QString reference_list_model::kind_name(const reference_kind kind) {
 
 void reference_list_model::set_data(std::shared_ptr<const reference_data> new_source) {
     beginResetModel();
-    rows.clear();
+    groups.clear();
     drawn.clear();
     piece_types.clear();
     source = std::move(new_source);
@@ -59,13 +62,14 @@ void reference_list_model::set_data(std::shared_ptr<const reference_data> new_so
 
 void reference_list_model::show_kind(const reference_kind kind, const user_data::reference_order order, const user_data::rank_filter filter) {
     beginResetModel();
-    rows.clear();
+    groups.clear();
     of_search = false;
-    if (source != nullptr && kind == reference_kind::quest) {
+    folds = kind == reference_kind::quest;
+    if (source != nullptr && folds) {
         add_quests(source->get_catalog().entries_by(kind, user_data::reference_order::game, filter));
     }
     else if (source != nullptr) {
-        rows.append_range(source->get_catalog().entries_by(kind, order, filter));
+        groups.push_back({{}, source->get_catalog().entries_by(kind, order, filter)});
     }
     endResetModel();
 }
@@ -73,56 +77,82 @@ void reference_list_model::show_kind(const reference_kind kind, const user_data:
 void reference_list_model::add_quests(const std::vector<const reference_entry*>& quests) {
     const auto section_of = [this](const reference_entry* entry) { return source->get_book().quest(entry->get_subject().get_id()).get_sign().get_section(); };
     for (const auto section : quests | std::views::chunk_by([&](const reference_entry* one, const reference_entry* next) { return section_of(one) == section_of(next); })) {
-        rows.emplace_back(qtTrId("reference.hits").arg(rank_words::section_name(section_of(section.front()))).arg(std::ranges::distance(section)));
-        rows.append_range(section);
+        groups.push_back({rank_words::section_name(section_of(section.front())), {section.begin(), section.end()}});
     }
 }
 
 void reference_list_model::show_hits(const std::vector<user_data::reference_hits>& hits) {
     beginResetModel();
-    rows.clear();
+    groups.clear();
     of_search = true;
+    folds = true;
     for (const user_data::reference_hits& kind : hits) {
-        rows.emplace_back(qtTrId("reference.hits").arg(kind_name(kind.get_kind())).arg(kind.get_entries().size()));
-        rows.insert(rows.end(), kind.get_entries().begin(), kind.get_entries().end());
+        groups.push_back({kind_name(kind.get_kind()), {kind.get_entries().begin(), kind.get_entries().end()}});
     }
     endResetModel();
 }
 
-std::optional<reference_subject> reference_list_model::subject_at(const QModelIndex& index) const {
-    if (!index.isValid() || index.row() >= rowCount()) {
-        return std::nullopt;
+const reference_entry* reference_list_model::entry_at(const QModelIndex& index) const {
+    if (!index.isValid() || (folds && index.internalId() == TOP)) {
+        return nullptr;
     }
-    const auto* entry = std::get_if<const reference_entry*>(&rows[static_cast<std::size_t>(index.row())]);
-    return entry != nullptr ? std::optional((*entry)->get_subject()) : std::nullopt;
+    const std::vector<const reference_entry*>& entries = groups.at(folds ? static_cast<std::size_t>(index.internalId() - 1) : 0).entries;
+    return entries.at(static_cast<std::size_t>(index.row()));
+}
+
+std::optional<reference_subject> reference_list_model::subject_at(const QModelIndex& index) const {
+    const reference_entry* entry = entry_at(index);
+    return entry != nullptr ? std::optional(entry->get_subject()) : std::nullopt;
 }
 
 std::optional<reference_subject> reference_list_model::first_subject() const {
-    const auto found = std::ranges::find_if(rows, [](const list_row& row) { return std::holds_alternative<const reference_entry*>(row); });
-    return found != rows.end() ? std::optional(std::get<const reference_entry*>(*found)->get_subject()) : std::nullopt;
+    const auto found = std::ranges::find_if(groups, [](const entry_group& group) { return !group.entries.empty(); });
+    return found != groups.end() ? std::optional(found->entries.front()->get_subject()) : std::nullopt;
 }
 
 QModelIndex reference_list_model::row_of(const reference_subject& subject) const {
-    const auto found = std::ranges::find_if(rows, [&subject](const list_row& row) {
-        const auto* entry = std::get_if<const reference_entry*>(&row);
-        return entry != nullptr && (*entry)->get_subject() == subject;
-    });
-    return found != rows.end() ? index(static_cast<int>(found - rows.begin()), 0) : QModelIndex();
+    for (std::size_t number = 0; number < groups.size(); number++) {
+        const std::vector<const reference_entry*>& entries = groups[number].entries;
+        const auto found = std::ranges::find(entries, subject, &reference_entry::get_subject);
+        if (found != entries.end()) {
+            return createIndex(static_cast<int>(found - entries.begin()), 0, folds ? static_cast<quintptr>(number + 1) : TOP);
+        }
+    }
+    return {};
+}
+
+QModelIndex reference_list_model::index(const int row, const int column, const QModelIndex& parent) const {
+    if (!hasIndex(row, column, parent)) {
+        return {};
+    }
+    return createIndex(row, column, parent.isValid() ? static_cast<quintptr>(parent.row() + 1) : TOP);
+}
+
+QModelIndex reference_list_model::parent(const QModelIndex& index) const {
+    return !index.isValid() || index.internalId() == TOP ? QModelIndex() : createIndex(static_cast<int>(index.internalId() - 1), 0, TOP);
+}
+
+int reference_list_model::columnCount(const QModelIndex&) const {
+    return 1;
 }
 
 int reference_list_model::rowCount(const QModelIndex& parent) const {
-    return parent.isValid() ? 0 : static_cast<int>(rows.size());
+    if (!parent.isValid()) {
+        return static_cast<int>(folds ? groups.size() : groups.empty() ? 0 : groups.front().entries.size());
+    }
+    return folds && parent.internalId() == TOP ? static_cast<int>(groups.at(static_cast<std::size_t>(parent.row())).entries.size()) : 0;
 }
 
 QVariant reference_list_model::data(const QModelIndex& index, const int role) const {
-    if (!index.isValid() || index.row() >= rowCount()) {
+    if (!index.isValid()) {
         return {};
     }
-    const list_row& row = rows[static_cast<std::size_t>(index.row())];
-    if (const auto* heading = std::get_if<QString>(&row)) {
-        return role == Qt::DisplayRole ? QVariant(*heading) : role == heading_role ? QVariant(true) : QVariant();
+    const reference_entry* found = entry_at(index);
+    if (found == nullptr) {
+        const entry_group& group = groups.at(static_cast<std::size_t>(index.row()));
+        return role == Qt::DisplayRole ? QVariant(qtTrId("reference.hits").arg(group.name).arg(group.entries.size())) : role == heading_role ? QVariant(true) : role == group_role ? QVariant(group.name) : QVariant();
     }
-    const reference_entry& entry = *std::get<const reference_entry*>(row);
+    const reference_entry& entry = *found;
     switch (role) {
         case Qt::DisplayRole: return QString::fromStdString(entry.get_name());
         case Qt::DecorationRole: {
@@ -141,15 +171,19 @@ QVariant reference_list_model::data(const QModelIndex& index, const int role) co
 }
 
 Qt::ItemFlags reference_list_model::flags(const QModelIndex& index) const {
-    return subject_at(index) ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::NoItemFlags;
+    // a heading takes the keys that fold it
+    return !index.isValid() ? Qt::NoItemFlags : entry_at(index) != nullptr ? Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemNeverHasChildren : Qt::ItemFlags(Qt::ItemIsEnabled);
 }
 
 QString reference_list_model::note_of(const reference_subject& subject) const {
     switch (subject.get_kind()) {
         case reference_kind::armor: return piece_types.at(subject.get_id());
         case reference_kind::quest: {
-            const user_data::quest_sign& sign = source->get_book().quest(subject.get_id()).get_sign();
-            return of_search ? rank_words::place(sign) : rank_words::stars(sign);
+            const user_data::quest_page& quest = source->get_book().quest(subject.get_id());
+            if (of_search) {
+                return rank_words::place(quest.get_sign());
+            }
+            return (rank_words::short_type(quest.get_type()) + u' ' + rank_words::stars(quest.get_sign())).trimmed();
         }
         default: return {};
     }

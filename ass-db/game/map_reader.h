@@ -5,10 +5,10 @@
 #ifndef MHFU_ASS_DB_MAP_READER_H
 #define MHFU_ASS_DB_MAP_READER_H
 
-#include <optional>
 #include <string>
 #include <vector>
 
+#include "icon_sheet.h"
 #include "loaded_module.h"
 #include "map_sheet.h"
 #include "quest.h"
@@ -19,8 +19,11 @@ namespace game {
     // names in the order of the maps, invalid_argument for another number of them
     [[nodiscard]] std::vector<map_sheet> read_maps(const loaded_module& eboot, const loaded_module& sub, const std::vector<std::string>& names);
 
-    // Where a place of a room is on the picture, as the game puts the hunter there. Nothing for an area the picture does not show.
-    [[nodiscard]] std::optional<picture_spot> spot_of(const loaded_module& eboot, const loaded_module& sub, const map_sheet& map, int area, double x, double z);
+    // as the game shows it, two floors as wide as one beside each other
+    [[nodiscard]] rgba_image map_picture_of(const map_sheet& map, rgba_image drawn);
+
+    // Where a place of a room is on the picture, as the game puts the hunter there. The secret area lies where the picture is empty.
+    [[nodiscard]] picture_spot spot_of(const loaded_module& eboot, const loaded_module& sub, const map_sheet& map, int area, double x, double z);
 
     // the spots of the points and monsters of a quest, whose areas have to be known
     void settle_spots(const loaded_module& eboot, const loaded_module& sub, const std::vector<map_sheet>& maps, quest& one);

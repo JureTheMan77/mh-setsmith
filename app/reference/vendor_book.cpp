@@ -10,9 +10,11 @@
 namespace {
     using user_data::farm_place;
     using user_data::food_kind;
+    using user_data::gift_deed;
     using user_data::meal_effect;
     using user_data::unlock_rule;
     using user_data::vendor;
+    using user_data::villager;
 
     vendor shop_named(const std::string& name) {
         using enum vendor;
@@ -21,7 +23,7 @@ namespace {
 
     farm_place farm_place_named(const std::string& name) {
         using enum farm_place;
-        return user_data::named_value(std::to_array<std::pair<std::string_view, farm_place>>({{"mine", mine}, {"bugs", bugs}, {"net", net}, {"field", field}, {"field_red", field_red}, {"field_green", field_green}, {"field_yellow", field_yellow}}), name);
+        return user_data::named_value(std::to_array<std::pair<std::string_view, farm_place>>({{"mine", mine}, {"bugs", bugs}, {"net", net}, {"field", field}, {"field_red", field_red}, {"field_green", field_green}, {"field_yellow", field_yellow}, {"cave", cave}}), name);
     }
 
     food_kind food_named(const std::string& name) {
@@ -32,6 +34,17 @@ namespace {
     meal_effect effect_named(const std::string& name) {
         using enum meal_effect;
         return user_data::named_value(std::to_array<std::pair<std::string_view, meal_effect>>({{"attack", attack}, {"defence", defence}, {"health", health}, {"stamina", stamina}, {"fire", fire}, {"water", water}, {"thunder", thunder}, {"ice", ice}, {"dragon", dragon}}), name);
+    }
+
+    villager villager_named(const std::string& name) {
+        using enum villager;
+        return user_data::named_value(std::to_array<std::pair<std::string_view, villager>>({{"chief", chief}, {"artisan", artisan}, {"granny", granny}, {"trenya", trenya}, {"nekoht", nekoht}, {"kitchen", kitchen}, {"comrade", comrade}, {"manager", manager}}), name);
+    }
+
+    gift_deed deed_named(const std::string& name) {
+        using enum gift_deed;
+        return user_data::named_value(std::to_array<std::pair<std::string_view, gift_deed>>({{"alchemy", alchemy}, {"slain", slain}, {"points_spent", points_spent}, {"meals", meals}, {"comrade_level", comrade_level}, {"comrade_given", comrade_given},
+                                                                                            {"rewards_with_one", rewards_with_one}, {"rewards_with_one_further", rewards_with_one_further}, {"rewards", rewards}, {"rewards_by_rank", rewards_by_rank}}), name);
     }
 
     std::map<int, unlock_rule> read_rules(const common::sqlite_database& database) {
@@ -75,9 +88,10 @@ void user_data::vendor_book::load_shops(const common::sqlite_database& database,
     while (sold.step()) {
         shops[shop_named(sold.column_text(0))].emplace_back(sold.column_int(1), sold.column_int(2), sold.column_int(3), rule_in(sold, 4, rules), sold.column_int(5) != 0);
     }
-    common::sqlite_statement given = database.prepare("SELECT ITEM_ID, AMOUNT, UNLOCK_ID FROM GIFT ORDER BY POSITION");
+    common::sqlite_statement given = database.prepare("SELECT GIVER, ITEM_ID, AMOUNT, UNLOCK_ID, DEED, DEED_NUMBER FROM GIFT ORDER BY POSITION");
     while (given.step()) {
-        gifts.emplace_back(given.column_int(0), given.column_is_null(1) ? std::nullopt : std::optional(given.column_int(1)), rule_in(given, 2, rules));
+        gifts.emplace_back(villager_named(given.column_text(0)), given.column_int(1), given.column_int(2), rule_in(given, 3, rules),
+                           given.column_is_null(4) ? std::nullopt : std::optional(gift_reason(deed_named(given.column_text(4)), given.column_int(5))));
     }
 }
 
@@ -103,10 +117,14 @@ void user_data::vendor_book::load_farm(const common::sqlite_database& database, 
     common::sqlite_statement given = database.prepare("SELECT PLACE, LEVEL, UNLOCK_ID, ITEM_ID, AMOUNT, LEAST, MOST FROM FARM_ITEM ORDER BY PLACE, LEVEL, POSITION");
     while (given.step()) {
         const auto level = static_cast<std::size_t>(given.column_int(1));
-        if (opened_by.at(level) != (given.column_is_null(2) ? std::nullopt : std::optional(given.column_int(2)))) {
+        const farm_place place = farm_place_named(given.column_text(0));
+        if (level == 0 && !given.column_is_null(2)) {
+            farm_openings.emplace(place, *rule_in(given, 2, rules));
+        }
+        else if (opened_by.at(level) != (given.column_is_null(2) ? std::nullopt : std::optional(given.column_int(2)))) {
             throw std::runtime_error("The places of the farm change with different quests");
         }
-        std::vector<std::vector<farm_row>>& lists = farm[farm_place_named(given.column_text(0))];
+        std::vector<std::vector<farm_row>>& lists = farm[place];
         lists.resize(std::max(lists.size(), level + 1));
         lists.at(level).emplace_back(given.column_int(3), given.column_int(4), given.column_double(5), given.column_double(6));
     }
@@ -165,6 +183,11 @@ std::vector<int> user_data::vendor_book::trenya_costs() const {
 
 const std::vector<user_data::trenya_row>& user_data::vendor_book::brought_from(const int place, const int cost) const {
     return rows_of(trenya, {place, cost});
+}
+
+std::optional<user_data::unlock_rule> user_data::vendor_book::farm_opened_by(const farm_place place) const {
+    const auto found = farm_openings.find(place);
+    return found != farm_openings.end() ? std::optional(found->second) : std::nullopt;
 }
 
 const std::vector<user_data::farm_row>& user_data::vendor_book::farm_gives(const farm_place place, const std::size_t stage) const {

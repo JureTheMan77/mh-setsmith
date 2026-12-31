@@ -31,6 +31,7 @@ quest_details::quest_details(std::shared_ptr<const reference_data> data_arg, con
         {qtTrId("quest.given-by"), rank_words::place(page.get_sign())},
         // where the first quests of the guild stand is above, those of the village are of the same rank
         {qtTrId("quest.rank"), page.get_sign().get_rank() == user_data::guide_rank::first ? qtTrId("rank.low") : rank_words::rank_name(page.get_sign().get_rank())},
+        {qtTrId("quest.type"), rank_words::type_name(page.get_type())},
         {qtTrId("quest.goal"), in_one_line(page.get_texts().get_goal())},
         {qtTrId("quest.client"), in_one_line(page.get_texts().get_client())},
         {qtTrId("quest.requires"), in_one_line(terms.get_requirement())},

@@ -5,7 +5,6 @@
 #ifndef MHFU_APP_ZONE_CREATURE_H
 #define MHFU_APP_ZONE_CREATURE_H
 
-#include <optional>
 
 #include "guide_rank.h"
 #include "picture_spot.h"
@@ -17,11 +16,11 @@ namespace user_data {
         int creature_id;
         guide_rank rank;
         int area;
-        std::optional<picture_spot> spot;
+        picture_spot spot;
         ////
 
     public:
-        zone_creature(const int creature_id, const guide_rank rank, const int area, const std::optional<picture_spot>& spot)
+        zone_creature(const int creature_id, const guide_rank rank, const int area, const picture_spot& spot)
             : creature_id(creature_id), rank(rank), area(area), spot(spot) {
         }
 
@@ -37,8 +36,7 @@ namespace user_data {
             return area;
         }
 
-        // nothing where the picture does not show the area
-        [[nodiscard]] const std::optional<picture_spot>& get_spot() const {
+        [[nodiscard]] const picture_spot& get_spot() const {
             return spot;
         }
     };

@@ -5109,6 +5109,11 @@ namespace {
         CHECK(std::ranges::contains(healths, user_data::health_range(guide_rank::high, 1920, 4320)) && std::ranges::contains(healths, user_data::health_range(guide_rank::g, 3200, 6080)));
         CHECK(user_data::weakest_elements(rathalos.get_parts()) == std::vector{user_data::weapon_attribute::ice});
         CHECK(rathalos.get_statuses().size() == 4 && rathalos.get_statuses().front().get_kind() == user_data::ailment::poison);
+        // the head, the wings and the tail
+        using user_data::creature_break;
+        using user_data::hit_need;
+        CHECK(rathalos.get_breaks() == (std::vector{creature_break(0, 2, {}, std::nullopt, false, false), creature_break(5, 1, {}, std::nullopt, false, false), creature_break(4, 1, {hit_need::cut}, std::nullopt, false, true)}));
+        CHECK(book.quest(3009).get_type() == user_data::quest_type::hunting && book.quest(4001).get_type() == user_data::quest_type::treasure);
         const auto has_rathalos = [&](const int id) { return std::ranges::contains(book.quest(id).get_creatures(), 11, &user_data::quest_creature::get_creature_id); };
         CHECK(std::ranges::contains(rathalos.get_quests(), 108) && std::ranges::all_of(rathalos.get_quests(), has_rathalos));
         // the breaks of one part have numbers, the only one has none
@@ -5163,8 +5168,7 @@ namespace {
         const user_data::zone_page& hills = book.zone(2);
         CHECK(hills.get_name() == "Frst&Hills(Day)" && hills.get_points().size() == 48 && hills.get_picture().get_pixels().size() == 160 * 160 * 4 && hills.label_of(0) == 0);
         CHECK(book.zone(13).get_name() == "Tower 1" && book.zone(14).get_name() == "Tower 2" && book.zone(15).get_name() == "Tower 3");
-        // what the picture of these two shows is not known
-        CHECK(!book.zone(14).is_charted() && !book.zone(15).is_charted() && book.zone(13).is_charted() && !book.zone(14).label_of(1));
+        CHECK(book.zone(14).label_of(3) == 6 && book.zone(15).label_of(3) == 10 && book.zone(15).label_of(10) == 9);
         CHECK(book.zone(10).get_points().empty() && !book.zone(10).get_creatures().empty());
         // the areas come as they are numbered on the picture, the hidden one last
         const std::vector<gather_share> snow = book.zone(11).shares_in(guide_rank::high);
@@ -5172,7 +5176,7 @@ namespace {
         CHECK(book.zone(6).label_of(book.zone(6).shares_in(guide_rank::high).front().get_area()) == 0);
         int training_changes = 0;
         for (const auto& [id, zone] : book.get_zones()) {
-            CHECK(!zone.get_quests().empty() && zone.get_picture().get_width() == 160);
+            CHECK(!zone.get_quests().empty() && zone.get_picture().get_width() == (id == 14 || id == 15 ? 320 : 160));
             for (const int quest : zone.get_quests()) {
                 CHECK(book.quest(quest).get_zone_id() == id);
                 const std::vector<gather_share> changed = zone.shares_of(book.quest(quest).get_changes());
@@ -5185,25 +5189,25 @@ namespace {
         }
         CHECK(training_changes == 1);
         const common::sqlite_database database = common::sqlite_database::open_read_only(file);
-        const auto stands_at = [](const std::optional<user_data::picture_spot>& spot, const common::sqlite_statement& row, const int column) {
-            return row.column_is_null(column) ? !spot : spot && spot->get_x() == row.column_double(column) && spot->get_y() == row.column_double(column + 1);
+        const auto stands_at = [](const user_data::picture_spot& spot, const common::sqlite_statement& row, const int column) {
+            return spot.get_x() == row.column_double(column) && spot.get_y() == row.column_double(column + 1);
         };
         std::size_t apart = 0;
         common::sqlite_statement points = database.prepare("SELECT MAP_ID, ID, X, Y FROM GATHER_POINT");
         while (points.step()) {
             CHECK(stands_at(book.zone(points.column_int(0)).point(points.column_int(1)).get_spot(), points, 2));
-            apart += !points.column_is_null(2) && points.column_double(2) != points.column_double(3) ? 1 : 0;
+            apart += points.column_double(2) != points.column_double(3) ? 1 : 0;
         }
         CHECK(apart > 500);
         // a monster stands where one of its quests has it
         std::set<std::tuple<int, int, int, double, double>> places;
-        common::sqlite_statement standing = database.prepare("SELECT Q.MAP_ID, M.CREATURE_ID, M.AREA, M.PICTURE_X, M.PICTURE_Y FROM QUEST_MONSTER M JOIN QUESTS Q ON Q.ID = M.QUEST_ID WHERE M.PICTURE_X IS NOT NULL");
+        common::sqlite_statement standing = database.prepare("SELECT Q.MAP_ID, M.CREATURE_ID, M.AREA, M.PICTURE_X, M.PICTURE_Y FROM QUEST_MONSTER M JOIN QUESTS Q ON Q.ID = M.QUEST_ID");
         while (standing.step()) {
             places.emplace(standing.column_int(0), standing.column_int(1), standing.column_int(2), standing.column_double(3), standing.column_double(4));
         }
         for (const auto& [id, zone] : book.get_zones()) {
             for (const user_data::zone_creature& one : zone.get_creatures()) {
-                CHECK(!one.get_spot() || places.contains({id, one.get_creature_id(), one.get_area(), one.get_spot()->get_x(), one.get_spot()->get_y()}));
+                CHECK(places.contains({id, one.get_creature_id(), one.get_area(), one.get_spot().get_x(), one.get_spot().get_y()}));
             }
         }
     }
@@ -5272,7 +5276,14 @@ namespace {
         CHECK(stages.size() == 6 && !stages.at(0) && stages.at(1)->is_any() && stages.at(1)->get_quests() == (std::vector<int>{10509, 1218}) && stages.at(5)->get_quests() == std::vector<int>{3233});
         CHECK(&vendors.farm_gives(farm_place::bugs, 4) == &vendors.farm_gives(farm_place::bugs, 5) && &vendors.farm_gives(farm_place::mine, 4) != &vendors.farm_gives(farm_place::mine, 5));
         CHECK(vendors.farm_gives(farm_place::mine, 0).size() == 19 && vendors.farm_gives(farm_place::mine, 5).size() == 34 && vendors.farm_gives(farm_place::net, 5).size() == 19);
-        CHECK(vendors.get_veggie_trades().size() == 12 && vendors.get_veggie_gifts().size() == 17 && vendors.get_skills().size() == 49 && vendors.get_gifts().size() == 52);
+        CHECK(vendors.get_veggie_trades().size() == 12 && vendors.get_veggie_gifts().size() == 17 && vendors.get_skills().size() == 49 && vendors.get_gifts().size() == 55);
+        const auto dark = [&](const int row) { return vendors.farm_gives(farm_place::cave, 0).at(static_cast<std::size_t>(row)); };
+        CHECK(vendors.farm_opened_by(farm_place::cave)->get_quests() == std::vector<int>{10401} && !vendors.farm_opened_by(farm_place::mine) && &vendors.farm_gives(farm_place::cave, 0) == &vendors.farm_gives(farm_place::cave, 5));
+        CHECK(dark(0).get_item_id() == *game.find_item("Dark Piece") && dark(0).get_least() == 60 && dark(1).get_most() == 40);
+        const user_data::gift_row& thanks = *std::ranges::find(vendors.get_gifts(), *game.find_item("Elder Thank You"), &user_data::gift_row::get_item_id);
+        CHECK(thanks.get_giver() == user_data::villager::chief && thanks.get_after() && !thanks.get_reason());
+        const user_data::gift_row& harp = *std::ranges::find(vendors.get_gifts(), *game.find_item("Wyverian Harp"), &user_data::gift_row::get_item_id);
+        CHECK(harp.get_giver() == user_data::villager::trenya && harp.get_reason() == user_data::gift_reason(user_data::gift_deed::points_spent, 10000) && !harp.get_after());
         const std::vector<user_data::kitchen_table>& kitchen = vendors.get_kitchen();
         CHECK(kitchen.size() == 5 && kitchen.front().get_price() == 0 && kitchen.back().get_price() == 400);
         for (const user_data::kitchen_table& one : kitchen) {
@@ -5313,7 +5324,7 @@ namespace {
             }
         }
         for (std::size_t row = 0; row < vendors.get_gifts().size(); row++) {
-            given.emplace(vendors.get_gifts()[row].get_item_id(), source_way::gift, by(vendor::gifts), vendors.get_gifts()[row].get_amount().value_or(0), static_cast<int>(row));
+            given.emplace(vendors.get_gifts()[row].get_item_id(), source_way::gift, by(vendor::gifts), vendors.get_gifts()[row].get_amount(), static_cast<int>(row));
         }
         for (const auto& [zone, trades] : vendors.get_veggie_trades()) {
             for (const user_data::veggie_trade& trade : trades) {

@@ -1,5 +1,5 @@
 //
-// What a villager gives once.
+// What a villager gives.
 //
 
 #ifndef MHFU_APP_GIFT_ROW_H
@@ -8,34 +8,46 @@
 #include <optional>
 #include <utility>
 
+#include "gift_reason.h"
 #include "unlock_rule.h"
+#include "villager.h"
 
 namespace user_data {
     class gift_row {
     private:
         //// these fields cannot be changed
+        villager giver;
         int item_id;
-        std::optional<int> amount;
+        int amount;
         std::optional<unlock_rule> after;
+        std::optional<gift_reason> reason;
         ////
 
     public:
-        gift_row(const int item_id, const std::optional<int> amount, std::optional<unlock_rule> after)
-            : item_id(item_id), amount(amount), after(std::move(after)) {
+        gift_row(const villager giver, const int item_id, const int amount, std::optional<unlock_rule> after, const std::optional<gift_reason>& reason)
+            : giver(giver), item_id(item_id), amount(amount), after(std::move(after)), reason(reason) {
+        }
+
+        [[nodiscard]] villager get_giver() const {
+            return giver;
         }
 
         [[nodiscard]] int get_item_id() const {
             return item_id;
         }
 
-        // nothing where it depends on the hunter
-        [[nodiscard]] std::optional<int> get_amount() const {
+        [[nodiscard]] int get_amount() const {
             return amount;
         }
 
-        // nothing where it takes something other than quests
+        // nothing for a gift with a reason
         [[nodiscard]] const std::optional<unlock_rule>& get_after() const {
             return after;
+        }
+
+        // nothing for a gift after quests
+        [[nodiscard]] const std::optional<gift_reason>& get_reason() const {
+            return reason;
         }
     };
 } // user_data

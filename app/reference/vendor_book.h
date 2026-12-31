@@ -33,6 +33,7 @@ namespace user_data {
         std::map<std::pair<int, int>, std::vector<trenya_row>> trenya; // by place and cost
         std::vector<std::optional<unlock_rule>> farm_stages;
         std::map<farm_place, std::vector<std::vector<farm_row>>> farm; // by stage
+        std::map<farm_place, unlock_rule> farm_openings;
         std::map<int, std::vector<veggie_trade>> veggie_trades; // by zone
         std::vector<chance_row> veggie_gifts;
         std::vector<kitchen_table> kitchen; // by the number of cooks less one
@@ -73,6 +74,9 @@ namespace user_data {
         [[nodiscard]] const std::vector<std::optional<unlock_rule>>& get_farm_stages() const {
             return farm_stages;
         }
+
+        // what a place waits for whatever the stage, nothing for one that is there from the start
+        [[nodiscard]] std::optional<unlock_rule> farm_opened_by(farm_place place) const;
 
         [[nodiscard]] const std::vector<farm_row>& farm_gives(farm_place place, std::size_t stage) const;
 

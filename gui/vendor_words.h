@@ -12,6 +12,7 @@
 
 #include "condition_line.h"
 #include "reference/farm_place.h"
+#include "reference/gift_row.h"
 #include "reference/meal_row.h"
 #include "reference/reference_book.h"
 #include "reference/shop_row.h"
@@ -21,8 +22,10 @@ namespace vendor_words {
     // a line for each of two quests, one for more of them; one without text for what is there from the start
     [[nodiscard]] std::vector<condition_line> conditions(const user_data::reference_book& book, const std::optional<user_data::unlock_rule>& after);
 
-    // nobody knows what the gifts without a rule wait for
-    [[nodiscard]] std::vector<condition_line> gift_conditions(const user_data::reference_book& book, const std::optional<user_data::unlock_rule>& after);
+    // after quests or for a deed
+    [[nodiscard]] std::vector<condition_line> gift_conditions(const user_data::reference_book& book, const user_data::gift_row& gift);
+
+    [[nodiscard]] QString villager_name(user_data::villager giver);
 
     // the same in one line, "From the start" without a condition
     [[nodiscard]] QString stage(const user_data::reference_book& book, const std::optional<user_data::unlock_rule>& after);

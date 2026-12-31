@@ -23,6 +23,7 @@ private:
 
     void add_weakness();
     void add_parts();
+    void add_breaks();
     void add_healths();
     void add_statuses();
     void add_gains(user_data::rank_filter filter);

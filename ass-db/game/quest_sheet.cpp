@@ -1,11 +1,13 @@
 #include "quest_sheet.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <format>
 #include <stdexcept>
+#include <utility>
 
 #include "../util/bytes.h"
 #include "quest_content.h"
@@ -20,6 +22,7 @@ namespace {
     constexpr std::size_t rank_at = 0x44;
 
     // fields of the header
+    constexpr std::size_t flags_at = 0x0;
     constexpr std::size_t fee_at = 0x4;
     constexpr std::size_t reward_at = 0x8;
     constexpr std::size_t penalty_at = 0xC;
@@ -86,6 +89,18 @@ namespace {
             return nekoht;
         }
         return id < first_event ? training : id < first_challenge ? event : challenge;
+    }
+
+    // as 0x09A83630, the highest of the last four
+    game::quest_type type_of(const std::uint32_t flags) {
+        using enum game::quest_type;
+        static constexpr std::array<std::pair<std::uint32_t, game::quest_type>, 6> bits{{{0x400000, epic}, {0x10, treasure}, {0x8, special}, {0x4, hunting}, {0x2, gathering}, {0x1, slaying}}};
+        for (const auto& [bit, type] : bits) {
+            if ((flags & bit) != 0) {
+                return type;
+            }
+        }
+        return slaying;
     }
 
     game::guide_rank rank_of(const int number, const game::quest_giver giver) {
@@ -236,6 +251,7 @@ namespace {
             .name = text_of(file, header, name),
             .rank = rank_of(bytes::u8(file, rank_at), giver),
             .giver = giver,
+            .type = type_of(bytes::u32(file, header + flags_at)),
             .stars = bytes::u8(file, header + stars_at),
             .map = bytes::u8(file, header + map_at),
             .goal = text_of(file, header, goal),

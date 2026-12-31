@@ -137,6 +137,8 @@
 #include "weapon_section.h"
 #include "owned_state.h"
 #include "link_table.h"
+#include "meal_chart.h"
+#include "felyne_looks.h"
 #include "reference_list_model.h"
 #include "reference_link.h"
 #include "reference_opener.h"
@@ -696,28 +698,41 @@ namespace gui_test {
     }
 
     // the list of one kind on the owned page: 0 materials, 1 decorations, 2 armor, 3 weapons
-    // the texts of the reference list from the top
-    inline QStringList reference_rows(const reference_page& page) {
-        const QAbstractItemModel* model = child<QListView>(page, "reference_list")->model();
-        QStringList out;
+    // the rows of the reference list from the top, those of a group after its heading
+    inline QModelIndexList reference_indexes(const reference_page& page) {
+        const QAbstractItemModel* model = child<QTreeView>(page, "reference_list")->model();
+        QModelIndexList out;
         for (int row = 0; row < model->rowCount(); row++) {
-            out.append(model->index(row, 0).data().toString());
+            const QModelIndex top = model->index(row, 0);
+            out.append(top);
+            for (int number = 0; number < model->rowCount(top); number++) {
+                out.append(model->index(number, 0, top));
+            }
+        }
+        return out;
+    }
+
+    // their texts
+    inline QStringList reference_rows(const reference_page& page) {
+        QStringList out;
+        for (const QModelIndex& index : reference_indexes(page)) {
+            out.append(index.data().toString());
         }
         return out;
     }
 
     // the chosen row, empty for none
     inline QString reference_choice(const reference_page& page) {
-        const QListView* list = child<QListView>(page, "reference_list");
+        const QTreeView* list = child<QTreeView>(page, "reference_list");
         const QModelIndexList chosen = list->selectionModel()->selectedIndexes();
         return chosen.isEmpty() ? QString() : chosen.first().data().toString();
     }
 
     inline void click_reference_row(const reference_page& page, const QString& name) {
-        auto* list = child<QListView>(page, "reference_list");
+        auto* list = child<QTreeView>(page, "reference_list");
         const auto row = static_cast<int>(reference_rows(page).indexOf(name));
         QVERIFY2(row >= 0, qPrintable(name));
-        const QModelIndex index = list->model()->index(row, 0);
+        const QModelIndex index = reference_indexes(page).at(row);
         list->scrollTo(index);
         QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualRect(index).center());
     }

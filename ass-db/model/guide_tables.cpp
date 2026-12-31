@@ -67,6 +67,31 @@ namespace {
         throw std::logic_error("A giver of quests without a name");
     }
 
+    std::string type_name(const game::quest_type type) {
+        switch (type) {
+            case game::quest_type::slaying: return "slaying";
+            case game::quest_type::gathering: return "gathering";
+            case game::quest_type::hunting: return "hunting";
+            case game::quest_type::special: return "special";
+            case game::quest_type::treasure: return "treasure";
+            case game::quest_type::epic: return "epic";
+        }
+        throw std::logic_error("A type of quests without a name");
+    }
+
+    std::string attack_name(const game::attack_kind kind) {
+        switch (kind) {
+            case game::attack_kind::cut: return "cut";
+            case game::attack_kind::impact: return "impact";
+            case game::attack_kind::fire: return "fire";
+            case game::attack_kind::water: return "water";
+            case game::attack_kind::thunder: return "thunder";
+            case game::attack_kind::ice: return "ice";
+            case game::attack_kind::dragon: return "dragon";
+        }
+        throw std::logic_error("A kind of attack without a name");
+    }
+
     std::string kind_name(const game::reward_kind kind) {
         switch (kind) {
             case game::reward_kind::main: return "main";
@@ -108,14 +133,6 @@ namespace {
         throw std::logic_error("A kind of gathering without a name");
     }
 
-    value x_of(const std::optional<game::picture_spot>& spot) {
-        return spot ? value::real(spot->x) : value::null();
-    }
-
-    value y_of(const std::optional<game::picture_spot>& spot) {
-        return spot ? value::real(spot->y) : value::null();
-    }
-
     // the lists of the game repeat some quests
     std::map<int, const game::quest*> quests_by_id(const game::data& from_game) {
         std::map<int, const game::quest*> out;
@@ -134,14 +151,14 @@ namespace {
     }
 
     void add_quests(const game::data& from_game, chance_lists& lists, std::vector<model::table>& out) {
-        model::table quests = {"QUESTS", {"ID", "NAME", "GIVER", "RANK", "STARS", "MAP_ID", "GOAL", "FAILURE", "DESCRIPTION", "CLIENT", "FEE", "REWARD", "PENALTY", "FRAMES", "REQUIREMENT"}, {}};
+        model::table quests = {"QUESTS", {"ID", "NAME", "GIVER", "RANK", "STARS", "MAP_ID", "GOAL", "FAILURE", "DESCRIPTION", "CLIENT", "FEE", "REWARD", "PENALTY", "FRAMES", "REQUIREMENT", "TYPE"}, {}};
         model::table rewards = {"QUEST_REWARD", {"QUEST_ID", "POSITION", "KIND", "CONDITION", "LIST_ID"}, {}};
         model::table supplies = {"QUEST_SUPPLY", {"QUEST_ID", "POSITION", "ITEM_ID", "AMOUNT"}, {}};
         for (const auto& [number, quest] : quests_by_id(from_game)) {
             const value id = value::number(number);
             quests.rows.push_back({id, value::text(util::string_tools::trim(quest->name)), value::text(giver_name(quest->giver)), value::text(rank_name(quest->rank)), value::number(quest->stars),
                                    value::number(quest->map), value::text(quest->goal), value::text(quest->failure), value::text(quest->description), value::text(quest->client), value::number(quest->fee),
-                                   value::number(quest->reward), value::number(quest->penalty), value::number(quest->frames), quest->requirement.empty() ? value::null() : value::text(quest->requirement)});
+                                   value::number(quest->reward), value::number(quest->penalty), value::number(quest->frames), quest->requirement.empty() ? value::null() : value::text(quest->requirement), value::text(type_name(quest->type))});
             long long position = 0;
             for (const game::quest_reward& reward : quest->rewards) {
                 rewards.rows.push_back({id, value::number(position++), value::text(kind_name(reward.kind)), reward.condition == 0 ? value::null() : value::number(reward.condition), lists.id_of(reward.list)});
@@ -160,12 +177,23 @@ namespace {
         model::table creatures = {"CREATURE", {"ID", "NAME", "ICON", "LARGE"}, {}};
         model::table parts = {"CREATURE_PART", {"CREATURE_ID", "POSITION", "CUT", "IMPACT", "SHOT", "FIRE", "WATER", "ICE", "THUNDER", "DRAGON", "STUN"}, {}};
         model::table statuses = {"CREATURE_STATUS", {"CREATURE_ID", "STATUS", "THRESHOLD", "GROWTH", "DRAIN", "DRAIN_FRAMES"}, {}};
+        model::table breaks = {"CREATURE_BREAK", {"CREATURE_ID", "POSITION", "NUMBER", "PART", "TIMES", "BELOW", "ALL_OF_THEM", "FALLS_OFF"}, {}};
+        model::table needs = {"CREATURE_BREAK_NEED", {"CREATURE_ID", "POSITION", "KIND"}, {}};
         for (const game::creature& one : from_game.creatures) {
             const value id = value::number(one.kind);
             creatures.rows.push_back({id, value::text(util::string_tools::trim(one.name)), value::number(one.icon), value::flag(one.large)});
             for (const auto& [number, part] : one.parts) {
                 parts.rows.push_back({id, value::number(number), value::number(part.cut), value::number(part.impact), value::number(part.shot), value::number(part.fire), value::number(part.water), value::number(part.ice),
                                       value::number(part.thunder), value::number(part.dragon), value::number(part.stun)});
+            }
+            const auto maybe = [](const std::optional<int>& what) { return what ? value::number(*what) : value::null(); };
+            for (std::size_t position = 0; position < one.breaks.size(); position++) {
+                const game::creature_break& broken = one.breaks[position];
+                const value at = value::number(static_cast<long long>(position));
+                breaks.rows.push_back({id, at, maybe(broken.number), value::number(broken.part), value::number(broken.times), maybe(broken.below), value::flag(broken.all_of_them), value::flag(broken.falls_off)});
+                for (const game::attack_kind need : broken.needs) {
+                    needs.rows.push_back({id, at, value::text(attack_name(need))});
+                }
             }
             if (one.poison.threshold > 0) {
                 statuses.rows.push_back({id, value::text("poison"), value::number(one.poison.threshold), value::number(one.poison.growth), value::number(one.poison.drain), value::number(one.poison.drain_frames)});
@@ -180,11 +208,11 @@ namespace {
             std::set<std::tuple<int, int, double, double, int>> seen;
             for (const game::quest_creature& one : quest->creatures) {
                 if (seen.emplace(one.kind, one.area, one.x, one.z, one.health).second) {
-                    placed.rows.push_back({value::number(number), value::number(static_cast<long long>(seen.size()) - 1), value::number(one.kind), value::number(one.area), value::number(one.health), x_of(one.spot), y_of(one.spot)});
+                    placed.rows.push_back({value::number(number), value::number(static_cast<long long>(seen.size()) - 1), value::number(one.kind), value::number(one.area), value::number(one.health), value::real(one.spot.x), value::real(one.spot.y)});
                 }
             }
         }
-        for (model::table* const one : {&creatures, &parts, &statuses, &placed}) {
+        for (model::table* const one : {&creatures, &parts, &breaks, &needs, &statuses, &placed}) {
             out.push_back(std::move(*one));
         }
     }
@@ -201,7 +229,7 @@ namespace {
         model::table areas = {"MAP_AREA", {"MAP_ID", "AREA", "LABEL"}, {}};
         for (const game::map_sheet& map : from_game.maps) {
             maps.rows.push_back({value::number(map.number), value::text(map.name), value::number(ids.at(map.picture))});
-            for (std::size_t area = 0; map.charted && area < map.areas.size(); area++) {
+            for (std::size_t area = 0; area < map.areas.size(); area++) {
                 const std::optional<int> label = map.areas[area].label;
                 areas.rows.push_back({value::number(map.number), value::number(static_cast<long long>(area)), label ? value::number(*label) : value::null()});
             }
@@ -243,7 +271,7 @@ namespace {
         model::table usual_lists = {"GATHER_LIST", {"POINT_ID", "RANK", "LIST_ID"}, {}};
         model::table others = {"QUEST_GATHER", {"QUEST_ID", "POINT_ID", "LIST_ID"}, {}};
         std::map<int, std::map<game::guide_rank, std::vector<const game::quest*>>> quests_of;
-        std::map<int, std::map<point_key, std::optional<game::picture_spot>>> points_of;
+        std::map<int, std::map<point_key, game::picture_spot>> points_of;
         for (const auto& [number, quest] : quests_by_id(from_game)) {
             quests_of[quest->map][quest->rank].push_back(quest);
             for (const game::quest_point& point : quest->points) {
@@ -253,7 +281,7 @@ namespace {
         long long id = 0;
         for (const auto& [map, known] : points_of) {
             for (const auto& [key, spot] : known) {
-                points.rows.push_back({value::number(++id), value::number(map), value::number(std::get<int>(key)), value::text(gather_name(std::get<game::gather_kind>(key))), x_of(spot), y_of(spot)});
+                points.rows.push_back({value::number(++id), value::number(map), value::number(std::get<int>(key)), value::text(gather_name(std::get<game::gather_kind>(key))), value::real(spot.x), value::real(spot.y)});
                 for (const auto& [rank, quests] : quests_of.at(map)) {
                     const gathered usual = usual_of(quests, key);
                     if (usual) {
@@ -322,8 +350,39 @@ namespace {
             case game::farm_place::field_red: return "field_red";
             case game::farm_place::field_green: return "field_green";
             case game::farm_place::field_yellow: return "field_yellow";
+            case game::farm_place::cave: return "cave";
         }
         throw std::logic_error("A place of the farm without a name");
+    }
+
+    std::string villager_name(const game::villager giver) {
+        switch (giver) {
+            case game::villager::chief: return "chief";
+            case game::villager::artisan: return "artisan";
+            case game::villager::granny: return "granny";
+            case game::villager::trenya: return "trenya";
+            case game::villager::nekoht: return "nekoht";
+            case game::villager::kitchen: return "kitchen";
+            case game::villager::comrade: return "comrade";
+            case game::villager::manager: return "manager";
+        }
+        throw std::logic_error("A villager without a name");
+    }
+
+    std::string deed_name(const game::deed kind) {
+        switch (kind) {
+            case game::deed::alchemy: return "alchemy";
+            case game::deed::slain: return "slain";
+            case game::deed::points_spent: return "points_spent";
+            case game::deed::meals: return "meals";
+            case game::deed::comrade_level: return "comrade_level";
+            case game::deed::comrade_given: return "comrade_given";
+            case game::deed::rewards_with_one: return "rewards_with_one";
+            case game::deed::rewards_with_one_further: return "rewards_with_one_further";
+            case game::deed::rewards: return "rewards";
+            case game::deed::rewards_by_rank: return "rewards_by_rank";
+        }
+        throw std::logic_error("A deed without a name");
     }
 
     std::string food_name(const game::food_kind kind) {
@@ -364,9 +423,10 @@ namespace {
         for (const game::shop_item& one : sellers.shops) {
             items.rows.push_back({value::text(shop_name(one.seller)), place_in(items), value::number(one.item_index), value::number(one.price), value::number(one.least_price), conditions.id_of(one.after), value::number(one.sometimes ? 1 : 0)});
         }
-        model::table gifts = {"GIFT", {"POSITION", "ITEM_ID", "AMOUNT", "UNLOCK_ID"}, {}};
+        model::table gifts = {"GIFT", {"POSITION", "GIVER", "ITEM_ID", "AMOUNT", "UNLOCK_ID", "DEED", "DEED_NUMBER"}, {}};
         for (const game::gift& one : sellers.gifts) {
-            gifts.rows.push_back({place_in(gifts), value::number(one.item_index), one.amount ? value::number(*one.amount) : value::null(), conditions.id_of(one.after.value_or(game::unlock{}))});
+            gifts.rows.push_back({place_in(gifts), value::text(villager_name(one.giver)), value::number(one.item_index), value::number(one.amount), conditions.id_of(one.after), one.reason ? value::text(deed_name(one.reason->kind)) : value::null(),
+                                  one.reason ? value::number(one.reason->number) : value::null()});
         }
         out.push_back(std::move(items));
         out.push_back(std::move(gifts));

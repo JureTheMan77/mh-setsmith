@@ -7785,21 +7785,21 @@ private Q_SLOTS:
         reference_page page;
         open_reference_page(page);
         const auto* kinds = child<QTabBar>(page, "reference_kinds");
-        const auto* list = child<QListView>(page, "reference_list");
-        const std::vector<std::pair<QString, int>> expected = {{"Materials", 1090}, {"Decorations", 168}, {"Armor", 2075}, {"Weapons", 1502}, {"Quests", 511}, {"Large Monsters", 60}, {"Small Monsters", 23}, {"Zones", 29}, {"Vendors", 9}}; // the quests with nine headings
+        const auto* list = child<QTreeView>(page, "reference_list");
+        const std::vector<std::pair<QString, int>> expected = {{"Materials", 1090}, {"Decorations", 168}, {"Armor", 2075}, {"Weapons", 1502}, {"Quests", 9}, {"Large Monsters", 60}, {"Small Monsters", 23}, {"Zones", 29}, {"Vendors", 9}}; // the groups of the quests
         QCOMPARE(kinds->count(), 9);
         for (int tab = 0; tab < 9; tab++) {
             QCOMPARE(kinds->tabText(tab), expected.at(static_cast<std::size_t>(tab)).first);
             click_reference_tab(page, tab);
             QCOMPARE(kinds->currentIndex(), tab);
             QCOMPARE(list->model()->rowCount(), expected.at(static_cast<std::size_t>(tab)).second);
-            const int first = list->model()->index(0, 0).data(reference_list_model::heading_role).toBool() ? 1 : 0;
-            QCOMPARE(reference_choice(page), list->model()->index(first, 0).data().toString());
+            const QModelIndex first = reference_indexes(page).at(tab == 4 ? 1 : 0);
+            QCOMPARE(reference_choice(page), first.data().toString());
             // the game has no pictures of the vendors
-            QVERIFY(tab == 8 || !list->model()->index(first, 0).data(Qt::DecorationRole).value<QIcon>().isNull());
+            QVERIFY(tab == 8 || !first.data(Qt::DecorationRole).value<QIcon>().isNull());
         }
         const auto note_of = [&](const QString& name) {
-            return list->model()->index(static_cast<int>(reference_rows(page).indexOf(name)), 0).data(reference_list_model::note_role).toString();
+            return reference_indexes(page).value(reference_rows(page).indexOf(name)).data(reference_list_model::note_role).toString();
         };
         QCOMPARE(note_of("Akantor Broadsword"), QString());
         click_reference_tab(page, 2);
@@ -7842,11 +7842,12 @@ private Q_SLOTS:
         reference_page page;
         open_reference_page(page);
         auto* find = child<QLineEdit>(page, "reference_find");
-        const auto* list = child<QListView>(page, "reference_list");
+        const auto* list = child<QTreeView>(page, "reference_list");
         QTest::keyClicks(find, "guts jewel");
         QCOMPARE(reference_rows(page), QStringList({"Decorations (2)", "Guts Jewel", "More Guts Jewel"}));
-        QVERIFY(list->model()->index(0, 0).data(reference_list_model::heading_role).toBool());
-        QVERIFY(!list->model()->index(1, 0).data(reference_list_model::heading_role).toBool());
+        QVERIFY(reference_indexes(page).at(0).data(reference_list_model::heading_role).toBool());
+        QVERIFY(!reference_indexes(page).at(1).data(reference_list_model::heading_role).toBool());
+        QVERIFY(list->isExpanded(list->model()->index(0, 0)));
         // a heading cannot be chosen, and the search alone chooses nothing
         QCOMPARE(reference_choice(page), QString());
         click_reference_row(page, "Decorations (2)");
@@ -7934,7 +7935,7 @@ private Q_SLOTS:
         QCOMPARE(find->text(), QString());
         QCOMPARE(reference_choice(page), QString("Iron Ore"));
         QCOMPARE(kinds->currentIndex(), 0);
-        QCOMPARE(child<QListView>(page, "reference_list")->model()->rowCount(), 1090);
+        QCOMPARE(child<QTreeView>(page, "reference_list")->model()->rowCount(), 1090);
         // an item that is a decoration
         page.open(shown_thing(*game.find_item("Guts Jewel")));
         QCOMPARE(kinds->currentIndex(), 1);
@@ -7949,7 +7950,7 @@ private Q_SLOTS:
     void reference_shows_the_opened_row() {
         reference_page page;
         open_reference_page(page);
-        const auto* list = child<QListView>(page, "reference_list");
+        const auto* list = child<QTreeView>(page, "reference_list");
         const auto place = [&] { return list->visualRect(list->currentIndex()).center().y(); };
         page.open(shown_thing(*reference()->game->find_item("Iron Ore")));
         const int middle = list->viewport()->height() / 2;
@@ -8131,7 +8132,7 @@ private Q_SLOTS:
         reference_page page;
         open_reference_page(page);
         const auto* panel = child<reference_panel>(page, "reference_panel");
-        const auto* list = child<QListView>(page, "reference_list");
+        const auto* list = child<QTreeView>(page, "reference_list");
         const auto& game = *reference()->game;
         const auto weapon = [&](const char* name) { return shown_thing(user_data::gear_ref(user_data::gear_kind::weapon, game.get_weapons().find(name)->get_id())); };
         page.resize(552, 700);
@@ -8288,7 +8289,7 @@ private Q_SLOTS:
         const auto& page = *child<reference_page>(window, "reference_page");
         QCOMPARE(reference_choice(page), QString("Machalite Ore"));
         QVERIFY(!child<QToolButton>(page, "reference_back")->isEnabled());
-        const auto* list = child<QListView>(page, "reference_list");
+        const auto* list = child<QTreeView>(page, "reference_list");
         const int middle = list->visualRect(list->currentIndex()).center().y();
         QVERIFY2(std::abs(middle - list->viewport()->height() / 2) < 40, qPrintable(QString::number(middle)));
     }
@@ -8464,18 +8465,62 @@ private Q_SLOTS:
         QCOMPARE(reference_choice(page), QString("Machalite Ore"));
     }
 
+    // a click on a heading opens the group, the quests stay as the user left them
+    void groups_of_quests_fold() {
+        reference_page page;
+        open_reference_page(page);
+        click_reference_tab(page, 4);
+        const auto* list = child<QTreeView>(page, "reference_list");
+        const auto open = [&] {
+            QStringList out;
+            for (int row = 0; row < list->model()->rowCount(); row++) {
+                if (const QModelIndex heading = list->model()->index(row, 0); list->isExpanded(heading)) {
+                    out << heading.data(reference_list_model::group_role).toString();
+                }
+            }
+            return out;
+        };
+        // all of them are seen first, the panel has the first quest
+        QCOMPARE(open(), QStringList());
+        const QString first = reference_choice(page);
+        QVERIFY(!first.isEmpty());
+        click_reference_row(page, reference_rows(page).filter("Nekoht").front());
+        QCOMPARE(open(), QStringList("Nekoht"));
+        QCOMPARE(reference_choice(page), first);
+        // the keys do it too
+        QTest::keyClick(list->viewport(), Qt::Key_Down);
+        QVERIFY(reference_choice(page) != first);
+        click_reference_tab(page, 0);
+        click_reference_tab(page, 4);
+        QVERIFY(open().contains("Nekoht"));
+        // a quest opened from elsewhere is seen
+        page.open(user_data::reference_subject(user_data::reference_kind::quest, 3009));
+        QVERIFY(open().contains("Guild G Rank"));
+        QCOMPARE(reference_choice(page), QString("Hypno, Hypno!"));
+        child<QComboBox>(page, "reference_rank")->setCurrentText("G rank");
+        QVERIFY(open().contains("Guild G Rank"));
+        // a search opens all it found and leaves the quests as they were
+        child<QComboBox>(page, "reference_rank")->setCurrentText("All ranks");
+        const QStringList before = open();
+        child<QLineEdit>(page, "reference_find")->setText("hypno");
+        QCOMPARE(open().size(), list->model()->rowCount());
+        child<QLineEdit>(page, "reference_find")->clear();
+        QCOMPARE(open(), before);
+        click_reference_row(page, reference_rows(page).filter("Guild G Rank").front());
+        QVERIFY(!open().contains("Guild G Rank"));
+    }
+
     // the headings of the quests in their order with the givers below them
     void village_and_guild_quests_stay_apart() {
         reference_page page;
         open_reference_page(page);
         click_reference_tab(page, 4);
         const user_data::reference_book book = reference_book_of_game();
-        const auto* list = child<QListView>(page, "reference_list");
+        const auto* list = child<QTreeView>(page, "reference_list");
         const auto headings = [&] {
             QStringList out;
             QString giver;
-            for (int row = 0; row < list->model()->rowCount(); row++) {
-                const QModelIndex index = list->model()->index(row, 0);
+            for (const QModelIndex& index : reference_indexes(page)) {
                 if (index.data(reference_list_model::heading_role).toBool()) {
                     out << index.data().toString().section(" (", 0, 0);
                     continue;
@@ -8492,12 +8537,12 @@ private Q_SLOTS:
         QVERIFY(!child<QComboBox>(page, "reference_order")->isVisible());
         child<QComboBox>(page, "reference_rank")->setCurrentText("High rank");
         QCOMPARE(headings(), (QStringList{"Village", "Nekoht", "Guild High Rank", "Event"}));
-        const auto note_of = [&](const QString& name) { return list->model()->index(static_cast<int>(reference_rows(page).indexOf(name)), 0).data(reference_list_model::note_role).toString(); };
+        const auto note_of = [&](const QString& name) { return reference_indexes(page).value(reference_rows(page).indexOf(name)).data(reference_list_model::note_role).toString(); };
         QCOMPARE(note_of("High Altitude King"), QString());
         child<QComboBox>(page, "reference_rank")->setCurrentText("All ranks");
-        QCOMPARE(note_of("The Carnivorous Leader"), QString("★2"));
-        QCOMPARE(note_of("JUMP: Red Rumble Roundup"), QString("G2"));
-        QCOMPARE(note_of("Challenge Quest 1"), QString());
+        QCOMPARE(note_of("The Carnivorous Leader"), QString("Hunting ★2"));
+        QVERIFY(note_of("JUMP: Red Rumble Roundup").endsWith(" G2"));
+        QCOMPARE(note_of("Mountain Herb Picking"), QString("Gathering ★1"));
         // a search has them under one heading, each with its giver
         child<QLineEdit>(page, "reference_find")->setText("carnivorous leader");
         QCOMPARE(reference_rows(page).front(), QString("Quests (1)"));
@@ -8514,7 +8559,7 @@ private Q_SLOTS:
         const QStringList lines = panel->text_lines();
         QCOMPARE(lines.value(0), QString("The Carnivorous Leader"));
         QVERIFY(lines.value(1).startsWith("It seems that I can trust you with a difficult job"));
-        for (const QString line : {"Given by Village ★2", "Rank Low rank", "Goal Hunt the Giadrome", "Client Pokke Village Chief", "Time 50 min", "Reward 900z", "Fee 150z", "Penalty 300z", "Reward", "Giadrome Claw | ×1 | Always", "Screamer | ×2 | 28%", "Supply Box", "Map | ×1", "Poison Coating | ×15"}) {
+        for (const QString line : {"Given by Village ★2", "Rank Low rank", "Type Hunting Quest", "Goal Hunt the Giadrome", "Client Pokke Village Chief", "Time 50 min", "Reward 900z", "Fee 150z", "Penalty 300z", "Reward", "Giadrome Claw | ×1 | Always", "Screamer | ×2 | 28%", "Supply Box", "Map | ×1", "Poison Coating | ×15"}) {
             QVERIFY2(lines.contains(line), qPrintable(line + " in " + lines.join(" / ")));
         }
         QVERIFY(lines.filter("Requires").isEmpty());
@@ -8560,19 +8605,44 @@ private Q_SLOTS:
         QVERIFY(!panel->text_lines().filter(QRegularExpression("^Giadrome \\| .* HP$")).isEmpty());
     }
 
+    void panel_tells_what_breaks() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const user_data::reference_book book = reference_book_of_game();
+        const auto rows_of = [&](const std::string& name) {
+            for (const auto& [id, creature] : book.get_creatures()) {
+                if (creature.get_name() == name) {
+                    page.open(book.subject_of_creature(id));
+                    drop_old_panels();
+                    const auto* table = panel->widget()->findChild<link_table*>("creature_breaks");
+                    return table != nullptr ? panel->text_lines().mid(panel->text_lines().indexOf("Breakable Parts") + 1, table->model()->rowCount() - 1) : QStringList();
+                }
+            }
+            return QStringList("no such monster");
+        };
+        QCOMPARE(rows_of("Rathalos"), QStringList({"Head | 2 flinches", "Wings | 1 flinch", "Tail | 1 flinch | cut, falls off"}));
+        QCOMPARE(rows_of("Rajang").back(), QString("Tail | 1 flinch | cut + ice, falls off"));
+        QCOMPARE(rows_of("Fatalis").front(), QString("Head | 1, 2, 3 flinches"));
+        QCOMPARE(rows_of("Kushala Daora").front(), QString("Head | 2 flinches | below 60% health"));
+        QCOMPARE(rows_of("Daimyo Hermitaur").back(), QString("Claws | 2 flinches | each of them"));
+        QCOMPARE(rows_of("Kirin"), QStringList());
+        QCOMPARE(rows_of("Velociprey"), QStringList());
+    }
+
     void list_shows_the_weakness() {
         reference_page page;
         open_reference_page(page);
         click_reference_tab(page, 5);
-        const auto* model = child<QListView>(page, "reference_list")->model();
-        const auto marks_of = [&](const QString& name) { return model->index(static_cast<int>(reference_rows(page).indexOf(name)), 0).data(reference_list_model::weakness_role).toList().size(); };
+        const auto* model = child<QTreeView>(page, "reference_list")->model();
+        const auto marks_of = [&](const QString& name) { return reference_indexes(page).value(reference_rows(page).indexOf(name)).data(reference_list_model::weakness_role).toList().size(); };
         QCOMPARE(marks_of("Rathalos"), 1);
         QCOMPARE(marks_of("Tigrex"), 1);
         QCOMPARE(marks_of("Plesioth"), 2);
         QVERIFY(reference_rows(page).contains("Rajang (Child of Destruction)"));
         QVERIFY(!child<QComboBox>(page, "reference_order")->isVisibleTo(&page));
         click_reference_tab(page, 4);
-        QVERIFY(model->index(1, 0).data(reference_list_model::weakness_role).toList().isEmpty());
+        QVERIFY(model->index(0, 0, model->index(0, 0)).data(reference_list_model::weakness_role).toList().isEmpty());
     }
 
     void panel_tells_where_a_material_comes_from() {
@@ -8869,13 +8939,26 @@ private Q_SLOTS:
         QVERIFY(!child<QCheckBox>(page, "zone_layer_0")->isEnabled() && child<QCheckBox>(page, "zone_layer_1")->isEnabled());
         QVERIFY(page.findChild<link_table*>("gathering") == nullptr);
         QVERIFY(!child<reference_panel>(page, "reference_panel")->text_lines().contains("Gathering"));
-        // the picture of this one tells no areas
-        open_zone(page, "Tower 3");
-        QCOMPARE(child<zone_map>(page, "zone_map")->shown_marks(), 0U);
-        const auto* table = child<link_table>(page, "gathering");
-        QVERIFY(table->model()->rowCount() > 5);
-        for (int row = 0; row < table->model()->rowCount(); row++) {
-            QVERIFY(!table->get_rows().is_heading(row));
+    }
+
+    // both floors of the tower beside each other
+    void tower_has_its_points() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_book book = reference_book_of_game();
+        for (const auto& [name, areas] : {std::pair("Tower 2", 7), {"Tower 3", 10}}) {
+            open_zone(page, name);
+            const user_data::zone_page& zone = book.zone(zone_called(name));
+            QCOMPARE(child<zone_map>(page, "zone_map")->shown_marks(), zone.get_points().size());
+            QCOMPARE(zone.get_picture().get_width(), 2 * zone.get_picture().get_height());
+            const auto* table = child<link_table>(page, "gathering");
+            QStringList headings;
+            for (int row = 0; row < table->model()->rowCount(); row++) {
+                if (table->get_rows().is_heading(row)) {
+                    headings << table->model()->index(row, 0).data().toString();
+                }
+            }
+            QVERIFY2(headings.contains("Area 1") && headings.contains(QString("Area %1").arg(areas)), qPrintable(headings.join(" / ")));
         }
     }
 
@@ -8931,21 +9014,21 @@ private Q_SLOTS:
         reference_page page;
         open_reference_page(page);
         click_reference_tab(page, 8);
-        QCOMPARE(reference_rows(page), QStringList({"Village Shop", "Guild Shop", "Travelling Merchant", "Pokke Points", "Trenya", "Pokke Farm", "Kitchen", "Felynes for Hire", "Villagers' Gifts"}));
+        QCOMPARE(reference_rows(page), QStringList({"Village Shop", "Guild Shop", "Peddling Granny", "Pokke Points", "Trenya", "Pokke Farm", "Kitchen", "Felynes for Hire", "Villagers' Gifts"}));
         // the game has no pictures of them
-        QVERIFY(!child<QListView>(page, "reference_list")->model()->index(0, 0).data(Qt::DecorationRole).isValid());
+        QVERIFY(!child<QTreeView>(page, "reference_list")->model()->index(0, 0).data(Qt::DecorationRole).isValid());
         const auto* panel = child<reference_panel>(page, "reference_panel");
         const auto number = [](const int value) { return QLocale().toString(value); };
         const std::vector<std::pair<user_data::vendor, QStringList>> expected{
             {user_data::vendor::village_shop, {"Village Shop", "Potion | " + number(66) + "z"}},
             {user_data::vendor::guild_shop, {"Guild Shop"}},
-            {user_data::vendor::traveller, {"Travelling Merchant"}},
+            {user_data::vendor::traveller, {"Peddling Granny"}},
             {user_data::vendor::points, {"Suiko Jewel | " + number(500) + " pts", "Armor Sphere | " + number(800) + " pts | after The Carnivorous Leader | Village ★2"}},
             {user_data::vendor::trenya, {"Brings up to 7 items", "Mountains", number(200) + " pts"}},
-            {user_data::vendor::farm, {"After Absolute Zero (Guild G3)", "Mine", "Bugs", "Fishing Net", "Field", "Field, Yellow Seed", "Tru Armor Sphere | ×1 | " + QLocale().toString(5.2, 'f', 1) + "–" + QLocale().toString(7.6, 'f', 1) + "%"}},
+            {user_data::vendor::farm, {"After Absolute Zero (Guild G3)", "Mine", "Bugs", "Fishing Net", "Field", "Field, Yellow Seed", "Cave", "after Absolute Power | Village ★5", "Dark Piece | ×1 | 60–100%", "Dark Stone | ×1 | 0–40%", "Tru Armor Sphere | ×1 | " + QLocale().toString(5.2, 'f', 1) + "–" + QLocale().toString(7.6, 'f', 1) + "%"}},
             {user_data::vendor::kitchen, {"5 Felynes", "Price " + number(400) + "z", "Fruit + Milk | Health +50, Dragon res +5", "Goldenfish Brew | Drink | Lv 9"}},
-            {user_data::vendor::hire, {"Offers up to 5 Felynes", "Level 1–3", "Price " + number(500) + "z per level, free before the key quests of Guild ★5", "Skills (49)", "Mega Lucky Cat"}},
-            {user_data::vendor::gifts, {"Armor Sphere | ×5 | after The Carnivorous Leader | Village ★2", "or Secret Request: Hypnocatrice | Nekoht ★7", "and Secret Request: Hypnocatrice | Nekoht ★7", "Tru Armor Sphere | ×20 | after all Guild G1–G3", "Hvy Armor Sphere | ×10 | after all Guild ★3–★8", "Alchemy Guide | ×1 | unknown condition"}},
+            {user_data::vendor::hire, {"5 Felynes at most", "1–3 level", number(500) + "z per level, free before the key quests of Guild ★5", "Skills (49)", "Mega Lucky Cat"}},
+            {user_data::vendor::gifts, {"Armor Sphere | ×5 | after The Carnivorous Leader | Village ★2", "or Secret Request: Hypnocatrice | Nekoht ★7", "and Secret Request: Hypnocatrice | Nekoht ★7", "Tru Armor Sphere | ×20 | after all Guild G1–G3", "Hvy Armor Sphere | ×10 | after all Guild ★3–★8", "Alchemy Guide | ×1 | after all 18 combinations", "Hero of JumboBio | ×1 | after slaying Lunastra", "Wyverian Harp | ×1 | after " + number(10000) + " pts spent", "Pokke Village Chief", "Wyverian Artisan", "Peddling Granny", "Trenya", "Nekoht", "Felyne Kitchen", "Felyne Comrade", "Guild Manager", "VeggieElderTcket | ×2 | every " + number(20000) + "z of rewards"}},
         };
         for (const auto& [seller, lines] : expected) {
             open_vendor(page, seller);
@@ -9141,7 +9224,8 @@ private Q_SLOTS:
         open_zone(page, "Frst&Hills(Day)");
         const auto* trades = child<link_table>(page, "veggie_trades");
         QCOMPARE(trades->model()->rowCount(), 2 + 109);
-        QCOMPARE(cells_of(*trades).mid(3, 3), QStringList({"", "80%", "20%"}));
+        QCOMPARE(cells_of(*trades).mid(4, 4), QStringList({"You give", "", "You get, 80%", "or, 20%"}));
+        QCOMPARE(cells_of(*trades).at(9), QString("→"));
         QCOMPARE(child<link_table>(page, "veggie_gifts")->model()->rowCount(), 1 + 17);
         open_zone(page, "Arena");
         QVERIFY(page.findChild<link_table*>("veggie_trades") == nullptr);
@@ -9151,6 +9235,69 @@ private Q_SLOTS:
         page.open(shown_thing(trade.get_first_id()));
         const QStringList lines = child<reference_panel>(page, "reference_panel")->text_lines();
         QVERIFY2(!lines.filter(QRegularExpression("^Veggie Elder trades \\(\\d+\\)$")).isEmpty() && !lines.filter(QRegularExpression("^Frst&Hills\\(Day\\) \\| for .* \\| ×1 \\| [\\d–]+%$")).isEmpty(), qPrintable(lines.join(" / ")));
+    }
+
+    // the game has no drawing of the secret area, its frame holds the points of it and no other place
+    void secret_area_is_framed() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_book book = reference_book_of_game();
+        int framed = 0;
+        for (const auto& [id, zone] : book.get_zones()) {
+            page.open(user_data::reference_subject(user_data::reference_kind::zone, id));
+            const QRectF frame = child<zone_map>(page, "zone_map")->get_secret();
+            for (const user_data::gather_point& point : zone.get_points()) {
+                if (!zone.label_of(point.get_area())) {
+                    QVERIFY2(frame.contains(QPointF(point.get_spot().get_x(), point.get_spot().get_y())), zone.get_name().c_str());
+                }
+            }
+            framed += frame.isEmpty() ? 0 : 1;
+            drop_old_panels();
+        }
+        QCOMPARE(framed, 13);
+    }
+
+    void every_felyne_picture_is_of_an_item() {
+        const auto& game = *reference()->game;
+        const user_data::reference_book book = reference_book_of_game();
+        for (const user_data::felyne_skill_row& skill : book.get_vendors().get_skills()) {
+            QVERIFY2(game.find_item(felyne_looks::item_of(skill.get_name())), skill.get_name().c_str());
+        }
+        using enum user_data::food_kind;
+        for (const user_data::food_kind food : {meat, vegetable, fish, bran, fruit, milk, drink}) {
+            QVERIFY(game.find_item(felyne_looks::item_of(food)));
+        }
+        using user_data::meal_effect;
+        for (const meal_effect effect : {meal_effect::attack, meal_effect::defence, meal_effect::health, meal_effect::stamina}) {
+            QVERIFY(game.find_item(felyne_looks::item_of(effect)));
+        }
+    }
+
+    // the same both ways round, and as wide as the panel at most
+    void meals_are_in_a_chart() {
+        reference_page page;
+        open_reference_page(page);
+        open_vendor(page, user_data::vendor::kitchen);
+        const QString fruit_and_milk = "Health +50, Dragon res +5";
+        for (const int width : {552, 1400}) {
+            page.resize(width, 1000);
+            settle();
+            const auto* chart = child<meal_chart>(page, "kitchen_meals");
+            QVERIFY(chart->geometry().right() < child<reference_panel>(page, "reference_panel")->viewport()->width());
+            QStringList found;
+            for (int y = 0; y < chart->height(); y += 6) {
+                for (int x = 0; x < chart->width(); x += 6) {
+                    if (const QString tip = chart->tip_at({x, y}); tip.endsWith(fruit_and_milk) && !found.contains(tip)) {
+                        found << tip;
+                    }
+                }
+            }
+            QCOMPARE(found, QStringList({"Fruit + Milk: " + fruit_and_milk, "Milk + Fruit: " + fruit_and_milk}));
+        }
+        // fewer cooks do less
+        child<QComboBox>(page, "kitchen_cooks")->setCurrentIndex(0);
+        drop_old_panels();
+        QVERIFY(child<reference_panel>(page, "reference_panel")->findChildren<meal_chart*>().size() == 1);
     }
 
     // the panel of every item that comes from somewhere has a link to each of its sources and no other
@@ -9293,7 +9440,7 @@ private Q_SLOTS:
                 }
                 return out;
             };
-            QVERIFY2(column_of("veggie_trades", {1, 2}, 2) == traded[zone], name);
+            QVERIFY2(column_of("veggie_trades", {2, 3}, 2) == traded[zone], name);
             QVERIFY2(column_of("veggie_gifts", {0}, 1) == gifts[zone], name);
             drop_old_panels();
         }
@@ -9320,7 +9467,7 @@ private Q_SLOTS:
             std::multiset<std::pair<QString, QString>> told;
             for (int line = 0; line < table->model()->rowCount(); line++) {
                 // a second condition has a line without an item
-                if (const QString item = table->model()->index(line, 0).data().toString(); !item.isEmpty()) {
+                if (const QString item = table->model()->index(line, 0).data().toString(); !item.isEmpty() && !table->get_rows().is_heading(line)) {
                     told.emplace(item, seller == vendor::gifts ? table->model()->index(line, 1).data().toString() : QString());
                 }
             }
@@ -9670,7 +9817,7 @@ private Q_SLOTS:
         QCOMPARE(tabs->currentWidget(), static_cast<QWidget*>(&page));
         QCOMPARE(reference_choice(page), QString("Firestone"));
         // nothing on the page itself, on an empty place and in a text field of its own menu
-        auto* list = child<QListView>(page, "reference_list");
+        auto* list = child<QTreeView>(page, "reference_list");
         QVERIFY(right_click(list->viewport(), list->visualRect(list->currentIndex()).center()) == nullptr);
         tabs->setCurrentWidget(owned);
         QCoreApplication::processEvents();

@@ -23,8 +23,10 @@ namespace {
     using user_data::picture_spot;
     using user_data::source_way;
     using user_data::guide_rank;
+    using user_data::hit_need;
     using user_data::quest_creature;
     using user_data::quest_giver;
+    using user_data::quest_type;
     using user_data::reward_kind;
     using user_data::supply_row;
 
@@ -55,14 +57,24 @@ namespace {
         return user_data::named_value(std::to_array<std::pair<std::string_view, gain_way>>({{"body", body}, {"tail", tail}, {"back", back}, {"feigned", feigned}, {"dropped", dropped}}), name);
     }
 
+    quest_type type_named(const std::string& name) {
+        using enum quest_type;
+        return user_data::named_value(std::to_array<std::pair<std::string_view, quest_type>>({{"slaying", slaying}, {"gathering", gathering}, {"hunting", hunting}, {"special", special}, {"treasure", treasure}, {"epic", epic}}), name);
+    }
+
+    hit_need need_named(const std::string& name) {
+        using enum hit_need;
+        return user_data::named_value(std::to_array<std::pair<std::string_view, hit_need>>({{"cut", cut}, {"impact", impact}, {"fire", fire}, {"water", water}, {"thunder", thunder}, {"ice", ice}, {"dragon", dragon}}), name);
+    }
+
     gather_way gathering_named(const std::string& name) {
         using enum gather_way;
         return user_data::named_value(std::to_array<std::pair<std::string_view, gather_way>>({{"gather", gather}, {"mine", mine}, {"bugs", bugs}}), name);
     }
 
     // from two columns beside each other
-    std::optional<picture_spot> spot_in(const common::sqlite_statement& row, const int column) {
-        return row.column_is_null(column) ? std::nullopt : std::optional(picture_spot(row.column_double(column), row.column_double(column + 1)));
+    picture_spot spot_in(const common::sqlite_statement& row, const int column) {
+        return picture_spot(row.column_double(column), row.column_double(column + 1));
     }
 
     std::map<int, std::vector<chance_row>> chance_lists(const common::sqlite_database& database) {
@@ -145,10 +157,10 @@ void user_data::reference_book::load_quests(const common::sqlite_database& datab
     while (other.step()) {
         changes[other.column_int(0)].emplace_back(other.column_int(1), other.column_is_null(2) ? std::vector<chance_row>() : lists.at(other.column_int(2)));
     }
-    common::sqlite_statement rows = database.prepare("SELECT ID, GIVER, RANK, STARS, NAME, GOAL, CLIENT, DESCRIPTION, FEE, REWARD, PENALTY, FRAMES, REQUIREMENT, MAP_ID FROM QUESTS");
+    common::sqlite_statement rows = database.prepare("SELECT ID, GIVER, RANK, STARS, NAME, GOAL, CLIENT, DESCRIPTION, FEE, REWARD, PENALTY, FRAMES, REQUIREMENT, MAP_ID, TYPE FROM QUESTS");
     while (rows.step()) {
         const int id = rows.column_int(0);
-        quests.emplace(id, quest_page(id, quest_sign(giver_named(rows.column_text(1)), rank_named(rows.column_text(2)), rows.column_int(3)),
+        quests.emplace(id, quest_page(id, quest_sign(giver_named(rows.column_text(1)), rank_named(rows.column_text(2)), rows.column_int(3)), type_named(rows.column_text(14)),
                                       quest_texts(rows.column_text(4), rows.column_text(5), rows.column_text(6), rows.column_text(7)),
                                       quest_terms(rows.column_int(8), rows.column_int(9), rows.column_int(10), rows.column_int(11) / FRAMES_A_MINUTE, rows.column_is_null(12) ? "" : rows.column_text(12)),
                                       std::move(rewards[id]), std::move(supplies[id]), std::move(met[id]), rows.column_int(13), std::move(changes[id])));
@@ -162,6 +174,18 @@ void user_data::reference_book::load_creatures(const common::sqlite_database& da
     while (hit.step()) {
         const auto percent = [&](const int column) { return hit.column_int(column); };
         parts[percent(0)].emplace_back(percent(1), target_part(percent(2), percent(3), percent(4), percent(5), percent(6), percent(7), percent(8), percent(9)).with_stun(percent(10)));
+    }
+    std::map<std::pair<int, int>, std::vector<hit_need>> needs;
+    common::sqlite_statement needed = database.prepare("SELECT CREATURE_ID, POSITION, KIND FROM CREATURE_BREAK_NEED ORDER BY CREATURE_ID, POSITION");
+    while (needed.step()) {
+        needs[{needed.column_int(0), needed.column_int(1)}].push_back(need_named(needed.column_text(2)));
+    }
+    std::map<int, std::vector<creature_break>> breaks;
+    common::sqlite_statement broken = database.prepare("SELECT CREATURE_ID, POSITION, PART, TIMES, BELOW, ALL_OF_THEM, FALLS_OFF FROM CREATURE_BREAK ORDER BY CREATURE_ID, POSITION");
+    while (broken.step()) {
+        std::vector<hit_need>& needs_of = needs[{broken.column_int(0), broken.column_int(1)}];
+        std::ranges::sort(needs_of);
+        breaks[broken.column_int(0)].emplace_back(broken.column_int(2), broken.column_int(3), std::move(needs_of), broken.column_is_null(4) ? std::nullopt : std::optional(broken.column_int(4)), broken.column_int(5) != 0, broken.column_int(6) != 0);
     }
     std::map<int, std::vector<creature_status>> statuses;
     common::sqlite_statement built = database.prepare("SELECT CREATURE_ID, STATUS, THRESHOLD, GROWTH, DRAIN, DRAIN_FRAMES FROM CREATURE_STATUS");
@@ -201,7 +225,7 @@ void user_data::reference_book::load_creatures(const common::sqlite_database& da
             ranges.emplace_back(rank, health.first, health.second);
         }
         std::ranges::stable_sort(met_in[id], {}, [this](const int quest) { return std::pair(quests.at(quest).get_sign().get_section(), quests.at(quest).get_sign().get_stars()); });
-        creatures.emplace(id, creature_page(rows.column_text(1), rows.column_int(2), rows.column_int(3) != 0, std::move(parts[id]), std::move(statuses[id]), std::move(gains[id]), std::move(ranges), std::move(met_in[id])));
+        creatures.emplace(id, creature_page(rows.column_text(1), rows.column_int(2), rows.column_int(3) != 0, std::move(parts[id]), std::move(breaks[id]), std::move(statuses[id]), std::move(gains[id]), std::move(ranges), std::move(met_in[id])));
     }
 }
 
@@ -337,7 +361,7 @@ void user_data::reference_book::add_vendor_sources() {
         }
     }
     for (int number = 0; const gift_row& row : vendors.get_gifts()) {
-        sources[row.get_item_id()].emplace_back(source_way::gift, from(vendor::gifts), std::nullopt, row.get_amount().value_or(0), std::nullopt, number++);
+        sources[row.get_item_id()].emplace_back(source_way::gift, from(vendor::gifts), std::nullopt, row.get_amount(), std::nullopt, number++);
     }
     for (const auto& [zone, trades] : vendors.get_veggie_trades()) {
         std::set<int> traded;

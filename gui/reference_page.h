@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <set>
 
 #include <QWidget>
 
@@ -18,7 +19,6 @@
 
 class QComboBox;
 class QLineEdit;
-class QListView;
 class QSplitter;
 class QStackedWidget;
 class QTabBar;
@@ -26,6 +26,7 @@ class QToolButton;
 class empty_state;
 class game_icons;
 class reference_list_model;
+class reference_list_view;
 class reference_panel;
 
 class reference_page : public QWidget {
@@ -50,11 +51,12 @@ private:
     QComboBox* ranks = nullptr;
     QTabBar* kinds = nullptr;
     QComboBox* order = nullptr;
-    QListView* list = nullptr;
+    reference_list_view* list = nullptr;
     QStackedWidget* list_pages = nullptr;
     empty_state* nothing = nullptr;
     reference_list_model* rows = nullptr;
     reference_panel* panel = nullptr;
+    std::set<QString> open_groups; // of the quests
     // the page itself moves the tab or the row
     bool moving = false;
 
@@ -62,7 +64,10 @@ private:
     [[nodiscard]] std::optional<user_data::reference_subject> subject_of(const shown_thing& thing);
     [[nodiscard]] user_data::reference_kind chosen_kind() const;
     [[nodiscard]] user_data::rank_filter chosen_rank() const;
+    [[nodiscard]] bool is_searching() const;
     void change_rank();
+    // the quests as the user left them, everything a search found
+    void unfold();
     // the rows of the chosen tab in the chosen order
     void fill_rows();
     // the whole list of the chosen tab, its first one unless one of the kind is shown

@@ -32,7 +32,7 @@ namespace user_data {
             std::vector<std::size_t> open;
         };
 
-        // of one part
+        // of the health of one part
         struct reaction {
             double frames = 0; // for every damage to the part, 0 when it does not react
             std::vector<moment> moments{};
@@ -47,12 +47,15 @@ namespace user_data {
         //// these fields cannot be changed
         std::vector<aim_option> options;
         std::array<std::vector<moment>, fight_phase_count> moments; // by phase
-        std::vector<reaction> reactions; // by part, a monster that lies has none
+        std::vector<reaction> reactions; // a monster that lies has none
+        std::vector<std::vector<double>> counted; // by part, how much of its damage every reaction counts
         lost_time lost;
         ////
 
         // the part of the time that is left for the hunter while the monster stands
         [[nodiscard]] double kept_at(fight_phase phase, std::size_t option) const;
+        // how many frames of a reaction a damage to the part brings
+        [[nodiscard]] double frames_of(std::size_t part, std::size_t reaction) const;
         [[nodiscard]] double worth_of(std::size_t option, std::span<const double> rates, std::span<const double> to_parts, const outcome& known) const;
         [[nodiscard]] outcome solved(fight_phase phase, std::span<const double> rates, std::span<const double> to_parts) const;
 

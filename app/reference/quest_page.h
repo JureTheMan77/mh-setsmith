@@ -14,6 +14,7 @@
 #include "quest_sign.h"
 #include "quest_terms.h"
 #include "quest_texts.h"
+#include "quest_type.h"
 #include "supply_row.h"
 
 namespace user_data {
@@ -22,6 +23,7 @@ namespace user_data {
         //// these fields cannot be changed
         int id;
         quest_sign sign;
+        quest_type type;
         quest_texts texts;
         quest_terms terms;
         std::vector<quest_reward> rewards;
@@ -32,8 +34,8 @@ namespace user_data {
         ////
 
     public:
-        quest_page(const int id, quest_sign sign, quest_texts texts, quest_terms terms, std::vector<quest_reward> rewards, std::vector<supply_row> supplies, std::vector<quest_creature> creatures, const int zone_id, std::vector<gather_change> changes)
-            : id(id), sign(std::move(sign)), texts(std::move(texts)), terms(std::move(terms)), rewards(std::move(rewards)), supplies(std::move(supplies)), creatures(std::move(creatures)), zone_id(zone_id), changes(std::move(changes)) {
+        quest_page(const int id, quest_sign sign, const quest_type type, quest_texts texts, quest_terms terms, std::vector<quest_reward> rewards, std::vector<supply_row> supplies, std::vector<quest_creature> creatures, const int zone_id, std::vector<gather_change> changes)
+            : id(id), sign(std::move(sign)), type(type), texts(std::move(texts)), terms(std::move(terms)), rewards(std::move(rewards)), supplies(std::move(supplies)), creatures(std::move(creatures)), zone_id(zone_id), changes(std::move(changes)) {
         }
 
         [[nodiscard]] int get_id() const {
@@ -42,6 +44,10 @@ namespace user_data {
 
         [[nodiscard]] const quest_sign& get_sign() const {
             return sign;
+        }
+
+        [[nodiscard]] quest_type get_type() const {
+            return type;
         }
 
         [[nodiscard]] const quest_texts& get_texts() const {

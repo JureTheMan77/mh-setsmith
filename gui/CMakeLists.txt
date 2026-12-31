@@ -96,6 +96,8 @@ add_library(setsmith_window STATIC
         monster_tile.h
         iso_file.cpp
         iso_file.h
+        info_card.cpp
+        info_card.h
         import_runner.cpp
         import_runner.h
         main_window.cpp
@@ -141,7 +143,11 @@ add_library(setsmith_window STATIC
         extra_sets_panel.h
         extra_sets_queue.cpp
         extra_sets_queue.h
+        felyne_looks.cpp
+        felyne_looks.h
         card_context.h
+        card_grid.cpp
+        card_grid.h
         extra_skills_page.cpp
         extra_skills_page.h
         leave_out_page.cpp
@@ -213,6 +219,8 @@ add_library(setsmith_window STATIC
         shown_gear.h
         material_item.cpp
         material_item.h
+        meal_chart.cpp
+        meal_chart.h
         creature_details.cpp
         creature_details.h
         creature_words.cpp
@@ -254,6 +262,8 @@ add_library(setsmith_window STATIC
         reference_link.h
         reference_list_model.cpp
         reference_list_model.h
+        reference_list_view.cpp
+        reference_list_view.h
         reference_page.cpp
         reference_page.h
         reference_opener.cpp

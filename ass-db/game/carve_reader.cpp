@@ -7,7 +7,6 @@
 #include <stdexcept>
 #include <utility>
 
-#include "broken_part.h"
 
 namespace {
     using game::carve_place;
@@ -60,6 +59,7 @@ namespace {
     constexpr std::uint32_t reward_count = 153;
     constexpr std::uint32_t reward_lists = 0x09CD87C0;
     constexpr int capture_key = 0x80;
+    constexpr int kirin = 33;
 
     constexpr int end_of_list = 0xFFFF;
     constexpr std::size_t longest_list = 20;
@@ -134,7 +134,7 @@ std::vector<game::carve> game::read_carves(const loaded_module& sub, const lived
     return out;
 }
 
-std::vector<game::creature_reward> game::read_creature_rewards(const loaded_module& sub, const lived_ranks& ranks, const std::vector<std::string>& item_names) {
+std::vector<game::creature_reward> game::read_creature_rewards(const loaded_module& sub, const lived_ranks& ranks, const std::vector<creature>& creatures, const std::vector<std::string>& item_names) {
     std::vector<creature_reward> out;
     for (std::uint32_t number = 0; number < reward_count; number++) {
         const std::uint32_t row = reward_rows + reward_row * number;
@@ -152,8 +152,13 @@ std::vector<game::creature_reward> game::read_creature_rewards(const loaded_modu
             if (key == capture_key) {
                 out.push_back({kind, rank, std::nullopt, std::nullopt, std::move(list)});
             }
-            else if (const std::optional<int> part = broken_part(kind, key)) {
-                out.push_back({kind, rank, key, part, std::move(list)});
+            else if (kind != kirin) { // it has a reward for a break that never comes
+                const std::vector<creature_break>& breaks = std::ranges::find(creatures, kind, &creature::kind)->breaks;
+                const auto broken = std::ranges::find(breaks, key, &creature_break::number);
+                if (broken == breaks.end()) {
+                    throw std::runtime_error(std::format("Break {} of monster {} is not one the game has", key, kind));
+                }
+                out.push_back({kind, rank, key, broken->part, std::move(list)});
             }
         }
     }

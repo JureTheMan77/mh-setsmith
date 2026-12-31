@@ -958,14 +958,14 @@ const model::table& model::database::find(const std::string& name) const {
 const std::vector<std::string>& model::table_names() {
     static const std::vector<std::string> names = {
         "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "ITEM", "COMBINATION", "DECORATIONS", "DECORATION_SKILLS",
-        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "CHANCE_LIST", "CHANCE_LIST_ITEM", "MAP_PICTURE", "MAP", "MAP_AREA", "QUESTS", "QUEST_REWARD", "QUEST_SUPPLY", "CREATURE", "CREATURE_PART", "CREATURE_STATUS", "QUEST_MONSTER", "CARVE", "CREATURE_REWARD", "GATHER_POINT", "GATHER_LIST", "QUEST_GATHER", "UNLOCK", "UNLOCK_QUEST", "SHOP_ITEM", "GIFT", "FARM_ITEM", "TRENYA_PLACE", "TRENYA_ITEM", "VEGGIE_TRADE", "VEGGIE_GIFT", "INGREDIENT", "MEAL_PRICE", "MEAL", "FELYNE_SKILL", "MONSTER", "MONSTER_PART", "MONSTER_POISON", "MONSTER_RAGE", "MONSTER_RANK", "MONSTER_BODY", "MONSTER_STATUS", "MONSTER_STANCE", "MONSTER_ATTACK", "MONSTER_BREAK", "MONSTER_FIGHT", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
+        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "CHANCE_LIST", "CHANCE_LIST_ITEM", "MAP_PICTURE", "MAP", "MAP_AREA", "QUESTS", "QUEST_REWARD", "QUEST_SUPPLY", "CREATURE", "CREATURE_PART", "CREATURE_BREAK", "CREATURE_BREAK_NEED", "CREATURE_STATUS", "QUEST_MONSTER", "CARVE", "CREATURE_REWARD", "GATHER_POINT", "GATHER_LIST", "QUEST_GATHER", "UNLOCK", "UNLOCK_QUEST", "SHOP_ITEM", "GIFT", "FARM_ITEM", "TRENYA_PLACE", "TRENYA_ITEM", "VEGGIE_TRADE", "VEGGIE_GIFT", "INGREDIENT", "MEAL_PRICE", "MEAL", "FELYNE_SKILL", "MONSTER", "MONSTER_PART", "MONSTER_POISON", "MONSTER_RAGE", "MONSTER_RANK", "MONSTER_BODY", "MONSTER_STATUS", "MONSTER_STANCE", "MONSTER_ATTACK", "MONSTER_BREAK", "MONSTER_FIGHT", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
         "SAVE_KEYS", "SAVE_CIPHER",
     };
     return names;
 }
 
 std::vector<model::table> model::fight_tables(const std::vector<game::monster>& monsters) {
-    table body = new_table("MONSTER_BODY", {"MONSTER_ID", "POSITION", "PART", "RADIUS", "FROM_X", "FROM_Y", "FROM_Z", "TO_X", "TO_Y", "TO_Z"});
+    table body = new_table("MONSTER_BODY", {"MONSTER_ID", "POSITION", "PART", "COUNTED", "RADIUS", "FROM_X", "FROM_Y", "FROM_Z", "TO_X", "TO_Y", "TO_Z"});
     table statuses = new_table("MONSTER_STATUS", {"MONSTER_ID", "STATUS", "THRESHOLD", "DRAIN_FRAMES", "DRAIN", "GROWTH", "LENGTH", "RAISED"});
     table stances = new_table("MONSTER_STANCE", {"MONSTER_ID", "HARD", "PHASE", "BROKEN", "POSITION", "FRAMES", "NEAR", "LOW_0", "LOW_1", "LOW_2", "LOW_3", "LOW_4", "LOW_5", "LOW_6"});
     table attacks = new_table("MONSTER_ATTACK", {"MONSTER_ID", "HARD", "ENRAGED", "FAR", "PART", "POSITION", "KIND", "PUSH", "NEEDS_GUARD_INC", "FRAMES", "AWAY", "COUNT", "MIGHT"});
@@ -975,7 +975,7 @@ std::vector<model::table> model::fight_tables(const std::vector<game::monster>& 
         const value id = value::number(monster.kind);
         for (size_t position = 0; position < monster.body.size(); position++) {
             const game::body_sphere& sphere = monster.body.at(position);
-            std::vector<value> row = {id, value::number(static_cast<long long>(position)), value::number(sphere.part), value::real(sphere.radius)};
+            std::vector<value> row = {id, value::number(static_cast<long long>(position)), value::number(sphere.part), value::number(sphere.counted), value::real(sphere.radius)};
             for (const game::point& end : {sphere.from, sphere.to}) {
                 std::ranges::transform(end, std::back_inserter(row), value::real);
             }

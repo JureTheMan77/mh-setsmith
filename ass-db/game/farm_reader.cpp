@@ -25,6 +25,12 @@ namespace {
     constexpr std::uint32_t green_list = 0x09CCC300;
     constexpr std::uint32_t yellow_list = 0x09CCC338;
 
+    // 0x09C255D8: the first thing is always the piece, the others are so in 60 of 100 cases
+    constexpr int dark_piece = 0x306;
+    constexpr int dark_stone = 0x307;
+    constexpr double further_piece = 60;
+    constexpr int cave_goal = 0x10; // the chief opens it with his gift for this one
+
     // both goals of a list are the same step, one of the guild and one of the village
     game::unlock either(const game::unlock& one, const game::unlock& other) {
         game::unlock out{true, one.quests};
@@ -85,5 +91,7 @@ std::vector<game::farm_item> game::read_farm(const loaded_module& sub, const pro
     add_one_list(sub, farm_place::field_red, red_list, item_count, out);
     add_one_list(sub, farm_place::field_green, green_list, item_count, out);
     add_one_list(sub, farm_place::field_yellow, yellow_list, item_count, out);
+    out.push_back({farm_place::cave, 0, progress.after_goal(cave_goal), dark_piece, 1, further_piece, 100});
+    out.push_back({farm_place::cave, 0, progress.after_goal(cave_goal), dark_stone, 1, 0, 100 - further_piece});
     return out;
 }

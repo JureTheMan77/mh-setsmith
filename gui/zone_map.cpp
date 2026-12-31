@@ -13,10 +13,13 @@
 #include "spread.h"
 
 namespace {
+    constexpr double LEAST_ZOOM = 0.5; // two floors beside each other in a narrow panel
     constexpr int POINT_ICON = 16;
     constexpr int CREATURE_ICON = 24;
     // the numbers on the picture are white, the game shows them on a dark screen too
     constexpr QColor GROUND(44, 48, 54);
+    constexpr QColor SECRET(222, 226, 232);
+    constexpr int SECRET_ROOM = 14; // around the icons in it
     constexpr int CORNER = 6;
     constexpr int EDGE = 1; // of the ground around an icon
 
@@ -39,7 +42,7 @@ QSize zone_map::sizeHint() const {
 }
 
 void zone_map::fit(const int width) {
-    const double all = std::max(1.0, width / static_cast<double>(std::max(1, picture.width())));
+    const double all = std::max(LEAST_ZOOM, width / static_cast<double>(std::max(1, picture.width())));
     // a picture less than twice as large takes every pixel there is
     const double fitting = all < 2 ? all : std::min(std::floor(all), static_cast<double>(MOST_ZOOM));
     if (!qFuzzyCompare(fitting, zoom)) {
@@ -67,6 +70,11 @@ void zone_map::place_marks() {
     for (std::size_t number = 0; number < placed.size(); number++) {
         placed[number].place = places[number];
     }
+    update();
+}
+
+void zone_map::frame_secret(const QRectF& place) {
+    secret = place;
     update();
 }
 
@@ -113,6 +121,18 @@ void zone_map::paintEvent(QPaintEvent*) {
     painter.drawRoundedRect(rect(), CORNER, CORNER);
     painter.setRenderHint(QPainter::SmoothPixmapTransform, zoom < 2);
     painter.drawImage(rect(), picture);
+    QRectF name_place;
+    if (!secret.isEmpty()) {
+        painter.setPen(QPen(SECRET, 1, Qt::DashLine));
+        painter.setBrush(Qt::NoBrush);
+        const QRectF all = QRectF(secret.topLeft() * zoom, secret.size() * zoom).adjusted(-SECRET_ROOM, -SECRET_ROOM, SECRET_ROOM, SECRET_ROOM);
+        const QRectF place = all.intersected(QRectF(rect()).adjusted(1, 1, -1, -1));
+        painter.drawRoundedRect(place, CORNER, CORNER);
+        // above the frame unless the picture ends there
+        const QString words = qtTrId("zone.secret");
+        const QSizeF size(fontMetrics().horizontalAdvance(words) + 8, fontMetrics().height());
+        name_place = QRectF(QPointF(std::min(place.left(), width() - size.width()), place.top() > size.height() ? place.top() - size.height() : place.bottom()), size);
+    }
     const QColor text = palette().color(QPalette::WindowText);
     QColor ground = palette().color(QPalette::Base);
     ground.setAlphaF(0.85F);
@@ -123,6 +143,14 @@ void zone_map::paintEvent(QPaintEvent*) {
         painter.setPen(is_chosen ? QPen(highlight_colour(palette()), 2) : QPen(blended(ground, text, 0.4)));
         painter.drawRoundedRect(one.place.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
         painter.drawPixmap(one.place.topLeft() + QPointF(EDGE, EDGE), mark.look.draw(icon_size(mark.layer), devicePixelRatioF()));
+    }
+    // over the icons that crowd it
+    if (!name_place.isEmpty()) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(GROUND);
+        painter.drawRoundedRect(name_place, 3, 3);
+        painter.setPen(SECRET);
+        painter.drawText(name_place, Qt::AlignCenter, qtTrId("zone.secret"));
     }
 }
 

@@ -27,8 +27,9 @@ namespace {
     // the game has no maps 24 and 25
     constexpr std::array<int, game::map_count> numbers = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 26, 27, 28, 29, 30, 31};
 
-    // what is where on the picture of the Tower does not fit its rooms
-    constexpr std::array uncharted = {14, 15};
+    // The picture of these holds two floors, each pressed into half of it. 0x0884467C has the rooms of the lower one.
+    constexpr std::array two_floors = {14, 15};
+    constexpr std::array lower_floor = {0x79, 0x7A, 0x7B};
 
     constexpr int hidden = -1;
 
@@ -42,6 +43,7 @@ namespace {
         static const std::vector<int> old_wide{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, hidden};
         static const std::vector<int> old_small{1, 2, 3, 4, 5, 6, 7, 8, hidden};
         static const std::map<int, std::vector<int>> out{{3, desert}, {17, desert}, {4, swamp}, {18, swamp}, {5, volcano}, {19, volcano}, {6, jungle}, {20, jungle}, {11, mountains}, {21, mountains},
+                                                         {14, {1, 2, 6, 5, 4, 3, 7}}, {15, {1, 2, 10, 6, 7, 5, 4, 3, 8, 9}},
                                                          {12, {3, 1, 2}}, {27, old_wide}, {28, old_wide}, {29, old_small}, {30, old_small}, {31, old_small}};
         return out;
     }
@@ -88,21 +90,37 @@ std::vector<game::map_sheet> game::read_maps(const loaded_module& eboot, const l
         const int number = numbers.at(place);
         // the game counts the index entry that DATA.BIN starts with
         const std::size_t picture = eboot.u32(pictures + 4 * static_cast<std::uint32_t>(number)) - 1;
-        out.push_back({number, names[place], picture, areas_of(sub, number), !std::ranges::contains(uncharted, number)});
+        out.push_back({number, names[place], picture, areas_of(sub, number), std::ranges::contains(two_floors, number)});
     }
     return out;
 }
 
-std::optional<game::picture_spot> game::spot_of(const loaded_module& eboot, const loaded_module& sub, const map_sheet& map, const int area, const double x, const double z) {
-    const map_area& place = map.areas.at(static_cast<std::size_t>(area));
-    if (!map.charted || !place.label) {
-        return std::nullopt;
+game::rgba_image game::map_picture_of(const map_sheet& map, rgba_image drawn) {
+    if (!map.two_floors) {
+        return drawn;
     }
+    rgba_image out{2 * drawn.width, drawn.height, std::string(2 * drawn.pixels.size(), '\0')};
+    const auto line = static_cast<std::size_t>(drawn.width);
+    for (std::size_t dot = 0; dot < drawn.pixels.size() / 4; dot++) {
+        const std::size_t next = dot % line + 1 < line ? dot + 1 : dot;
+        for (std::size_t channel = 0; channel < 4; channel++) {
+            const int here = static_cast<unsigned char>(drawn.pixels[4 * dot + channel]);
+            const int there = static_cast<unsigned char>(drawn.pixels[4 * next + channel]);
+            out.pixels[8 * dot + channel] = static_cast<char>(here);
+            out.pixels[8 * dot + 4 + channel] = static_cast<char>((here + there) / 2);
+        }
+    }
+    return out;
+}
+
+game::picture_spot game::spot_of(const loaded_module& eboot, const loaded_module& sub, const map_sheet& map, const int area, const double x, const double z) {
+    const map_area& place = map.areas.at(static_cast<std::size_t>(area));
     const auto number = static_cast<std::uint32_t>(map.number);
     const std::uint32_t room = rooms + room_length * static_cast<std::uint32_t>(place.room);
     const double share = f32(eboot, shares + 4 * number);
     const auto on_picture = [&](const double corner, const double inside, const double size) { return ((1 - share) / 2 + (corner + inside) * share / size) * drawn_size; };
-    return picture_spot{on_picture(f32(sub, room), x, f32(eboot, sizes + 8 * number)), on_picture(f32(sub, room + 4), z, f32(eboot, sizes + 8 * number + 4))};
+    const double floor = map.two_floors && !std::ranges::contains(lower_floor, place.room) ? drawn_size : 0;
+    return {floor + on_picture(f32(sub, room), x, f32(eboot, sizes + 8 * number)), on_picture(f32(sub, room + 4), z, f32(eboot, sizes + 8 * number + 4))};
 }
 
 void game::settle_spots(const loaded_module& eboot, const loaded_module& sub, const std::vector<map_sheet>& maps, quest& one) {

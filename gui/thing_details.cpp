@@ -153,7 +153,7 @@ void thing_details::add_gathering(link_table* table, const user_data::zone_page&
             if (area && share.get_area() != *area) {
                 continue;
             }
-            const int place = zone.is_charted() ? share.get_area() : 0;
+            const int place = share.get_area();
             std::vector<std::optional<gather_share>>& cells = rows_of[{zone.label_of(place).value_or(INT_MAX), place, share.get_way(), share.get_item_id()}];
             cells.resize(columns.size());
             cells[column] = cells[column] ? cells[column]->with(share.get_least()).with(share.get_most()) : share;
@@ -162,7 +162,7 @@ void thing_details::add_gathering(link_table* table, const user_data::zone_page&
     std::optional<int> shown;
     for (const auto& [key, cells] : rows_of) {
         const auto& [label, place, way, item] = key;
-        if (shown != place && zone.is_charted()) {
+        if (shown != place) {
             add_table_heading(table, zone_words::area_name(zone, place));
         }
         shown = place;

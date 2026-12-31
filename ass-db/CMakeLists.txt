@@ -36,7 +36,7 @@ add_library(mhfu_ass_db_model STATIC
         game/armor_upgrade.cpp
         game/attack_contacts.cpp
         game/body_reader.cpp
-        game/broken_part.cpp
+        game/break_reader.cpp
         game/carve_reader.cpp
         game/chance_list.cpp
         game/creature_reader.cpp

@@ -14,6 +14,7 @@
 #include <mutex>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <stdexcept>
 #include <stop_token>
@@ -461,8 +462,8 @@ void game::read_motion(const code_modules& modules, const std::vector<monster_so
                 jobs.push_back({number, std::nullopt, status, false, piece});
             }
         }
-        // nothing can hit a part that is not in the table
-        for (int part = 0; part < static_cast<int>(monsters.at(number).parts.size()); part++) {
+        // nothing wears down a health that no sphere counts for
+        for (const int part : read_sphere_records(modules.task, sources.at(number).files, monsters.at(number).kind) | std::views::transform(&sphere_record::counted) | std::ranges::to<std::set>()) {
             jobs.push_back({number, part, std::nullopt, false, 0});
         }
     }

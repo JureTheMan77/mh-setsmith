@@ -28,7 +28,7 @@ namespace user_data {
             return amount;
         }
 
-        // in percent, by the spot of the mine and the way the bugs are caught
+        // in percent, by the spot of the mine, the way the bugs are caught or whether it is the first thing in the cave
         [[nodiscard]] double get_least() const {
             return least;
         }

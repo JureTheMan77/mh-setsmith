@@ -76,6 +76,32 @@ QString rank_words::section_name(const quest_section section) {
     return {};
 }
 
+QString rank_words::type_name(const user_data::quest_type type) {
+    using user_data::quest_type;
+    switch (type) {
+        case quest_type::slaying: return qtTrId("quest.slaying");
+        case quest_type::gathering: return qtTrId("quest.gathering");
+        case quest_type::hunting: return qtTrId("quest.hunting");
+        case quest_type::special: return qtTrId("quest.special");
+        case quest_type::treasure: return qtTrId("quest.treasure");
+        case quest_type::epic: return qtTrId("quest.epic");
+    }
+    return {};
+}
+
+QString rank_words::short_type(const user_data::quest_type type) {
+    using user_data::quest_type;
+    switch (type) {
+        case quest_type::slaying: return qtTrId("quest.slaying-short");
+        case quest_type::gathering: return qtTrId("quest.gathering-short");
+        case quest_type::hunting: return qtTrId("quest.hunting-short");
+        case quest_type::special: return qtTrId("quest.special-short");
+        case quest_type::treasure: return {};
+        case quest_type::epic: return qtTrId("quest.epic-short");
+    }
+    return {};
+}
+
 QString rank_words::stars(const user_data::quest_sign& sign) {
     switch (sign.get_giver()) {
         case quest_giver::challenge:

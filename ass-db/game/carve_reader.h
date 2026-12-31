@@ -18,7 +18,7 @@ namespace game {
     using lived_ranks = std::map<int, std::set<guide_rank>>;
 
     [[nodiscard]] std::vector<carve> read_carves(const loaded_module& sub, const lived_ranks& ranks, const std::vector<std::string>& item_names);
-    [[nodiscard]] std::vector<creature_reward> read_creature_rewards(const loaded_module& sub, const lived_ranks& ranks, const std::vector<std::string>& item_names);
+    [[nodiscard]] std::vector<creature_reward> read_creature_rewards(const loaded_module& sub, const lived_ranks& ranks, const std::vector<creature>& creatures, const std::vector<std::string>& item_names);
 }
 
 #endif //MHFU_ASS_DB_CARVE_READER_H

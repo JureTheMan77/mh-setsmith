@@ -51,7 +51,7 @@ namespace game {
         double z = 0;
         int area = 0; // of the map, 0 is the camp
         int health = 0;
-        std::optional<picture_spot> spot = {}; // nothing where the picture does not show the area
+        picture_spot spot = {};
     };
 
     enum class gather_kind { gather, mine, bugs };
@@ -63,8 +63,10 @@ namespace game {
         double x = 0; // in the room
         double z = 0;
         chance_list list = {}; // adds up to less than 100 when it sometimes gives nothing
-        std::optional<picture_spot> spot = {};
+        picture_spot spot = {};
     };
+
+    enum class quest_type { slaying, gathering, hunting, special, treasure, epic };
 
     // a list of quests holds only the number and the name, the file of the quest the rest
     struct quest {
@@ -72,6 +74,7 @@ namespace game {
         std::string name = {};
         guide_rank rank = guide_rank::low;
         quest_giver giver = quest_giver::village;
+        quest_type type = quest_type::slaying;
         int stars = 1; // 9 to 11 of the guild are G1 to G3
         int map = 0;
         std::string goal = {}; // the texts keep the line breaks of the game

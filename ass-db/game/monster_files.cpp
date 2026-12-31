@@ -16,6 +16,7 @@ namespace {
     constexpr int with_cut_tail = 0x7D; // only then the game skips the next ones
     constexpr int most_spheres = 80;
     constexpr int parts = 7;
+    constexpr int healths = 8;
 
     // the kinds with an overlay of their own, in the order of the files, and the ones that share it
     const std::vector<std::pair<int, std::vector<int>>> overlays = {
@@ -49,10 +50,11 @@ std::vector<game::sphere_record> game::read_sphere_records(const loaded_module& 
             continue;
         }
         const int part = module.s16(at + 4);
-        if (part < 0 || part >= parts) {
+        const int counted = module.s16(at + 6);
+        if (part < 0 || part >= parts || counted < 0 || counted >= healths) {
             throw std::runtime_error(std::format("The sphere {} of monster {} is not one the game has", number, kind));
         }
-        out.push_back({at, part});
+        out.push_back({at, part, counted});
     }
     if (out.empty()) {
         throw std::runtime_error(std::format("Nothing hits monster {}", kind));

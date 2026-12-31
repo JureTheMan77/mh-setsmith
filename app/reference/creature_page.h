@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "creature_break.h"
 #include "creature_gain.h"
 #include "creature_part.h"
 #include "creature_status.h"
@@ -22,6 +23,7 @@ namespace user_data {
         int icon;
         bool large;
         std::vector<creature_part> parts;
+        std::vector<creature_break> breaks;
         std::vector<creature_status> statuses;
         std::vector<creature_gain> gains;
         std::vector<health_range> healths;
@@ -29,8 +31,8 @@ namespace user_data {
         ////
 
     public:
-        creature_page(std::string name, const int icon, const bool large, std::vector<creature_part> parts, std::vector<creature_status> statuses, std::vector<creature_gain> gains, std::vector<health_range> healths, std::vector<int> quests)
-            : name(std::move(name)), icon(icon), large(large), parts(std::move(parts)), statuses(std::move(statuses)), gains(std::move(gains)), healths(std::move(healths)), quests(std::move(quests)) {
+        creature_page(std::string name, const int icon, const bool large, std::vector<creature_part> parts, std::vector<creature_break> breaks, std::vector<creature_status> statuses, std::vector<creature_gain> gains, std::vector<health_range> healths, std::vector<int> quests)
+            : name(std::move(name)), icon(icon), large(large), parts(std::move(parts)), breaks(std::move(breaks)), statuses(std::move(statuses)), gains(std::move(gains)), healths(std::move(healths)), quests(std::move(quests)) {
         }
 
         [[nodiscard]] const std::string& get_name() const {
@@ -49,6 +51,11 @@ namespace user_data {
         // only the ones that can be hit
         [[nodiscard]] const std::vector<creature_part>& get_parts() const {
             return parts;
+        }
+
+        // in the order of the game
+        [[nodiscard]] const std::vector<creature_break>& get_breaks() const {
+            return breaks;
         }
 
         // one that is not here never takes hold

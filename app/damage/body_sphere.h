@@ -6,6 +6,7 @@
 #define MHFU_APP_BODY_SPHERE_H
 
 #include <algorithm>
+#include <optional>
 
 #include "point.h"
 
@@ -17,15 +18,23 @@ namespace user_data {
         double radius;
         point from;
         point to;
+        int counted;
         ////
 
     public:
-        body_sphere(const int part, const double radius, const point& from, const point& to) : part(part), radius(radius), from(from), to(to) {
+        // without the last one its damage counts against the health of the part itself
+        body_sphere(const int part, const double radius, const point& from, const point& to, const std::optional<int> counted = {})
+            : part(part), radius(radius), from(from), to(to), counted(counted.value_or(part)) {
         }
 
         // the place of the part among those of the monster
         [[nodiscard]] int get_part() const {
             return part;
+        }
+
+        // the place of the health it wears down among those of the monster
+        [[nodiscard]] int get_counted() const {
+            return counted;
         }
 
         [[nodiscard]] double get_radius() const {

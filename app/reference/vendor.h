@@ -19,7 +19,7 @@ namespace user_data {
         switch (seller) {
             case vendor::village_shop: return "Village Shop";
             case vendor::guild_shop: return "Guild Shop";
-            case vendor::traveller: return "Travelling Merchant";
+            case vendor::traveller: return "Peddling Granny";
             case vendor::points: return "Pokke Points";
             case vendor::trenya: return "Trenya";
             case vendor::farm: return "Pokke Farm";

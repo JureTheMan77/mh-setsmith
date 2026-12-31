@@ -1,17 +1,25 @@
 #include "vendor_details.h"
 
 #include <algorithm>
+#include <map>
+#include <ranges>
 #include <utility>
 
 #include <QBoxLayout>
-#include <QGridLayout>
 #include <QLabel>
 
+#include "card_grid.h"
 #include "card_parts.h"
 #include "cost_text.h"
 #include "detail_choice.h"
+#include "felyne_looks.h"
+#include "icons.h"
+#include "info_card.h"
 #include "link_table.h"
+#include "meal_chart.h"
+#include "ratio_label.h"
 #include "source_words.h"
+#include "thing_look.h"
 #include "vendor_words.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -25,6 +33,29 @@ namespace {
     constexpr int MOST_BROUGHT = 7;
     constexpr int PRICE_OF_A_LEVEL = 500;
     constexpr int MOST_LEVEL = 3;
+
+    constexpr qreal TILE_SIZE = 1.6; // of the font
+    constexpr int CARD_ICON = 24;
+    constexpr int TILE = 130;
+    constexpr int FOOD_CARD = 170;
+    constexpr int SKILL_CARD = 280;
+
+    std::optional<user_data::weapon_attribute> element_of(const user_data::meal_effect effect) {
+        using user_data::meal_effect;
+        using user_data::weapon_attribute;
+        switch (effect) {
+            case meal_effect::fire: return weapon_attribute::fire;
+            case meal_effect::water: return weapon_attribute::water;
+            case meal_effect::thunder: return weapon_attribute::thunder;
+            case meal_effect::ice: return weapon_attribute::ice;
+            case meal_effect::dragon: return weapon_attribute::dragon;
+            case meal_effect::attack:
+            case meal_effect::defence:
+            case meal_effect::health:
+            case meal_effect::stamina: return std::nullopt;
+        }
+        return std::nullopt;
+    }
 
     table_cell nothing() {
         return table_cell::quiet({});
@@ -80,11 +111,45 @@ void vendor_details::add_shop(const vendor seller) {
 void vendor_details::add_gifts() {
     link_table* table = new_table(4);
     table->set_condition(2);
+    std::optional<user_data::villager> giver;
     for (const user_data::gift_row& row : vendors().get_gifts()) {
-        add_conditional_row(table, {item_cell(row.get_item_id()), table_cell::number(row.get_amount() ? source_words::amount(*row.get_amount()) : QString())}, vendor_words::gift_conditions(get_data().get_book(), row.get_after()));
+        if (giver != row.get_giver()) {
+            giver = row.get_giver();
+            add_table_heading(table, vendor_words::villager_name(*giver));
+        }
+        add_conditional_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount()))}, vendor_words::gift_conditions(get_data().get_book(), row));
     }
     table->finish();
     rows()->addWidget(table);
+}
+
+QPixmap vendor_details::draw_item(const std::string& name, const int size, const qreal ratio) const {
+    return thing_look(get_data().get_game(), get_data().get_icons(), get_data().get_game().find_item(name).value_or(0)).draw(size, ratio);
+}
+
+QWidget* vendor_details::item_icon(const std::string& name, const int size) {
+    return new ratio_label([this, name, size](const qreal ratio) { return draw_item(name, size, ratio); }, size, this);
+}
+
+info_card* vendor_details::new_card(card_grid* to) {
+    auto* card = new info_card(to);
+    to->add(card);
+    return card;
+}
+
+void vendor_details::add_tile(card_grid* to, const QString& value, const QString& words) {
+    info_card* card = new_card(to);
+    auto* large = static_cast<QLabel*>(text(value));
+    QFont font = large->font();
+    font.setPointSizeF(font.pointSizeF() * TILE_SIZE);
+    font.setBold(true);
+    large->setFont(font);
+    card->rows()->addWidget(large);
+    auto* told = static_cast<QLabel*>(quiet(words));
+    told->setWordWrap(true);
+    card->rows()->addWidget(told);
+    card->rows()->addStretch(1);
+    add_text_line(value + u' ' + words);
 }
 
 detail_choice* vendor_details::add_choice(QBoxLayout* to, const char* name, const QStringList& texts, const int current) {
@@ -120,6 +185,8 @@ void vendor_details::start_chosen() {
     chosen_rows = new QVBoxLayout(chosen);
     chosen_rows->setContentsMargins({});
     columns.reset();
+    chosen_grids.clear();
+    chart = nullptr;
 }
 
 void vendor_details::add_trenya() {
@@ -181,11 +248,16 @@ void vendor_details::fill_farm() {
         link_table* table = new_table(3);
         table->setObjectName(QString("farm_%1").arg(static_cast<int>(place)));
         add_table_heading(table, vendor_words::farm_name(place));
+        if (const std::optional<user_data::unlock_rule> opened = vendors().farm_opened_by(place)) {
+            for (const condition_line& line : vendor_words::conditions(get_data().get_book(), opened)) {
+                add_table_row(table, {line.when, line.where, nothing()});
+            }
+        }
         for (const user_data::farm_row& row : vendors().farm_gives(place, stage)) {
             add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount())), table_cell::number(vendor_words::chance(row.get_least(), row.get_most()))});
         }
         table->finish();
-        QVBoxLayout* column = place == farm_place::mine || place == farm_place::bugs ? columns->get_left() : columns->get_right();
+        QVBoxLayout* column = place == farm_place::mine || place == farm_place::bugs || place == farm_place::cave ? columns->get_left() : columns->get_right();
         column->addSpacing(PART_GAP);
         column->addWidget(table);
     }
@@ -213,57 +285,123 @@ void vendor_details::fill_kitchen() {
     const user_data::kitchen_table& cooked = choices.cooks ? kitchen.at(static_cast<std::size_t>(*choices.cooks)) : kitchen.back();
     chosen_rows->addSpacing(GAP);
     add_facts(chosen_rows, {{qtTrId("vendor.price"), money_text(static_cast<std::uint64_t>(cooked.get_price()))}});
-    columns.emplace(chosen_rows);
-    link_table* meals = new_table(2);
-    meals->setObjectName("kitchen_meals");
-    add_table_heading(meals, qtTrId("vendor.meals"));
+    chosen_rows->addSpacing(PART_GAP);
+    add_heading(chosen_rows, qtTrId("vendor.meals"));
+    add_text_line(qtTrId("vendor.meals"));
     for (const user_data::meal_row& meal : cooked.get_meals()) {
-        add_table_row(meals, {table_cell::plain(vendor_words::food_name(meal.get_first()) + u" + "_s + vendor_words::food_name(meal.get_second())), table_cell::plain(vendor_words::effects(meal))});
+        add_text_line(vendor_words::food_name(meal.get_first()) + u" + "_s + vendor_words::food_name(meal.get_second()) + u" | "_s + vendor_words::effects(meal));
     }
-    meals->finish();
-    columns->get_left()->addSpacing(PART_GAP);
-    columns->get_left()->addWidget(meals);
-    columns->get_left()->addStretch(1);
-    link_table* food = new_table(3);
-    food->setObjectName("kitchen_ingredients");
-    add_table_heading(food, qtTrId("vendor.ingredients"));
-    add_table_row(food, {nothing(), nothing(), table_cell::head(qtTrId("vendor.first-cook"))});
+    chart = new meal_chart(
+        cooked.get_meals(), [this](const user_data::food_kind kind, const int size, const qreal ratio) { return draw_item(felyne_looks::item_of(kind), size, ratio); },
+        [this](const user_data::meal_effect effect, const int size, const qreal ratio) {
+            const std::optional<user_data::weapon_attribute> element = element_of(effect);
+            return element ? attribute_icon(*element, *get_data().get_icons()).pixmap({size, size}, ratio) : draw_item(felyne_looks::item_of(effect), size, ratio);
+        },
+        this);
+    chart->setObjectName("kitchen_meals");
+    chosen_rows->addWidget(chart);
+    add_ingredients(cooked);
+    fit_chosen();
+}
+
+void vendor_details::add_ingredients(const user_data::kitchen_table& cooked) {
+    chosen_rows->addSpacing(PART_GAP);
+    add_heading(chosen_rows, qtTrId("vendor.ingredients"));
+    add_text_line(qtTrId("vendor.ingredients"));
+    chosen_rows->addWidget(quiet(qtTrId("vendor.first-cook")));
+    add_text_line(qtTrId("vendor.first-cook"));
+    std::map<user_data::food_kind, std::vector<const user_data::ingredient_row*>> by_kind;
     for (const user_data::ingredient_row& one : cooked.get_ingredients()) {
-        add_table_row(food, {table_cell::plain(QString::fromStdString(one.get_name())), table_cell::quiet(vendor_words::food_name(one.get_kind())), table_cell::number(qtTrId("owned.level-of").arg(one.get_cook_level()))});
+        by_kind[one.get_kind()].push_back(&one);
     }
-    food->finish();
-    columns->get_right()->addSpacing(PART_GAP);
-    columns->get_right()->addWidget(food);
-    columns->get_right()->addStretch(1);
-    column_pair::fit({&*columns, 1}, room);
+    auto* grid = new card_grid(FOOD_CARD, this);
+    grid->setObjectName("kitchen_ingredients");
+    for (const auto& [kind, of_kind] : by_kind) {
+        info_card* card = new_card(grid);
+        auto* head = new QHBoxLayout();
+        head->addWidget(item_icon(felyne_looks::item_of(kind), CARD_ICON));
+        add_card_title(head, vendor_words::food_name(kind));
+        head->addStretch(1);
+        card->rows()->addLayout(head);
+        for (const user_data::ingredient_row* one : of_kind) {
+            const QString name = QString::fromStdString(one->get_name());
+            const QString level = qtTrId("owned.level-of").arg(one->get_cook_level());
+            auto* line = new QHBoxLayout();
+            line->addWidget(text(name));
+            line->addStretch(1);
+            line->addWidget(quiet(level));
+            card->rows()->addLayout(line);
+            add_text_line(name + u" | "_s + vendor_words::food_name(kind) + u" | "_s + level);
+        }
+        card->rows()->addStretch(1);
+    }
+    chosen_rows->addWidget(grid);
+    chosen_grids.push_back(grid);
+}
+
+void vendor_details::add_card_title(QBoxLayout* to, const QString& words) {
+    auto* title = static_cast<QLabel*>(text(words));
+    QFont bold = title->font();
+    bold.setBold(true);
+    title->setFont(bold);
+    title->setWordWrap(true);
+    to->addWidget(title, 1);
 }
 
 void vendor_details::add_hire() {
-    add_facts(rows(), {
-        {qtTrId("vendor.offers"), qtTrId("vendor.up-to-felynes").arg(MOST_OFFERED)},
-        {qtTrId("vendor.level"), u"1–%1"_s.arg(MOST_LEVEL)},
-        {qtTrId("vendor.price"), qtTrId("vendor.hire-price").arg(money_text(PRICE_OF_A_LEVEL))},
-    });
+    auto* tiles = new card_grid(TILE, this);
+    add_tile(tiles, QString::number(MOST_OFFERED), qtTrId("vendor.up-to-felynes"));
+    add_tile(tiles, u"1–%1"_s.arg(MOST_LEVEL), qtTrId("vendor.level"));
+    add_tile(tiles, money_text(PRICE_OF_A_LEVEL), qtTrId("vendor.hire-price"));
+    rows()->addWidget(tiles);
+    grids.push_back(tiles);
     const QString heading = qtTrId("reference.hits").arg(qtTrId("vendor.skills")).arg(vendors().get_skills().size());
     add_heading(rows(), heading);
     add_text_line(heading);
-    QGridLayout* grid = add_grid(rows(), 1);
-    for (const user_data::felyne_skill_row& skill : vendors().get_skills()) {
-        const QString name = QString::fromStdString(skill.get_name());
-        const QString description = QString::fromStdString(skill.get_description());
-        const int row = grid->rowCount();
-        grid->addWidget(text(name), row, 0, Qt::AlignLeft | Qt::AlignTop);
-        auto* told = static_cast<QLabel*>(quiet(description));
-        told->setWordWrap(true);
-        grid->addWidget(told, row, 1);
-        add_text_line(description.isEmpty() ? name : name + u" | "_s + description);
+    auto* cards = new card_grid(SKILL_CARD, this);
+    cards->setObjectName("felyne_skills");
+    // the two strengths of a skill have one description
+    const auto same = [](const user_data::felyne_skill_row& one, const user_data::felyne_skill_row& next) { return !one.get_description().empty() && one.get_description() == next.get_description(); };
+    for (const auto skills : vendors().get_skills() | std::views::chunk_by(same)) {
+        QStringList names;
+        for (const user_data::felyne_skill_row& skill : skills) {
+            names << QString::fromStdString(skill.get_name());
+        }
+        const QString description = QString::fromStdString(skills.front().get_description());
+        info_card* card = new_card(cards);
+        auto* head = new QHBoxLayout();
+        head->addWidget(item_icon(felyne_looks::item_of(skills.front().get_name()), CARD_ICON));
+        add_card_title(head, names.join(u", "_s));
+        card->rows()->addLayout(head);
+        if (!description.isEmpty()) {
+            auto* told = static_cast<QLabel*>(quiet(description));
+            told->setWordWrap(true);
+            card->rows()->addWidget(told);
+        }
+        card->rows()->addStretch(1);
+        add_text_line(description.isEmpty() ? names.join(u", "_s) : names.join(u", "_s) + u" | "_s + description);
+    }
+    rows()->addWidget(cards);
+    grids.push_back(cards);
+}
+
+void vendor_details::fit_chosen() {
+    if (columns) {
+        column_pair::fit({&*columns, 1}, room);
+    }
+    if (chart != nullptr) {
+        chart->fit(room);
+    }
+    for (card_grid* grid : chosen_grids) {
+        grid->fit(room);
     }
 }
 
 void vendor_details::fit(const int width) {
     const QMargins edges = rows()->contentsMargins();
     room = width - edges.left() - edges.right();
-    if (columns) {
-        column_pair::fit({&*columns, 1}, room);
+    fit_chosen();
+    for (card_grid* grid : grids) {
+        grid->fit(room);
     }
 }

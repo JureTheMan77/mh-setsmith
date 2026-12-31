@@ -29,6 +29,7 @@ private:
     std::set<map_layer> layers;
     std::vector<placed_mark> placed; // of the layers that are shown
     std::optional<int> chosen; // the point
+    QRectF secret; // on the picture of the game
     double zoom = MOST_ZOOM; // whole pixels keep the picture sharp
 
     void place_marks();
@@ -45,6 +46,13 @@ public:
     static constexpr int MOST_ZOOM = 3;
 
     zone_map(const user_data::zone_picture& picture, std::vector<map_mark> marks, std::set<map_layer> layers, QWidget* parent);
+
+    // the game has no drawing of the secret area, a frame with its name stands for it; an empty one draws nothing
+    void frame_secret(const QRectF& place);
+
+    [[nodiscard]] const QRectF& get_secret() const {
+        return secret;
+    }
 
     void show_layer(map_layer which, bool shown);
 

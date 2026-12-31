@@ -13,7 +13,7 @@
 
 namespace game {
     // the field has a list of its own for each of three seeds
-    enum class farm_place { mine, bugs, net, field, field_red, field_green, field_yellow };
+    enum class farm_place { mine, bugs, net, field, field_red, field_green, field_yellow, cave };
 
     struct farm_item {
         farm_place place;
@@ -21,7 +21,7 @@ namespace game {
         unlock after;
         int item_index;
         int amount;
-        // in percent, by the spot of the mine or the way the bugs are caught
+        // in percent, by the spot of the mine, the way the bugs are caught or, in the cave, whether it is the first thing found
         double least;
         double most;
     };

@@ -19,6 +19,21 @@ namespace game {
         monster_part lets_through;
     };
 
+    // what a hit has to be
+    enum class attack_kind { cut, impact, fire, water, thunder, ice, dragon };
+
+    struct creature_break {
+        std::optional<int> number; // which of the breaks of the kind, nothing for a tail the quest pays nothing for
+        int part; // creature_part::number
+        int times; // its health has to run out
+        std::vector<attack_kind> needs{}; // all of it in one hit
+        std::optional<int> below{}; // percent of the health of the monster
+        bool all_of_them = false; // both claws or all legs
+        bool falls_off = false;
+
+        bool operator==(const creature_break&) const = default;
+    };
+
     struct creature {
         int kind; // as the game counts them
         std::string name;
@@ -27,6 +42,7 @@ namespace game {
         std::vector<creature_part> parts; // only the ones that can be hit
         monster_poison poison;
         std::vector<monster_status> statuses;
+        std::vector<creature_break> breaks{};
     };
 
     // the back while it lives, the body also while it plays dead

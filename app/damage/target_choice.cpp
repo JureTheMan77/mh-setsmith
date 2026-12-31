@@ -5,7 +5,22 @@
 #include <utility>
 
 namespace user_data {
-    target_choice::target_choice(const target& monster, std::vector<int> reaches, const bool is_blade, lost_time its_lost) : reactions(monster.get_parts().size()), lost(std::move(its_lost)) {
+    namespace {
+        // A part of the resistances is made of spheres that wear down different healths, every one of them is hit as often as the others.
+        std::vector<double> shares_of(const target& monster, const std::size_t part, const std::vector<part_break>& breaks) {
+            const std::vector<body_sphere>& body = monster.get_aims().get_body();
+            const auto here = [&](const body_sphere& one) { return std::cmp_equal(one.get_part(), part); };
+            const auto all = static_cast<double>(std::ranges::count_if(body, here));
+            std::vector<double> out;
+            for (const part_break& one : breaks) {
+                const auto its = std::ranges::count_if(body, [&](const body_sphere& sphere) { return here(sphere) && std::cmp_equal(sphere.get_counted(), one.get_part()); });
+                out.push_back(body.empty() ? (one.get_part() == part ? 1 : 0) : all > 0 ? static_cast<double>(its) / all : 0);
+            }
+            return out;
+        }
+    }
+
+    target_choice::target_choice(const target& monster, std::vector<int> reaches, const bool is_blade, lost_time its_lost) : lost(std::move(its_lost)) {
         std::ranges::sort(reaches);
         // every attack that reaches the part so high also reaches the option, and no other one
         const auto option_at = [&](const std::size_t part, const int low) {
@@ -44,7 +59,10 @@ namespace user_data {
             moments.at(phase) = moments_of(motion.get_stances(static_cast<fight_phase>(phase)));
         }
         for (const part_break& one : motion.get_breaks()) {
-            reactions.at(one.get_part()) = {one.get_frames() * monster.get_rank().get_damage() / (one.get_health() * monster.get_rank().get_part_health()), moments_of(one.get_stances())};
+            reactions.push_back({one.get_frames() * monster.get_rank().get_damage() / (one.get_health() * monster.get_rank().get_part_health()), moments_of(one.get_stances())});
+        }
+        for (std::size_t part = 0; part < monster.get_parts().size(); part++) {
+            counted.push_back(shares_of(monster, part, motion.get_breaks()));
         }
     }
 
@@ -52,10 +70,18 @@ namespace user_data {
         return 1 - lost.of(phase, options.at(option).part);
     }
 
+    double target_choice::frames_of(const std::size_t part, const std::size_t reaction) const {
+        return counted.at(part).at(reaction) * reactions.at(reaction).frames;
+    }
+
     // the damage of a frame with what the reaction it brings closer is worth more than the rest of the fight
     double target_choice::worth_of(const std::size_t option, const std::span<const double> rates, const std::span<const double> to_parts, const outcome& known) const {
         const std::size_t part = options.at(option).part;
-        return rates[option] + to_parts[option] * reactions.at(part).frames * (known.of_reactions.at(part) - known.rate);
+        double out = rates[option];
+        for (std::size_t one = 0; one < reactions.size(); one++) {
+            out += to_parts[option] * frames_of(part, one) * (known.of_reactions.at(one) - known.rate);
+        }
+        return out;
     }
 
     std::vector<std::size_t> target_choice::open_in(const fight_phase phase) const {
@@ -98,9 +124,12 @@ namespace user_data {
                 if (best) {
                     const std::size_t part = options.at(*best).part;
                     const double share = now.share * kept_at(phase, *best);
-                    const double lying = share * to_parts[*best] * reactions.at(part).frames;
-                    damage += share * rates[*best] + lying * out.of_reactions.at(part);
-                    frames += lying;
+                    damage += share * rates[*best];
+                    for (std::size_t one = 0; one < reactions.size(); one++) {
+                        const double lying = share * to_parts[*best] * frames_of(part, one);
+                        damage += lying * out.of_reactions.at(one);
+                        frames += lying;
+                    }
                 }
             }
             const double fresh = damage / frames;
@@ -130,17 +159,19 @@ namespace user_data {
             if (const auto option = best_in(now, [&](const std::size_t one) { return kept_at(phase, one) * worth_of(one, rates, to_parts, known); })) {
                 const std::size_t part = options.at(*option).part;
                 const double share = now.share * kept_at(phase, *option);
-                const double more = share * to_parts[*option] * reactions.at(part).frames;
                 shares.at(*option) += share;
                 answers += now.share - share;
-                lying.at(part) += more;
-                frames += more;
+                for (std::size_t one = 0; one < reactions.size(); one++) {
+                    const double more = share * to_parts[*option] * frames_of(part, one);
+                    lying.at(one) += more;
+                    frames += more;
+                }
             }
         }
-        for (std::size_t part = 0; part < reactions.size(); part++) {
-            for (const moment& now : reactions.at(part).moments) {
-                if (const auto option = best_in(now, [&](const std::size_t one) { return rates[one]; })) {
-                    shares.at(*option) += lying.at(part) * now.share;
+        for (std::size_t one = 0; one < reactions.size(); one++) {
+            for (const moment& now : reactions.at(one).moments) {
+                if (const auto option = best_in(now, [&](const std::size_t place) { return rates[place]; })) {
+                    shares.at(*option) += lying.at(one) * now.share;
                 }
             }
         }

@@ -180,6 +180,12 @@ namespace {
             while (breaks.step()) {
                 one.breaks.push_back({breaks.column_int(0), breaks.column_int(1), breaks.column_int(2), of(0, reaction, breaks.column_int(0))});
             }
+            common::sqlite_statement body = database.prepare("SELECT PART, COUNTED, RADIUS, FROM_X, FROM_Y, FROM_Z, TO_X, TO_Y, TO_Z FROM MONSTER_BODY WHERE MONSTER_ID = ? ORDER BY POSITION");
+            body.bind(1, one.kind);
+            while (body.step()) {
+                const auto point_from = [&](const int column) { return game::point{body.column_double(column), body.column_double(column + 1), body.column_double(column + 2)}; };
+                one.body.push_back({body.column_int(0), body.column_int(1), body.column_double(2), point_from(3), point_from(6)});
+            }
             // a watched fight without a row has no attack
             auto& mine = contacts[one.kind];
             for (const bool hard : {false, true}) {
@@ -385,7 +391,7 @@ namespace {
 
     // seen from the monster: it looks along z and stands at a height of 0
     void bodies(const world& game) {
-        const auto ball = [](const double x) { return std::vector{game::body_sphere{0, 10, {x, 0, 0}, {x, 0, 0}}}; };
+        const auto ball = [](const double x) { return std::vector{game::body_sphere{0, 0, 10, {x, 0, 0}, {x, 0, 0}}}; };
         check(game::most_usual({ball(0), ball(90), ball(100), ball(110), ball(500)}) == ball(100), "the most usual body is the nearest to all the others");
         check(!error_of([] { (void)game::most_usual({}); }).empty(), "without a body none is usual");
         each({1, 77, 76}, [&](const int kind) {
@@ -394,6 +400,10 @@ namespace {
                 fight.step_in_full();
             }
             const std::vector<game::body_sphere> body = fight.body();
+            if (kind == 1) {
+                const auto counted_by = [&](const int part) { return body | std::views::filter([&](const game::body_sphere& one) { return one.part == part; }) | std::views::transform(&game::body_sphere::counted) | std::ranges::to<std::multiset>(); };
+                check(counted_by(0) == std::multiset{6} && counted_by(4) == std::multiset{7, 7, 7} && counted_by(6) == std::multiset{3, 3, 3, 4, 4, 4}, "the head, the tail and the legs of Rathian wear down other healths");
+            }
             const game::body_places places = fight.places();
             const double size = kind == 1 ? 1 : kind == 77 ? 1.4 : 1.5;
             const double first = kind == 1 ? 25 : kind == 77 ? 90 : 170; // of its table
@@ -547,12 +557,12 @@ namespace {
             check(frames_of(one.stances) == frames_of(all.front().stances), std::format("monster {} is watched for {} frames", one.kind, frames_of(one.stances)));
             check(std::ranges::all_of(one.stances, [](const game::body_stance& stance) { return stance.frames > 0; }), std::format("a stance of monster {} takes time", one.kind));
             for (const game::part_break& hit : one.breaks) {
-                check(hit.part < static_cast<int>(one.parts.size()), std::format("part {} of monster {} reacts and nothing can hit it", hit.part, one.kind));
+                check(std::ranges::contains(one.body, hit.part, &game::body_sphere::counted), std::format("part {} of monster {} reacts and nothing can hit it", hit.part, one.kind));
                 rows += hit.stances.size();
                 // two reactions, each looked at every ten frames, Shogun Ceanataur leaves without its shell
                 const int seen = (one.kind == 67 || one.kind == 87) && hit.part == 2 ? 1 : 2;
                 check(std::abs(frames_of(hit.stances) - seen * hit.frames) <= 20, std::format("part {} of monster {}: stances for {} frames, {} reactions of {}", hit.part, one.kind, frames_of(hit.stances), seen, hit.frames));
-                check(hit.health > 0 && hit.frames >= 10 && hit.frames <= 600 && !hit.stances.empty() && hit.part >= 0 && hit.part < 7, std::format("part {} of monster {}: health {}, {} frames, {} stances", hit.part, one.kind, hit.health, hit.frames, hit.stances.size()));
+                check(hit.health > 0 && hit.frames >= 10 && hit.frames <= 600 && !hit.stances.empty() && hit.part >= 0 && hit.part < 8, std::format("part {} of monster {}: health {}, {} frames, {} stances", hit.part, one.kind, hit.health, hit.frames, hit.stances.size()));
             }
         }
         std::cout << rows << " stances\n";
@@ -621,7 +631,7 @@ namespace {
         check(hurt > usual, std::format("the head of Fatalis is in reach for {:.2f} usually and {:.2f} when it flinches", usual, hurt));
         // also the ones that dig, fly or walk on in a siege
         for (const auto& [kind, one] : by_kind) {
-            for (int part = 0; part < static_cast<int>(one.parts.size()); part++) {
+            for (const int part : one.body | std::views::transform(&game::body_sphere::counted) | std::ranges::to<std::set>()) {
                 const bool reacts = std::ranges::contains(one.breaks, part, &game::part_break::part);
                 check(reacts == (game::part_health(game.task, kind, part) > 0), std::format("part {} of monster {} {}", part, kind, reacts ? "reacts without health" : "never reacts"));
             }

@@ -12,6 +12,9 @@
 #include "reference/creature_status.h"
 
 namespace creature_words {
+    // "cut, falls off", empty when every hit counts
+    [[nodiscard]] QString break_note(const user_data::creature_break& one);
+
     // "Head", "Part 7" for one without a name, "Body" for a monster of one part
     [[nodiscard]] QString part_name(int creature_id, const user_data::creature_page& creature, int number);
 

@@ -172,6 +172,7 @@ add_library(mhfu_app STATIC
         notices/problem_of.cpp
         notices/problem_of.h
         reference/chance_row.h
+        reference/creature_break.h
         reference/creature_gain.h
         reference/creature_page.h
         reference/creature_part.h
@@ -184,9 +185,12 @@ add_library(mhfu_app STATIC
         reference/gather_point.h
         reference/gather_share.h
         reference/gather_way.h
+        reference/gift_deed.h
+        reference/gift_reason.h
         reference/gift_row.h
         reference/guide_rank.h
         reference/health_range.h
+        reference/hit_need.h
         reference/ingredient_row.h
         reference/item_facts.h
         reference/kitchen_table.h
@@ -203,6 +207,7 @@ add_library(mhfu_app STATIC
         reference/quest_sign.h
         reference/quest_terms.h
         reference/quest_texts.h
+        reference/quest_type.h
         reference/rank_filter.h
         reference/reference_book.cpp
         reference/reference_book.h
@@ -224,6 +229,7 @@ add_library(mhfu_app STATIC
         reference/vendor.h
         reference/vendor_book.cpp
         reference/vendor_book.h
+        reference/villager.h
         reference/weak_elements.cpp
         reference/weak_elements.h
         reference/zone_creature.h

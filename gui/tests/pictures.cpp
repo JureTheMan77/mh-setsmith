@@ -973,6 +973,8 @@ private Q_SLOTS:
             };
             reference_page page;
             open_reference_page(page);
+            click_reference_tab(page, 4);
+            QVERIFY(save(page, "quests"));
             for (const auto& [name, tab, search] : {std::tuple<QString, int, QString>("Iron Ore", 0, ""), {"Guts Jewel", 1, ""}, {"Rathalos Mail", 2, ""}, {"Buster Blade", 3, ""}, {"Bone Blade", 3, ""}, {"Azure Ogre Sword", 3, ""}, {"Bone Katana \"Wolf\"", 3, ""}, {"Rathalos Plate", 0, "rathalos"}, {"Rathalos Plate", 0, ""}, {"Hvy Armor Sphere", 0, ""}, {"The Carnivorous Leader", 4, ""}, {"A Horde of Congalalas", 4, ""}, {"Eliminate the Rathalos!", 4, "rathalos"}, {"Rathalos", 5, ""}, {"Fatalis", 5, ""}, {"Velociprey", 6, ""}, {"Rathalos", 5, "rathalos"}}) {
                 click_reference_tab(page, tab);
                 child<QLineEdit>(page, "reference_find")->setText(search);
@@ -1034,6 +1036,15 @@ private Q_SLOTS:
             page.open(shown_thing(*reference()->game->find_item("Armor Stone")));
             QCoreApplication::processEvents();
             QVERIFY(save(page, "vendor-sources-552"));
+            for (const int width : {552, 1400}) {
+                page.resize(width, 1100);
+                page.open(user_data::reference_subject(user_data::reference_kind::zone, zone_called("Frst&Hills(Day)")));
+                QCoreApplication::processEvents();
+                QVERIFY(save(*child<link_table>(page, "veggie_trades"), QString("veggie-%1").arg(width)));
+                page.open(user_data::reference_subject(user_data::reference_kind::quest, 3009));
+                QCoreApplication::processEvents();
+                QVERIFY(save(page, QString("quest-3009-%1").arg(width)));
+            }
             page.resize(1400, 1400);
             for (const auto& [id, zone] : reference_book_of_game().get_zones()) {
                 page.open(user_data::reference_subject(user_data::reference_kind::zone, id));

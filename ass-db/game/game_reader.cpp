@@ -614,7 +614,7 @@ namespace {
             }
         }
         out.carves = game::read_carves(sub, lived, out.item_names);
-        out.creature_rewards = game::read_creature_rewards(sub, lived, out.item_names);
+        out.creature_rewards = game::read_creature_rewards(sub, lived, out.creatures, out.item_names);
     }
 
     // a quest that is asked for has to be in the reference
@@ -651,7 +651,7 @@ namespace {
             check_unlock(out, one.after);
         }
         for (const game::gift& one : out.sellers.gifts) {
-            check_unlock(out, one.after.value_or(game::unlock{}));
+            check_unlock(out, one.after);
         }
     }
 
@@ -777,7 +777,7 @@ game::data game::read_tables(const iso::iso_image& image) {
     read_vendors(image, eboot, task, sub, archive, out);
     for (const map_sheet& map : out.maps) {
         if (!out.map_pictures.contains(map.picture)) {
-            out.map_pictures.emplace(map.picture, tmh_images(iso::data_bin::subfile(image, map.picture)).at(0));
+            out.map_pictures.emplace(map.picture, map_picture_of(map, tmh_images(iso::data_bin::subfile(image, map.picture)).at(0)));
         }
     }
     out.note_colours = read_note_colours(eboot);

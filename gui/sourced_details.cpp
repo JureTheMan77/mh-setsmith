@@ -133,7 +133,10 @@ sourced_details::source_line sourced_details::vendor_line_of(const int item, con
             }
             return {name, vendor_words::conditions(book, row.get_after()), price};
         }
-        case source_way::gift: return {name, vendor_words::gift_conditions(book, vendors.get_gifts().at(detail).get_after()), {}};
+        case source_way::gift: {
+            const user_data::gift_row& gift = vendors.get_gifts().at(detail);
+            return {vendor_words::villager_name(gift.get_giver()), vendor_words::gift_conditions(book, gift), {}};
+        }
         case source_way::trenya: {
             std::vector<int> costs;
             for (const int cost : vendors.trenya_costs()) {

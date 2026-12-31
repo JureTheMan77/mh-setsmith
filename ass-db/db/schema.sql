@@ -461,12 +461,12 @@ CREATE TABLE IF NOT EXISTS MAP
 );
 
 
--- The areas of a map. Two maps of the Tower have none here, what of their pictures is which area is not known.
+-- The areas of a map.
 CREATE TABLE IF NOT EXISTS MAP_AREA
 (
     MAP_ID INTEGER NOT NULL,
     AREA   INTEGER NOT NULL, -- 0 is the camp.
-    LABEL  INTEGER,          -- The number on the picture, 0 for the camp, nothing for an area it does not show.
+    LABEL  INTEGER,          -- The number on the picture, 0 for the camp, nothing for the secret area.
     PRIMARY KEY (MAP_ID, AREA),
     CONSTRAINT XFK_MAP_AREA_MAP__MAP FOREIGN KEY (MAP_ID) REFERENCES MAP (ID)
 );
@@ -491,6 +491,7 @@ CREATE TABLE IF NOT EXISTS QUESTS
     PENALTY INTEGER NOT NULL,             -- For every faint.
     FRAMES INTEGER NOT NULL,              -- Until it is lost, 30 a second.
     REQUIREMENT TEXT,                     -- What the game asks of the hunter.
+    TYPE TEXT    NOT NULL,                -- slaying, gathering, hunting, special, treasure or epic.
     PRIMARY KEY (ID),
     CONSTRAINT XFK_QUESTS_MAP__MAP FOREIGN KEY (MAP_ID) REFERENCES MAP (ID)
 );
@@ -558,6 +559,33 @@ CREATE TABLE IF NOT EXISTS CREATURE_PART
 );
 
 
+-- What breaks on a creature.
+CREATE TABLE IF NOT EXISTS CREATURE_BREAK
+(
+    CREATURE_ID INTEGER NOT NULL,
+    POSITION    INTEGER NOT NULL,
+    NUMBER      INTEGER,          -- CREATURE_REWARD.BREAK, nothing for a tail that only falls off.
+    PART        INTEGER NOT NULL, -- CREATURE_PART.POSITION.
+    TIMES       INTEGER NOT NULL, -- How often its health has to run out.
+    BELOW       INTEGER,          -- Only with less than so many percent of the health of the creature.
+    ALL_OF_THEM INTEGER NOT NULL, -- 1 when both claws or all legs have to.
+    FALLS_OFF   INTEGER NOT NULL,
+    PRIMARY KEY (CREATURE_ID, POSITION),
+    CONSTRAINT XFK_CREATURE_BREAK_PART__CREATURE_PART FOREIGN KEY (CREATURE_ID, PART) REFERENCES CREATURE_PART (CREATURE_ID, POSITION)
+);
+
+
+-- What a hit has to be to count for a break, all of it at once.
+CREATE TABLE IF NOT EXISTS CREATURE_BREAK_NEED
+(
+    CREATURE_ID INTEGER NOT NULL,
+    POSITION    INTEGER NOT NULL,
+    KIND        TEXT    NOT NULL, -- cut, impact, fire, water, thunder, ice or dragon.
+    PRIMARY KEY (CREATURE_ID, POSITION, KIND),
+    CONSTRAINT XFK_CREATURE_BREAK_NEED_BREAK__CREATURE_BREAK FOREIGN KEY (CREATURE_ID, POSITION) REFERENCES CREATURE_BREAK (CREATURE_ID, POSITION)
+);
+
+
 -- What builds up in a creature. A status without a row never comes.
 CREATE TABLE IF NOT EXISTS CREATURE_STATUS
 (
@@ -580,8 +608,8 @@ CREATE TABLE IF NOT EXISTS QUEST_MONSTER
     CREATURE_ID INTEGER NOT NULL,
     AREA        INTEGER NOT NULL, -- Of the map of the quest, 0 is the camp. Not always the number on the map.
     HEALTH      INTEGER NOT NULL,
-    PICTURE_X   REAL,             -- Where it is on the picture of the map, nothing where that does not show the area.
-    PICTURE_Y   REAL,
+    PICTURE_X   REAL    NOT NULL, -- Where it is on the picture of the map.
+    PICTURE_Y   REAL    NOT NULL,
     PRIMARY KEY (QUEST_ID, POSITION),
     CONSTRAINT XFK_QUEST_MONSTER_QUEST__QUESTS FOREIGN KEY (QUEST_ID) REFERENCES QUESTS (ID),
     CONSTRAINT XFK_QUEST_MONSTER_CREATURE__CREATURE FOREIGN KEY (CREATURE_ID) REFERENCES CREATURE (ID)
@@ -632,8 +660,8 @@ CREATE TABLE IF NOT EXISTS GATHER_POINT
     MAP_ID INTEGER NOT NULL,
     AREA   INTEGER NOT NULL, -- MAP_AREA.AREA, 0 is the camp.
     KIND   TEXT    NOT NULL, -- gather, mine or bugs.
-    X      REAL,             -- On the picture of the map, nothing where that does not show the area.
-    Y      REAL,
+    X      REAL    NOT NULL, -- On the picture of the map.
+    Y      REAL    NOT NULL,
     PRIMARY KEY (ID),
     CONSTRAINT XFK_GATHER_POINT_MAP__MAP FOREIGN KEY (MAP_ID) REFERENCES MAP (ID)
 );
@@ -701,7 +729,8 @@ CREATE TABLE IF NOT EXISTS MONSTER_BODY
 (
     MONSTER_ID INTEGER NOT NULL,
     POSITION   INTEGER NOT NULL,
-    PART       INTEGER NOT NULL, -- MONSTER_PART.POSITION.
+    PART       INTEGER NOT NULL, -- MONSTER_PART.POSITION, what it lets through.
+    COUNTED    INTEGER NOT NULL, -- MONSTER_BREAK.PART, whose health the damage wears down. Some have no such row and never react.
     RADIUS     REAL    NOT NULL,
     FROM_X     REAL    NOT NULL, -- Y goes up.
     FROM_Y     REAL    NOT NULL,
@@ -818,11 +847,11 @@ CREATE TABLE IF NOT EXISTS MONSTER_ATTACK
 CREATE TABLE IF NOT EXISTS MONSTER_BREAK
 (
     MONSTER_ID INTEGER NOT NULL,
-    PART       INTEGER NOT NULL, -- MONSTER_PART.POSITION.
+    PART       INTEGER NOT NULL, -- MONSTER_BODY.COUNTED, not a part of MONSTER_PART.
     HEALTH     INTEGER NOT NULL, -- before the rank.
     FRAMES     INTEGER NOT NULL, -- until it goes on.
     PRIMARY KEY (MONSTER_ID, PART),
-    CONSTRAINT XFK_MONSTER_BREAK_PART__MONSTER_PART FOREIGN KEY (MONSTER_ID, PART) REFERENCES MONSTER_PART (MONSTER_ID, POSITION)
+    CONSTRAINT XFK_MONSTER_BREAK_MONSTER__MONSTER FOREIGN KEY (MONSTER_ID) REFERENCES MONSTER (ID)
 );
 
 
@@ -1136,14 +1165,18 @@ CREATE TABLE IF NOT EXISTS SHOP_ITEM
 CREATE INDEX IF NOT EXISTS XIE_SHOP_ITEM_ITEM ON SHOP_ITEM (ITEM_ID);
 
 
--- What the villagers give once.
+-- What the villagers give, after quests or for a deed.
 CREATE TABLE IF NOT EXISTS GIFT
 (
-    POSITION  INTEGER NOT NULL,
-    ITEM_ID   INTEGER NOT NULL,
-    AMOUNT    INTEGER, -- Nothing where it depends on the hunter.
-    UNLOCK_ID INTEGER, -- Nothing where it takes something other than quests.
+    POSITION    INTEGER NOT NULL,
+    GIVER       TEXT    NOT NULL CHECK (GIVER IN ('chief', 'artisan', 'granny', 'trenya', 'nekoht', 'kitchen', 'comrade', 'manager')),
+    ITEM_ID     INTEGER NOT NULL,
+    AMOUNT      INTEGER NOT NULL,
+    UNLOCK_ID   INTEGER,
+    DEED        TEXT,    -- What the giver counts, see game::deed.
+    DEED_NUMBER INTEGER, -- How many combinations, the monster, points, the cooks of ten meals, the level, how often or how much zenny.
     PRIMARY KEY (POSITION),
+    CHECK ((UNLOCK_ID IS NULL) = (DEED IS NOT NULL) AND (DEED IS NULL) = (DEED_NUMBER IS NULL)),
     CONSTRAINT XFK_GIFT_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID),
     CONSTRAINT XFK_GIFT_UNLOCK__UNLOCK FOREIGN KEY (UNLOCK_ID) REFERENCES UNLOCK (ID)
 );
@@ -1154,13 +1187,13 @@ CREATE INDEX IF NOT EXISTS XIE_GIFT_ITEM ON GIFT (ITEM_ID);
 -- What the Pokke Farm gives. The last level that is reached counts.
 CREATE TABLE IF NOT EXISTS FARM_ITEM
 (
-    PLACE     TEXT    NOT NULL CHECK (PLACE IN ('mine', 'bugs', 'net', 'field', 'field_red', 'field_green', 'field_yellow')), -- The field by the seed.
+    PLACE     TEXT    NOT NULL CHECK (PLACE IN ('mine', 'bugs', 'net', 'field', 'field_red', 'field_green', 'field_yellow', 'cave')), -- The field by the seed.
     LEVEL     INTEGER NOT NULL,
     POSITION  INTEGER NOT NULL,
     UNLOCK_ID INTEGER,
     ITEM_ID   INTEGER NOT NULL,
     AMOUNT    INTEGER NOT NULL,
-    LEAST     REAL    NOT NULL, -- Percent, by the spot in the mine and the way the bugs are caught.
+    LEAST     REAL    NOT NULL, -- Percent, by the spot in the mine, the way the bugs are caught and whether it is the first thing in the cave.
     MOST      REAL    NOT NULL,
     PRIMARY KEY (PLACE, LEVEL, POSITION),
     CONSTRAINT XFK_FARM_ITEM_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID),

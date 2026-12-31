@@ -54,7 +54,8 @@ namespace game {
 
     // a sphere from one point to another, the same one twice when it does not stretch
     struct body_sphere {
-        int part;
+        int part; // of the resistances
+        int counted; // the part whose health its damage wears down, the game counts these in another way
         double radius;
         point from;
         point to;
@@ -115,7 +116,7 @@ namespace game {
 
     // what a monster does when the health of a part runs out, not the first time, which is only a flinch for many
     struct part_break {
-        int part;
+        int part; // body_sphere::counted
         int health; // before the rank of the quest
         int frames; // until it goes on
         std::vector<body_stance> stances;

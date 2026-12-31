@@ -6,7 +6,6 @@
 #define MHFU_APP_GATHER_POINT_H
 
 #include <map>
-#include <optional>
 #include <utility>
 #include <vector>
 
@@ -22,12 +21,12 @@ namespace user_data {
         int id;
         int area;
         gather_way way;
-        std::optional<picture_spot> spot;
+        picture_spot spot;
         std::map<guide_rank, std::vector<chance_row>> lists;
         ////
 
     public:
-        gather_point(const int id, const int area, const gather_way way, const std::optional<picture_spot>& spot, std::map<guide_rank, std::vector<chance_row>> lists)
+        gather_point(const int id, const int area, const gather_way way, const picture_spot& spot, std::map<guide_rank, std::vector<chance_row>> lists)
             : id(id), area(area), way(way), spot(spot), lists(std::move(lists)) {
         }
 
@@ -44,8 +43,7 @@ namespace user_data {
             return way;
         }
 
-        // nothing where the picture does not show the area
-        [[nodiscard]] const std::optional<picture_spot>& get_spot() const {
+        [[nodiscard]] const picture_spot& get_spot() const {
             return spot;
         }
 

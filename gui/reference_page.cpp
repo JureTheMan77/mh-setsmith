@@ -10,7 +10,6 @@
 #include <QIcon>
 #include <QItemSelectionModel>
 #include <QLineEdit>
-#include <QListView>
 #include <QScopedValueRollback>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -22,6 +21,7 @@
 #include "game_icons.h"
 #include "rank_words.h"
 #include "reference_list_model.h"
+#include "reference_list_view.h"
 #include "reference_panel.h"
 #include "reference_row_delegate.h"
 
@@ -91,11 +91,10 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
     list_pages = new QStackedWidget(left);
     left_layout->addWidget(list_pages, 1);
     rows = new reference_list_model(this);
-    list = new QListView(list_pages);
+    list = new reference_list_view(list_pages);
     list->setObjectName("reference_list");
     list->setModel(rows);
     list->setItemDelegate(new reference_row_delegate(list));
-    list->setUniformItemSizes(true);
     list->setIconSize({reference_list_model::ICON_SIZE, reference_list_model::ICON_SIZE});
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -135,6 +134,16 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
     connect(list->selectionModel(), &QItemSelectionModel::currentChanged, this, [this](const QModelIndex& current) {
         if (const std::optional<reference_subject> subject = rows->subject_at(current); subject && !moving) {
             open(*subject);
+        }
+    });
+    connect(list, &QTreeView::expanded, this, [this](const QModelIndex& index) {
+        if (!is_searching()) {
+            open_groups.insert(index.data(reference_list_model::group_role).toString());
+        }
+    });
+    connect(list, &QTreeView::collapsed, this, [this](const QModelIndex& index) {
+        if (!is_searching()) {
+            open_groups.erase(index.data(reference_list_model::group_role).toString());
         }
     });
     connect(panel, &reference_panel::link_clicked, this, qOverload<const reference_subject&>(&reference_page::open));
@@ -222,12 +231,16 @@ user_data::rank_filter reference_page::chosen_rank() const {
     return static_cast<user_data::rank_filter>(ranks->currentData().toInt());
 }
 
+bool reference_page::is_searching() const {
+    return !find->text().trimmed().isEmpty();
+}
+
 void reference_page::change_rank() {
     if (moving || data == nullptr) {
         return;
     }
     panel->set_filter(chosen_rank());
-    if (find->text().trimmed().isEmpty()) {
+    if (!is_searching()) {
         const QScopedValueRollback quiet(moving, true);
         fill_rows();
         select_shown();
@@ -243,6 +256,18 @@ void reference_page::fill_rows() {
     // the quests have headings and one order, the monsters are by name anyway
     order->setVisible(chosen_kind() < reference_kind::quest);
     rows->show_kind(chosen_kind(), static_cast<reference_order>(order->currentData().toInt()), chosen_rank());
+    unfold();
+}
+
+void reference_page::unfold() {
+    list->setRootIsDecorated(rows->is_grouped());
+    if (!rows->is_grouped()) {
+        return;
+    }
+    for (int number = 0; number < rows->rowCount(); number++) {
+        const QModelIndex heading = rows->index(number, 0);
+        list->setExpanded(heading, is_searching() || open_groups.contains(heading.data(reference_list_model::group_role).toString()));
+    }
 }
 
 void reference_page::show_kind() {
@@ -259,7 +284,11 @@ void reference_page::show_kind() {
         select_shown();
     }
     else if (const std::optional<reference_subject> first = rows->first_subject()) {
+        // the groups are read first
+        const std::set<QString> were_open = open_groups;
         open(*first);
+        open_groups = were_open;
+        unfold();
     }
 }
 
@@ -268,12 +297,13 @@ void reference_page::search() {
         return;
     }
     const std::string text = find->text().toStdString();
-    if (find->text().trimmed().isEmpty()) {
+    if (!is_searching()) {
         fill_rows();
     }
     else {
         order->setEnabled(false);
         rows->show_hits(data->get_catalog().find(text, chosen_rank()));
+        unfold();
     }
     if (rows->rowCount() == 0) {
         nothing->show_state(icons->has_icons() ? icon_drawer(std::bind_front(&game_icons::material, icons)) : icon_drawer(), qtTrId("reference.nothing"));

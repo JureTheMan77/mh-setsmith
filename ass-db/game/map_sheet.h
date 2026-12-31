@@ -13,7 +13,7 @@
 namespace game {
     struct map_area {
         int room; // as the game counts them over all maps
-        std::optional<int> label; // the number on the picture, 0 for the camp, nothing for an area the picture does not show
+        std::optional<int> label; // the number on the picture, 0 for the camp, nothing for the secret area, which is not drawn
     };
 
     struct map_sheet {
@@ -21,7 +21,7 @@ namespace game {
         std::string name;
         std::size_t picture; // the subfile with it, by day and night often the same
         std::vector<map_area> areas; // the camp first
-        bool charted; // false when nobody knows what of the picture is which area
+        bool two_floors; // the picture has them beside each other
     };
 }
 

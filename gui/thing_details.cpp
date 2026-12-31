@@ -166,6 +166,8 @@ void thing_details::add_table_heading(link_table* table, const QString& heading)
 void thing_details::add_gathering(link_table* table, const user_data::zone_page& zone, const std::vector<gather_column>& columns, const std::optional<int> area) {
     using user_data::gather_share;
     table->set_gap(link_table::SMALL_GAP);
+    // the tip of the name tells the way that is gone
+    table->set_giving({{0, link_table::LEAST_NAME + link_table::SIGN_GAP + link_table::SIGN_SIZE}, {1, 0}, {0, link_table::LEAST_NAME}});
     if (std::ranges::any_of(columns, [](const gather_column& one) { return !one.name.isEmpty(); })) {
         std::vector head{table_cell::quiet({}), table_cell::quiet({})};
         for (const gather_column& one : columns) {

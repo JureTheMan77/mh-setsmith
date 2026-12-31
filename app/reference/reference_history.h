@@ -19,7 +19,7 @@ namespace user_data {
 
     public:
         // forgets what lies ahead; the current one again changes nothing
-        void visit(const reference_subject& subject, const std::optional<reference_subject>& sought = std::nullopt);
+        void visit(const reference_subject& subject, const std::vector<reference_subject>& sought = {});
 
         // how far down the current one is read, nothing before the first visit
         void keep_scroll(int scroll);

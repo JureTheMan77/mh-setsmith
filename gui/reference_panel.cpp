@@ -44,16 +44,19 @@ void reference_panel::set_cleared(std::set<int> bits) {
 void reference_panel::show_again() {
     if (shown) {
         const user_data::reference_subject subject = *shown;
-        show_subject(subject, filter, scroll(), std::optional(sought));
+        show_subject(subject, filter, scroll(), std::vector(sought));
     }
 }
 
-void reference_panel::show_subject(const user_data::reference_subject& subject, const user_data::rank_filter new_filter, const int scroll, const std::optional<user_data::reference_subject>& new_sought) {
+void reference_panel::show_subject(const user_data::reference_subject& subject, const user_data::rank_filter new_filter, const int scroll, const std::vector<user_data::reference_subject>& new_sought) {
     filter = new_filter;
     sought = new_sought;
     if (data == nullptr) {
         return;
     }
+    // the next name can be typed at once
+    const auto* old_zone = qobject_cast<const zone_details*>(details);
+    const bool typing = old_zone != nullptr && shown == subject && old_zone->is_finding();
     // a link that was clicked is a part of the old one
     if (QWidget* old = takeWidget()) {
         old->hide();
@@ -67,7 +70,7 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
     else if (!thing && subject.get_kind() == user_data::reference_kind::zone) {
         auto* zone = new zone_details(data, subject.get_id(), filter, view, sought, nullptr);
         connect(zone, &zone_details::zoom_chosen, this, [this](const int zoom) { view.zoom = zoom; });
-        connect(zone, &zone_details::sought_chosen, this, [this, subject](const user_data::reference_subject& wanted) { Q_EMIT sought_chosen(subject, wanted); });
+        connect(zone, &zone_details::sought_changed, this, [this, subject](const std::vector<user_data::reference_subject>& wanted) { Q_EMIT sought_changed(subject, wanted); });
         connect(zone, &zone_details::layer_switched, this, [this](const map_layer layer, const bool on) {
             if (on) {
                 view.layers.insert(layer);
@@ -103,6 +106,9 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
     setWidget(details);
     details->layout()->activate();
     verticalScrollBar()->setValue(scroll);
+    if (typing) {
+        static_cast<zone_details*>(details)->go_on_finding();
+    }
 }
 
 void reference_panel::resizeEvent(QResizeEvent* event) {

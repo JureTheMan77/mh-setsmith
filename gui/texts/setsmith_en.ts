@@ -542,6 +542,8 @@ Supported version: 1.4.0</translation></message>
 <message id="zone.one-of-places"><translation>In one of two places</translation></message>
 <message id="zone.either"><translation>%1 or %2</translation></message>
 <message id="zone.no-trade"><translation>Without a trade</translation></message>
+<message id="zone.find-this"><translation>Find in this zone</translation></message>
+<message id="zone.stop-finding"><translation>Remove from Find</translation></message>
 <message id="zone.find"><translation>Find in this zone</translation></message>
 <message id="zone.zoom-in"><translation>Zoom in</translation></message>
 <message id="zone.zoom-wheel"><translation>Ctrl + scroll</translation></message>
@@ -596,7 +598,7 @@ Supported version: 1.4.0</translation></message>
 <message id="vendor.meals"><translation>Meals</translation></message>
 <message id="vendor.ingredients"><translation>Ingredients</translation></message>
 <message id="vendor.with"><translation>With</translation></message>
-<message id="skill.mega-lucky-cat"><translation>One more item in the main reward of a quest</translation></message>
+<message id="skill.mega-lucky-cat"><translation>One more item in the main reward of a quest. The game has no description of its own.</translation></message>
 <message id="vendor.first-cook"><translation>by the level of the first Felyne</translation></message>
 <message id="vendor.up-to-felynes"><translation>Felynes at most</translation></message>
 <message id="vendor.level"><translation>level</translation></message>

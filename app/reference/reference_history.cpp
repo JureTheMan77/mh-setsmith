@@ -1,6 +1,6 @@
 #include "reference_history.h"
 
-void user_data::reference_history::visit(const reference_subject& subject, const std::optional<reference_subject>& sought) {
+void user_data::reference_history::visit(const reference_subject& subject, const std::vector<reference_subject>& sought) {
     if (!places.empty()) {
         if (places[current].get_subject() == subject && places[current].get_sought() == sought) {
             return;

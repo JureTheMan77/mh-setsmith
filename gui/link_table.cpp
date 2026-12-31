@@ -59,8 +59,9 @@ int link_table::width_of(const table_cell& cell) const {
     if (cell.get_look() == table_cell::look::icon) {
         return ICON_SIZE;
     }
+    const bool with_sign = cell.get_subject() && findable.contains(*cell.get_subject());
     // the advance is rounded
-    return (rows->has_icon(cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell.get_text()) + 1;
+    return (with_sign ? SIGN_GAP + SIGN_SIZE : 0) + (rows->has_icon(cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell.get_text()) + 1;
 }
 
 void link_table::measure() {
@@ -135,11 +136,29 @@ QSize link_table::minimumSizeHint() const {
 QModelIndex link_table::link_at(const QPoint& at) const {
     const QModelIndex index = indexAt(at);
     const table_cell* cell = rows->cell_at(index);
-    if (cell == nullptr || !cell->get_subject()) {
+    if (cell == nullptr || !cell->get_subject() || sign_at(at).isValid()) {
         return {};
     }
     const int width = (rows->has_icon(*cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell->get_text());
     return at.x() <= visualRect(index).left() + width ? index : QModelIndex();
+}
+
+QRect link_table::sign_place(const QModelIndex& index) const {
+    const table_cell* cell = rows->cell_at(index);
+    if (cell == nullptr || !cell->get_subject() || !findable.contains(*cell->get_subject())) {
+        return {};
+    }
+    const QRect place = visualRect(index);
+    // a cut name leaves it at the end
+    const int right = std::min(width_of(*cell), place.width() - shown_gap);
+    return {place.left() + right - SIGN_SIZE, place.top() + (place.height() - SIGN_SIZE) / 2, SIGN_SIZE, SIGN_SIZE};
+}
+
+QModelIndex link_table::sign_at(const QPoint& at) const {
+    const QModelIndex index = indexAt(at);
+    const QRect sign = sign_place(index);
+    // the whole height of the row, and some room beside it
+    return !sign.isEmpty() && at.x() >= sign.left() - SIGN_GAP / 2 && at.x() <= sign.right() + SIGN_GAP ? index : QModelIndex();
 }
 
 void link_table::hover(const QModelIndex& index) {
@@ -147,6 +166,15 @@ void link_table::hover(const QModelIndex& index) {
         return;
     }
     hovered = index;
+    viewport()->setCursor(index.isValid() || rows->get_told_sign().isValid() ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    viewport()->update();
+}
+
+void link_table::tell_sign(const QModelIndex& index) {
+    if (rows->get_told_sign() == index) {
+        return;
+    }
+    rows->tell_sign(index, index.isValid() && is_sought(*rows->cell_at(index)->get_subject()) ? qtTrId("zone.stop-finding") : qtTrId("zone.find-this"));
     viewport()->setCursor(index.isValid() ? Qt::PointingHandCursor : Qt::ArrowCursor);
     viewport()->update();
 }
@@ -159,11 +187,13 @@ void link_table::changeEvent(QEvent* event) {
 }
 
 void link_table::leaveEvent(QEvent* event) {
+    tell_sign({});
     hover({});
     QTableView::leaveEvent(event);
 }
 
 void link_table::mouseMoveEvent(QMouseEvent* event) {
+    tell_sign(sign_at(event->position().toPoint()));
     hover(link_at(event->position().toPoint()));
 }
 
@@ -173,6 +203,11 @@ void link_table::mousePressEvent(QMouseEvent* event) {
 
 void link_table::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton) {
+        return;
+    }
+    if (const QModelIndex index = sign_at(event->position().toPoint()); index.isValid()) {
+        const user_data::reference_subject subject = *rows->cell_at(index)->get_subject();
+        Q_EMIT find_clicked(subject);
         return;
     }
     if (const QModelIndex index = link_at(event->position().toPoint()); index.isValid()) {

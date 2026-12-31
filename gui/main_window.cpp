@@ -328,7 +328,6 @@ void main_window::build_search_page() {
         const std::optional<user_data::hunter_progress>& progress = owned_list->get().get_progress();
         reference->set_cleared(progress ? progress->get_cleared() : std::set<int>());
     });
-    right_tabs->addTab(reference, qtTrId("tab.reference"));
     const auto* opener = new reference_opener(this, reference, [this](const shown_thing& thing) { return reference->knows(thing); });
     connect(opener, &reference_opener::requested, this, [this](const shown_thing& thing) {
         // first the thing, a page shown empty would open one of its own
@@ -339,6 +338,7 @@ void main_window::build_search_page() {
     saved = new saved_page(goal_list, owned_list, search_list, right_tabs);
     saved->setObjectName("saved_page");
     right_tabs->addTab(saved, qtTrId("tab.saved"));
+    right_tabs->addTab(reference, qtTrId("tab.reference"));
     saved_searches = saved->searches_list();
     connect(saved_searches, &saved_searches_page::open_requested, this, &main_window::ask_to_open);
     open_question = new QMessageBox(this);

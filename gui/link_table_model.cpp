@@ -61,6 +61,9 @@ QVariant link_table_model::data(const QModelIndex& index, const int role) const 
     if (role == Qt::DisplayRole) {
         return cell->get_text();
     }
+    if (told_sign.isValid() && told_sign == index && (role == Qt::ToolTipRole || role == GEAR_ROLE)) {
+        return role == Qt::ToolTipRole ? QVariant(sign_tip) : QVariant();
+    }
     if (role == Qt::ToolTipRole && cell->get_look() == table_cell::look::icon) {
         return cell->get_text();
     }

@@ -7,6 +7,19 @@
 #include "card_colours.h"
 #include "link_table.h"
 
+namespace {
+    // a magnifier, filled for what is looked for
+    void draw_sign(QPainter& painter, const QRectF& place, const QColor& colour, const bool sought) {
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(colour, 1.6, Qt::SolidLine, Qt::RoundCap));
+        painter.setBrush(sought ? QBrush(colour) : QBrush(Qt::NoBrush));
+        const QRectF glass(place.left() + 1, place.top() + 1, place.width() * 0.62, place.height() * 0.62);
+        painter.drawEllipse(glass);
+        const double edge = glass.width() / 2 * 0.71;
+        painter.drawLine(glass.center() + QPointF(edge, edge), place.bottomRight());
+    }
+}
+
 link_table_delegate::link_table_delegate(link_table* table) : QStyledItemDelegate(table), table(table) {
 }
 
@@ -42,6 +55,12 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
                 return;
             case table_cell::look::link:
                 colour = link_colour(palette);
+                if (const QRect sign = table->sign_place(index); !sign.isEmpty()) {
+                    const bool sought = table->is_sought(*cell->get_subject());
+                    draw_sign(*painter, sign, sought || table->get_rows().get_told_sign() == index ? palette.color(QPalette::Highlight) : muted_colour(palette), sought);
+                    painter->setRenderHint(QPainter::Antialiasing, false);
+                    place.setRight(sign.left() - link_table::SIGN_GAP);
+                }
                 font.setUnderline(table->is_hovered(index));
                 if (!table->get_rows().has_icon(*cell)) {
                     break;

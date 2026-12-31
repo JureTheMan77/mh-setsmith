@@ -27,7 +27,7 @@ private:
     std::shared_ptr<const reference_data> data;
     thing_details* details = nullptr;
     std::optional<user_data::reference_subject> shown;
-    std::optional<user_data::reference_subject> sought; // on the map
+    std::vector<user_data::reference_subject> sought; // on the map
     user_data::rank_filter filter = user_data::rank_filter::all;
     zone_view view;
     vendor_choices choices;
@@ -50,8 +50,8 @@ public:
     // hides the rows of the other ranks
     void set_filter(user_data::rank_filter new_filter);
 
-    // a zone shows where the sought item or monster is
-    void show_subject(const user_data::reference_subject& subject, user_data::rank_filter new_filter, int scroll = 0, const std::optional<user_data::reference_subject>& new_sought = std::nullopt);
+    // a zone shows where the sought items and monsters are
+    void show_subject(const user_data::reference_subject& subject, user_data::rank_filter new_filter, int scroll = 0, const std::vector<user_data::reference_subject>& new_sought = {});
 
     // how far down it is read
     [[nodiscard]] int scroll() const;
@@ -62,7 +62,7 @@ public:
 Q_SIGNALS:
     void link_clicked(const user_data::reference_subject& subject);
     // on the map of the zone
-    void sought_chosen(const user_data::reference_subject& zone, const user_data::reference_subject& sought);
+    void sought_changed(const user_data::reference_subject& zone, const std::vector<user_data::reference_subject>& sought);
 };
 
 #endif //SETSMITH_REFERENCE_PANEL_H

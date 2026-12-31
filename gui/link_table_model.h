@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <QAbstractTableModel>
+#include <QPersistentModelIndex>
 
 #include "reference_data.h"
 #include "table_cell.h"
@@ -29,6 +30,8 @@ private:
     std::vector<table_row> rows;
     std::function<bool(const QModelIndex& index)> is_cut;
     mutable std::map<user_data::reference_subject, thing_look> looks;
+    QPersistentModelIndex told_sign; // the cell whose sign is under the mouse
+    QString sign_tip;
 
 public:
     // columns are at least 2
@@ -41,6 +44,16 @@ public:
     // tells whether the view has no room for all of a cell, its text is the tip then
     void set_is_cut(std::function<bool(const QModelIndex& index)> new_is_cut) {
         is_cut = std::move(new_is_cut);
+    }
+
+    // while the mouse is on the sign the cell tells of it, not of the thing
+    void tell_sign(const QModelIndex& index, const QString& tip) {
+        told_sign = index;
+        sign_tip = tip;
+    }
+
+    [[nodiscard]] const QPersistentModelIndex& get_told_sign() const {
+        return told_sign;
     }
 
     [[nodiscard]] bool is_heading(int row) const;

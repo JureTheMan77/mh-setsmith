@@ -101,8 +101,8 @@ public:
     void open(const user_data::reference_subject& subject);
 
 private:
-    // a zone shows where the sought item or monster is
-    void open(const user_data::reference_subject& subject, const std::optional<user_data::reference_subject>& sought);
+    // a zone shows where the sought items and monsters are
+    void open(const user_data::reference_subject& subject, const std::vector<user_data::reference_subject>& sought);
     void open_link(const user_data::reference_subject& subject);
 };
 

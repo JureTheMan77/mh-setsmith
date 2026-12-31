@@ -4951,9 +4951,10 @@ private Q_SLOTS:
         main_window window(files, settings);
         const auto* tabs = child<QTabWidget>(window, "right_tabs");
         QCOMPARE(tabs->count(), 6);
-        QCOMPARE(tabs->tabText(5), QString("Saved"));
+        QCOMPARE(tabs->tabText(4), QString("Saved"));
+        QCOMPARE(tabs->tabText(5), QString("Reference"));
         const auto* saved = child<QTabWidget>(window, "saved_tabs");
-        QVERIFY(tabs->widget(5)->isAncestorOf(saved));
+        QVERIFY(tabs->widget(4)->isAncestorOf(saved));
         QCOMPARE(saved->count(), 2);
         QCOMPARE(saved->tabText(saved->indexOf(child<QWidget>(window, "saved_sets_page"))), QString("Sets (0)"));
         QCOMPARE(saved->tabText(saved->indexOf(child<QWidget>(window, "saved_searches_page"))), QString("Searches (0)"));
@@ -9096,7 +9097,7 @@ private Q_SLOTS:
             {user_data::vendor::trenya, {"Brings up to 7 items", "Mountains", number(200) + " pts"}},
             {user_data::vendor::farm, {"After Absolute Zero (Guild G3)", "Mine", "Bugs", "Fishing Net", "Field", "Field, Yellow Seed", "Cave", "after Absolute Power | Village ★5", "Dark Piece | ×1 | 60–100%", "Dark Stone | ×1 | 0–40%", "Tru Armor Sphere | ×1 | " + QLocale().toString(5.2, 'f', 1) + "–" + QLocale().toString(7.6, 'f', 1) + "%"}},
             {user_data::vendor::kitchen, {"5 Felynes", "Price " + number(400) + "z", "Fruit + Milk | Health +50, Dragon res +5", "Goldenfish Brew | Drink | Lv 9"}},
-            {user_data::vendor::hire, {"5 Felynes at most", "1–3 level", number(500) + "z per level, free before the key quests of Guild ★5", "Skills (49)", "Mega Lucky Cat | One more item in the main reward of a quest"}},
+            {user_data::vendor::hire, {"5 Felynes at most", "1–3 level", number(500) + "z per level, free before the key quests of Guild ★5", "Skills (49)", "Mega Lucky Cat | One more item in the main reward of a quest. The game has no description of its own."}},
             {user_data::vendor::gifts, {"Armor Sphere | ×5 | after The Carnivorous Leader | Village ★2", "or Secret Request: Hypnocatrice | Nekoht ★7", "and Secret Request: Hypnocatrice | Nekoht ★7", "Tru Armor Sphere | ×20 | after all Guild G1–G3", "Hvy Armor Sphere | ×10 | after all Guild ★3–★8", "Alchemy Guide | ×1 | after all 18 combinations", "Hero of JumboBio | ×1 | after slaying Lunastra", "Wyverian Harp | ×1 | after " + number(10000) + " pts spent", "Pokke Village Chief", "Wyverian Artisan", "Peddling Granny", "Trenya", "Nekoht", "Felyne Kitchen", "Felyne Comrade", "Guild Manager", "VeggieElderTcket | ×2 | every " + number(20000) + "z of rewards"}},
         };
         for (const auto& [seller, lines] : expected) {
@@ -9408,7 +9409,7 @@ private Q_SLOTS:
         for (const auto& [zone, item] : links) {
             const std::optional<user_data::reference_subject> subject = data->get_catalog().of_item(item);
             QVERIFY(subject);
-            const zone_details details(data, zone, user_data::rank_filter::all, zone_view{.layers = {}}, subject, nullptr);
+            const zone_details details(data, zone, user_data::rank_filter::all, zone_view{.layers = {}}, {*subject}, nullptr);
             const auto* map = details.findChild<zone_map*>("zone_map");
             QVERIFY2(!map->sought_places().empty() && map->sought_places().size() == map->shown_marks() - static_cast<std::size_t>(std::ranges::count_if(book.zone(zone).get_points(), [&](const user_data::gather_point& point) {
                 return map->place_of(map_layer::gathering, point.get_id()) && std::ranges::none_of(point.get_lists() | std::views::keys, [&](const user_data::guide_rank rank) { return point.chance_of(item, rank) > 0; });
@@ -9460,12 +9461,12 @@ private Q_SLOTS:
         const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
         std::size_t offered = 0;
         for (const int zone : data->get_book().get_zones() | std::views::keys) {
-            const zone_details details(data, zone, user_data::rank_filter::all, {}, std::nullopt, nullptr);
+            const zone_details details(data, zone, user_data::rank_filter::all, {}, {}, nullptr);
             const auto* names = details.findChild<QLineEdit*>("zone_find")->completer()->model();
             for (int row = 0; row < names->rowCount(); row++) {
                 const QModelIndex index = names->index(row, 0);
                 const user_data::reference_subject wanted(static_cast<user_data::reference_kind>(index.data(Qt::UserRole + 1).toInt()), index.data(Qt::UserRole + 2).toInt());
-                const zone_details found(data, zone, user_data::rank_filter::all, {}, wanted, nullptr);
+                const zone_details found(data, zone, user_data::rank_filter::all, {}, {wanted}, nullptr);
                 QVERIFY2(!found.findChild<zone_map*>("zone_map")->sought_places().empty(), qPrintable(index.data().toString()));
                 offered++;
             }
@@ -9524,6 +9525,114 @@ private Q_SLOTS:
         drop_old_panels();
         QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("Tigrex"));
         QVERIFY(!child<zone_map>(page, "zone_map")->sought_places().empty());
+    }
+
+    // the sign after a name in the lists of a zone
+    static void click_sign(const link_table& table, const QString& name) {
+        const QAbstractItemModel& rows = *table.model();
+        for (int row = 0; row < rows.rowCount(); row++) {
+            for (int column = 0; column < rows.columnCount(); column++) {
+                if (const QModelIndex index = rows.index(row, column); index.data().toString() == name && !table.sign_place(index).isEmpty()) {
+                    QTest::mouseClick(table.viewport(), Qt::LeftButton, {}, table.sign_place(index).center());
+                    settle();
+                    drop_old_panels();
+                    return;
+                }
+            }
+        }
+        QFAIL(qPrintable("no sign after " + name));
+    }
+
+    // a click there looks for the thing, more of them at once, another click stops
+    void lists_of_a_zone_lead_to_its_map() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(1185, 1000);
+        page.show();
+        open_zone(page, "SnwyMntains(Day)");
+        const auto places = [&] { return child<zone_map>(page, "zone_map")->sought_places().size(); };
+        const auto chips = [&] { return page.findChildren<QToolButton*>("sought_remove"); };
+        click_sign(*child<link_table>(page, "gathering"), "Machalite Ore");
+        QCOMPARE(places(), std::size_t{7});
+        QCOMPARE(chips().size(), 1);
+        click_sign(*child<link_table>(page, "zone_large"), "Tigrex");
+        QCOMPARE(chips().size(), 2);
+        const std::size_t both = places();
+        QVERIFY(both > 7);
+        // every place is in the part of its thing under its number on the map
+        const QStringList told = cells_of(*child<link_table>(page, "sought_places"));
+        QVERIFY(told.indexOf("Machalite Ore") >= 0 && told.indexOf("Tigrex") > told.indexOf("Machalite Ore"));
+        for (std::size_t number = 1; number <= both; number++) {
+            // the elder is in one of two
+            QVERIFY2(!told.filter(QRegularExpression(QString("^(\\d+ or )?%1( or \\d+)?$").arg(number))).isEmpty(), qPrintable(told.join(" / ")));
+        }
+        // the sign tells what it does, the name still opens the thing
+        const auto* large = child<link_table>(page, "zone_large");
+        const QModelIndex tigrex = large->model()->match(large->model()->index(0, 0), Qt::DisplayRole, "Tigrex", 1, Qt::MatchExactly).front();
+        move_with_alt(*large->viewport(), large->sign_place(tigrex).center(), Qt::NoModifier);
+        QCOMPARE(tigrex.data(Qt::ToolTipRole).toString(), QString("Remove from Find"));
+        // again, or its cross
+        click_sign(*large, "Tigrex");
+        QCOMPARE(places(), std::size_t{7});
+        chips().front()->click();
+        settle();
+        drop_old_panels();
+        QCOMPARE(places(), std::size_t{0});
+        QVERIFY(chips().isEmpty() && page.findChild<QToolButton*>("whole_zone") == nullptr);
+        // every change is a step
+        child<QToolButton>(page, "reference_back")->click();
+        drop_old_panels();
+        QCOMPARE(places(), std::size_t{7});
+    }
+
+    // only what has a place on the map has a sign, a narrow panel keeps it
+    void signs_are_after_what_the_map_has() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        for (const int zone : data->get_book().get_zones() | std::views::keys) {
+            zone_details details(data, zone, user_data::rank_filter::all, {}, {}, nullptr);
+            details.resize(340, 3000);
+            details.fit(340);
+            details.layout()->activate();
+            QVERIFY2(details.minimumSizeHint().width() <= 370, qPrintable(QString("%1: %2").arg(zone).arg(details.minimumSizeHint().width())));
+            const auto* names = details.findChild<QLineEdit*>("zone_find")->completer()->model();
+            std::set<QString> known;
+            for (int row = 0; row < names->rowCount(); row++) {
+                known.insert(names->index(row, 0).data().toString());
+            }
+            std::set<QString> signed_names;
+            for (const auto* table : details.findChildren<link_table*>()) {
+                for (int row = 0; row < table->model()->rowCount(); row++) {
+                    for (int column = 0; column < table->model()->columnCount(); column++) {
+                        const QModelIndex index = table->model()->index(row, column);
+                        const QRect sign = table->sign_place(index);
+                        if (!sign.isEmpty()) {
+                            signed_names.insert(index.data().toString());
+                            QVERIFY2(table->visualRect(index).contains(sign), qPrintable(index.data().toString()));
+                        }
+                    }
+                }
+            }
+            QVERIFY(signed_names == known);
+        }
+    }
+
+    void next_name_can_be_typed_at_once() {
+        reference_page page;
+        open_reference_page(page);
+        page.show();
+        page.activateWindow();
+        open_zone(page, "SnwyMntains(Day)");
+        child<QLineEdit>(page, "zone_find")->setFocus();
+        for (const char* name : {"machalite ore", "tigrex"}) {
+            auto* find = child<QLineEdit>(page, "zone_find");
+            // the field of the window that has the keys, the list of names takes them from it in the tests
+            QCOMPARE(page.focusWidget(), find);
+            QTest::keyClicks(find, name);
+            QTest::keyClick(find, Qt::Key_Return);
+            settle();
+            drop_old_panels();
+        }
+        QCOMPARE(page.findChildren<QToolButton*>("sought_remove").size(), 2);
     }
 
     void zoom_is_just_above_the_map() {
@@ -9785,7 +9894,7 @@ private Q_SLOTS:
         const auto skills = card_tips("felyne_skills");
         QVERIFY(skills.at("Felyne Gunpowder").last().contains("Barrel-Bombs"));
         // the only one the game does not explain
-        QCOMPARE(skills.at("Mega Lucky Cat").last(), QString("One more item in the main reward of a quest"));
+        QCOMPARE(skills.at("Mega Lucky Cat").last(), QString("One more item in the main reward of a quest. The game has no description of its own."));
         open_vendor(page, user_data::vendor::kitchen);
         // fewer cooks do less
         child<QComboBox>(page, "kitchen_cooks")->setCurrentIndex(0);
@@ -10388,15 +10497,15 @@ private Q_SLOTS:
         QCOMPARE(asked, 0);
     }
 
-    void main_window_has_reference_before_saved() {
+    void main_window_has_reference_last() {
         QTemporaryDir directory;
         QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
         main_window window(copied_game_data(directory), settings);
         const auto* tabs = child<QTabWidget>(window, "right_tabs");
         const int place = tabs->indexOf(child<reference_page>(window, "reference_page"));
         QCOMPARE(tabs->tabText(place), QString("Reference"));
-        QCOMPARE(tabs->indexOf(child<owned_page>(window, "owned_page")), place - 1);
-        QCOMPARE(tabs->indexOf(child<QWidget>(window, "saved_page")), place + 1);
+        QCOMPARE(tabs->indexOf(child<QWidget>(window, "saved_page")), place - 1);
+        QCOMPARE(place, tabs->count() - 1);
         QVERIFY(tabs->widget(place)->isEnabledTo(&window));
     }
 

@@ -65,7 +65,7 @@ namespace {
     }
 }
 
-zone_details::zone_details(std::shared_ptr<const reference_data> data_arg, const int zone_id, const user_data::rank_filter filter, const zone_view& view, const std::optional<user_data::reference_subject>& sought_arg, QWidget* parent)
+zone_details::zone_details(std::shared_ptr<const reference_data> data_arg, const int zone_id, const user_data::rank_filter filter, const zone_view& view, const std::vector<user_data::reference_subject>& sought_arg, QWidget* parent)
     : thing_details(data_arg, {user_data::reference_kind::zone, zone_id}, {}, parent), zone_id(zone_id), zone(get_data().get_book().zone(zone_id)), filter(filter), sought(sought_arg) {
     for (const guide_rank rank : RANKS) {
         const std::vector<user_data::gather_share> shares = zone.shares_in(rank);
@@ -153,8 +153,8 @@ QRectF zone_details::secret_place() const {
     return out;
 }
 
-std::optional<int> zone_details::sought_item() const {
-    const std::optional<shown_thing> thing = sought ? thing_of(*sought) : std::nullopt;
+std::optional<int> zone_details::item_of(const user_data::reference_subject& subject) {
+    const std::optional<shown_thing> thing = thing_of(subject);
     const int* item = thing ? std::get_if<int>(&*thing) : nullptr;
     return item != nullptr ? std::optional(*item) : std::nullopt;
 }
@@ -177,7 +177,7 @@ shown_sheet zone_details::sheet_of(const user_data::gather_point& point, const i
         std::vector<sheet_line> lines;
         for (const user_data::chance_row& row : list->second) {
             const int item = row.get_item_id();
-            lines.emplace_back(item, QString::fromStdString(get_data().get_game().get_item_names().at(item)), source_words::chance(row.get_chance()), item == sought_item() ? sheet_tone::good : sheet_tone::plain);
+            lines.emplace_back(item, QString::fromStdString(get_data().get_game().get_item_names().at(item)), source_words::chance(row.get_chance()), std::ranges::contains(sought, std::optional(item), &item_of) ? sheet_tone::good : sheet_tone::plain);
         }
         parts.emplace_back(names.join(u", "_s), std::move(lines));
     }
@@ -207,26 +207,21 @@ std::map<int, int> zone_details::trades_for(const int item) const {
     return out;
 }
 
+bool zone_details::is_at(const map_mark& mark, const user_data::reference_subject& subject) const {
+    const std::optional<int> item = item_of(subject);
+    switch (mark.layer) {
+        case map_layer::gathering: return item && std::ranges::any_of(ranks, [&](const guide_rank rank) { return zone.point(mark.id).chance_of(*item, rank) > 0; });
+        case map_layer::veggie_elder: return item && !trades_for(*item).empty();
+        case map_layer::large_monsters:
+        case map_layer::small_monsters: return !item && get_data().get_book().subject_of_creature(mark.id) == subject;
+    }
+    return false;
+}
+
 std::vector<std::size_t> zone_details::sought_of(const std::vector<map_mark>& all) const {
     std::vector<std::size_t> out;
-    if (!sought) {
-        return out;
-    }
-    const std::optional<int> item = sought_item();
-    const bool of_elder = item && !trades_for(*item).empty();
     for (std::size_t number = 0; number < all.size(); number++) {
-        const map_mark& mark = all[number];
-        bool found = false;
-        if (mark.layer == map_layer::gathering) {
-            found = item && std::ranges::any_of(ranks, [&](const guide_rank rank) { return zone.point(mark.id).chance_of(*item, rank) > 0; });
-        }
-        else if (mark.layer == map_layer::veggie_elder) {
-            found = of_elder;
-        }
-        else {
-            found = !item && get_data().get_book().subject_of_creature(mark.id) == *sought;
-        }
-        if (found) {
+        if (std::ranges::any_of(sought, [&](const user_data::reference_subject& one) { return is_at(all[number], one); })) {
             out.push_back(number);
         }
     }
@@ -236,21 +231,33 @@ std::vector<std::size_t> zone_details::sought_of(const std::vector<map_mark>& al
 }
 
 void zone_details::add_sought_head() {
-    const thing_look look = look_of(get_data(), *sought);
-    auto* head = new QHBoxLayout();
-    head->setSpacing(GAP);
-    add_heading(head, look.get_name());
-    if (look.has_icon()) {
-        head->insertWidget(0, new ratio_label([look](const qreal ratio) { return look.draw(SOUGHT_ICON, ratio); }, SOUGHT_ICON, this));
+    auto* head = new flow_layout(PART_GAP);
+    for (const user_data::reference_subject& one : sought) {
+        const thing_look look = look_of(get_data(), one);
+        auto* chip = new QWidget(this);
+        chip->setObjectName("sought_chip");
+        auto* row = new QHBoxLayout(chip);
+        row->setContentsMargins({});
+        row->setSpacing(GAP);
+        add_heading(row, look.get_name());
+        if (look.has_icon()) {
+            row->insertWidget(0, new ratio_label([look](const qreal ratio) { return look.draw(SOUGHT_ICON, ratio); }, SOUGHT_ICON, this));
+        }
+        auto* remove = new QToolButton(chip);
+        remove->setObjectName("sought_remove");
+        remove->setText(u"✕"_s);
+        remove->setToolTip(qtTrId("common.remove"));
+        remove->setAutoRaise(true);
+        connect(remove, &QToolButton::clicked, this, [this, one] { toggle_sought(one); });
+        row->addWidget(remove);
+        head->addWidget(chip);
+        add_text_line(look.get_name());
     }
-    add_text_line(look.get_name());
     auto* whole = new QToolButton(this);
     whole->setObjectName("whole_zone");
     whole->setText(qtTrId("zone.whole-zone"));
     connect(whole, &QToolButton::clicked, this, [this] { Q_EMIT link_clicked({user_data::reference_kind::zone, zone_id}); });
-    head->addSpacing(PART_GAP);
     head->addWidget(whole);
-    head->addStretch(1);
     top->get_left()->addLayout(head);
     top->get_left()->addSpacing(GAP);
 }
@@ -262,10 +269,14 @@ void zone_details::add_sought_table(const std::vector<map_mark>& found) {
         add_text_line(qtTrId("reference.none-in-rank"));
         return;
     }
-    const std::optional<int> item = sought_item();
-    const auto chance_at = [&](const map_mark& mark, const guide_rank rank) { return item && mark.layer == map_layer::gathering ? zone.point(mark.id).chance_of(*item, rank) : 0; };
+    const auto chance_at = [&](const map_mark& mark, const user_data::reference_subject& one, const guide_rank rank) {
+        const std::optional<int> item = item_of(one);
+        return item && mark.layer == map_layer::gathering ? zone.point(mark.id).chance_of(*item, rank) : 0;
+    };
     std::vector<guide_rank> shown;
-    std::ranges::copy_if(ranks, std::back_inserter(shown), [&](const guide_rank rank) { return std::ranges::any_of(found, [&](const map_mark& mark) { return chance_at(mark, rank) > 0; }); });
+    std::ranges::copy_if(ranks, std::back_inserter(shown), [&](const guide_rank rank) {
+        return std::ranges::any_of(sought, [&](const user_data::reference_subject& one) { return std::ranges::any_of(found, [&](const map_mark& mark) { return chance_at(mark, one, rank) > 0; }); });
+    });
     link_table* table = new_table(2 + static_cast<int>(shown.size()));
     table->setObjectName("sought_places");
     table->set_giving({{1, link_table::LEAST_NAME}});
@@ -276,37 +287,63 @@ void zone_details::add_sought_table(const std::vector<map_mark>& found) {
         }
         add_table_row(table, std::move(head));
     }
-    for (std::size_t number = 0; number < found.size(); number++) {
-        const map_mark& mark = found[number];
-        QString place = zone_words::area_name(zone, mark.area);
-        QString numbers = QString::number(number + 1);
-        if (mark.layer == map_layer::gathering) {
-            place += u", "_s + zone_words::way_name(zone.point(mark.id).get_way());
+    for (const user_data::reference_subject& one : sought) {
+        if (sought.size() > 1) {
+            add_table_heading(table, look_of(get_data(), one).get_name());
         }
-        else if (mark.layer == map_layer::veggie_elder) {
-            // he is in one of his places, they come last
-            place += u", "_s + qtTrId("zone.veggie-elder");
-            numbers = qtTrId("zone.either").arg(number + 1).arg(found.size());
-            number = found.size();
+        bool nowhere = true;
+        for (std::size_t number = 0; number < found.size(); number++) {
+            const map_mark& mark = found[number];
+            if (!is_at(mark, one)) {
+                continue;
+            }
+            nowhere = false;
+            QString place = zone_words::area_name(zone, mark.area);
+            QString numbers = QString::number(number + 1);
+            if (mark.layer == map_layer::gathering) {
+                place += u", "_s + zone_words::way_name(zone.point(mark.id).get_way());
+            }
+            else if (mark.layer == map_layer::veggie_elder) {
+                // he is in one of his places, they come last
+                place += u", "_s + qtTrId("zone.veggie-elder");
+                numbers = qtTrId("zone.either").arg(number + 1).arg(found.size());
+                number = found.size();
+            }
+            std::vector row{table_cell::number(numbers), table_cell::quiet(place)};
+            for (const guide_rank rank : shown) {
+                const int chance = chance_at(mark, one, rank);
+                row.push_back(table_cell::number(chance > 0 ? source_words::chance(chance) : QString()));
+            }
+            add_table_row(table, std::move(row));
         }
-        std::vector row{table_cell::number(numbers), table_cell::quiet(place)};
-        for (const guide_rank rank : shown) {
-            const int chance = chance_at(mark, rank);
-            row.push_back(table_cell::number(chance > 0 ? source_words::chance(chance) : QString()));
+        if (nowhere) {
+            std::vector row(2 + shown.size(), table_cell::quiet({}));
+            row[1] = table_cell::quiet(qtTrId("reference.none-in-rank"));
+            add_table_row(table, std::move(row));
         }
-        add_table_row(table, std::move(row));
     }
     table->finish();
     top->get_left()->addWidget(table);
-    const std::map<int, int> trades = item ? trades_for(*item) : std::map<int, int>();
-    if (trades.empty()) {
-        return;
-    }
-    link_table* traded = new_table(2);
+    add_sought_trades();
+}
+
+void zone_details::add_sought_trades() {
+    link_table* traded = finding_table(2);
     traded->setObjectName("sought_trades");
-    add_table_heading(traded, qtTrId("zone.veggie-elder"));
-    for (const auto& [given, chance] : trades) {
-        add_table_row(traded, {given == 0 ? table_cell::quiet(qtTrId("zone.no-trade")) : item_cell(given), table_cell::number(source_words::chance(chance))});
+    for (const user_data::reference_subject& one : sought) {
+        const std::optional<int> item = item_of(one);
+        const std::map<int, int> trades = item ? trades_for(*item) : std::map<int, int>();
+        if (trades.empty()) {
+            continue;
+        }
+        add_table_heading(traded, sought.size() > 1 ? qtTrId("zone.veggie-elder") + u": "_s + look_of(get_data(), one).get_name() : qtTrId("zone.veggie-elder"));
+        for (const auto& [given, chance] : trades) {
+            add_table_row(traded, {given == 0 ? table_cell::quiet(qtTrId("zone.no-trade")) : item_cell(given), table_cell::number(source_words::chance(chance))});
+        }
+    }
+    if (traded->get_rows().rowCount() == 0) {
+        delete traded;
+        return;
     }
     traded->finish();
     top->get_left()->addSpacing(PART_GAP);
@@ -325,7 +362,7 @@ namespace {
     }
 }
 
-QStandardItemModel* zone_details::findable(const std::vector<map_mark>& all, QObject* parent) const {
+std::map<QString, user_data::reference_subject> zone_details::names_to_find(const std::vector<map_mark>& all) const {
     std::map<QString, user_data::reference_subject> named;
     const auto add_item = [&](const int item) {
         if (const std::optional<user_data::reference_subject> subject = get_data().get_catalog().of_item(item)) {
@@ -350,44 +387,75 @@ QStandardItemModel* zone_details::findable(const std::vector<map_mark>& all, QOb
             named.emplace(mark.look.get_name(), get_data().get_book().subject_of_creature(mark.id));
         }
     }
-    auto* out = new QStandardItemModel(parent);
-    for (const auto& [name, subject] : named) {
-        auto* row = new QStandardItem(name);
-        if (const thing_look look = look_of(get_data(), subject); look.has_icon()) {
-            row->setIcon(QIcon(look.draw(link_table::ICON_SIZE, devicePixelRatioF())));
-        }
-        row->setData(static_cast<int>(subject.get_kind()), KIND_ROLE);
-        row->setData(subject.get_id(), ID_ROLE);
-        out->appendRow(row);
+    return named;
+}
+
+link_table* zone_details::finding_table(const int columns) {
+    link_table* table = new_table(columns);
+    table->set_finding(findable, {sought.begin(), sought.end()});
+    connect(table, &link_table::find_clicked, this, &zone_details::toggle_sought);
+    return table;
+}
+
+void zone_details::change_sought(std::vector<user_data::reference_subject> wanted) {
+    // Enter in the list of names comes from the field too
+    if (!std::exchange(leaving, true)) {
+        // the names are filtered again before the panel is done with the field
+        QMetaObject::invokeMethod(this, [this, wanted = std::move(wanted)] { Q_EMIT sought_changed(wanted); }, Qt::QueuedConnection);
     }
-    return out;
+}
+
+void zone_details::toggle_sought(const user_data::reference_subject& subject) {
+    std::vector<user_data::reference_subject> wanted = sought;
+    if (std::erase(wanted, subject) == 0) {
+        wanted.push_back(subject);
+    }
+    change_sought(std::move(wanted));
 }
 
 void zone_details::seek(const QModelIndex& index) {
-    // Enter in the list of names comes from the field too
-    if (index.isValid() && !std::exchange(leaving, true)) {
-        // the names are filtered again before the panel is done with the field
-        const user_data::reference_subject wanted(static_cast<user_data::reference_kind>(index.data(KIND_ROLE).toInt()), index.data(ID_ROLE).toInt());
-        QMetaObject::invokeMethod(this, [this, wanted] { Q_EMIT sought_chosen(wanted); }, Qt::QueuedConnection);
+    if (!index.isValid()) {
+        return;
     }
+    const user_data::reference_subject one(static_cast<user_data::reference_kind>(index.data(KIND_ROLE).toInt()), index.data(ID_ROLE).toInt());
+    std::vector<user_data::reference_subject> wanted = sought;
+    if (!std::ranges::contains(wanted, one)) {
+        wanted.push_back(one);
+    }
+    typed = true;
+    change_sought(std::move(wanted));
 }
 
-void zone_details::add_finder(const std::vector<map_mark>& all) {
+void zone_details::go_on_finding() {
+    find->setFocus();
+}
+
+void zone_details::add_finder(const std::map<QString, user_data::reference_subject>& names_of_all) {
     auto* row = new QHBoxLayout();
     row->setSpacing(GAP);
-    auto* find = new QLineEdit(this);
+    find = new QLineEdit(this);
     find->setObjectName("zone_find");
     find->setPlaceholderText(qtTrId("zone.find"));
     find->setClearButtonEnabled(true);
     find->setFixedWidth(FIND_WIDTH);
     auto* names = new QCompleter(find);
-    names->setModel(findable(all, names));
+    auto* offered = new QStandardItemModel(names);
+    for (const auto& [name, subject] : names_of_all) {
+        auto* one = new QStandardItem(name);
+        if (const thing_look look = look_of(get_data(), subject); look.has_icon()) {
+            one->setIcon(QIcon(look.draw(link_table::ICON_SIZE, devicePixelRatioF())));
+        }
+        one->setData(static_cast<int>(subject.get_kind()), KIND_ROLE);
+        one->setData(subject.get_id(), ID_ROLE);
+        offered->appendRow(one);
+    }
+    names->setModel(offered);
     names->setCaseSensitivity(Qt::CaseInsensitive);
     names->setFilterMode(Qt::MatchContains);
     names->setMaxVisibleItems(NAMES_SHOWN);
     find->setCompleter(names);
     connect(names, qOverload<const QModelIndex&>(&QCompleter::activated), this, &zone_details::seek);
-    connect(find, &QLineEdit::returnPressed, this, [this, find, names] {
+    connect(find, &QLineEdit::returnPressed, this, [this, names] {
         if (!find->text().trimmed().isEmpty()) {
             names->setCompletionPrefix(find->text().trimmed());
             seek(closest(*names->completionModel(), find->text().trimmed()));
@@ -435,19 +503,19 @@ void zone_details::add_zoom() {
 
 void zone_details::add_map(zone_view view) {
     std::vector<map_mark> all = marks();
+    const std::map<QString, user_data::reference_subject> names = names_to_find(all);
+    std::ranges::copy(names | std::views::values, std::inserter(findable, findable.end()));
+    // some monsters come from outside of the picture
+    std::erase_if(sought, [&](const user_data::reference_subject& one) { return !item_of(one) && std::ranges::none_of(all, [&](const map_mark& mark) { return is_at(mark, one); }); });
     std::vector<std::size_t> wanted = sought_of(all);
-    if (sought && !sought_item() && wanted.empty()) {
-        // it comes from outside of the picture
-        sought.reset();
-    }
     std::vector<map_mark> found;
     for (const std::size_t number : wanted) {
         found.push_back(all[number]);
         // for this page only
         view.layers.insert(all[number].layer);
     }
-    add_finder(all);
-    if (sought) {
+    add_finder(names);
+    if (!sought.empty()) {
         add_sought_head();
     }
     auto* boxes = new flow_layout(PART_GAP);
@@ -468,7 +536,7 @@ void zone_details::add_map(zone_view view) {
     map->setObjectName("zone_map");
     map->seek(std::move(wanted));
     top->get_left()->addWidget(map);
-    if (sought) {
+    if (!sought.empty()) {
         add_sought_table(found);
     }
     point_place = new QVBoxLayout();
@@ -500,7 +568,8 @@ void zone_details::add_creatures(const bool large) {
     std::vector<int> named;
     std::ranges::copy(areas | std::views::keys, std::back_inserter(named));
     std::ranges::sort(named, {}, [&book](const int id) { return book.creature(id).get_name(); });
-    link_table* table = new_table(2);
+    link_table* table = finding_table(2);
+    table->setObjectName(large ? "zone_large" : "zone_small");
     add_table_heading(table, qtTrId("reference.hits").arg(layer_name(large ? map_layer::large_monsters : map_layer::small_monsters)).arg(named.size()));
     for (const int id : named) {
         add_table_row(table, {table_cell::link(QString::fromStdString(book.creature(id).get_name()), book.subject_of_creature(id)), table_cell::quiet(zone_words::areas(zone, areas.at(id)))});
@@ -552,7 +621,7 @@ void zone_details::fill_gathering(const std::optional<int> area) {
     for (const guide_rank rank : ranks) {
         columns.push_back({rank_words::short_name(rank), zone.shares_in(rank)});
     }
-    gathering = new_table(2 + static_cast<int>(columns.size()));
+    gathering = finding_table(2 + static_cast<int>(columns.size()));
     gathering->setObjectName("gathering");
     add_gathering(gathering, zone, columns, area);
     gathering->finish();
@@ -615,7 +684,7 @@ void zone_details::tell_point(const int point_id) {
             nothing[number] = left;
         }
     }
-    link_table* table = new_table(1 + static_cast<int>(lists.size()));
+    link_table* table = finding_table(1 + static_cast<int>(lists.size()));
     table->setObjectName("point_items");
     add_table_row(table, std::move(head_row));
     for (auto& [item, of_item] : chances) {
@@ -682,7 +751,7 @@ void zone_details::add_veggie_elder() {
         return;
     }
     veggie_elder.emplace(rows());
-    link_table* traded = new_table(4);
+    link_table* traded = finding_table(4);
     traded->setObjectName("veggie_trades");
     traded->set_giving({{3, link_table::LEAST_NAME}, {2, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
     add_table_heading(traded, qtTrId("zone.veggie-trades").arg(zone_words::area_name(zone, vendors.get_veggie_spots().at(zone_id).front().get_area())));
@@ -692,7 +761,7 @@ void zone_details::add_veggie_elder() {
         add_table_row(traded, {item_cell(trade.get_given_id()), table_cell::quiet(u"→"_s), item_cell(trade.get_first_id()), item_cell(trade.get_second_id())});
     }
     traded->finish();
-    link_table* given = new_table(2);
+    link_table* given = finding_table(2);
     given->setObjectName("veggie_gifts");
     add_table_heading(given, qtTrId("zone.veggie-gifts"));
     for (const user_data::chance_row& gift : vendors.get_veggie_gifts()) {

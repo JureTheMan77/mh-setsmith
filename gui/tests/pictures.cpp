@@ -1093,6 +1093,13 @@ private Q_SLOTS:
                 settle();
                 QVERIFY(save(page, QString("sought-rathalos-%1").arg(width)));
             }
+            for (const int width : {552, 860, 1400}) {
+                page.resize(width, 1100);
+                const std::vector<user_data::reference_subject> many{{user_data::reference_kind::material, *reference()->game->find_item("Machalite Ore")}, {user_data::reference_kind::material, *reference()->game->find_item("Honey")}, reference_book_of_game().subject_of_creature(75)};
+                Q_EMIT child<reference_panel>(page, "reference_panel")->sought_changed({user_data::reference_kind::zone, zone_called("SnwyMntains(Day)")}, many);
+                settle();
+                QVERIFY(save(page, QString("many-%1").arg(width)));
+            }
             {
                 page.open(shown_thing(*reference()->game->find_item("Honey")));
                 Q_EMIT child<reference_panel>(page, "reference_panel")->link_clicked({user_data::reference_kind::zone, zone_called("Frst&Hills(Day)")});

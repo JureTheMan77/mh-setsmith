@@ -1308,7 +1308,7 @@ namespace gui_test {
     inline void show_saved(const QWidget& window, const char* page) {
         auto* saved = child<QTabWidget>(window, "saved_tabs");
         auto* tabs = child<QTabWidget>(window, "right_tabs");
-        tabs->setCurrentIndex(tabs->count() - 1);
+        tabs->setCurrentWidget(child<QWidget>(window, "saved_page"));
         saved->setCurrentWidget(child<QWidget>(window, page));
     }
 

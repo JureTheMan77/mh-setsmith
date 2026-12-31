@@ -5005,12 +5005,12 @@ namespace {
         const reference_subject zone(reference_kind::zone, 2);
         user_data::reference_history history;
         history.visit(ore);
-        history.visit(zone, ore);
+        history.visit(zone, {ore});
         history.keep_scroll(30);
         // the whole zone is another place
         history.visit(zone);
-        CHECK(history.back() == reference_place(zone, 30, ore) && history.back() == reference_place(ore));
-        CHECK(history.forward() == reference_place(zone, 30, ore) && history.forward() == reference_place(zone));
+        CHECK(history.back() == reference_place(zone, 30, {ore}) && history.back() == reference_place(ore));
+        CHECK(history.forward() == reference_place(zone, 30, {ore}) && history.forward() == reference_place(zone));
     }
 
     std::set<std::string> names_of(const std::vector<const user_data::reference_entry*>& entries) {

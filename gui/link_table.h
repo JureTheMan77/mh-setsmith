@@ -6,6 +6,7 @@
 #define SETSMITH_LINK_TABLE_H
 
 #include <memory>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -23,6 +24,8 @@ private:
     link_table_model* rows = nullptr;
     std::vector<int> widths; // what every column needs, with the gap after it
     QPersistentModelIndex hovered;
+    std::set<user_data::reference_subject> findable; // with a sign after their names
+    std::set<user_data::reference_subject> sought;
     int gap = COLUMN_GAP;
     int shown_gap = COLUMN_GAP; // a narrow panel takes from the gaps first
     // the columns that give way in a narrow panel and how much of them stays, one after the other
@@ -30,7 +33,11 @@ private:
 
     // the link right under the point
     [[nodiscard]] QModelIndex link_at(const QPoint& at) const;
+    // the link whose sign is under the point
+    [[nodiscard]] QModelIndex sign_at(const QPoint& at) const;
     void hover(const QModelIndex& index);
+    // the sign under the mouse has a tip of its own
+    void tell_sign(const QModelIndex& index);
     void measure();
     // without the gap after it
     [[nodiscard]] int width_of(const table_cell& cell) const;
@@ -51,6 +58,8 @@ protected:
 public:
     static constexpr int ICON_SIZE = 16;
     static constexpr int ICON_GAP = 5;
+    static constexpr int SIGN_SIZE = 12; // of the sign after a name
+    static constexpr int SIGN_GAP = 6;
     static constexpr int COLUMN_GAP = 16; // after the text of a cell
     static constexpr int SMALL_GAP = 9; // in a table of many numbers
     static constexpr int LEAST_NAME = 70; // of a name in a narrow panel
@@ -74,6 +83,19 @@ public:
     // before finish; the column with a quest and the place of the quest after it give way before the names
     void set_condition(int column);
 
+    // before finish; a sign after these names looks for them or, for the sought ones, stops
+    void set_finding(std::set<user_data::reference_subject> new_findable, std::set<user_data::reference_subject> new_sought) {
+        findable = std::move(new_findable);
+        sought = std::move(new_sought);
+    }
+
+    // where the sign is, empty for a cell without one
+    [[nodiscard]] QRect sign_place(const QModelIndex& index) const;
+
+    [[nodiscard]] bool is_sought(const user_data::reference_subject& subject) const {
+        return sought.contains(subject);
+    }
+
     [[nodiscard]] int get_gap() const {
         return shown_gap;
     }
@@ -96,6 +118,7 @@ public:
 
 Q_SIGNALS:
     void link_clicked(const user_data::reference_subject& subject);
+    void find_clicked(const user_data::reference_subject& subject);
 };
 
 #endif //SETSMITH_LINK_TABLE_H

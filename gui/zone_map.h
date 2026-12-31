@@ -42,7 +42,7 @@ private:
     QRectF secret; // on the picture of the game
     double zoom = FITTING_ZOOM; // whole pixels keep the picture sharp
     int wanted_zoom; // 0 as large as it fits
-    std::optional<int> room; // the width it may take, nothing before the first fit
+    std::optional<int> room; // the side it may take, nothing before the first fit
     QPointF offset; // of what is shown when the map is larger than its room
     std::optional<QPointF> pressed;
     QPointF offset_at_press;
@@ -78,6 +78,7 @@ protected:
 public:
     static constexpr int FITTING_ZOOM = 3; // at most, without a choice of the user
     static constexpr int MOST_ZOOM = 8;
+    static constexpr int MOST_ROOM = 640; // on every page, what is nearer is pulled around in it
 
     zone_map(const user_data::game_picture& picture, std::vector<map_mark> marks, const zone_view& view, QWidget* parent);
 
@@ -103,6 +104,8 @@ public:
 
     void show_layer(map_layer which, bool shown);
 
+    [[nodiscard]] bool has_layer(map_layer which) const;
+
     // the frame around a point, nothing takes it away
     void choose(std::optional<int> point_id);
 
@@ -114,7 +117,7 @@ public:
 
     [[nodiscard]] std::optional<std::pair<shown_sheet, QRect>> sheet_at(const QPoint& at) const override;
 
-    // as large as the width allows
+    // as large as the width allows, up to MOST_ROOM
     void fit(int width);
 
     // a whole step nearer or farther

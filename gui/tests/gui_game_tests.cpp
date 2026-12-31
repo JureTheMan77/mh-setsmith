@@ -27,6 +27,7 @@
 #include "owned_state.h"
 #include "rank_words.h"
 #include "creature_details.h"
+#include "item_details.h"
 #include "creature_words.h"
 #include "quest_card.h"
 #include "quest_details.h"
@@ -9522,8 +9523,9 @@ private Q_SLOTS:
             const auto routes = std::ranges::fold_left(quest.get_creatures() | std::views::transform([](const user_data::quest_creature& one) { return one.get_routes().size(); }), std::size_t{0}, std::plus());
             const quest_details details(data, id, {}, nullptr);
             const auto* map = details.findChild<zone_map*>("quest_map");
-            QCOMPARE(map != nullptr, routes > 0);
-            if (map != nullptr) {
+            // Shen Gaoren comes from outside of the picture
+            QVERIFY(map != nullptr && map->shown_marks() + routes > 0);
+            if (routes > 0) {
                 with++;
                 QCOMPARE(map->get_routes().size(), routes);
                 QCOMPARE(static_cast<std::size_t>(details.findChild<link_table*>("quest_routes")->model()->rowCount()), routes + 2);
@@ -9611,12 +9613,20 @@ private Q_SLOTS:
         details.fit(900);
         details.show();
         auto* map = details.findChild<zone_map*>("quest_map");
-        const QSize size = map->size();
+        // as large as in the zone, at most one size, what is nearer is pulled around in it
+        const zone_details zone(data, data->get_book().quest(2234).get_zone_id(), user_data::rank_filter::all, {}, {}, nullptr);
+        auto* in_zone = zone.findChild<zone_map*>("zone_map");
+        const_cast<zone_details&>(zone).fit(900);
         const double zoom = map->get_zoom();
-        details.findChild<QToolButton*>("zoom_in")->click();
-        QCOMPARE(map->get_zoom(), zoom + 1);
-        // the page stays as it is, the rest is there to be pulled into view
-        QCOMPARE(map->size(), size);
+        QCOMPARE(map->size(), in_zone->size());
+        for (int step = 1; step <= 4; step++) {
+            details.findChild<QToolButton*>("zoom_in")->click();
+            zone.findChild<QToolButton*>("zoom_in")->click();
+            QCOMPARE(map->get_zoom(), zoom + step);
+            QCOMPARE(map->size(), in_zone->size());
+            QVERIFY(map->width() <= zone_map::MOST_ROOM && map->height() <= zone_map::MOST_ROOM);
+        }
+        QCOMPARE(std::max(map->width(), map->height()), zone_map::MOST_ROOM);
         const QRectF before = map->nest_places().front();
         const QPoint middle = map->rect().center();
         QTest::mousePress(map, Qt::LeftButton, {}, middle);
@@ -9627,6 +9637,86 @@ private Q_SLOTS:
             details.findChild<QToolButton*>("zoom_in")->click();
         }
         QVERIFY(!details.findChild<QToolButton*>("zoom_in")->isEnabled() && details.findChild<QToolButton*>("zoom_out")->isEnabled());
+    }
+
+    // a quest of small monsters has them and what can be gathered on its map
+    void quest_without_large_monsters_has_a_map() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        const user_data::reference_book& book = data->get_book();
+        int without = 0;
+        for (const auto& [id, quest] : book.get_quests()) {
+            const bool large = std::ranges::any_of(quest.get_creatures(), [&](const user_data::quest_creature& one) { return book.creature(one.get_creature_id()).is_large(); });
+            const quest_details details(data, id, {}, nullptr);
+            const auto* map = details.findChild<zone_map*>("quest_map");
+            const auto* small = details.findChild<QCheckBox*>("zone_layer_2");
+            QCOMPARE(small->isChecked(), !large);
+            for (const user_data::quest_creature& one : quest.get_creatures()) {
+                if (large && !book.creature(one.get_creature_id()).is_large()) {
+                    QVERIFY(!map->place_of(map_layer::small_monsters, one.get_creature_id()));
+                }
+            }
+            without += large ? 0 : 1;
+        }
+        QVERIFY(without > 20);
+    }
+
+    void material_shows_its_places_on_the_map() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        const int ore = *reference()->game->find_item("Iron Ore");
+        item_details details(data, ore, user_data::rank_filter::all, nullptr);
+        auto* zones = details.findChild<QComboBox*>("map_zone");
+        QVERIFY(zones->count() > 5);
+        const user_data::reference_subject subject(user_data::reference_kind::material, ore);
+        for (int row = 0; row < zones->count(); row++) {
+            zones->setCurrentIndex(row);
+            const int zone = zones->currentData().toInt();
+            QCOMPARE(zones->currentText().toStdString(), data->get_book().zone(zone).get_name());
+            const auto* map = details.findChild<zone_map*>("place_map");
+            const zone_details whole(data, zone, user_data::rank_filter::all, {}, {subject}, nullptr);
+            QVERIFY(!map->sought_places().empty());
+            QCOMPARE(map->sought_places().size(), whole.findChild<zone_map*>("zone_map")->sought_places().size());
+            QCOMPARE(map->shown_marks(), map->sought_places().size());
+            QCOMPARE(cells_of(*details.findChild<link_table*>("sought_places")), cells_of(*whole.findChild<link_table*>("sought_places")));
+        }
+        // nobody gathers it
+        const item_details paid(data, *reference()->game->find_item("Commendation G"), user_data::rank_filter::all, nullptr);
+        QVERIFY(paid.findChild<QComboBox*>("map_zone") == nullptr && paid.findChild<zone_map*>("place_map") == nullptr);
+    }
+
+    void large_monster_shows_its_way_on_the_map() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        const user_data::reference_book& book = data->get_book();
+        for (const auto& [id, creature] : book.get_creatures()) {
+            creature_details details(data, id, user_data::rank_filter::all, nullptr);
+            auto* zones = details.findChild<QComboBox*>("map_zone");
+            QCOMPARE(zones != nullptr, creature.is_large());
+            for (int row = 0; zones != nullptr && row < zones->count(); row++) {
+                zones->setCurrentIndex(row);
+                const auto* map = details.findChild<zone_map*>("place_map");
+                QCOMPARE(map->get_routes().size(), book.routes_of(id, zones->currentData().toInt(), user_data::rank_filter::all).size());
+                QVERIFY(map->shown_marks() + map->get_routes().size() > 0);
+            }
+        }
+    }
+
+    // the zone and the zoom go from page to page
+    void maps_of_the_reference_look_alike() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        reference_panel panel;
+        panel.resize(900, 900);
+        panel.set_data(data);
+        panel.show();
+        panel.show_subject(data->get_book().subject_of_creature(15), user_data::rank_filter::all);
+        auto* zones = child<QComboBox>(panel, "map_zone");
+        zones->setCurrentIndex(zones->count() - 1);
+        const QString chosen = zones->currentText();
+        child<QToolButton>(panel, "zoom_in")->click();
+        const double zoom = child<zone_map>(panel, "place_map")->get_zoom();
+        panel.show_subject({user_data::reference_kind::quest, 2234}, user_data::rank_filter::all);
+        QCOMPARE(child<zone_map>(panel, "quest_map")->get_zoom(), zoom);
+        panel.show_subject(data->get_book().subject_of_creature(15), user_data::rank_filter::all);
+        QCOMPARE(child<QComboBox>(panel, "map_zone")->currentText(), chosen);
+        QCOMPARE(child<zone_map>(panel, "place_map")->get_zoom(), zoom);
     }
 
     // the sign that a monster sleeps there covers no monster and no other sign
@@ -9899,9 +9989,14 @@ private Q_SLOTS:
         const user_data::reference_book book = reference_book_of_game();
         const user_data::zone_page& zone = book.zone(zone_called("Frst&Hills(Day)"));
         QCOMPARE(map->get_zoom(), 6.0);
-        QCOMPARE(map->width(), 6 * zone.get_picture().get_width());
-        // a click still finds the point
-        const user_data::gather_point& point = zone.get_points().back();
+        QCOMPARE(map->width(), std::min(6 * zone.get_picture().get_width(), zone_map::MOST_ROOM));
+        // a click still finds a point that is in sight
+        const auto in_sight = std::ranges::find_if(zone.get_points(), [&](const user_data::gather_point& one) {
+            const auto place = map->place_of(map_layer::gathering, one.get_id());
+            return place && QRectF(map->rect()).contains(*place);
+        });
+        QVERIFY(in_sight != zone.get_points().end());
+        const user_data::gather_point& point = *in_sight;
         QTest::mouseClick(map, Qt::LeftButton, {}, map->place_of(map_layer::gathering, point.get_id())->center().toPoint());
         QVERIFY(child<QWidget>(page, "point_told") != nullptr);
         // the next zone is as near

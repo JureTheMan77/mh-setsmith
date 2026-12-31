@@ -64,7 +64,7 @@ double zone_map::fitting_zoom() const {
 void zone_map::fit(const int width) {
     const bool first = !room;
     const QPointF middle = (QRectF(rect()).center() + offset) / zoom;
-    room = std::max(1, width);
+    room = std::clamp(width, 1, MOST_ROOM);
     apply_zoom(wanted_zoom > 0 ? wanted_zoom : fitting_zoom(), {});
     move_to(middle * zoom - QRectF(rect()).center());
     if (first) {
@@ -219,6 +219,10 @@ void zone_map::show_layer(const map_layer which, const bool shown) {
     if (shown ? layers.insert(which).second : layers.erase(which) > 0) {
         place_marks();
     }
+}
+
+bool zone_map::has_layer(const map_layer which) const {
+    return std::ranges::contains(marks, which, &map_mark::layer);
 }
 
 void zone_map::choose(const std::optional<int> point_id) {

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <ranges>
 #include <set>
 #include <tuple>
 
@@ -53,8 +54,8 @@ namespace {
     }
 }
 
-creature_details::creature_details(std::shared_ptr<const reference_data> data_arg, const int creature_id, const user_data::rank_filter filter, QWidget* parent)
-    : thing_details(data_arg, data_arg->get_book().subject_of_creature(creature_id), QString::fromStdString(data_arg->get_book().creature(creature_id).get_type()), parent), id(creature_id), creature(get_data().get_book().creature(creature_id)) {
+creature_details::creature_details(std::shared_ptr<const reference_data> data_arg, const int creature_id, const user_data::rank_filter filter, QWidget* parent, const zone_view& view)
+    : mapped_details(data_arg, data_arg->get_book().subject_of_creature(creature_id), QString::fromStdString(data_arg->get_book().creature(creature_id).get_type()), parent, view), id(creature_id), creature(get_data().get_book().creature(creature_id)) {
     add_weakness();
     numbers.emplace(rows());
     add_parts();
@@ -263,6 +264,9 @@ void creature_details::add_zones(const user_data::rank_filter filter) {
     }
     table->finish();
     rows()->addWidget(table);
+    if (creature.is_large()) {
+        add_zone_choice(areas | std::views::keys | std::ranges::to<std::vector>(), {user_data::reference_kind::large_monster, id}, filter);
+    }
 }
 
 void creature_details::add_quests(const user_data::rank_filter filter) {
@@ -297,8 +301,7 @@ void creature_details::add_quests(const user_data::rank_filter filter) {
 }
 
 void creature_details::fit(const int width) {
-    const QMargins edges = rows()->contentsMargins();
-    const int room = width - edges.left() - edges.right();
-    column_pair::fit({&*numbers, 1}, room);
-    column_pair::fit(gains, room);
+    mapped_details::fit(width);
+    column_pair::fit({&*numbers, 1}, room());
+    column_pair::fit(gains, room());
 }

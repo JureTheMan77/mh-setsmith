@@ -10,9 +10,9 @@
 #include <vector>
 
 #include "column_pair.h"
-#include "thing_details.h"
+#include "mapped_details.h"
 
-class creature_details : public thing_details {
+class creature_details : public mapped_details {
     Q_OBJECT
 
 private:
@@ -32,7 +32,7 @@ private:
     void add_quests(user_data::rank_filter filter);
 
 public:
-    creature_details(std::shared_ptr<const reference_data> data, int creature, user_data::rank_filter filter, QWidget* parent);
+    creature_details(std::shared_ptr<const reference_data> data, int creature, user_data::rank_filter filter, QWidget* parent, const zone_view& view = {});
 
     void fit(int width) override;
 };

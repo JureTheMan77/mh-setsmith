@@ -21,15 +21,13 @@ namespace {
         return QString::fromStdString(text).replace(u'\n', u' ');
     }
 
-    constexpr int MAP_ROOM = 480; // a nearer map is pulled around in it
-
     QString money(const int value) {
         return money_text(static_cast<std::uint64_t>(value));
     }
 }
 
-quest_details::quest_details(std::shared_ptr<const reference_data> data_arg, const int quest, const std::set<int>& cleared, QWidget* parent)
-    : thing_details(data_arg, {user_data::reference_kind::quest, quest}, {}, parent) {
+quest_details::quest_details(std::shared_ptr<const reference_data> data_arg, const int quest, const std::set<int>& cleared, QWidget* parent, const zone_view& view)
+    : mapped_details(data_arg, {user_data::reference_kind::quest, quest}, {}, parent, view) {
     const user_data::quest_page& page = get_data().get_book().quest(quest);
     const bool noted = !cleared.empty() && page.get_clear_bit();
     const bool done = noted && cleared.contains(*page.get_clear_bit());
@@ -44,7 +42,7 @@ quest_details::quest_details(std::shared_ptr<const reference_data> data_arg, con
     });
     add_card(quest, done);
     add_creatures(page);
-    add_routes(page);
+    add_map(page);
     columns.emplace(rows());
     add_rewards(page);
     add_supplies(page);
@@ -109,37 +107,44 @@ void quest_details::add_creatures(const user_data::quest_page& quest) {
     rows()->addWidget(table);
 }
 
-void quest_details::add_routes(const user_data::quest_page& quest) {
+void quest_details::add_map(const user_data::quest_page& quest) {
     const user_data::reference_book& book = get_data().get_book();
     const user_data::zone_page& zone = book.zone(quest.get_zone_id());
+    const zone_places places(share_data(), quest.get_zone_id(), {quest.get_sign().get_rank()}, {});
     std::vector<shown_route> routes;
-    std::vector<map_mark> starts;
+    bool large = false;
     for (const user_data::quest_creature& one : quest.get_creatures()) {
+        large = large || book.creature(one.get_creature_id()).is_large();
         for (const int route : one.get_routes()) {
             routes.push_back({one.get_creature_id(), book.route(route)});
         }
-        for (const user_data::zone_creature& start : zone.get_creatures()) {
-            if (!one.get_routes().empty() && start.get_creature_id() == one.get_creature_id() && start.get_rank() == quest.get_sign().get_rank() && one.get_areas().contains(start.get_area())) {
-                const thing_look look = look_of(get_data(), book.subject_of_creature(one.get_creature_id()));
-                starts.push_back({map_layer::large_monsters, one.get_creature_id(), start.get_area(), {start.get_spot().get_x(), start.get_spot().get_y()}, look,
-                                  shown_sheet({sheet_line(std::nullopt, look.get_name())}, {sheet_part({}, {sheet_line(std::nullopt, qtTrId("zone.starts-in").arg(zone_words::area_name(zone, start.get_area())))})})});
-            }
+    }
+    std::vector<map_mark> marks = places.marks();
+    std::erase_if(marks, [&](const map_mark& mark) {
+        switch (mark.layer) {
+            // this one has other points than the rest of its rank
+            case map_layer::gathering: return !quest.get_changes().empty();
+            case map_layer::veggie_elder: return false;
+            default: return std::ranges::none_of(quest.get_creatures(), [&](const user_data::quest_creature& one) { return one.get_creature_id() == mark.id && one.get_areas().contains(mark.area); });
         }
-    }
-    if (routes.empty()) {
-        return;
-    }
-    link_table* table = routes_table(zone, routes);
-    table->setObjectName("quest_routes");
-    map = new zone_map(zone.get_picture(), std::move(starts), {.layers = {map_layer::large_monsters}, .zoom = 0}, this);
-    map->setObjectName("quest_map");
-    connect(map, &zone_map::creature_clicked, this, [this](const int creature) { Q_EMIT link_clicked(get_data().get_book().subject_of_creature(creature)); });
+    });
+    const std::set<map_layer> layers = large ? std::set{map_layer::large_monsters} : std::set{map_layer::gathering, map_layer::small_monsters, map_layer::veggie_elder};
+    auto* drawn = new zone_map(zone.get_picture(), std::move(marks), {.layers = layers, .zoom = get_view().zoom}, this);
+    drawn->setObjectName("quest_map");
+    drawn->frame_secret(places.secret_place());
+    take_map(drawn);
+    connect(drawn, &zone_map::point_clicked, this, [this, id = quest.get_zone_id()] { Q_EMIT link_clicked({user_data::reference_kind::zone, id}); });
     rows()->addSpacing(PART_GAP);
-    add_map_controls(rows(), map);
-    add_drawn_routes(rows(), map, routes);
-    rows()->addWidget(map);
-    rows()->addSpacing(ROW_GAP);
-    rows()->addWidget(table);
+    add_layer_switches(rows(), drawn, layers);
+    add_map_controls(rows(), drawn);
+    add_drawn_routes(rows(), drawn, routes);
+    rows()->addWidget(drawn);
+    if (!routes.empty()) {
+        link_table* table = routes_table(zone, routes);
+        table->setObjectName("quest_routes");
+        rows()->addSpacing(ROW_GAP);
+        rows()->addWidget(table);
+    }
 }
 
 void quest_details::add_changes(const user_data::quest_page& quest) {
@@ -185,12 +190,8 @@ void quest_details::add_supplies(const user_data::quest_page& quest) {
 }
 
 void quest_details::fit(const int width) {
-    const QMargins edges = rows()->contentsMargins();
-    const int room = width - edges.left() - edges.right();
-    card->fit(room);
+    mapped_details::fit(width);
+    card->fit(room());
     show_turns();
-    if (map != nullptr) {
-        map->fit(std::min(room, MAP_ROOM));
-    }
-    column_pair::fit({&*columns, 1}, room);
+    column_pair::fit({&*columns, 1}, room());
 }

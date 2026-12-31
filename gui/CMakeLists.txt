@@ -258,6 +258,8 @@ add_library(setsmith_window STATIC
         spread.h
         zone_details.cpp
         zone_details.h
+        zone_places.cpp
+        zone_places.h
         zone_map.cpp
         zone_map.h
         zone_words.cpp
@@ -295,6 +297,8 @@ add_library(setsmith_window STATIC
         table_cell.h
         weapon_family.cpp
         weapon_family.h
+        mapped_details.cpp
+        mapped_details.h
         thing_details.cpp
         thing_details.h
         owned_page.cpp

@@ -8,9 +8,9 @@
 #include <vector>
 
 #include "condition_line.h"
-#include "thing_details.h"
+#include "mapped_details.h"
 
-class sourced_details : public thing_details {
+class sourced_details : public mapped_details {
     Q_OBJECT
 
 private:
@@ -25,7 +25,7 @@ private:
     [[nodiscard]] source_line line_of(int item, const user_data::material_source& source) const;
 
 protected:
-    using thing_details::thing_details;
+    using mapped_details::mapped_details;
 
     // under their heading, which is there without any too
     void add_sources(int item, user_data::rank_filter filter);

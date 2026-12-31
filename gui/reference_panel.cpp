@@ -9,6 +9,7 @@
 #include "creature_details.h"
 #include "gear_details.h"
 #include "item_details.h"
+#include "mapped_details.h"
 #include "quest_details.h"
 #include "reference_thing.h"
 #include "vendor_details.h"
@@ -78,11 +79,10 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
     shown = subject;
     const std::optional<shown_thing> thing = thing_of(subject);
     if (!thing && subject.get_kind() == user_data::reference_kind::quest) {
-        details = new quest_details(data, subject.get_id(), cleared, nullptr);
+        details = new quest_details(data, subject.get_id(), cleared, nullptr, view);
     }
     else if (!thing && subject.get_kind() == user_data::reference_kind::zone) {
         auto* zone = new zone_details(data, subject.get_id(), filter, view, sought, nullptr);
-        connect(zone, &zone_details::zoom_chosen, this, [this](const int zoom) { view.zoom = zoom; });
         connect(zone, &zone_details::sought_changed, this, [this, subject](const std::vector<user_data::reference_subject>& wanted) { Q_EMIT sought_changed(subject, wanted); });
         connect(zone, &zone_details::layer_switched, this, [this](const map_layer layer, const bool on) {
             if (on) {
@@ -106,13 +106,17 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
         details = vendor;
     }
     else if (!thing) {
-        details = new creature_details(data, subject.get_id(), filter, nullptr);
+        details = new creature_details(data, subject.get_id(), filter, nullptr, view);
     }
     else if (const int* item = std::get_if<int>(&*thing)) {
-        details = new item_details(data, *item, filter, nullptr);
+        details = new item_details(data, *item, filter, nullptr, view);
     }
     else {
         details = new gear_details(data, subject, std::get<user_data::gear_ref>(*thing), filter, nullptr);
+    }
+    if (const auto* mapped = qobject_cast<const mapped_details*>(details)) {
+        connect(mapped, &mapped_details::zoom_chosen, this, [this](const int zoom) { view.zoom = zoom; });
+        connect(mapped, &mapped_details::zone_chosen, this, [this](const int zone) { view.zone = zone; });
     }
     connect(details, &thing_details::link_clicked, this, &reference_panel::link_clicked);
     details->fit(viewport()->width());
@@ -127,6 +131,8 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
 void reference_panel::resizeEvent(QResizeEvent* event) {
     if (details != nullptr) {
         details->fit(viewport()->width());
+        // the area asks for the width of the page next
+        details->layout()->activate();
     }
     QScrollArea::resizeEvent(event);
 }

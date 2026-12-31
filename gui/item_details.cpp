@@ -23,8 +23,8 @@ namespace {
     }
 }
 
-item_details::item_details(std::shared_ptr<const reference_data> data_arg, const int item, const user_data::rank_filter filter, QWidget* parent)
-    : sourced_details(data_arg, {user_data::reference_kind::material, item}, QString::fromStdString(data_arg->get_game().get_descriptions().of_item(item)), parent) {
+item_details::item_details(std::shared_ptr<const reference_data> data_arg, const int item, const user_data::rank_filter filter, QWidget* parent, const zone_view& view)
+    : sourced_details(data_arg, {user_data::reference_kind::material, item}, QString::fromStdString(data_arg->get_game().get_descriptions().of_item(item)), parent, view) {
     const user_data::item_facts& facts = get_data().get_book().facts_of(item);
     rows()->addSpacing(PART_GAP);
     add_facts(rows(), {
@@ -35,11 +35,24 @@ item_details::item_details(std::shared_ptr<const reference_data> data_arg, const
     // what is only combined needs no word on it
     if (!get_data().get_book().sources_of(item).empty() || get_data().get_game().get_combinations().making(item).empty()) {
         add_sources(item, filter);
+        add_map(item, filter);
     }
     add_combinations(item);
     add_draws(rows(), get_data().get_game().get_weapons().draws_from(item), true);
     add_uses(item);
     rows()->addStretch(1);
+}
+
+void item_details::add_map(const int item, const user_data::rank_filter filter) {
+    std::vector<int> zones;
+    for (const user_data::material_source& one : get_data().get_book().sources_of(item)) {
+        const user_data::reference_subject& from = one.get_from();
+        if (from.get_kind() == user_data::reference_kind::zone && user_data::shows(filter, one.get_rank()) && !std::ranges::contains(zones, from.get_id())) {
+            zones.push_back(from.get_id());
+        }
+    }
+    std::ranges::sort(zones);
+    add_zone_choice(zones, {user_data::reference_kind::material, item}, filter);
 }
 
 void item_details::add_combinations(const int item) {

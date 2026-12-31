@@ -6,27 +6,22 @@
 #include <tuple>
 #include <utility>
 
-#include <QCheckBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QToolButton>
 #include <QVBoxLayout>
 
 #include "card_colours.h"
 #include "card_parts.h"
-#include "flow_layout.h"
 #include "icons.h"
 #include "link_table.h"
 #include "ratio_label.h"
 #include "reference_link.h"
 #include "reference_thing.h"
-#include "route_drawing.h"
 #include "source_words.h"
 #include "thing_look.h"
 #include "tinted_label.h"
 #include "way_words.h"
-#include "zone_map.h"
 #include "zone_words.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -206,80 +201,6 @@ void thing_details::add_gathering(link_table* table, const user_data::zone_page&
         }
         add_table_row(table, std::move(row));
     }
-}
-
-link_table* thing_details::routes_table(const user_data::zone_page& zone, const std::vector<shown_route>& routes) {
-    link_table* table = new_table(3);
-    table->set_giving({{1, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
-    add_table_heading(table, qtTrId("creature.routes"));
-    add_table_row(table, {table_cell::quiet({}), table_cell::quiet(qtTrId("creature.route")), table_cell::quiet(qtTrId("creature.sleeps-in"))});
-    const QIcon asleep = attribute_icon(user_data::weapon_attribute::sleep, *data->get_icons());
-    for (std::size_t number = 0; number < routes.size(); number++) {
-        const auto& [creature, route] = routes[number];
-        const table_cell name = table_cell::link(QString::fromStdString(data->get_book().creature(creature).get_name()), data->get_book().subject_of_creature(creature));
-        if (route == nullptr) {
-            add_table_row(table, {name, table_cell::quiet(qtTrId("creature.not-simulated")), table_cell::quiet({})});
-            continue;
-        }
-        const auto& nest = route->get_nest();
-        const table_cell sleeps = table_cell::plain(nest ? zone_words::area_name(zone, nest->get_area()) : QString());
-        add_table_row(table, {name, table_cell::plain(zone_words::route(zone, *route)).with_mark(route_drawing::sign(number, devicePixelRatioF())), nest ? sleeps.with_mark(asleep) : sleeps});
-    }
-    table->finish();
-    return table;
-}
-
-void thing_details::add_drawn_routes(QBoxLayout* to, zone_map* map, const std::vector<shown_route>& routes) {
-    if (std::ranges::all_of(routes, [](const shown_route& one) { return one.route == nullptr; })) {
-        return;
-    }
-    auto* switches = new flow_layout(PART_GAP);
-    std::vector<map_route> drawn;
-    for (std::size_t number = 0; number < routes.size(); number++) {
-        const auto& [creature, route] = routes[number];
-        if (route == nullptr) {
-            continue;
-        }
-        const std::size_t place = drawn.size();
-        // the others keep their colours when it is simulated
-        drawn.push_back(route_drawing::on_map(*route, number));
-        auto* box = new QCheckBox(QString::fromStdString(data->get_book().creature(creature).get_name()), this);
-        box->setObjectName("route_switch");
-        box->setIcon(route_drawing::sign(number, devicePixelRatioF()));
-        box->setChecked(true);
-        connect(box, &QCheckBox::toggled, map, [map, place](const bool shown) { map->show_route(place, shown); });
-        switches->addWidget(box);
-    }
-    map->show_routes(std::move(drawn), attribute_icon(user_data::weapon_attribute::sleep, *data->get_icons()));
-    to->addLayout(switches);
-    to->addSpacing(GAP);
-}
-
-void thing_details::add_map_controls(QBoxLayout* to, zone_map* map) {
-    auto* row = new QHBoxLayout();
-    row->setSpacing(GAP);
-    const auto step = [&](const char* name, const char* icon, const QString& sign, const QString& tip, const bool nearer) {
-        auto* button = new QToolButton(this);
-        button->setObjectName(name);
-        button->setIcon(QIcon::fromTheme(icon));
-        if (button->icon().isNull()) {
-            button->setText(sign);
-        }
-        button->setToolTip(tip);
-        const auto enable = [map, button, nearer] { button->setEnabled(map->can_step(nearer)); };
-        enable();
-        connect(button, &QToolButton::clicked, map, [map, nearer] { map->step_zoom(nearer, QRectF(map->rect()).center()); });
-        connect(map, &zone_map::zoom_changed, button, enable);
-        row->addWidget(button);
-    };
-    step("zoom_out", "zoom-out", u"−"_s, qtTrId("zone.zoom-out"), false);
-    step("zoom_in", "zoom-in", u"+"_s, qtTrId("zone.zoom-in"), true);
-    QWidget* told = quiet(qtTrId("zone.zoom-wheel"));
-    told->setObjectName("zoom_told");
-    row->addWidget(told);
-    row->addStretch(1);
-    to->addLayout(row);
-    to->addSpacing(GAP);
 }
 
 table_cell thing_details::item_cell(const int item_id) const {

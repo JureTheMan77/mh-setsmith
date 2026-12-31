@@ -1,5 +1,6 @@
 #include "link_table_delegate.h"
 
+#include <QApplication>
 #include <QHeaderView>
 #include <QPainter>
 
@@ -15,7 +16,8 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
         return;
     }
     painter->save();
-    const QPalette& palette = table->palette();
+    // the table stands on the panel, a theme may have another palette for lists
+    const QPalette palette = QApplication::palette();
     QRect place = option.rect;
     QFont font = table->font();
     QColor colour = palette.color(QPalette::WindowText);

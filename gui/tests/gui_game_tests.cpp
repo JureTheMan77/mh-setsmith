@@ -9432,6 +9432,24 @@ private Q_SLOTS:
         QVERIFY(link_colour(picture_palette(true)) != link_colour(picture_palette(false)));
     }
 
+    // some desktop themes have a palette of their own for lists
+    void tables_have_the_colours_of_the_panel() {
+        const auto dark = picture_palette_scope(true);
+        reference_page page;
+        open_reference_page(page);
+        page.open(shown_thing(*reference()->game->find_item("Machalite Ore")));
+        auto* table = child<reference_panel>(page, "reference_panel")->widget()->findChild<link_table*>();
+        const QImage before = table->grab().toImage();
+        const QPalette lists = QApplication::palette("QAbstractItemView");
+        const auto restore = qScopeGuard([&lists] { QApplication::setPalette(lists, "QAbstractItemView"); });
+        QPalette other = picture_palette(true);
+        other.setColor(QPalette::Link, QColor(0, 160, 60));
+        other.setColor(QPalette::WindowText, QColor(200, 120, 40));
+        QApplication::setPalette(other, "QAbstractItemView");
+        QCOMPARE(table->palette().color(QPalette::Link), other.color(QPalette::Link));
+        QCOMPARE(table->grab().toImage(), before);
+    }
+
     // a card with a weapon in the window, open
     static set_card* opened_card(main_window& window) {
         window.resize(1500, 1000);

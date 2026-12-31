@@ -5078,7 +5078,7 @@ namespace {
                 found.emplace(items.column_int(0), one.get_from().get_id(), ranks.at(static_cast<std::size_t>(*one.get_rank())), way, one.get_amount(), one.get_chance());
             }
         }
-        CHECK(found == expected && found.size() == 2897);
+        CHECK(found == expected && found.size() == 3084);
     }
 
     // the fights take the health of one of the quests of the rank

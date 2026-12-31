@@ -83,6 +83,8 @@ namespace {
         switch (place) {
             case game::carve_place::body: return "body";
             case game::carve_place::tail: return "tail";
+            case game::carve_place::back: return "back";
+            case game::carve_place::feigned: return "feigned";
             case game::carve_place::dropped: return "dropped";
         }
         throw std::logic_error("A place to carve without a name");
@@ -442,9 +444,9 @@ namespace {
     }
 
     void add_materials(const game::data& from_game, chance_lists& lists, std::vector<model::table>& out) {
-        model::table carves = {"CARVE", {"CREATURE_ID", "RANK", "PLACE", "TIMES", "LIST_ID"}, {}};
+        model::table carves = {"CARVE", {"CREATURE_ID", "RANK", "PLACE", "NUMBER", "TIMES", "LIST_ID"}, {}};
         for (const game::carve& one : from_game.carves) {
-            carves.rows.push_back({value::number(one.kind), value::text(rank_name(one.rank)), value::text(place_name(one.place)), value::number(one.times), lists.id_of(one.list)});
+            carves.rows.push_back({value::number(one.kind), value::text(rank_name(one.rank)), value::text(place_name(one.place)), value::number(one.number), value::number(one.times), lists.id_of(one.list)});
         }
         model::table rewards = {"CREATURE_REWARD", {"CREATURE_ID", "RANK", "POSITION", "BREAK", "PART", "LIST_ID"}, {}};
         std::map<std::pair<int, game::guide_rank>, long long> positions;

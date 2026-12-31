@@ -49,9 +49,9 @@ vendor_details::vendor_details(std::shared_ptr<const reference_data> data_arg, c
     end_text();
 }
 
-void vendor_details::add_conditional_row(link_table* table, const std::vector<table_cell>& cells, const std::optional<user_data::unlock_rule>& after) {
+void vendor_details::add_conditional_row(link_table* table, const std::vector<table_cell>& cells, const std::vector<condition_line>& conditions) {
     bool first = true;
-    for (const condition_line& line : vendor_words::conditions(get_data().get_book(), after)) {
+    for (const condition_line& line : conditions) {
         std::vector row = first ? cells : std::vector(cells.size(), nothing());
         row.push_back(line.when);
         row.push_back(line.where);
@@ -70,7 +70,7 @@ void vendor_details::add_shop(const vendor seller) {
             add_table_row(table, {cells.front(), cells.back(), table_cell::quiet(qtTrId("vendor.sometimes")), nothing()});
         }
         else {
-            add_conditional_row(table, cells, row.get_after());
+            add_conditional_row(table, cells, vendor_words::conditions(get_data().get_book(), row.get_after()));
         }
     }
     table->finish();
@@ -81,7 +81,7 @@ void vendor_details::add_gifts() {
     link_table* table = new_table(4);
     table->set_condition(2);
     for (const user_data::gift_row& row : vendors().get_gifts()) {
-        add_conditional_row(table, {item_cell(row.get_item_id()), table_cell::number(row.get_amount() ? source_words::amount(*row.get_amount()) : QString())}, row.get_after());
+        add_conditional_row(table, {item_cell(row.get_item_id()), table_cell::number(row.get_amount() ? source_words::amount(*row.get_amount()) : QString())}, vendor_words::gift_conditions(get_data().get_book(), row.get_after()));
     }
     table->finish();
     rows()->addWidget(table);

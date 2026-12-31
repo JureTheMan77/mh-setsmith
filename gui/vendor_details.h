@@ -13,7 +13,7 @@
 #include <QStringList>
 
 #include "column_pair.h"
-#include "reference/unlock_rule.h"
+#include "condition_line.h"
 #include "reference/vendor.h"
 #include "thing_details.h"
 #include "vendor_choices.h"
@@ -36,7 +36,7 @@ private:
     }
 
     // the cells, then what it takes, a further line for a second quest
-    void add_conditional_row(link_table* table, const std::vector<table_cell>& cells, const std::optional<user_data::unlock_rule>& after);
+    void add_conditional_row(link_table* table, const std::vector<table_cell>& cells, const std::vector<condition_line>& conditions);
     detail_choice* add_choice(QBoxLayout* to, const char* name, const QStringList& texts, int current);
     // an empty place for what the choice changes
     void start_chosen();

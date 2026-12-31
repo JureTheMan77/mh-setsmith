@@ -186,9 +186,9 @@ void reference_page::need_data() {
     try {
         data = std::make_shared<const reference_data>(game, icons, user_data::reference_book::load(file));
     }
-    catch (const std::exception&) {
+    catch (const std::exception& failure) {
         // the file was fine when the game was read from it
-        nothing->show_state(icon_drawer(), qtTrId("reference.unreadable"));
+        nothing->show_state(icon_drawer(), qtTrId("reference.unreadable"), QString::fromUtf8(failure.what()));
         list_pages->setCurrentWidget(nothing);
         return;
     }
@@ -311,12 +311,11 @@ void reference_page::show_place(const reference_place& place) {
         if (!rows->row_of(subject).isValid()) {
             // the chosen rank hides it
             ranks->setCurrentIndex(0);
-            panel->set_filter(chosen_rank());
             fill_rows();
         }
     }
     select_shown();
-    panel->show_subject(subject, place.get_scroll());
+    panel->show_subject(subject, chosen_rank(), place.get_scroll());
     back->setEnabled(history.can_go_back());
     forward->setEnabled(history.can_go_forward());
 }

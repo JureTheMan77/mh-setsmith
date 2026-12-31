@@ -7985,6 +7985,25 @@ private Q_SLOTS:
         QVERIFY(reference_rows(page).isEmpty());
     }
 
+    void reference_tells_why_it_cannot_be_read() {
+        const QTemporaryDir folder;
+        const QString path = folder.filePath("damaged.sqlite3");
+        QVERIFY(QFile::copy(QString::fromStdString(game_file().string()), path));
+        {
+            common::sqlite_database database = common::sqlite_database::open_for_writing(path.toStdString());
+            database.execute("UPDATE MAP_PICTURE SET PIXELS = x'00'");
+        }
+        reference_page page;
+        page.set_game(reference()->game, reference()->icons, path.toStdString());
+        page.show();
+        QStringList told;
+        for (const QLabel* label : page.findChildren<QLabel*>()) {
+            told << label->text();
+        }
+        QVERIFY(told.contains("The game data cannot be read"));
+        QVERIFY2(!told.filter("The picture of map").isEmpty(), qPrintable(told.join(" / ")));
+    }
+
     void reference_forgets_the_history_with_a_new_game() {
         reference_page page;
         open_reference_page(page);
@@ -8493,7 +8512,7 @@ private Q_SLOTS:
         const QStringList lines = panel->text_lines();
         QCOMPARE(lines.value(0), QString("The Carnivorous Leader"));
         QVERIFY(lines.value(1).startsWith("It seems that I can trust you with a difficult job"));
-        for (const QString line : {"Given by Village ★2", "Rank Low rank", "Goal Hunt the Giadrome", "Client Pokke Village Chief", "Time 50 min", "Reward 900z", "Fee 150z", "Penalty 300z", "Reward", "Giadrome Claw | ×1 | 1%", "Screamer | ×2 | 28%", "Supply Box", "Map | ×1", "Poison Coating | ×15"}) {
+        for (const QString line : {"Given by Village ★2", "Rank Low rank", "Goal Hunt the Giadrome", "Client Pokke Village Chief", "Time 50 min", "Reward 900z", "Fee 150z", "Penalty 300z", "Reward", "Giadrome Claw | ×1 | Always", "Screamer | ×2 | 28%", "Supply Box", "Map | ×1", "Poison Coating | ×15"}) {
             QVERIFY2(lines.contains(line), qPrintable(line + " in " + lines.join(" / ")));
         }
         QVERIFY(lines.filter("Requires").isEmpty());
@@ -8649,6 +8668,73 @@ private Q_SLOTS:
         QVERIFY(lonely != catalog.entries(user_data::reference_kind::material).end());
         page.open(lonely->get_subject());
         QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("No known source"));
+    }
+
+    // a hunter keeps nothing of a treasure hunt, but the panels of its zones show the item
+    void material_of_a_treasure_hunt_says_so() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        page.open(shown_thing(*reference()->game->find_item("Rathian Chops")));
+        QVERIFY2(panel->text_lines().contains("Only in treasure hunts and training"), qPrintable(panel->text_lines().join(" / ")));
+        QVERIFY(!panel->text_lines().contains("No known source"));
+    }
+
+    // the first draw of the main reward always takes the first row
+    void first_reward_is_always_given() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        page.open(user_data::reference_subject(user_data::reference_kind::quest, 1));
+        QVERIFY2(panel->text_lines().contains("Giadrome Claw | ×1 | Always") && panel->text_lines().contains("Giaprey Hide | ×1 | 25%"), qPrintable(panel->text_lines().join(" / ")));
+        QCOMPARE(panel->text_lines().filter(" | Always").size(), 1);
+        page.open(shown_thing(*reference()->game->find_item("Giadrome Claw")));
+        const QStringList sources = panel->text_lines().filter(QRegularExpression("^A True Foe - The Giadrome! \\| .* \\| ×1 \\| Always$"));
+        QCOMPARE(sources.size(), 1);
+        // only the main reward has a sure row
+        for (const auto& [id, quest] : reference_book_of_game().get_quests()) {
+            page.open(user_data::reference_subject(user_data::reference_kind::quest, id));
+            const auto main = std::ranges::count(quest.get_rewards(), user_data::reward_kind::main, &user_data::quest_reward::get_kind);
+            QVERIFY2(panel->text_lines().filter(" | Always").size() == main, qPrintable(panel->text_lines().value(0)));
+            drop_old_panels();
+        }
+    }
+
+    void village_quest_does_not_name_the_guild() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        for (const auto& [id, quest] : reference_book_of_game().get_quests()) {
+            if (quest.get_sign().get_rank() == user_data::guide_rank::first) {
+                page.open(user_data::reference_subject(user_data::reference_kind::quest, id));
+                QVERIFY2(panel->text_lines().contains("Rank Low rank"), qPrintable(panel->text_lines().join(" / ")));
+                drop_old_panels();
+            }
+        }
+    }
+
+    // also what the game does not have in the table of the carves
+    void monster_tells_every_way_of_carving() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const std::map<std::string, QStringList> expected{
+            {"Lao-Shan Lung", {"Body ×9", "Back ×3", "Dragon Herb | ×1 | 25%"}},
+            {"Fatalis", {"Body ×9", "Fatalis Shell | ×1 | 50%"}},
+            {"Yama Tsukami", {"Body ×5", "Back ×99", "Dropped"}},
+            {"Gypceros", {"Body ×3", "Playing dead ×3"}},
+            {"Congalala", {"Dropped 1", "Dropped 2", "Dropped 3"}},
+        };
+        const user_data::reference_book book = reference_book_of_game();
+        for (const auto& [name, lines] : expected) {
+            const auto creature = std::ranges::find_if(book.get_creatures(), [&](const auto& one) { return one.second.get_name() == name; });
+            page.open(book.subject_of_creature(creature->first));
+            for (const QString& line : lines) {
+                QVERIFY2(panel->text_lines().contains(line), qPrintable(line + " in " + panel->text_lines().join(" / ")));
+            }
+        }
+        page.open(shown_thing(*reference()->game->find_item("Dragon Herb")));
+        QVERIFY2(!panel->text_lines().filter(QRegularExpression("^Lao-Shan Lung \\| Low rank \\| Back ×3 \\| ×1 \\| 25%$")).isEmpty(), qPrintable(panel->text_lines().join(" / ")));
     }
 
     // the items with the most sources
@@ -8857,7 +8943,7 @@ private Q_SLOTS:
             {user_data::vendor::farm, {"After Absolute Zero (Guild G3)", "Mine", "Bugs", "Fishing Net", "Field", "Field, Yellow Seed", "Tru Armor Sphere | ×1 | " + QLocale().toString(5.2, 'f', 1) + "–" + QLocale().toString(7.6, 'f', 1) + "%"}},
             {user_data::vendor::kitchen, {"5 Felynes", "Price " + number(400) + "z", "Fruit + Milk | Health +50, Dragon res +5", "Goldenfish Brew | Drink | Lv 9"}},
             {user_data::vendor::hire, {"Offers up to 5 Felynes", "Level 1–3", "Price " + number(500) + "z per level, free before the key quests of Guild ★5", "Skills (49)", "Mega Lucky Cat"}},
-            {user_data::vendor::gifts, {"Armor Sphere | ×5 | after The Carnivorous Leader | Village ★2", "or Secret Request: Hypnocatrice | Nekoht ★7", "and Secret Request: Hypnocatrice | Nekoht ★7", "Tru Armor Sphere | ×20 | after all Guild G1–G3", "Hvy Armor Sphere | ×10 | after all Guild ★3–★8", "Alchemy Guide | ×1", "Comrade Ticket"}},
+            {user_data::vendor::gifts, {"Armor Sphere | ×5 | after The Carnivorous Leader | Village ★2", "or Secret Request: Hypnocatrice | Nekoht ★7", "and Secret Request: Hypnocatrice | Nekoht ★7", "Tru Armor Sphere | ×20 | after all Guild G1–G3", "Hvy Armor Sphere | ×10 | after all Guild ★3–★8", "Alchemy Guide | ×1 | unknown condition"}},
         };
         for (const auto& [seller, lines] : expected) {
             open_vendor(page, seller);
@@ -9089,7 +9175,9 @@ private Q_SLOTS:
         std::map<int, given_rows> expected;
         for (const auto& [item, source] : all_sources(book)) {
             if (source.get_from().get_kind() == user_data::reference_kind::quest) {
-                expected[source.get_from().get_id()].emplace(item_name(item), amount_text(source.get_amount()), source.get_chance() ? QString("%1%").arg(*source.get_chance()) : QString());
+                const int quest = source.get_from().get_id();
+                const bool sure = source.get_way() == user_data::source_way::reward && book.quest(quest).get_rewards().at(static_cast<std::size_t>(source.get_detail())).is_sure({item, source.get_amount(), *source.get_chance()});
+                expected[quest].emplace(item_name(item), amount_text(source.get_amount()), sure ? QString("Always") : source.get_chance() ? QString("%1%").arg(*source.get_chance()) : QString());
             }
         }
         for (const int quest : book.get_quests() | std::views::keys) {
@@ -9123,7 +9211,7 @@ private Q_SLOTS:
             }
         }
         // as many as the sources have in all
-        QCOMPARE(count, 2897);
+        QCOMPARE(count, 3084);
     }
 
     // the columns of the ranks hold what the items say, the elder has his own tables

@@ -29,7 +29,8 @@ quest_details::quest_details(std::shared_ptr<const reference_data> data_arg, con
     rows()->addSpacing(PART_GAP);
     add_facts(rows(), {
         {qtTrId("quest.given-by"), rank_words::place(page.get_sign())},
-        {qtTrId("quest.rank"), rank_words::rank_name(page.get_sign().get_rank())},
+        // where the first quests of the guild stand is above, those of the village are of the same rank
+        {qtTrId("quest.rank"), page.get_sign().get_rank() == user_data::guide_rank::first ? qtTrId("rank.low") : rank_words::rank_name(page.get_sign().get_rank())},
         {qtTrId("quest.goal"), in_one_line(page.get_texts().get_goal())},
         {qtTrId("quest.client"), in_one_line(page.get_texts().get_client())},
         {qtTrId("quest.requires"), in_one_line(terms.get_requirement())},
@@ -85,7 +86,7 @@ void quest_details::add_rewards(const user_data::quest_page& quest) {
     for (const user_data::quest_reward& reward : quest.get_rewards()) {
         add_table_heading(table, source_words::reward_name(reward));
         for (const user_data::chance_row& row : reward.get_rows()) {
-            add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount())), table_cell::number(source_words::chance(row.get_chance()))});
+            add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount())), table_cell::number(source_words::chance(reward, row))});
         }
     }
     table->finish();

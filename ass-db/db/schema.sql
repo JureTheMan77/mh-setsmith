@@ -595,10 +595,11 @@ CREATE TABLE IF NOT EXISTS CARVE
 (
     CREATURE_ID INTEGER NOT NULL,
     RANK        TEXT    NOT NULL, -- As QUESTS.RANK.
-    PLACE       TEXT    NOT NULL, -- body, tail or dropped.
-    TIMES       INTEGER NOT NULL,
+    PLACE       TEXT    NOT NULL, -- body, tail, back (while it lives), feigned (while it plays dead) or dropped.
+    NUMBER      INTEGER NOT NULL, -- Of the things it drops, from 1. 0 for the only one.
+    TIMES       INTEGER NOT NULL, -- From all places of a large body together.
     LIST_ID     INTEGER NOT NULL,
-    PRIMARY KEY (CREATURE_ID, RANK, PLACE),
+    PRIMARY KEY (CREATURE_ID, RANK, PLACE, NUMBER),
     CONSTRAINT XFK_CARVE_CREATURE__CREATURE FOREIGN KEY (CREATURE_ID) REFERENCES CREATURE (ID),
     CONSTRAINT XFK_CARVE_LIST__CHANCE_LIST FOREIGN KEY (LIST_ID) REFERENCES CHANCE_LIST (ID)
 );

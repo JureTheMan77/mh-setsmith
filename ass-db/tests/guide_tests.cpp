@@ -228,6 +228,12 @@ namespace {
         check(read("").contains(std::to_string(game::event_subfile)), "a file without events is told by its number");
         const std::size_t table = whole.find("EventQstTbl");
         check(read(whole.substr(0, table + 9000)).contains(std::to_string(game::event_subfile)), "cut off events are told");
+        // another version of the program could have more of them
+        std::string longer = whole;
+        const std::size_t last = table + 48 + 38 * 8880;
+        longer.resize(std::max(longer.size(), last + 8880));
+        longer.replace(last, 4, "\x20\x00\x00\x00", 4);
+        check(read(longer).contains("more than 38"), "more events are told");
     }
 
     void a_broken_quest_names_itself(const world& game) {
@@ -279,8 +285,75 @@ namespace {
         check_same(chance_of(high, tail, "Rathalos Ruby"), 2, "Ruby from a tail of high rank");
         check_same(chance_of(g, tail, "HvnlyRathalosScl"), 2, "Scale from a tail of G rank");
         check_same(chance_of(first, tail, "Rathalos Plate"), 0, "Plate from a tail of the first quests");
+        check_same(chance_of(low, dropped, "Wyvern Tears"), 74, "Tears dropped in low rank");
+        // 156 of the table, one of Yama Tsukami and three of the Congalalas in every rank
+        check_same(std::ranges::count(game.tables.carves, dropped, &game::carve::place), std::ptrdiff_t{156 + 1 + 24}, "dropped lists");
         for (const game::carve& one : game.tables.carves) {
             check(one.kind != kind || one.times == (one.place == body ? 3 : 1), std::format("Rathalos is carved {} times at {}", one.times, std::to_underlying(one.place)));
+        }
+    }
+
+    // the lists the monsters choose in their own code, the table of the game does not name them
+    void the_monsters_choose_carves_too(const world& game) {
+        using enum game::guide_rank;
+        using enum game::carve_place;
+        const auto carved = [&](const std::string& name, const game::guide_rank rank, const game::carve_place place, const int number = 0) {
+            const int kind = creature_called(game, name).kind;
+            const auto found = std::ranges::find_if(game.tables.carves, [&](const game::carve& one) { return one.kind == kind && one.rank == rank && one.place == place && one.number == number; });
+            check(found != game.tables.carves.end(), std::format("{} gives nothing at {}", name, std::to_underlying(place)));
+            return found == game.tables.carves.end() ? game::carve{} : *found;
+        };
+        const auto gives = [&](const game::carve& from, const int times, const std::string& item, const int chance) {
+            check_same(from.times, times, item + ", how often");
+            check(std::ranges::any_of(from.list, [&](const game::chance_item& one) { return one.item_index == game.item(item) && one.chance == chance; }), std::format("{} at {} %", item, chance));
+        };
+        // three places of three carves
+        gives(carved("Fatalis", high, body), 9, "Fatalis Shell", 50);
+        gives(carved("Fatalis", g, body), 9, "HardFatalisHorn", 8);
+        gives(carved("Crimson Fatalis", high, body), 9, "Fatalis CrmsnScl", 34);
+        gives(carved("Crimson Fatalis", g, body), 9, "HvyFatalisCrmShl", 23);
+        gives(carved("White Fatalis", high, body), 9, "Wht Fatalis Scl", 31);
+        gives(carved("White Fatalis", g, body), 9, "HrdWhtFatlisHorn", 3);
+        gives(carved("Lao-Shan Lung", low, body), 9, "Lao-Shan's Scale", 58);
+        gives(carved("Lao-Shan Lung", low, back), 3, "Dragon Herb", 25);
+        gives(carved("Ash Lao-Shan Lung", high, body), 9, "Azure LaoS Shell", 38);
+        gives(carved("Ash Lao-Shan Lung", high, back), 3, "Eldr Dragon Bone", 35);
+        gives(carved("Ash Lao-Shan Lung", g, body), 9, "Lao-ShanHvnlyScl", 3);
+        gives(carved("Ash Lao-Shan Lung", g, back), 3, "BigEDragonBone", 35);
+        gives(carved("Shen Gaoren", low, body), 5, "Gaoren Shell", 52);
+        gives(carved("Shen Gaoren", low, back), 3, "Lao-Shan's Scale", 35);
+        gives(carved("Shen Gaoren", high, body), 5, "Gaoren Carapace", 52);
+        gives(carved("Shen Gaoren", high, back), 3, "Lao-ShanCarapace", 25);
+        gives(carved("Shen Gaoren", g, body), 5, "HvnlyGaorenShell", 5);
+        gives(carved("Shen Gaoren", g, back), 3, "Lao-Shan'sHvyShl", 20);
+        gives(carved("Yama Tsukami", g, body), 5, "YamaTsukamiFluid", 34);
+        gives(carved("Yama Tsukami", g, back), 99, "Dragon Treasure", 30);
+        gives(carved("Yama Tsukami", g, dropped), 1, "Anc Drgn Treasre", 45);
+        // these two are carved while they play dead
+        gives(carved("Gypceros", low, feigned), 3, "Rubbery Hide+", 30);
+        gives(carved("Gypceros", g, feigned), 3, "Wyvern Sobs", 25);
+        gives(carved("Purple Gypceros", high, feigned), 3, "Pur Gypceros Wng", 30);
+        gives(carved("Purple Gypceros", g, feigned), 3, "HrdPuGypcerosWng", 30);
+        // three kinds of dung
+        gives(carved("Congalala", low, dropped, 1), 1, "Brute Bone", 10);
+        gives(carved("Congalala", high, dropped, 2), 1, "Nitroshroom", 10);
+        gives(carved("Congalala", g, dropped, 3), 1, "Purecrystal", 1);
+        gives(carved("Emerald Congalala", g, dropped, 2), 1, "Dragon Toadstool", 10);
+    }
+
+    // so that a monster without them does not stay unnoticed
+    void every_large_monster_is_carved(const world& game) {
+        std::set<std::pair<int, game::guide_rank>> bodies;
+        for (const game::carve& one : game.tables.carves) {
+            if (one.place == game::carve_place::body) {
+                bodies.emplace(one.kind, one.rank);
+            }
+        }
+        for (const game::quest& quest : all_quests(game)) {
+            for (const game::quest_creature& one : quest.creatures) {
+                const auto creature = std::ranges::find(game.tables.creatures, one.kind, &game::creature::kind);
+                check(!creature->large || bodies.contains({one.kind, quest.rank}), std::format("{} of quest {} is not carved", creature->name, quest.id));
+            }
         }
     }
 
@@ -297,10 +370,10 @@ namespace {
             // a Blangonga also drops real Dung, among other things
             check(list.size() > 1 || !fillers.contains(list.front().item_index), std::format("{} of monster {} is a filler", what, kind));
         };
-        std::set<std::tuple<int, game::guide_rank, game::carve_place>> carves;
+        std::set<std::tuple<int, game::guide_rank, game::carve_place, int>> carves;
         for (const game::carve& one : game.tables.carves) {
             check_list(one.kind, one.rank, one.list, "a carve");
-            check(carves.emplace(one.kind, one.rank, one.place).second, "one list for every place");
+            check(carves.emplace(one.kind, one.rank, one.place, one.number).second, "one list for every place");
         }
         std::set<std::tuple<int, game::guide_rank, std::optional<int>>> rewards;
         for (const game::creature_reward& one : game.tables.creature_rewards) {
@@ -687,7 +760,7 @@ int main(const int arguments, const char* const* const values) {
         {"chances_must_add_up", chances_must_add_up}, {"item_fields", item_fields}, {"every_quest_is_read", every_quest_is_read}, {"every_reward_has_its_condition", every_reward_has_its_condition},
         {"every_quest_has_its_giver", every_quest_has_its_giver}, {"a_quest_as_the_game_shows_it", a_quest_as_the_game_shows_it}, {"event_quests_are_read", event_quests_are_read},
         {"missing_event_quests_are_told", missing_event_quests_are_told}, {"a_broken_quest_names_itself", a_broken_quest_names_itself},
-        {"rathalos_tail_as_the_game_has_it", rathalos_tail_as_the_game_has_it}, {"no_filler_is_a_source", no_filler_is_a_source}, {"every_creature_is_read", every_creature_is_read},
+        {"rathalos_tail_as_the_game_has_it", rathalos_tail_as_the_game_has_it}, {"the_monsters_choose_carves_too", the_monsters_choose_carves_too}, {"every_large_monster_is_carved", every_large_monster_is_carved}, {"no_filler_is_a_source", no_filler_is_a_source}, {"every_creature_is_read", every_creature_is_read},
         {"every_quest_places_its_creatures", every_quest_places_its_creatures}, {"every_quest_gathers_as_its_file", every_quest_gathers_as_its_file},
         {"every_zone_is_read", every_zone_is_read}, {"treasure_hunts_have_their_own_lists", treasure_hunts_have_their_own_lists}, {"points_lie_on_the_picture", points_lie_on_the_picture},
         {"shops_grow", shops_grow}, {"trenya_chances_add_up", trenya_chances_add_up}, {"farm_chances_add_up", farm_chances_add_up}, {"veggie_lists_are_read", veggie_lists_are_read},

@@ -1,5 +1,6 @@
 #include "event_quests.h"
 
+#include <cstdint>
 #include <format>
 #include <stdexcept>
 #include <string>
@@ -23,6 +24,9 @@ namespace {
         const std::size_t start = file.find(table.name);
         if (start == std::string::npos || !bytes::fits(file, start + heading, table.count * block)) {
             throw std::runtime_error(std::format("Subfile {} of DATA.BIN does not hold the {} quests of {}", table.subfile, table.count, table.name));
+        }
+        if (const std::size_t end = start + heading + table.count * block; bytes::fits(file, end, sizeof(std::uint32_t)) && bytes::u32(file, end + header_pointer) != 0) {
+            throw std::runtime_error(std::format("Subfile {} of DATA.BIN holds more than {} quests of {}", table.subfile, table.count, table.name));
         }
         std::vector<std::string> out;
         for (std::size_t number = 0; number < table.count; number++) {

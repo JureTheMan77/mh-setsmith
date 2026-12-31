@@ -6,6 +6,7 @@
 #include <optional>
 #include <ranges>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -51,7 +52,7 @@ namespace {
 
     gain_way place_named(const std::string& name) {
         using enum gain_way;
-        return user_data::named_value(std::to_array<std::pair<std::string_view, gain_way>>({{"body", body}, {"tail", tail}, {"dropped", dropped}}), name);
+        return user_data::named_value(std::to_array<std::pair<std::string_view, gain_way>>({{"body", body}, {"tail", tail}, {"back", back}, {"feigned", feigned}, {"dropped", dropped}}), name);
     }
 
     gather_way gathering_named(const std::string& name) {
@@ -168,9 +169,9 @@ void user_data::reference_book::load_creatures(const common::sqlite_database& da
         statuses[built.column_int(0)].emplace_back(ailment_named(built.column_text(1)), built.column_int(2), built.column_int(3), built.column_int(4), built.column_int(5));
     }
     std::map<int, std::vector<creature_gain>> gains;
-    common::sqlite_statement carved = database.prepare("SELECT CREATURE_ID, RANK, PLACE, TIMES, LIST_ID FROM CARVE");
+    common::sqlite_statement carved = database.prepare("SELECT CREATURE_ID, RANK, PLACE, TIMES, LIST_ID, NUMBER FROM CARVE ORDER BY CREATURE_ID, RANK, PLACE, NUMBER");
     while (carved.step()) {
-        gains[carved.column_int(0)].emplace_back(place_named(carved.column_text(2)), rank_named(carved.column_text(1)), carved.column_int(3), std::nullopt, 0, lists.at(carved.column_int(4)));
+        gains[carved.column_int(0)].emplace_back(place_named(carved.column_text(2)), rank_named(carved.column_text(1)), carved.column_int(3), std::nullopt, carved.column_int(5), lists.at(carved.column_int(4)));
     }
     common::sqlite_statement paid = database.prepare("SELECT CREATURE_ID, RANK, PART, LIST_ID, ROW_NUMBER() OVER (PARTITION BY CREATURE_ID, RANK, PART ORDER BY BREAK), COUNT(*) OVER (PARTITION BY CREATURE_ID, RANK, PART)"
                                                      " FROM CREATURE_REWARD ORDER BY CREATURE_ID, RANK, BREAK");
@@ -240,7 +241,11 @@ void user_data::reference_book::load_zones(const common::sqlite_database& databa
         const int id = rows.column_int(0);
         const std::string name = rows.column_text(1);
         std::ranges::stable_sort(quests_in[id], {}, [this](const int quest) { return std::pair(quests.at(quest).get_sign().get_section(), quests.at(quest).get_sign().get_stars()); });
-        zones.emplace(id, zone_page(rows.column_int(5) > 1 ? std::format("{} {}", name, ++counts[name]) : name, zone_picture(rows.column_int(2), rows.column_int(3), rows.column_blob(4)), std::move(labels[id]),
+        zone_picture picture(rows.column_int(2), rows.column_int(3), rows.column_blob(4));
+        if (picture.get_width() < 1 || picture.get_height() < 1 || picture.get_pixels().size() != 4 * static_cast<std::size_t>(picture.get_width()) * static_cast<std::size_t>(picture.get_height())) {
+            throw std::runtime_error(std::format("The picture of map {} is damaged", id));
+        }
+        zones.emplace(id, zone_page(rows.column_int(5) > 1 ? std::format("{} {}", name, ++counts[name]) : name, std::move(picture), std::move(labels[id]),
                                     std::move(points[id]), std::move(met[id]), std::move(quests_in[id])));
     }
 }
@@ -266,6 +271,9 @@ void user_data::reference_book::add_creature_sources() {
             const creature_gain& gain = page.get_gains().at(number);
             // a hunter keeps nothing of these
             if (gain.get_rank() == guide_rank::treasure || gain.get_rank() == guide_rank::training) {
+                for (const chance_row& row : gain.get_rows()) {
+                    lent.insert(row.get_item_id());
+                }
                 continue;
             }
             const source_way way = gain.get_way() == gain_way::capture ? source_way::capture : gain.get_way() == gain_way::broken_part ? source_way::broken_part : source_way::carve;
@@ -286,6 +294,11 @@ void user_data::reference_book::add_zone_sources() {
             return out;
         };
         const auto low = by_item(guide_rank::low);
+        for (const guide_rank rank : {guide_rank::treasure, guide_rank::training}) {
+            for (const gather_share& one : page.shares_in(rank)) {
+                lent.insert(one.get_item_id());
+            }
+        }
         // a hunter keeps nothing of a treasure hunt and of the training
         for (const guide_rank rank : {guide_rank::first, guide_rank::low, guide_rank::high, guide_rank::g}) {
             for (const auto& [key, shares] : by_item(rank)) {
@@ -375,6 +388,10 @@ const user_data::zone_page& user_data::reference_book::zone(const int id) const 
 
 const user_data::item_facts& user_data::reference_book::facts_of(const int item_id) const {
     return facts.at(item_id);
+}
+
+bool user_data::reference_book::is_only_lent(const int item_id) const {
+    return lent.contains(item_id) && !sources.contains(item_id);
 }
 
 const std::vector<user_data::material_source>& user_data::reference_book::sources_of(const int item_id) const {

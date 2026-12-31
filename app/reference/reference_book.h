@@ -7,6 +7,7 @@
 
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@ namespace user_data {
         std::map<int, zone_page> zones; // by MAP.ID
         vendor_book vendors;
         std::map<int, std::vector<material_source>> sources; // by item id
+        std::set<int> lent; // item ids that a treasure hunt or the training gives, a hunter keeps none of them
 
         reference_book() = default;
 
@@ -72,6 +74,9 @@ namespace user_data {
         [[nodiscard]] const creature_page& creature(int id) const;
         [[nodiscard]] const zone_page& zone(int id) const;
         [[nodiscard]] const item_facts& facts_of(int item_id) const;
+
+        // no source, but the monsters and the zones of a treasure hunt or of the training have it
+        [[nodiscard]] bool is_only_lent(int item_id) const;
 
         // by way, then by rank and name; empty for an item nothing gives
         [[nodiscard]] const std::vector<material_source>& sources_of(int item_id) const;

@@ -1051,6 +1051,24 @@ private Q_SLOTS:
                 click_reference_row(page, name);
                 QVERIFY(save(page, "wide-" + QString(name).remove(' ').toLower()));
             }
+            // every kind in a large window, one rank chosen
+            page.resize(1850, 1000);
+            child<QComboBox>(page, "reference_rank")->setCurrentText("High rank");
+            for (const auto& [name, tab] : {std::pair<QString, int>("Machalite Ore", 0), {"Guts Jewel", 1}, {"Rathalos Mail", 2}, {"Buster Blade", 3}, {"Rathalos", 5}, {"Congalala", 5}, {"Ash Lao-Shan Lung", 5}, {"Velociprey", 6}, {"SnwyMntains(Day)", 7}, {"Pokke Farm", 8}}) {
+                click_reference_tab(page, tab);
+                click_reference_row(page, name);
+                if (tab == 7) {
+                    child<QCheckBox>(page, "zone_layer_1")->setChecked(true);
+                    child<QCheckBox>(page, "zone_layer_2")->setChecked(true);
+                    auto* map = child<zone_map>(page, "zone_map");
+                    QTest::mouseClick(map, Qt::LeftButton, {}, map->place_of(map_layer::gathering, reference_book_of_game().zone(zone_called(name.toStdString())).get_points().front().get_id())->center().toPoint());
+                    QCoreApplication::processEvents();
+                }
+                QVERIFY(save(page, QString("large-%1-%2").arg(tab).arg(QString(name).remove(' ').toLower())));
+            }
+            page.open(user_data::reference_subject(user_data::reference_kind::quest, 2120));
+            QCoreApplication::processEvents();
+            QVERIFY(save(page, "large-4-quest"));
             {
                 user_data::owned_records store = user_data::owned_records::open(to_path(directory.filePath("user-data.sqlite3")));
                 store.set_material("Firestone", 3);

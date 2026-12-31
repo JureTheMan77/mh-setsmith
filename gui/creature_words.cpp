@@ -39,7 +39,9 @@ QString creature_words::gain_note(const int creature_id, const user_data::creatu
     switch (gain.get_way()) {
         case gain_way::body: return times(qtTrId("part.body"));
         case gain_way::tail: return times(qtTrId("part.tail"));
-        case gain_way::dropped: return qtTrId("creature.dropped");
+        case gain_way::back: return times(qtTrId("part.back"));
+        case gain_way::feigned: return times(qtTrId("creature.feigned"));
+        case gain_way::dropped: return with_number(qtTrId("creature.dropped"), gain.get_number());
         case gain_way::capture: return {};
         case gain_way::broken_part: return with_number(part_name(creature_id, creature, gain.get_part().value_or(0)), gain.get_number());
     }

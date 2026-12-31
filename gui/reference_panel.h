@@ -43,7 +43,7 @@ public:
     // hides the rows of the other ranks
     void set_filter(user_data::rank_filter new_filter);
 
-    void show_subject(const user_data::reference_subject& subject, int scroll = 0);
+    void show_subject(const user_data::reference_subject& subject, user_data::rank_filter new_filter, int scroll = 0);
 
     // how far down it is read
     [[nodiscard]] int scroll() const;

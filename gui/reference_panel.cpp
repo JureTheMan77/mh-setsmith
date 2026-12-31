@@ -30,14 +30,15 @@ void reference_panel::set_filter(const user_data::rank_filter new_filter) {
     if (filter == new_filter) {
         return;
     }
-    filter = new_filter;
     if (shown) {
         const user_data::reference_subject subject = *shown;
-        show_subject(subject, scroll());
+        show_subject(subject, new_filter, scroll());
     }
+    filter = new_filter;
 }
 
-void reference_panel::show_subject(const user_data::reference_subject& subject, const int scroll) {
+void reference_panel::show_subject(const user_data::reference_subject& subject, const user_data::rank_filter new_filter, const int scroll) {
+    filter = new_filter;
     if (data == nullptr) {
         return;
     }

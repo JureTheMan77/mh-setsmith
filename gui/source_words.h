@@ -25,6 +25,9 @@ namespace source_words {
 
     // "12%"
     [[nodiscard]] QString chance(int percent);
+
+    // the same for a row of a reward, "Always" for the one everybody gets
+    [[nodiscard]] QString chance(const user_data::quest_reward& reward, const user_data::chance_row& row);
 }
 
 #endif //SETSMITH_SOURCE_WORDS_H

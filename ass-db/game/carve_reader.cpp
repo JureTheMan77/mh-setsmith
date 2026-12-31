@@ -20,6 +20,39 @@ namespace {
     constexpr std::uint32_t carve_ranks = 7;
     constexpr std::uint32_t times_at = 42;
     constexpr int no_list = 0xFFFF;
+    constexpr int most_times = 9;
+
+    // What the table does not name, the monsters choose it in their own overlays and the dung in game_task. A body that is carved at three places has them together.
+    struct own_carve {
+        int kind;
+        carve_place place;
+        int number;
+        int times;
+        std::array<int, 6> lists; // by column_of
+    };
+
+    constexpr std::array own_carves = {
+        own_carve{2, carve_place::body, 0, 3 * 3, {1007, 1072, 1007, 1007, 1033, 1055}},
+        own_carve{36, carve_place::body, 0, 3 * 3, {1008, 1073, 1008, 1008, 1036, 1056}},
+        own_carve{71, carve_place::body, 0, 3 * 3, {1047, 1074, 1009, 1009, 1041, 1057}},
+        own_carve{7, carve_place::body, 0, 3 * 3, {1001, 1001, 1003, 1001, 1034, 1051}},
+        own_carve{7, carve_place::back, 0, 3, {1002, 1002, 1004, 1002, 1035, 1052}},
+        own_carve{50, carve_place::body, 0, 3 * 3, {1005, 1005, 1005, 1005, 1037, 1053}},
+        own_carve{50, carve_place::back, 0, 3, {1006, 1006, 1006, 1006, 1038, 1054}},
+        own_carve{55, carve_place::body, 0, 5, {1030, 1030, 1010, 1030, 1039, 1058}},
+        own_carve{55, carve_place::back, 0, 3, {1031, 1031, 1011, 1031, 1040, 1059}},
+        own_carve{58, carve_place::body, 0, 5, {1068, 1068, 1068, 1068, 1070, 1068}},
+        own_carve{58, carve_place::back, 0, 99, {1069, 1069, 1069, 1069, 1071, 1069}},
+        own_carve{58, carve_place::dropped, 0, 1, {1076, 1076, 1076, 1076, 1076, 1075}},
+        own_carve{20, carve_place::feigned, 0, 3, {1028, 1028, 1028, 1028, 1042, 1066}},
+        own_carve{39, carve_place::feigned, 0, 3, {1048, 1048, 1048, 1048, 1050, 1067}},
+        own_carve{52, carve_place::dropped, 1, 1, {1013, 1016, 1019, 1022, 1025, 1060}},
+        own_carve{52, carve_place::dropped, 2, 1, {1014, 1017, 1020, 1023, 1026, 1061}},
+        own_carve{52, carve_place::dropped, 3, 1, {1015, 1018, 1021, 1024, 1027, 1062}},
+        own_carve{85, carve_place::dropped, 1, 1, {1080, 1080, 1080, 1080, 1085, 1063}},
+        own_carve{85, carve_place::dropped, 2, 1, {1081, 1081, 1081, 1081, 1086, 1064}},
+        own_carve{85, carve_place::dropped, 3, 1, {1082, 1082, 1082, 1082, 1087, 1065}},
+    };
 
     // a row for every capture and break: the key, then the lists for six ranks
     constexpr std::uint32_t reward_rows = 0x09CD9630;
@@ -62,6 +95,10 @@ namespace {
         game::check_chances(out, static_cast<int>(item_names.size()), what);
         return out;
     }
+
+    game::chance_list carve_list(const game::loaded_module& sub, const int number, const std::vector<std::string>& item_names, const std::string& what) {
+        return list_at(sub, sub.u32(carve_lists + 4 * static_cast<std::uint32_t>(number)), false, item_names, what);
+    }
 }
 
 std::vector<game::carve> game::read_carves(const loaded_module& sub, const lived_ranks& ranks, const std::vector<std::string>& item_names) {
@@ -69,21 +106,28 @@ std::vector<game::carve> game::read_carves(const loaded_module& sub, const lived
     for (const auto& [kind, lived] : ranks) {
         const std::uint32_t record = carve_records + carve_record * static_cast<std::uint32_t>(kind - 1);
         for (const guide_rank rank : lived) {
-            for (const carve_place place : {carve_place::body, carve_place::tail, carve_place::dropped}) {
-                const auto group = static_cast<std::uint32_t>(std::to_underlying(place));
+            for (const auto& [place, group] : {std::pair(carve_place::body, 0U), std::pair(carve_place::tail, 1U), std::pair(carve_place::dropped, 2U)}) {
                 const int number = sub.u16(record + 2 * (carve_ranks * group + column_of(rank)));
                 if (number == no_list) {
                     continue;
                 }
-                chance_list list = list_at(sub, sub.u32(carve_lists + 4 * static_cast<std::uint32_t>(number)), false, item_names, std::format("Carve {} of monster {}", group, kind));
+                chance_list list = carve_list(sub, number, item_names, std::format("Carve {} of monster {}", group, kind));
                 if (list.empty()) {
                     continue;
                 }
                 const int times = place == carve_place::dropped ? 1 : sub.u8(record + times_at + group);
-                if (times < 1 || times > 9) {
+                if (times < 1 || times > most_times) {
                     throw std::runtime_error(std::format("Monster {} is carved {} times", kind, times));
                 }
                 out.push_back({kind, rank, place, times, std::move(list)});
+            }
+            for (const own_carve& own : own_carves) {
+                if (own.kind != kind) {
+                    continue;
+                }
+                if (chance_list list = carve_list(sub, own.lists.at(column_of(rank)), item_names, std::format("Carve of monster {} by its own", kind)); !list.empty()) {
+                    out.push_back({kind, rank, own.place, own.times, std::move(list), own.number});
+                }
             }
         }
     }

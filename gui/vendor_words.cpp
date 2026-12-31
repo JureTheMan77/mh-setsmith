@@ -83,6 +83,13 @@ std::vector<condition_line> vendor_words::conditions(const reference_book& book,
     return out;
 }
 
+std::vector<condition_line> vendor_words::gift_conditions(const reference_book& book, const std::optional<unlock_rule>& after) {
+    if (!after) {
+        return {{table_cell::quiet(qtTrId("vendor.unknown")), table_cell::quiet({})}};
+    }
+    return conditions(book, after);
+}
+
 QString vendor_words::stage(const reference_book& book, const std::optional<unlock_rule>& after) {
     if (!after) {
         return qtTrId("vendor.from-start");

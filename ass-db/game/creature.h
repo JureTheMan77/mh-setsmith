@@ -29,7 +29,8 @@ namespace game {
         std::vector<monster_status> statuses;
     };
 
-    enum class carve_place { body, tail, dropped };
+    // the back while it lives, the body also while it plays dead
+    enum class carve_place { body, tail, back, feigned, dropped };
 
     struct carve {
         int kind;
@@ -37,6 +38,7 @@ namespace game {
         carve_place place;
         int times;
         chance_list list;
+        int number = 0; // of the things it drops, from 1; 0 for the only one
     };
 
     // for a capture or a broken part

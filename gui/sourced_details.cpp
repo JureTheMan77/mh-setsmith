@@ -35,7 +35,7 @@ void sourced_details::add_sources(const int item, const user_data::rank_filter f
     add_heading(rows(), heading);
     add_text_line(heading);
     if (shown.empty()) {
-        const QString none = all.empty() ? qtTrId("source.none") : qtTrId("reference.none-in-rank");
+        const QString none = !all.empty() ? qtTrId("reference.none-in-rank") : get_data().get_book().is_only_lent(item) ? qtTrId("source.only-lent") : qtTrId("source.none");
         rows()->addWidget(quiet(none));
         add_text_line(none);
         return;
@@ -98,8 +98,12 @@ sourced_details::source_line sourced_details::line_of(const int item, const user
     const auto detail = static_cast<std::size_t>(source.get_detail());
     if (source.get_from().get_kind() == user_data::reference_kind::quest) {
         const user_data::quest_page& quest = book.quest(id);
-        return line(QString::fromStdString(quest.get_texts().get_name()), rank_words::place(quest.get_sign()),
-                    source.get_way() == user_data::source_way::reward ? source_words::reward_note(quest.get_rewards().at(detail)) : QString(), chance);
+        const QString name = QString::fromStdString(quest.get_texts().get_name());
+        if (source.get_way() != user_data::source_way::reward) {
+            return line(name, rank_words::place(quest.get_sign()), {}, chance);
+        }
+        const user_data::quest_reward& reward = quest.get_rewards().at(detail);
+        return line(name, rank_words::place(quest.get_sign()), source_words::reward_note(reward), source_words::chance(reward, {item, source.get_amount(), source.get_chance().value()}));
     }
     const user_data::creature_page& creature = book.creature(id);
     return line(QString::fromStdString(creature.get_name()), source.get_rank() ? rank_words::rank_name(*source.get_rank()) : QString(), creature_words::gain_note(id, creature, creature.get_gains().at(detail)), chance);
@@ -125,7 +129,7 @@ sourced_details::source_line sourced_details::vendor_line_of(const int item, con
             }
             return {name, vendor_words::conditions(book, row.get_after()), price};
         }
-        case source_way::gift: return {name, vendor_words::conditions(book, vendors.get_gifts().at(detail).get_after()), {}};
+        case source_way::gift: return {name, vendor_words::gift_conditions(book, vendors.get_gifts().at(detail).get_after()), {}};
         case source_way::trenya: {
             std::vector<int> costs;
             for (const int cost : vendors.trenya_costs()) {

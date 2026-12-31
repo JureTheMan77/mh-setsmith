@@ -39,6 +39,11 @@ namespace user_data {
             return rows;
         }
 
+        // the first draw of the main reward always takes the first row
+        [[nodiscard]] bool is_sure(const chance_row& row) const {
+            return kind == reward_kind::main && !rows.empty() && row == rows.front();
+        }
+
         [[nodiscard]] bool operator==(const quest_reward&) const = default;
     };
 } // user_data

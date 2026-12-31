@@ -498,6 +498,7 @@ Supported version: 1.4.0</translation></message>
 <message id="creature.drain-in"><translation>%1 per %2 s</translation></message>
 <message id="creature.materials-in"><translation>Materials: %1</translation></message>
 <message id="creature.capture"><translation>Capture</translation></message>
+<message id="creature.feigned"><translation>Playing dead</translation></message>
 <message id="creature.dropped"><translation>Dropped</translation></message>
 <message id="creature.broken"><translation>%1 broken</translation></message>
 <message id="creature.found-in"><translation>Found In</translation></message>
@@ -523,6 +524,7 @@ Supported version: 1.4.0</translation></message>
 <message id="vendor.after-all"><translation>after all Guild %1</translation></message>
 <message id="vendor.after-quests"><translation>after %1 quests</translation></message>
 <message id="vendor.from-start"><translation>From the start</translation></message>
+<message id="vendor.unknown"><translation>unknown condition</translation></message>
 <message id="vendor.sometimes"><translation>sometimes</translation></message>
 <message id="vendor.points"><translation>%1 pts</translation></message>
 <message id="vendor.for"><translation>for %1</translation></message>
@@ -567,6 +569,8 @@ Supported version: 1.4.0</translation></message>
 <message id="item.sells-for"><translation>Sells for</translation></message>
 <message id="source.heading"><translation>Obtained from</translation></message>
 <message id="source.none"><translation>No known source</translation></message>
+<message id="source.only-lent"><translation>Only in treasure hunts and training</translation></message>
+<message id="source.sure"><translation>Always</translation></message>
 <message id="source.rewards"><translation>Quest rewards</translation></message>
 <message id="source.supplies"><translation>Supply boxes</translation></message>
 <message id="source.carves"><translation>Carves</translation></message>

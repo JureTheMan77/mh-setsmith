@@ -22,6 +22,7 @@ private:
     look shown;
     std::optional<user_data::reference_subject> subject;
     QIcon mark;
+    QString tip;
 
     table_cell(QString text, const look shown, const std::optional<user_data::reference_subject>& subject = std::nullopt)
         : text(std::move(text)), shown(shown), subject(subject) {
@@ -61,6 +62,18 @@ public:
         table_cell out = *this;
         out.mark = icon;
         return out;
+    }
+
+    // the same with a tooltip
+    [[nodiscard]] table_cell with_tip(QString words) const {
+        table_cell out = *this;
+        out.tip = std::move(words);
+        return out;
+    }
+
+    // empty for a cell without one
+    [[nodiscard]] const QString& get_tip() const {
+        return tip;
     }
 
     [[nodiscard]] const QString& get_text() const {

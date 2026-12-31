@@ -5,8 +5,10 @@
 #ifndef SETSMITH_LINK_TABLE_MODEL_H
 #define SETSMITH_LINK_TABLE_MODEL_H
 
+#include <functional>
 #include <map>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include <QAbstractTableModel>
@@ -25,6 +27,7 @@ private:
     std::shared_ptr<const reference_data> source;
     int columns;
     std::vector<table_row> rows;
+    std::function<bool(const QModelIndex& index)> is_cut;
     mutable std::map<user_data::reference_subject, thing_look> looks;
 
 public:
@@ -35,10 +38,17 @@ public:
     void add_row(std::vector<table_cell> cells);
     void add_heading(const QString& text);
 
+    // tells whether the view has no room for all of a cell, its text is the tip then
+    void set_is_cut(std::function<bool(const QModelIndex& index)> new_is_cut) {
+        is_cut = std::move(new_is_cut);
+    }
+
     [[nodiscard]] bool is_heading(int row) const;
     // nothing for a cell a heading covers
     [[nodiscard]] const table_cell* cell_at(const QModelIndex& index) const;
     [[nodiscard]] const thing_look& look_at(const user_data::reference_subject& subject) const;
+    // in front of the text
+    [[nodiscard]] bool has_icon(const table_cell& cell) const;
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
     [[nodiscard]] int columnCount(const QModelIndex& parent = {}) const override;

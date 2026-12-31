@@ -47,7 +47,7 @@ namespace {
 }
 
 zone_details::zone_details(std::shared_ptr<const reference_data> data_arg, const int zone_id, const user_data::rank_filter filter, const std::set<map_layer>& layers, QWidget* parent)
-    : thing_details(data_arg, {user_data::reference_kind::zone, zone_id}, {}, parent), zone(get_data().get_book().zone(zone_id)), filter(filter) {
+    : thing_details(data_arg, {user_data::reference_kind::zone, zone_id}, {}, parent), zone_id(zone_id), zone(get_data().get_book().zone(zone_id)), filter(filter) {
     for (const guide_rank rank : RANKS) {
         const std::vector<user_data::gather_share> shares = zone.shares_in(rank);
         // the first quests of the guild mostly give what the low rank does
@@ -64,6 +64,7 @@ zone_details::zone_details(std::shared_ptr<const reference_data> data_arg, const
     add_gathering_part();
     add_other_quests();
     add_quests();
+    add_veggie_elder();
     rows()->addStretch(1);
     end_text();
 }
@@ -323,9 +324,42 @@ void zone_details::add_quests() {
     rows()->addWidget(table);
 }
 
+void zone_details::add_veggie_elder() {
+    using user_data::vendor_book;
+    const vendor_book& vendors = get_data().get_book().get_vendors();
+    const auto trades = vendors.get_veggie_trades().find(zone_id);
+    if (trades == vendors.get_veggie_trades().end()) {
+        return;
+    }
+    veggie_elder.emplace(rows());
+    link_table* traded = new_table(3);
+    traded->setObjectName("veggie_trades");
+    add_table_heading(traded, qtTrId("zone.veggie-trades"));
+    add_table_row(traded, {table_cell::quiet({}), table_cell::quiet(source_words::chance(100 - vendor_book::SECOND_CHANCE)), table_cell::quiet(source_words::chance(vendor_book::SECOND_CHANCE))});
+    for (const user_data::veggie_trade& trade : trades->second) {
+        add_table_row(traded, {item_cell(trade.get_given_id()), item_cell(trade.get_first_id()), item_cell(trade.get_second_id())});
+    }
+    traded->finish();
+    link_table* given = new_table(2);
+    given->setObjectName("veggie_gifts");
+    add_table_heading(given, qtTrId("zone.veggie-gifts"));
+    for (const user_data::chance_row& gift : vendors.get_veggie_gifts()) {
+        add_table_row(given, {item_cell(gift.get_item_id()), table_cell::number(source_words::chance(gift.get_chance()))});
+    }
+    given->finish();
+    for (const auto& [column, table] : {std::pair(veggie_elder->get_left(), traded), std::pair(veggie_elder->get_right(), given)}) {
+        column->addSpacing(PART_GAP);
+        column->addWidget(table);
+        column->addStretch(1);
+    }
+}
+
 void zone_details::fit(const int width) {
     const QMargins edges = rows()->contentsMargins();
     const int room = width - edges.left() - edges.right();
     map->fit(room);
     column_pair::fit({&*top, 1}, room);
+    if (veggie_elder) {
+        column_pair::fit({&*veggie_elder, 1}, room);
+    }
 }

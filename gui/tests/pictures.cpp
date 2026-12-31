@@ -1016,6 +1016,21 @@ private Q_SLOTS:
                 }
                 QVERIFY(save(page, "zone-" + QString(name).remove(' ').remove('&').toLower()));
             }
+            for (const int width : {552, 1400}) {
+                page.resize(width, 1100);
+                for (const user_data::vendor seller : user_data::VENDORS) {
+                    page.open(user_data::reference_subject(user_data::reference_kind::vendor, static_cast<int>(seller)));
+                    QCoreApplication::processEvents();
+                    QVERIFY(save(page, QString("vendor-%1-%2").arg(static_cast<int>(seller)).arg(width)));
+                }
+            }
+            page.open(shown_thing(*reference()->game->find_item("Armor Sphere")));
+            QCoreApplication::processEvents();
+            QVERIFY(save(page, "vendor-sources"));
+            page.resize(552, 1100);
+            page.open(shown_thing(*reference()->game->find_item("Armor Stone")));
+            QCoreApplication::processEvents();
+            QVERIFY(save(page, "vendor-sources-552"));
             page.resize(1400, 1400);
             for (const auto& [id, zone] : reference_book_of_game().get_zones()) {
                 page.open(user_data::reference_subject(user_data::reference_kind::zone, id));

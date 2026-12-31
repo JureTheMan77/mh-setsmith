@@ -40,16 +40,17 @@ namespace user_data {
             return rank;
         }
 
+        // zero for what is sold and where nobody knows
         [[nodiscard]] int get_amount() const {
             return amount;
         }
 
-        // in percent, nothing where it is no chance and for a zone, whose points differ
+        // in percent, nothing where it is no chance and where it is a range
         [[nodiscard]] std::optional<int> get_chance() const {
             return chance;
         }
 
-        // by the way: the number of the reward of the quest or of the gain of the monster
+        // by the way: the number of the reward of the quest, of the gain of the monster, of the row of the shop or of the gift, the place of Trenya or of the farm
         [[nodiscard]] int get_detail() const {
             return detail;
         }

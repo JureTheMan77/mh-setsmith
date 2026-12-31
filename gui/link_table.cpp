@@ -12,13 +12,12 @@
 namespace {
     constexpr int ROW_GAP = 4;
     constexpr int HEADING_GAP = 6; // above a heading
-    // the first column stays at least this wide
-    constexpr int LEAST_NAME = 70;
 }
 
 link_table::link_table(std::shared_ptr<const reference_data> data, const int columns, QWidget* parent)
     : QTableView(parent), rows(new link_table_model(std::move(data), columns, this)), widths(static_cast<std::size_t>(columns), 0) {
     setModel(rows);
+    rows->set_is_cut([this](const QModelIndex& index) { return !rows->is_heading(index.row()) && width_of(*rows->cell_at(index)) > columnWidth(index.column()); });
     setItemDelegate(new link_table_delegate(this));
     setFrameShape(QFrame::NoFrame);
     setShowGrid(false);
@@ -56,6 +55,14 @@ void link_table::finish() {
     updateGeometry();
 }
 
+int link_table::width_of(const table_cell& cell) const {
+    if (cell.get_look() == table_cell::look::icon) {
+        return ICON_SIZE + gap;
+    }
+    // the advance is rounded
+    return (rows->has_icon(cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell.get_text()) + 1 + gap;
+}
+
 void link_table::measure() {
     std::ranges::fill(widths, 0);
     const QFontMetrics heading(heading_font());
@@ -77,13 +84,7 @@ void link_table::measure() {
         for (int column = 0; column < rows->columnCount(); column++) {
             const table_cell& cell = *rows->cell_at(rows->index(row, column));
             int& width = widths.at(static_cast<std::size_t>(column));
-            if (cell.get_look() == table_cell::look::icon) {
-                width = std::max(width, ICON_SIZE + gap);
-                continue;
-            }
-            const int icon = cell.get_subject() || !cell.get_mark().isNull() ? ICON_SIZE + ICON_GAP : 0;
-            // the advance is rounded
-            width = std::max(width, icon + fontMetrics().horizontalAdvance(cell.get_text()) + 1 + gap);
+            width = std::max(width, width_of(cell));
         }
     }
     const int all = std::accumulate(widths.begin(), widths.end(), 0);
@@ -93,11 +94,21 @@ void link_table::measure() {
 }
 
 void link_table::fit_columns() {
-    const int others = std::accumulate(widths.begin() + 1, widths.end(), 0);
-    for (int column = 0; column < rows->columnCount(); column++) {
-        const int width = widths.at(static_cast<std::size_t>(column));
-        setColumnWidth(column, column == 0 ? std::clamp(viewport()->width() - others, std::min(LEAST_NAME, width), width) : width);
+    int missing = std::accumulate(widths.begin(), widths.end(), 0) - viewport()->width();
+    std::vector<int> shown = widths;
+    for (const auto& [column, least] : giving) {
+        int& width = shown.at(static_cast<std::size_t>(column));
+        const int given = std::clamp(missing, 0, std::max(0, width - least));
+        width -= given;
+        missing -= given;
     }
+    for (int column = 0; column < rows->columnCount(); column++) {
+        setColumnWidth(column, shown.at(static_cast<std::size_t>(column)));
+    }
+}
+
+void link_table::set_condition(const int column) {
+    giving = {{column + 1, 0}, {column, LEAST_NAME}, {0, LEAST_NAME}};
 }
 
 QSize link_table::sizeHint() const {
@@ -105,8 +116,11 @@ QSize link_table::sizeHint() const {
 }
 
 QSize link_table::minimumSizeHint() const {
-    const int all = sizeHint().width();
-    return {all - widths.front() + std::min(LEAST_NAME, widths.front()), height()};
+    int all = sizeHint().width();
+    for (const auto& [column, least] : giving) {
+        all -= std::max(0, widths.at(static_cast<std::size_t>(column)) - least);
+    }
+    return {all, height()};
 }
 
 QModelIndex link_table::link_at(const QPoint& at) const {
@@ -115,7 +129,7 @@ QModelIndex link_table::link_at(const QPoint& at) const {
     if (cell == nullptr || !cell->get_subject()) {
         return {};
     }
-    const int width = ICON_SIZE + ICON_GAP + fontMetrics().horizontalAdvance(cell->get_text());
+    const int width = (rows->has_icon(*cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell->get_text());
     return at.x() <= visualRect(index).left() + width ? index : QModelIndex();
 }
 

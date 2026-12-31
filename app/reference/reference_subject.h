@@ -10,15 +10,15 @@
 
 namespace user_data {
     // in the order of the tabs
-    enum class reference_kind { material, decoration, armor, weapon, quest, large_monster, small_monster, zone };
+    enum class reference_kind { material, decoration, armor, weapon, quest, large_monster, small_monster, zone, vendor };
 
-    inline constexpr std::array REFERENCE_KINDS = {reference_kind::material, reference_kind::decoration, reference_kind::armor, reference_kind::weapon, reference_kind::quest, reference_kind::large_monster, reference_kind::small_monster, reference_kind::zone};
+    inline constexpr std::array REFERENCE_KINDS = {reference_kind::material, reference_kind::decoration, reference_kind::armor, reference_kind::weapon, reference_kind::quest, reference_kind::large_monster, reference_kind::small_monster, reference_kind::zone, reference_kind::vendor};
 
     class reference_subject {
     private:
         //// these fields cannot be changed
         reference_kind kind;
-        int id; // of ITEM, DECORATIONS, ARMOR_PIECES, WEAPON, QUESTS, CREATURE or MAP
+        int id; // of ITEM, DECORATIONS, ARMOR_PIECES, WEAPON, QUESTS, CREATURE or MAP, or the number of the vendor
         ////
 
     public:

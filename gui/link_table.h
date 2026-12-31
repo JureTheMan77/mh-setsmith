@@ -6,6 +6,7 @@
 #define SETSMITH_LINK_TABLE_H
 
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include <QPersistentModelIndex>
@@ -17,16 +18,21 @@ class link_table : public QTableView {
     Q_OBJECT
 
 private:
+    static constexpr int LEAST_NAME = 70;
+
     link_table_model* rows = nullptr;
     std::vector<int> widths; // what every column needs
     QPersistentModelIndex hovered;
     int gap = COLUMN_GAP;
+    // the columns that give way in a narrow panel and how much of them stays, one after the other
+    std::vector<std::pair<int, int>> giving{{0, LEAST_NAME}};
 
     // the link right under the point
     [[nodiscard]] QModelIndex link_at(const QPoint& at) const;
     void hover(const QModelIndex& index);
     void measure();
-    // the first column gives way in a narrow panel
+    // with the gap after it
+    [[nodiscard]] int width_of(const table_cell& cell) const;
     void fit_columns();
 
 protected:
@@ -54,6 +60,9 @@ public:
     void set_gap(const int new_gap) {
         gap = new_gap;
     }
+
+    // before finish; the column with a quest and the place of the quest after it give way before the names
+    void set_condition(int column);
 
     [[nodiscard]] int get_gap() const {
         return gap;

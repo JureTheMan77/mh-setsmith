@@ -176,15 +176,25 @@ add_library(mhfu_app STATIC
         reference/creature_page.h
         reference/creature_part.h
         reference/creature_status.h
+        reference/farm_place.h
+        reference/farm_row.h
+        reference/felyne_skill_row.h
+        reference/food_kind.h
         reference/gather_change.h
         reference/gather_point.h
         reference/gather_share.h
         reference/gather_way.h
+        reference/gift_row.h
         reference/guide_rank.h
         reference/health_range.h
+        reference/ingredient_row.h
         reference/item_facts.h
+        reference/kitchen_table.h
         reference/material_source.h
         reference/material_use.h
+        reference/meal_effect.h
+        reference/meal_row.h
+        reference/named_value.h
         reference/picture_spot.h
         reference/quest_creature.h
         reference/quest_giver.h
@@ -205,8 +215,15 @@ add_library(mhfu_app STATIC
         reference/reference_place.h
         reference/reference_subject.h
         reference/reward_kind.h
+        reference/shop_row.h
         reference/source_way.h
         reference/supply_row.h
+        reference/trenya_row.h
+        reference/unlock_rule.h
+        reference/veggie_trade.h
+        reference/vendor.h
+        reference/vendor_book.cpp
+        reference/vendor_book.h
         reference/weak_elements.cpp
         reference/weak_elements.h
         reference/zone_creature.h

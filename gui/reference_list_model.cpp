@@ -38,6 +38,7 @@ QString reference_list_model::kind_name(const reference_kind kind) {
         case reference_kind::large_monster: return qtTrId("reference.large-monsters");
         case reference_kind::small_monster: return qtTrId("reference.small-monsters");
         case reference_kind::zone: return qtTrId("reference.zones");
+        case reference_kind::vendor: return qtTrId("reference.vendors");
     }
     return {};
 }
@@ -124,7 +125,10 @@ QVariant reference_list_model::data(const QModelIndex& index, const int role) co
     const reference_entry& entry = *std::get<const reference_entry*>(row);
     switch (role) {
         case Qt::DisplayRole: return QString::fromStdString(entry.get_name());
-        case Qt::DecorationRole: return icon_of(entry.get_subject());
+        case Qt::DecorationRole: {
+            const QIcon icon = icon_of(entry.get_subject());
+            return icon.isNull() ? QVariant() : QVariant(icon);
+        }
         case GEAR_ROLE: {
             const std::optional<shown_thing> thing = thing_of(entry.get_subject());
             return thing ? QVariant::fromValue(*thing) : QVariant();
@@ -168,8 +172,10 @@ QIcon reference_list_model::icon_of(const reference_subject& subject) const {
     }
     const thing_look look = look_of(*source, subject);
     QIcon icon;
-    for (const qreal ratio : {1.0, 2.0}) {
-        icon.addPixmap(look.draw(ICON_SIZE, ratio));
+    if (look.has_icon()) {
+        for (const qreal ratio : {1.0, 2.0}) {
+            icon.addPixmap(look.draw(ICON_SIZE, ratio));
+        }
     }
     drawn.emplace(subject, icon);
     return icon;

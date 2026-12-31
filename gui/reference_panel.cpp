@@ -10,6 +10,7 @@
 #include "item_details.h"
 #include "quest_details.h"
 #include "reference_thing.h"
+#include "vendor_details.h"
 #include "zone_details.h"
 
 reference_panel::reference_panel(QWidget* parent) : QScrollArea(parent) {
@@ -67,6 +68,11 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
             ensureWidgetVisible(part, 0, 0);
         });
         details = zone;
+    }
+    else if (!thing && subject.get_kind() == user_data::reference_kind::vendor) {
+        auto* vendor = new vendor_details(data, static_cast<user_data::vendor>(subject.get_id()), choices, nullptr);
+        connect(vendor, &vendor_details::choices_changed, this, [this](const vendor_choices& changed) { choices = changed; });
+        details = vendor;
     }
     else if (!thing) {
         details = new creature_details(data, subject.get_id(), filter, nullptr);

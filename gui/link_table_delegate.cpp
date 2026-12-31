@@ -41,6 +41,9 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
             case table_cell::look::link:
                 colour = link_colour(palette);
                 font.setUnderline(table->is_hovered(index));
+                if (!table->get_rows().has_icon(*cell)) {
+                    break;
+                }
                 painter->drawPixmap(place.left(), place.top() + (place.height() - link_table::ICON_SIZE) / 2,
                                     table->get_rows().look_at(*cell->get_subject()).draw(link_table::ICON_SIZE, table->devicePixelRatioF()));
                 place.setLeft(place.left() + link_table::ICON_SIZE + link_table::ICON_GAP);

@@ -6,13 +6,13 @@
 #include <optional>
 #include <ranges>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
 
 #include "db/controller.h"
+#include "named_value.h"
 
 namespace {
     using user_data::ailment;
@@ -29,43 +29,34 @@ namespace {
 
     constexpr int FRAMES_A_MINUTE = 30 * 60;
 
-    template <typename Value, std::size_t Count>
-    Value named(const std::array<std::pair<std::string_view, Value>, Count>& names, const std::string& name) {
-        const auto found = std::ranges::find(names, name, &std::pair<std::string_view, Value>::first);
-        if (found == names.end()) {
-            throw std::runtime_error(std::format("The game data has the unknown word {}", name));
-        }
-        return found->second;
-    }
-
     guide_rank rank_named(const std::string& name) {
         using enum guide_rank;
-        return named(std::to_array<std::pair<std::string_view, guide_rank>>({{"first", first}, {"low", low}, {"high", high}, {"g", g}, {"treasure", treasure}, {"training", training}}), name);
+        return user_data::named_value(std::to_array<std::pair<std::string_view, guide_rank>>({{"first", first}, {"low", low}, {"high", high}, {"g", g}, {"treasure", treasure}, {"training", training}}), name);
     }
 
     quest_giver giver_named(const std::string& name) {
         using enum quest_giver;
-        return named(std::to_array<std::pair<std::string_view, quest_giver>>({{"village", village}, {"nekoht", nekoht}, {"guild", guild}, {"event", event}, {"challenge", challenge}, {"treasure", treasure}, {"training", training}}), name);
+        return user_data::named_value(std::to_array<std::pair<std::string_view, quest_giver>>({{"village", village}, {"nekoht", nekoht}, {"guild", guild}, {"event", event}, {"challenge", challenge}, {"treasure", treasure}, {"training", training}}), name);
     }
 
     reward_kind kind_named(const std::string& name) {
         using enum reward_kind;
-        return named(std::to_array<std::pair<std::string_view, reward_kind>>({{"main", main}, {"extra", extra}, {"slain", slain}, {"hunted", hunted}, {"minutes", minutes}, {"points", points}}), name);
+        return user_data::named_value(std::to_array<std::pair<std::string_view, reward_kind>>({{"main", main}, {"extra", extra}, {"slain", slain}, {"hunted", hunted}, {"minutes", minutes}, {"points", points}}), name);
     }
 
     ailment ailment_named(const std::string& name) {
         using enum ailment;
-        return named(std::to_array<std::pair<std::string_view, ailment>>({{"poison", poison}, {"paralysis", paralysis}, {"sleep", sleep}, {"stun", stun}}), name);
+        return user_data::named_value(std::to_array<std::pair<std::string_view, ailment>>({{"poison", poison}, {"paralysis", paralysis}, {"sleep", sleep}, {"stun", stun}}), name);
     }
 
     gain_way place_named(const std::string& name) {
         using enum gain_way;
-        return named(std::to_array<std::pair<std::string_view, gain_way>>({{"body", body}, {"tail", tail}, {"dropped", dropped}}), name);
+        return user_data::named_value(std::to_array<std::pair<std::string_view, gain_way>>({{"body", body}, {"tail", tail}, {"dropped", dropped}}), name);
     }
 
     gather_way gathering_named(const std::string& name) {
         using enum gather_way;
-        return named(std::to_array<std::pair<std::string_view, gather_way>>({{"gather", gather}, {"mine", mine}, {"bugs", bugs}}), name);
+        return user_data::named_value(std::to_array<std::pair<std::string_view, gather_way>>({{"gather", gather}, {"mine", mine}, {"bugs", bugs}}), name);
     }
 
     // from two columns beside each other
@@ -115,9 +106,11 @@ user_data::reference_book user_data::reference_book::load(const std::filesystem:
     out.load_quests(database);
     out.load_creatures(database);
     out.load_zones(database);
+    out.vendors = vendor_book(database);
     out.add_quest_sources();
     out.add_creature_sources();
     out.add_zone_sources();
+    out.add_vendor_sources();
     out.sort_sources();
     return out;
 }
@@ -306,14 +299,58 @@ void user_data::reference_book::add_zone_sources() {
     }
 }
 
+void user_data::reference_book::add_vendor_sources() {
+    const auto from = [](const vendor seller) { return reference_subject(reference_kind::vendor, static_cast<int>(seller)); };
+    for (const vendor seller : VENDORS) {
+        const source_way way = seller == vendor::points ? source_way::points : source_way::shop;
+        for (int number = 0; const shop_row& row : vendors.sold_by(seller)) {
+            sources[row.get_item_id()].emplace_back(way, from(seller), std::nullopt, 0, std::nullopt, number++);
+        }
+    }
+    std::set<std::tuple<int, int, int>> brought;
+    for (int place = 0; place < static_cast<int>(vendors.get_trenya_places().size()); place++) {
+        for (const int cost : vendors.trenya_costs()) {
+            for (const trenya_row& row : vendors.brought_from(place, cost)) {
+                // the costs are in one row
+                if (brought.emplace(row.get_item_id(), place, row.get_amount()).second) {
+                    sources[row.get_item_id()].emplace_back(source_way::trenya, from(vendor::trenya), std::nullopt, row.get_amount(), std::nullopt, place);
+                }
+            }
+        }
+    }
+    for (const farm_place place : FARM_PLACES) {
+        for (const farm_row& row : vendors.farm_gives(place, vendors.get_farm_stages().size())) {
+            sources[row.get_item_id()].emplace_back(source_way::farm, from(vendor::farm), std::nullopt, row.get_amount(), std::nullopt, static_cast<int>(place));
+        }
+    }
+    for (int number = 0; const gift_row& row : vendors.get_gifts()) {
+        sources[row.get_item_id()].emplace_back(source_way::gift, from(vendor::gifts), std::nullopt, row.get_amount().value_or(0), std::nullopt, number++);
+    }
+    for (const auto& [zone, trades] : vendors.get_veggie_trades()) {
+        std::set<int> traded;
+        for (const veggie_trade& trade : trades) {
+            traded.insert({trade.get_first_id(), trade.get_second_id()});
+        }
+        for (const int item : traded) {
+            sources[item].emplace_back(source_way::veggie_trade, reference_subject(reference_kind::zone, zone), std::nullopt, 1, std::nullopt, 0);
+        }
+        for (const chance_row& gift : vendors.get_veggie_gifts()) {
+            sources[gift.get_item_id()].emplace_back(source_way::veggie_gift, reference_subject(reference_kind::zone, zone), std::nullopt, gift.get_amount(), gift.get_chance(), 0);
+        }
+    }
+}
+
 void user_data::reference_book::sort_sources() {
-    const auto place = [this](const material_source& one) { return std::tuple(one.get_way(), one.get_rank(), name_of(one.get_from()), one.get_from().get_id(), one.get_detail()); };
+    const auto place = [this](const material_source& one) { return std::tuple(one.get_way(), one.get_rank(), name_of(one.get_from()), one.get_from().get_id(), one.get_detail(), one.get_amount()); };
     for (std::vector<material_source>& all : sources | std::views::values) {
         std::ranges::stable_sort(all, {}, place);
     }
 }
 
-const std::string& user_data::reference_book::name_of(const reference_subject& subject) const {
+std::string user_data::reference_book::name_of(const reference_subject& subject) const {
+    if (subject.get_kind() == reference_kind::vendor) {
+        return std::string(vendor_name(static_cast<vendor>(subject.get_id())));
+    }
     if (subject.get_kind() == reference_kind::zone) {
         return zones.at(subject.get_id()).get_name();
     }

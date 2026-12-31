@@ -104,8 +104,10 @@ class gui_game_tests : public QObject {
                 }
                 for (const link_table* table : panel->widget()->findChildren<link_table*>()) {
                     for (int row = 0; row < table->model()->rowCount(); row++) {
-                        const auto& subject = table->get_rows().cell_at(table->model()->index(row, 0))->get_subject();
-                        QVERIFY2(table->get_rows().is_heading(row) || !subject || catalog.knows(*subject), entry.get_name().c_str());
+                        for (int column = 0; column < table->model()->columnCount(); column++) {
+                            const table_cell* cell = table->get_rows().cell_at(table->model()->index(row, column));
+                            QVERIFY2(cell == nullptr || !cell->get_subject() || catalog.knows(*cell->get_subject()), entry.get_name().c_str());
+                        }
                         links++;
                     }
                 }
@@ -113,7 +115,7 @@ class gui_game_tests : public QObject {
                 QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
             }
         }
-        QCOMPARE(number, 5449);
+        QCOMPARE(number, 5458);
         QVERIFY(links > 20000 / OPENING_PARTS);
     }
 
@@ -7740,16 +7742,17 @@ private Q_SLOTS:
         open_reference_page(page);
         const auto* kinds = child<QTabBar>(page, "reference_kinds");
         const auto* list = child<QListView>(page, "reference_list");
-        const std::vector<std::pair<QString, int>> expected = {{"Materials", 1090}, {"Decorations", 168}, {"Armor", 2075}, {"Weapons", 1502}, {"Quests", 511}, {"Large Monsters", 60}, {"Small Monsters", 23}, {"Zones", 29}}; // the quests with nine headings
-        QCOMPARE(kinds->count(), 8);
-        for (int tab = 0; tab < 8; tab++) {
+        const std::vector<std::pair<QString, int>> expected = {{"Materials", 1090}, {"Decorations", 168}, {"Armor", 2075}, {"Weapons", 1502}, {"Quests", 511}, {"Large Monsters", 60}, {"Small Monsters", 23}, {"Zones", 29}, {"Vendors", 9}}; // the quests with nine headings
+        QCOMPARE(kinds->count(), 9);
+        for (int tab = 0; tab < 9; tab++) {
             QCOMPARE(kinds->tabText(tab), expected.at(static_cast<std::size_t>(tab)).first);
             click_reference_tab(page, tab);
             QCOMPARE(kinds->currentIndex(), tab);
             QCOMPARE(list->model()->rowCount(), expected.at(static_cast<std::size_t>(tab)).second);
             const int first = list->model()->index(0, 0).data(reference_list_model::heading_role).toBool() ? 1 : 0;
             QCOMPARE(reference_choice(page), list->model()->index(first, 0).data().toString());
-            QVERIFY(!list->model()->index(first, 0).data(Qt::DecorationRole).value<QIcon>().isNull());
+            // the game has no pictures of the vendors
+            QVERIFY(tab == 8 || !list->model()->index(first, 0).data(Qt::DecorationRole).value<QIcon>().isNull());
         }
         const auto note_of = [&](const QString& name) {
             return list->model()->index(static_cast<int>(reference_rows(page).indexOf(name)), 0).data(reference_list_model::note_role).toString();
@@ -8530,7 +8533,11 @@ private Q_SLOTS:
             QCOMPARE(reference_choice(page), QString("Hvy Armor Sphere"));
         }
         QVERIFY(all > 100);
-        QCOMPARE(parts, all);
+        // what the vendors have is the same in every rank
+        const user_data::reference_book book = reference_book_of_game();
+        const auto always = std::ranges::count_if(book.sources_of(*reference()->game->find_item("Hvy Armor Sphere")), [](const user_data::material_source& one) { return !one.get_rank(); });
+        QVERIFY(always > 0);
+        QCOMPARE(parts, all + (rank->count() - 2) * static_cast<int>(always));
         // a search keeps to the rank too
         child<QLineEdit>(page, "reference_find")->setText("carnivorous leader");
         QVERIFY(reference_rows(page).isEmpty());
@@ -8542,9 +8549,16 @@ private Q_SLOTS:
         reference_page page;
         open_reference_page(page);
         const auto* panel = child<reference_panel>(page, "reference_panel");
-        page.open(shown_thing(*reference()->game->find_item("Rathalos Scale+")));
+        const auto& items = reference()->game->get_item_names();
+        const user_data::reference_book book = reference_book_of_game();
+        const auto only_low = std::ranges::find_if(items, [&book](const auto& item) {
+            const std::vector<user_data::material_source>& all = book.sources_of(item.first);
+            return !all.empty() && std::ranges::all_of(all, [](const user_data::material_source& one) { return one.get_rank() == user_data::guide_rank::low; });
+        });
+        QVERIFY(only_low != items.end());
+        page.open(shown_thing(only_low->first));
         child<QComboBox>(page, "reference_rank")->setCurrentText("G rank");
-        QCOMPARE(panel->text_lines().value(0), QString("Rathalos Scale+"));
+        QCOMPARE(panel->text_lines().value(0), QString::fromStdString(only_low->second));
         QVERIFY(panel->text_lines().contains("Nothing in this rank"));
         QCOMPARE(child<QComboBox>(page, "reference_rank")->currentText(), QString("G rank"));
     }
@@ -8749,6 +8763,228 @@ private Q_SLOTS:
         QVERIFY(!lines.filter(QRegularExpression("^Mining \\(\\d+\\)$")).isEmpty());
         QVERIFY2(!lines.filter(QRegularExpression("^Volcano\\(Day\\) \\| High rank \\| .*Areas? .* \\| ×1 \\| \\d+(–\\d+)?%$")).isEmpty(), qPrintable(lines.join(" / ")));
         QVERIFY(lines.filter("Treasure Hunt | ").isEmpty());
+    }
+
+    static void open_vendor(reference_page& page, const user_data::vendor seller) {
+        page.open(user_data::reference_subject(user_data::reference_kind::vendor, static_cast<int>(seller)));
+        settle();
+    }
+
+    static QStringList cells_of(const link_table& table) {
+        QStringList out;
+        for (int row = 0; row < table.model()->rowCount(); row++) {
+            for (int column = 0; column < table.model()->columnCount(); column++) {
+                out << table.model()->index(row, column).data().toString();
+            }
+        }
+        return out;
+    }
+
+    void panel_tells_every_vendor() {
+        reference_page page;
+        open_reference_page(page);
+        click_reference_tab(page, 8);
+        QCOMPARE(reference_rows(page), QStringList({"Village Shop", "Guild Shop", "Travelling Merchant", "Pokke Points", "Trenya", "Pokke Farm", "Kitchen", "Felynes for Hire", "Villagers' Gifts"}));
+        // the game has no pictures of them
+        QVERIFY(!child<QListView>(page, "reference_list")->model()->index(0, 0).data(Qt::DecorationRole).isValid());
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto number = [](const int value) { return QLocale().toString(value); };
+        const std::vector<std::pair<user_data::vendor, QStringList>> expected{
+            {user_data::vendor::village_shop, {"Village Shop", "Potion | " + number(66) + "z"}},
+            {user_data::vendor::guild_shop, {"Guild Shop"}},
+            {user_data::vendor::traveller, {"Travelling Merchant"}},
+            {user_data::vendor::points, {"Suiko Jewel | " + number(500) + " pts", "Armor Sphere | " + number(800) + " pts | after The Carnivorous Leader | Village ★2"}},
+            {user_data::vendor::trenya, {"Brings up to 7 items", "Mountains", number(200) + " pts"}},
+            {user_data::vendor::farm, {"After Absolute Zero (Guild G3)", "Mine", "Bugs", "Fishing Net", "Field", "Field, Yellow Seed", "Tru Armor Sphere | ×1 | " + QLocale().toString(5.2, 'f', 1) + "–" + QLocale().toString(7.6, 'f', 1) + "%"}},
+            {user_data::vendor::kitchen, {"5 Felynes", "Price " + number(400) + "z", "Fruit + Milk | Health +50, Dragon res +5", "Goldenfish Brew | Drink | Lv 9"}},
+            {user_data::vendor::hire, {"Offers up to 5 Felynes", "Level 1–3", "Price " + number(500) + "z per level, free before the key quests of Guild ★5", "Skills (49)", "Mega Lucky Cat"}},
+            {user_data::vendor::gifts, {"Armor Sphere | ×5 | after The Carnivorous Leader | Village ★2", "or Secret Request: Hypnocatrice | Nekoht ★7", "and Secret Request: Hypnocatrice | Nekoht ★7", "Tru Armor Sphere | ×20 | after all Guild G1–G3", "Hvy Armor Sphere | ×10 | after all Guild ★3–★8", "Alchemy Guide | ×1", "Comrade Ticket"}},
+        };
+        for (const auto& [seller, lines] : expected) {
+            open_vendor(page, seller);
+            for (const QString& line : lines) {
+                QVERIFY2(panel->text_lines().contains(line), qPrintable(line + " in " + panel->text_lines().join(" / ")));
+            }
+        }
+        open_vendor(page, user_data::vendor::traveller);
+        QVERIFY(!panel->text_lines().filter(QRegularExpression("\\d–[\\d.,]+z \\| sometimes$")).isEmpty());
+        // the last stock waits for more quests than a line has room for
+        open_vendor(page, user_data::vendor::guild_shop);
+        QVERIFY(!panel->text_lines().filter(" | after 7 quests").isEmpty());
+        const auto* table = panel->widget()->findChild<link_table*>();
+        const qsizetype many = cells_of(*table).indexOf("after 7 quests");
+        const QString tip = table->model()->index(static_cast<int>(many / 4), 2).data(Qt::ToolTipRole).toString();
+        QVERIFY2(tip.split('\n').size() == 7 && tip.contains("The Floating Dragon (Guild G3)"), qPrintable(tip));
+    }
+
+    void shop_condition_is_a_link() {
+        reference_page page;
+        open_reference_page(page);
+        open_vendor(page, user_data::vendor::points);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto* table = panel->widget()->findChild<link_table*>();
+        const qsizetype cell = cells_of(*table).indexOf("after The Carnivorous Leader");
+        QVERIFY(cell > 0);
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->visualRect(table->model()->index(static_cast<int>(cell / 4), 2)).topLeft() + QPoint(30, 8));
+        QCOMPARE(reference_choice(page), QString("The Carnivorous Leader"));
+        QCOMPARE(child<QTabBar>(page, "reference_kinds")->currentIndex(), 4);
+        // from the item back to the shop, whose name stands without an icon
+        page.open(shown_thing(*reference()->game->find_item("Pokke Ticket")));
+        const QStringList lines = panel->text_lines();
+        QVERIFY2(lines.contains("Pokke Points (1)") && !lines.filter(QRegularExpression("^Pokke Points \\| .*pts$")).isEmpty(), qPrintable(lines.join(" / ")));
+        table = panel->widget()->findChildren<link_table*>().back();
+        const int row = static_cast<int>(cells_of(*table).indexOf("Pokke Points") / 5);
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->visualRect(table->model()->index(row, 0)).topLeft() + QPoint(3, 12));
+        QCOMPARE(panel->text_lines().value(0), QString("Pokke Points"));
+    }
+
+    void farm_starts_at_the_end() {
+        reference_page page;
+        open_reference_page(page);
+        open_vendor(page, user_data::vendor::farm);
+        auto* stage = child<QComboBox>(page, "farm_stage");
+        QCOMPARE(stage->count(), 6);
+        QCOMPARE(stage->currentIndex(), 5);
+        QCOMPARE(stage->itemText(0), QString("From the start"));
+        QCOMPARE(stage->itemText(1), QString("After A State of Crisis! (Village ★6) or The Approaching Gaoren (Guild ★5)"));
+        const auto rows_of = [&page](const char* name) {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            return child<link_table>(page, name)->model()->rowCount() - 1;
+        };
+        QCOMPARE(rows_of("farm_0"), 34);
+        stage->setCurrentIndex(0);
+        QCOMPARE(rows_of("farm_0"), 19);
+        QCOMPARE(rows_of("farm_1"), 20);
+        QCOMPARE(rows_of("farm_2"), 19);
+        settle();
+        QVERIFY(child<link_table>(page, "farm_0")->isVisible());
+        // the choice stays for the next time, the sources keep to the last list
+        open_vendor(page, user_data::vendor::kitchen);
+        open_vendor(page, user_data::vendor::farm);
+        QCOMPARE(child<QComboBox>(page, "farm_stage")->currentIndex(), 0);
+        page.open(shown_thing(*reference()->game->find_item("Purecrystal")));
+        QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("Pokke Farm | Mine | ×1 | 0–2%"));
+    }
+
+    void trenya_choice_changes_the_table() {
+        reference_page page;
+        open_reference_page(page);
+        open_vendor(page, user_data::vendor::trenya);
+        const user_data::reference_book book = reference_book_of_game();
+        const user_data::vendor_book& vendors = book.get_vendors();
+        auto* place = child<QComboBox>(page, "trenya_place");
+        auto* cost = child<QComboBox>(page, "trenya_cost");
+        QCOMPARE(place->count(), 7);
+        QCOMPARE(cost->count(), 5);
+        for (int from = 0; from < place->count(); from++) {
+            place->setCurrentIndex(from);
+            for (int paid = 0; paid < cost->count(); paid++) {
+                cost->setCurrentIndex(paid);
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                QStringList expected;
+                for (const user_data::trenya_row& row : vendors.brought_from(from, vendors.trenya_costs().at(static_cast<std::size_t>(paid)))) {
+                    expected << QString::fromStdString(reference()->game->get_item_names().at(row.get_item_id()));
+                }
+                const QStringList cells = cells_of(*child<link_table>(page, "trenya_items"));
+                QStringList names;
+                for (qsizetype cell = 0; cell < cells.size(); cell += 3) {
+                    names << cells[cell];
+                }
+                QCOMPARE(names, expected);
+            }
+        }
+    }
+
+    // over a choice without focus as over the rest of the panel
+    void wheel_over_a_choice_scrolls_the_panel() {
+        reference_page page;
+        open_reference_page(page);
+        open_vendor(page, user_data::vendor::farm);
+        auto* stage = child<QComboBox>(page, "farm_stage");
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto turn = [&] {
+            QTest::wheelEvent(page.windowHandle(), stage->mapTo(&page, stage->rect().center()), QPoint(0, -120));
+            QCoreApplication::processEvents();
+        };
+        stage->setCurrentIndex(2);
+        settle();
+        QVERIFY(!stage->hasFocus());
+        turn();
+        QCOMPARE(stage->currentIndex(), 2);
+        QVERIFY(panel->verticalScrollBar()->value() > 0);
+        panel->verticalScrollBar()->setValue(0);
+        page.activateWindow();
+        stage->setFocus();
+        QVERIFY(stage->hasFocus());
+        turn();
+        QCOMPARE(stage->currentIndex(), 3);
+    }
+
+    // a long name of a stage gives way to the panel, its list has it whole
+    void long_stage_fits_a_narrow_panel() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(552, 700);
+        open_vendor(page, user_data::vendor::farm);
+        auto* stage = child<QComboBox>(page, "farm_stage");
+        stage->setCurrentIndex(1);
+        settle();
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        QVERIFY(stage->mapTo(panel->viewport(), stage->rect().topRight()).x() <= panel->viewport()->width());
+        stage->showPopup();
+        QVERIFY(stage->view()->width() >= stage->view()->fontMetrics().horizontalAdvance(stage->itemText(1)));
+        stage->hidePopup();
+    }
+
+    // the name of the quest gives way, not the item; the tip has it whole
+    void condition_gives_way_in_a_narrow_panel() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(552, 700);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto check = [&](const QString& words, const QString& place, const int column) {
+            settle();
+            const QList<link_table*> tables = panel->widget()->findChildren<link_table*>();
+            const auto found = std::ranges::find_if(tables, [&](const link_table* one) { return cells_of(*one).contains(words); });
+            QVERIFY(found != tables.end());
+            const link_table& table = **found;
+            const QModelIndex cell = table.model()->index(static_cast<int>(cells_of(table).indexOf(words)) / table.model()->columnCount(), column);
+            QCOMPARE(cell.data().toString(), words);
+            const QString name = cell.siblingAtColumn(0).data().toString();
+            QVERIFY(table.columnWidth(0) >= table.fontMetrics().horizontalAdvance(name));
+            // another table of the panel may be wider
+            QVERIFY(table.minimumSizeHint().width() <= panel->viewport()->width());
+            // a tip only for what is cut
+            const bool whole = table.columnWidth(column) >= table.fontMetrics().horizontalAdvance(words) + 20;
+            QCOMPARE(cell.data(Qt::ToolTipRole).toString(), whole ? QString() : QString("%1 (%2)").arg(words, place));
+            QCOMPARE(cell.siblingAtColumn(0).data(Qt::ToolTipRole).toString(), QString());
+        };
+        open_vendor(page, user_data::vendor::village_shop);
+        check("after The Approaching Gaoren", "Guild ★5", 2);
+        page.open(shown_thing(*reference()->game->find_item("Armor Stone")));
+        check("after Hypno, Hypno!", "Guild G1", 1);
+        page.resize(1400, 700);
+        open_vendor(page, user_data::vendor::village_shop);
+        const auto* table = panel->widget()->findChild<link_table*>();
+        QCOMPARE(table->model()->index(1, 2).data(Qt::ToolTipRole).toString(), QString());
+    }
+
+    void zone_tells_the_veggie_elder() {
+        reference_page page;
+        open_reference_page(page);
+        open_zone(page, "Frst&Hills(Day)");
+        const auto* trades = child<link_table>(page, "veggie_trades");
+        QCOMPARE(trades->model()->rowCount(), 2 + 109);
+        QCOMPARE(cells_of(*trades).mid(3, 3), QStringList({"", "80%", "20%"}));
+        QCOMPARE(child<link_table>(page, "veggie_gifts")->model()->rowCount(), 1 + 17);
+        open_zone(page, "Arena");
+        QVERIFY(page.findChild<link_table*>("veggie_trades") == nullptr);
+        // the way back from the item
+        const user_data::reference_book book = reference_book_of_game();
+        const user_data::veggie_trade& trade = book.get_vendors().get_veggie_trades().at(zone_called("Frst&Hills(Day)")).front();
+        page.open(shown_thing(trade.get_first_id()));
+        const QStringList lines = child<reference_panel>(page, "reference_panel")->text_lines();
+        QVERIFY2(!lines.filter(QRegularExpression("^Veggie Elder trades \\(\\d+\\)$")).isEmpty() && !lines.filter(QRegularExpression("^Frst&Hills\\(Day\\) \\| for .* \\| ×1 \\| [\\d–]+%$")).isEmpty(), qPrintable(lines.join(" / ")));
     }
 
     // minutes in one go, side by side as neighbours they fall into other parts of ctest

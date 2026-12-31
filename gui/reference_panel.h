@@ -16,6 +16,7 @@
 #include "reference/reference_subject.h"
 #include "map_mark.h"
 #include "reference_data.h"
+#include "vendor_choices.h"
 
 class thing_details;
 
@@ -28,6 +29,7 @@ private:
     std::optional<user_data::reference_subject> shown;
     user_data::rank_filter filter = user_data::rank_filter::all;
     std::set<map_layer> layers{map_layer::gathering}; // of every map until the program ends
+    vendor_choices choices;
 
 protected:
     void resizeEvent(QResizeEvent* event) override;

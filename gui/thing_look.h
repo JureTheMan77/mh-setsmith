@@ -32,6 +32,12 @@ public:
         return name;
     }
 
+    // the game has no picture of some
+    [[nodiscard]] bool has_icon() const {
+        return icon != nullptr;
+    }
+
+    // only with an icon
     [[nodiscard]] QPixmap draw(const int size, const qreal ratio) const {
         return icon(size, ratio);
     }

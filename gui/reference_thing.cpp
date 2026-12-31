@@ -1,5 +1,6 @@
 #include "reference_thing.h"
 
+#include <string_view>
 #include <utility>
 
 namespace {
@@ -11,15 +12,17 @@ std::optional<shown_thing> thing_of(const user_data::reference_subject& subject)
     using user_data::gear_kind;
     using user_data::gear_ref;
     using user_data::reference_kind;
+    const auto gear = [&subject](const gear_kind kind) -> shown_thing { return gear_ref(kind, subject.get_id()); };
     switch (subject.get_kind()) {
-        case reference_kind::material: return subject.get_id();
-        case reference_kind::decoration: return gear_ref(gear_kind::decoration, subject.get_id());
-        case reference_kind::armor: return gear_ref(gear_kind::piece, subject.get_id());
-        case reference_kind::weapon: return gear_ref(gear_kind::weapon, subject.get_id());
+        case reference_kind::material: return shown_thing(subject.get_id());
+        case reference_kind::decoration: return gear(gear_kind::decoration);
+        case reference_kind::armor: return gear(gear_kind::piece);
+        case reference_kind::weapon: return gear(gear_kind::weapon);
         case reference_kind::quest:
         case reference_kind::large_monster:
         case reference_kind::small_monster:
-        case reference_kind::zone: break;
+        case reference_kind::zone:
+        case reference_kind::vendor: break;
     }
     return std::nullopt;
 }
@@ -36,6 +39,10 @@ thing_look look_of(const reference_data& data, const user_data::reference_subjec
         const std::pair<int, int> look = data.get_game().item_look(data.get_game().find_item(MAP_ITEM).value_or(0)).value_or(std::pair(0, 0xFFFFFF));
         return thing_look(QString::fromStdString(name), [icons = data.get_icons(), look](const int size, const qreal ratio) { return icons->item(look.first, QColor::fromRgb(static_cast<QRgb>(look.second)), size, ratio); });
     };
+    if (subject.get_kind() == user_data::reference_kind::vendor) {
+        const std::string_view name = user_data::vendor_name(static_cast<user_data::vendor>(subject.get_id()));
+        return {QString::fromUtf8(name), nullptr};
+    }
     if (subject.get_kind() == user_data::reference_kind::zone) {
         return mapped(book.zone(subject.get_id()).get_name());
     }

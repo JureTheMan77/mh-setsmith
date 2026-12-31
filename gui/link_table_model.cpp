@@ -41,6 +41,10 @@ const thing_look& link_table_model::look_at(const user_data::reference_subject& 
     return kept != looks.end() ? kept->second : looks.emplace(subject, look_of(*source, subject)).first->second;
 }
 
+bool link_table_model::has_icon(const table_cell& cell) const {
+    return cell.get_subject() ? look_at(*cell.get_subject()).has_icon() : !cell.get_mark().isNull();
+}
+
 int link_table_model::rowCount(const QModelIndex& parent) const {
     return parent.isValid() ? 0 : static_cast<int>(rows.size());
 }
@@ -59,6 +63,15 @@ QVariant link_table_model::data(const QModelIndex& index, const int role) const 
     }
     if (role == Qt::ToolTipRole && cell->get_look() == table_cell::look::icon) {
         return cell->get_text();
+    }
+    if (role == Qt::ToolTipRole && !cell->get_tip().isEmpty()) {
+        return cell->get_tip();
+    }
+    if (role == Qt::ToolTipRole && is_cut && is_cut(index)) {
+        // a column after it may be gone
+        const QModelIndex next = index.siblingAtColumn(index.column() + 1);
+        const table_cell* gone = cell_at(next);
+        return gone != nullptr && !gone->get_text().isEmpty() && gone->get_look() == table_cell::look::quiet && is_cut(next) ? cell->get_text() + QStringLiteral(" (%1)").arg(gone->get_text()) : cell->get_text();
     }
     if (role == GEAR_ROLE && cell->get_subject()) {
         const std::optional<shown_thing> thing = thing_of(*cell->get_subject());

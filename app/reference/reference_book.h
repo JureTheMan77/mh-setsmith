@@ -15,6 +15,7 @@
 #include "item_facts.h"
 #include "material_source.h"
 #include "quest_page.h"
+#include "vendor_book.h"
 #include "zone_page.h"
 
 namespace user_data {
@@ -24,6 +25,7 @@ namespace user_data {
         std::map<int, creature_page> creatures;
         std::map<int, item_facts> facts;
         std::map<int, zone_page> zones; // by MAP.ID
+        vendor_book vendors;
         std::map<int, std::vector<material_source>> sources; // by item id
 
         reference_book() = default;
@@ -35,9 +37,10 @@ namespace user_data {
         void add_quest_sources();
         void add_creature_sources();
         void add_zone_sources();
+        void add_vendor_sources();
         void sort_sources();
         // the name of what a source is from
-        [[nodiscard]] const std::string& name_of(const reference_subject& subject) const;
+        [[nodiscard]] std::string name_of(const reference_subject& subject) const;
 
     public:
         // reads the file only, throws when it is of another version or cannot be read
@@ -56,6 +59,10 @@ namespace user_data {
         // by MAP.ID
         [[nodiscard]] const std::map<int, zone_page>& get_zones() const {
             return zones;
+        }
+
+        [[nodiscard]] const vendor_book& get_vendors() const {
+            return vendors;
         }
 
         [[nodiscard]] reference_subject subject_of_creature(int id) const;

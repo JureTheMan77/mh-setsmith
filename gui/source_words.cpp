@@ -19,6 +19,13 @@ QString source_words::way_name(const source_way way) {
         case source_way::gather: return qtTrId("source.gathering");
         case source_way::mine: return qtTrId("source.mining");
         case source_way::bugs: return qtTrId("source.bugs");
+        case source_way::shop: return qtTrId("source.shops");
+        case source_way::points: return qtTrId("source.pokke-points");
+        case source_way::trenya: return qtTrId("source.trenya");
+        case source_way::farm: return qtTrId("source.farm");
+        case source_way::veggie_trade: return qtTrId("source.veggie-trades");
+        case source_way::veggie_gift: return qtTrId("source.veggie-gifts");
+        case source_way::gift: return qtTrId("source.gifts");
     }
     return {};
 }

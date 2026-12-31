@@ -221,6 +221,14 @@ add_library(setsmith_window STATIC
         gear_details.h
         item_details.cpp
         item_details.h
+        condition_line.h
+        detail_choice.cpp
+        detail_choice.h
+        vendor_choices.h
+        vendor_details.cpp
+        vendor_details.h
+        vendor_words.cpp
+        vendor_words.h
         link_table.cpp
         link_table.h
         link_table_delegate.cpp

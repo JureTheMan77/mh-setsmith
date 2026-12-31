@@ -95,6 +95,12 @@ user_data::reference_catalog::reference_catalog(const loaded_game& game, const r
     }
     add_named(reference_kind::zone, std::move(zones));
 
+    numbered.clear();
+    for (const vendor seller : VENDORS) {
+        numbered.emplace_back(static_cast<long>(seller), reference_entry({reference_kind::vendor, static_cast<int>(seller)}, std::string(vendor_name(seller))));
+    }
+    add_list(reference_kind::vendor, std::move(numbered));
+
     for (const int weapon : ids_by_name(weapons, [](const data_structures::weapon& one) { return std::pair(one.get_name(), one.get_id()); })) {
         add_uses(game, {gear_kind::weapon, weapon});
         if (const std::optional<weapon_upgrade_recipe>& upgrade = game.get_smithy().upgrade_to(weapon)) {

@@ -41,7 +41,9 @@ thing_details::thing_details(std::shared_ptr<const reference_data> data_arg, con
     const thing_look look = look_of(*data, subject);
     auto* head = new QHBoxLayout();
     head->setSpacing(12);
-    head->addWidget(new ratio_label([look](const qreal ratio) { return look.draw(HEAD_ICON, ratio); }, HEAD_ICON, this));
+    if (look.has_icon()) {
+        head->addWidget(new ratio_label([look](const qreal ratio) { return look.draw(HEAD_ICON, ratio); }, HEAD_ICON, this));
+    }
     QLabel* title = card_parts::text_label(look.get_name(), this);
     title->setObjectName("reference_title");
     QFont big = title->font();

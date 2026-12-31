@@ -5209,7 +5209,7 @@ namespace {
         std::set<key> told;
         for (const int item : items) {
             for (const user_data::material_source& one : book.sources_of(item)) {
-                if (one.get_from().get_kind() == reference_kind::zone) {
+                if (one.get_way() == source_way::gather || one.get_way() == source_way::mine || one.get_way() == source_way::bugs) {
                     CHECK(told.emplace(item, one.get_way(), one.get_from().get_id(), *one.get_rank()).second);
                 }
             }
@@ -5219,6 +5219,104 @@ namespace {
             // the low rank stands for the first quests where they give the same
             CHECK(told.contains({item, way, zone, rank}) || (rank == guide_rank::first && told.contains({item, way, zone, guide_rank::low})));
         }
+    }
+
+    void vendors_are_read(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        const user_data::vendor_book& vendors = book.get_vendors();
+        using user_data::farm_place;
+        using user_data::vendor;
+        const auto after = [&](const vendor seller, const std::string& name) {
+            const std::vector<user_data::shop_row>& sold = vendors.sold_by(seller);
+            const auto found = std::ranges::find(sold, *game.find_item(name), &user_data::shop_row::get_item_id);
+            return found->get_after() ? found->get_after()->get_quests() : std::vector<int>();
+        };
+        CHECK(vendors.sold_by(vendor::village_shop).size() == 83 && vendors.sold_by(vendor::guild_shop).size() == 79 && vendors.sold_by(vendor::traveller).size() == 76 && vendors.sold_by(vendor::points).size() == 12);
+        CHECK(vendors.sold_by(vendor::farm).empty());
+        CHECK(after(vendor::points, "Armor Sphere") == std::vector<int>{10104} && after(vendor::points, "Suiko Jewel").empty());
+        CHECK(vendors.trenya_costs() == (std::vector<int>{200, 300, 500, 1000, 1500}) && vendors.get_trenya_places().size() == 7 && vendors.brought_from(0, 250).empty());
+        for (int place = 0; place < 7; place++) {
+            for (const int cost : vendors.trenya_costs()) {
+                double sum = 0;
+                for (const user_data::trenya_row& row : vendors.brought_from(place, cost)) {
+                    sum += row.get_chance();
+                }
+                CHECK(std::abs(sum - 100) < 1e-6);
+            }
+        }
+        // one choice for all of the farm, a place without a list of a stage keeps the one before
+        const auto& stages = vendors.get_farm_stages();
+        CHECK(stages.size() == 6 && !stages.at(0) && stages.at(1)->is_any() && stages.at(1)->get_quests() == (std::vector<int>{10509, 1218}) && stages.at(5)->get_quests() == std::vector<int>{3233});
+        CHECK(&vendors.farm_gives(farm_place::bugs, 4) == &vendors.farm_gives(farm_place::bugs, 5) && &vendors.farm_gives(farm_place::mine, 4) != &vendors.farm_gives(farm_place::mine, 5));
+        CHECK(vendors.farm_gives(farm_place::mine, 0).size() == 19 && vendors.farm_gives(farm_place::mine, 5).size() == 34 && vendors.farm_gives(farm_place::net, 5).size() == 19);
+        CHECK(vendors.get_veggie_trades().size() == 12 && vendors.get_veggie_gifts().size() == 17 && vendors.get_skills().size() == 49 && vendors.get_gifts().size() == 52);
+        const std::vector<user_data::kitchen_table>& kitchen = vendors.get_kitchen();
+        CHECK(kitchen.size() == 5 && kitchen.front().get_price() == 0 && kitchen.back().get_price() == 400);
+        for (const user_data::kitchen_table& one : kitchen) {
+            CHECK(one.get_ingredients().size() == 16 && one.get_meals().size() <= 28);
+        }
+        using user_data::food_kind;
+        using user_data::meal_effect;
+        CHECK(std::ranges::any_of(kitchen.back().get_meals(), [](const user_data::meal_row& meal) {
+            return meal.get_first() == food_kind::fruit && meal.get_second() == food_kind::milk && meal.get_effects() == (std::vector<std::pair<meal_effect, int>>{{meal_effect::health, 50}, {meal_effect::dragon, 5}});
+        }));
+    }
+
+    // everything somebody gives is a source of the item and the other way round
+    void sources_and_vendors_agree(const std::filesystem::path& file) {
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        const user_data::vendor_book& vendors = book.get_vendors();
+        using user_data::source_way;
+        using user_data::vendor;
+        using key = std::tuple<int, source_way, reference_subject, int, int>; // the last two are the amount and the detail
+        std::set<key> given;
+        const auto by = [](const vendor seller) { return reference_subject(reference_kind::vendor, static_cast<int>(seller)); };
+        for (const vendor seller : user_data::VENDORS) {
+            const auto& sold = vendors.sold_by(seller);
+            for (std::size_t row = 0; row < sold.size(); row++) {
+                given.emplace(sold[row].get_item_id(), seller == vendor::points ? source_way::points : source_way::shop, by(seller), 0, static_cast<int>(row));
+            }
+        }
+        for (int place = 0; place < 7; place++) {
+            for (const int cost : vendors.trenya_costs()) {
+                for (const user_data::trenya_row& row : vendors.brought_from(place, cost)) {
+                    given.emplace(row.get_item_id(), source_way::trenya, by(vendor::trenya), row.get_amount(), place);
+                }
+            }
+        }
+        for (const user_data::farm_place place : user_data::FARM_PLACES) {
+            for (const user_data::farm_row& row : vendors.farm_gives(place, 5)) {
+                given.emplace(row.get_item_id(), source_way::farm, by(vendor::farm), row.get_amount(), static_cast<int>(place));
+            }
+        }
+        for (std::size_t row = 0; row < vendors.get_gifts().size(); row++) {
+            given.emplace(vendors.get_gifts()[row].get_item_id(), source_way::gift, by(vendor::gifts), vendors.get_gifts()[row].get_amount().value_or(0), static_cast<int>(row));
+        }
+        for (const auto& [zone, trades] : vendors.get_veggie_trades()) {
+            for (const user_data::veggie_trade& trade : trades) {
+                given.emplace(trade.get_first_id(), source_way::veggie_trade, reference_subject(reference_kind::zone, zone), 1, 0);
+                given.emplace(trade.get_second_id(), source_way::veggie_trade, reference_subject(reference_kind::zone, zone), 1, 0);
+            }
+            for (const user_data::chance_row& gift : vendors.get_veggie_gifts()) {
+                given.emplace(gift.get_item_id(), source_way::veggie_gift, reference_subject(reference_kind::zone, zone), 1, 0);
+            }
+        }
+        std::set<key> told;
+        std::size_t count = 0;
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        common::sqlite_statement items = database.prepare("SELECT ID FROM ITEM");
+        while (items.step()) {
+            for (const user_data::material_source& one : book.sources_of(items.column_int(0))) {
+                if (one.get_way() >= source_way::shop) {
+                    CHECK(!one.get_rank());
+                    count++;
+                    told.emplace(items.column_int(0), one.get_way(), one.get_from(), one.get_amount(), one.get_detail());
+                }
+            }
+        }
+        CHECK(told == given);
+        CHECK(count == told.size());
     }
 
     // the sections in their order, each without a quest of another giver
@@ -5258,7 +5356,8 @@ namespace {
         CHECK(catalog.entries(reference_kind::armor).size() == 2075);
         CHECK(catalog.entries(reference_kind::weapon).size() == 1502);
         CHECK(catalog.entries(reference_kind::quest).size() == 502);
-        CHECK(catalog.entries(reference_kind::large_monster).size() == 60 && catalog.entries(reference_kind::small_monster).size() == 23 && catalog.entries(reference_kind::zone).size() == 29);
+        CHECK(catalog.entries(reference_kind::large_monster).size() == 60 && catalog.entries(reference_kind::small_monster).size() == 23 && catalog.entries(reference_kind::zone).size() == 29 && catalog.entries(reference_kind::vendor).size() == 9);
+        CHECK(catalog.entries(reference_kind::vendor).front().get_name() == "Village Shop" && catalog.entries(reference_kind::vendor).back().get_name() == "Villagers' Gifts");
         const std::set<std::string> materials = names_of(catalog.entries(reference_kind::material));
         CHECK(materials.contains("Potion") && materials.contains("Iron Ore"));
         CHECK(!materials.contains("Dummy") && !materials.contains("No Coating") && !materials.contains("Guts Jewel"));
@@ -5502,6 +5601,8 @@ int game_part() {
         RUN_CHOSEN(a_game_without_fights_loads, database);
         RUN_CHOSEN(a_finished_monster_is_simulated, database);
         RUN_CHOSEN(no_damage_without_fights, database);
+        RUN_CHOSEN(vendors_are_read, database);
+        RUN_CHOSEN(sources_and_vendors_agree, database);
         RUN_CHOSEN(catalog_has_everything, database);
         RUN_CHOSEN(sources_and_rewards_agree, database);
         RUN_CHOSEN(sources_and_carves_agree, database);

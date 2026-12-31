@@ -47,7 +47,7 @@ public:
     // empties the list, may be null
     void set_data(std::shared_ptr<const reference_data> new_source);
 
-    void show_kind(user_data::reference_kind kind);
+    void show_kind(user_data::reference_kind kind, user_data::reference_order order);
     void show_hits(const std::vector<user_data::reference_hits>& hits);
 
     // nothing for a heading

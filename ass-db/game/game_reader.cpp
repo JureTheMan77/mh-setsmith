@@ -262,6 +262,7 @@ namespace {
                 piece.gunner = (flags & 8) != 0;
                 piece.skills = record_skills(binary, offset);
                 piece.price = bytes::u32(binary, offset - 4);
+                piece.box_order = bytes::u16(binary, offset + 16);
                 std::array<int, 7> thresholds{};
                 for (size_t step = 0; step < thresholds.size(); step++) {
                     thresholds.at(step) = bytes::u8(binary, offset + 8 + step);
@@ -387,6 +388,7 @@ namespace {
                 weapon.slots = bytes::u8(binary, offset + (ranged ? 28 : 18));
                 weapon.weapon_class = bytes::u8(binary, weapon_class_table + bytes::u16(binary, offset + (ranged ? ranged_game_record : 0)));
                 weapon.attack_factor = game::read_attack_factor(binary, weapon.weapon_class);
+                weapon.box_order = ranged ? bytes::u16(binary, offset + ranged_game_record + 14) : bytes::u8(binary, offset + 21);
                 if (ranged) {
                     game::read_ranged_properties(binary, offset, weapon);
                     if (weapon.weapon_class == bow_class) {

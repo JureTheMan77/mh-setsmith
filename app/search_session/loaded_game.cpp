@@ -17,6 +17,14 @@
 
 namespace user_data {
     namespace {
+        // the weapons in the order of the item box
+        constexpr std::array BOX_CLASSES = {
+            data_structures::weapon_class::great_sword, data_structures::weapon_class::long_sword, data_structures::weapon_class::hammer, data_structures::weapon_class::hunting_horn,
+            data_structures::weapon_class::lance, data_structures::weapon_class::gunlance, data_structures::weapon_class::sword_and_shield, data_structures::weapon_class::dual_blades,
+            data_structures::weapon_class::light_bowgun, data_structures::weapon_class::heavy_bowgun, data_structures::weapon_class::bow};
+        // above every place within a type or class, which is 16 bits
+        constexpr long GROUP = 0x10000;
+
         std::map<int, weapon_stats> load_weapon_stats(const common::sqlite_database& database) {
             std::map<int, std::vector<attribute_value>> attributes;
             common::sqlite_statement attribute_rows = database.prepare("SELECT WEAPON_ID, KIND, VALUE FROM WEAPON_ATTRIBUTES ORDER BY WEAPON_ID, POSITION");
@@ -145,20 +153,23 @@ namespace user_data {
         while (materials.step()) {
             out.materials.emplace_back(materials.column_int(0), materials.column_text(1), materials.column_int(2), materials.column_int(3), materials.column_int(4));
         }
-        common::sqlite_statement pieces = database.prepare("SELECT TYPE, GAME_INDEX, ARMOR_PIECE_ID FROM ARMOR_GAME_INDEXES");
+        common::sqlite_statement pieces = database.prepare("SELECT TYPE, GAME_INDEX, ARMOR_PIECE_ID, BOX_ORDER FROM ARMOR_GAME_INDEXES ORDER BY TYPE, GAME_INDEX");
         while (pieces.step()) {
             out.pieces_by_game_index.emplace(std::make_pair(pieces.column_int(0), pieces.column_int(1)), pieces.column_int(2));
-            const auto [lowest, added] = out.piece_game_indexes.try_emplace(pieces.column_int(2), pieces.column_int(1));
-            lowest->second = std::min(lowest->second, pieces.column_int(1));
+            // of a merged piece its first record counts
+            out.piece_game_indexes.try_emplace(pieces.column_int(2), pieces.column_int(1));
+            out.piece_orders.try_emplace(pieces.column_int(2), pieces.column_int(0) * GROUP + pieces.column_int(3));
         }
         common::sqlite_statement levels = database.prepare("SELECT ARMOR_PIECE_ID, MAX(LEVEL) FROM ARMOR_UPGRADES GROUP BY ARMOR_PIECE_ID");
         while (levels.step()) {
             out.highest_levels.emplace(levels.column_int(0), levels.column_int(1));
         }
-        common::sqlite_statement weapon_indexes = database.prepare("SELECT RANGED, GAME_INDEX, ID FROM WEAPON");
+        common::sqlite_statement weapon_indexes = database.prepare("SELECT RANGED, GAME_INDEX, ID, CLASS, BOX_ORDER FROM WEAPON");
         while (weapon_indexes.step()) {
             out.weapons_by_game_index.emplace(std::make_pair(weapon_indexes.column_int(0) != 0, weapon_indexes.column_int(1)), weapon_indexes.column_int(2));
             out.weapon_game_indexes.emplace(weapon_indexes.column_int(2), weapon_indexes.column_int(1));
+            const auto group = std::ranges::find(BOX_CLASSES, static_cast<data_structures::weapon_class>(weapon_indexes.column_int(3))) - BOX_CLASSES.begin();
+            out.weapon_orders.emplace(weapon_indexes.column_int(2), group * GROUP + weapon_indexes.column_int(4));
         }
         out.smithy = smithy_book::load(database);
         out.combinations = item_combinations::load(database);
@@ -225,6 +236,16 @@ namespace user_data {
     std::optional<int> loaded_game::weapon_of_game_index(const bool ranged, const int game_index) const {
         const auto found = weapons_by_game_index.find({ranged, game_index});
         return found != weapons_by_game_index.end() ? std::optional<int>(found->second) : std::nullopt;
+    }
+
+    std::optional<long> loaded_game::piece_order(const int piece_id) const {
+        const auto found = piece_orders.find(piece_id);
+        return found != piece_orders.end() ? std::optional(found->second) : std::nullopt;
+    }
+
+    std::optional<long> loaded_game::weapon_order(const int weapon_id) const {
+        const auto found = weapon_orders.find(weapon_id);
+        return found != weapon_orders.end() ? std::optional(found->second) : std::nullopt;
     }
 
     std::optional<int> loaded_game::piece_game_index(const int piece_id) const {

@@ -41,9 +41,8 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-    constexpr long NO_GAME_INDEX = std::numeric_limits<int>::max();
-    constexpr long PIECE_TYPES = 5;
-    constexpr long RANGED_AFTER = 1000000;
+    // what the game does not number comes last
+    constexpr long LAST = std::numeric_limits<long>::max();
 
     using user_data::gear_kind;
     using user_data::gear_ref;
@@ -364,7 +363,7 @@ void owned_page::fill(const user_data::owned_list& owned) {
             if (!search_logic::fits_sex(record, sex) && !levels.contains({type, piece.get_name()})) {
                 continue;
             }
-            const long order = game->piece_game_index(piece.get_id()).value_or(NO_GAME_INDEX) * PIECE_TYPES + type - 1;
+            const long order = game->piece_order(piece.get_id()).value_or(LAST);
             owned_item& item = armor.emplace_back(item_of(owned_kind::armor, gear_ref(gear_kind::piece, piece.get_id()), piece.get_name(), order, 0, type,
                                                           rarity_color(record.get_rarity()), game->highest_level_of(piece.get_id())));
             if (const auto found = levels.find({type, piece.get_name()}); found != levels.end()) {
@@ -377,7 +376,7 @@ void owned_page::fill(const user_data::owned_list& owned) {
             arms.emplace(std::make_pair(weapon.is_ranged(), weapon.get_name()), weapon.get_bowgun());
         }
         for (const data_structures::weapon& weapon : game->get_weapons().get_weapons()) {
-            const long order = (weapon.is_ranged() ? RANGED_AFTER : 0) + game->weapon_game_index(weapon.get_id()).value_or(NO_GAME_INDEX);
+            const long order = game->weapon_order(weapon.get_id()).value_or(LAST);
             owned_item& item = weapons.emplace_back(item_of(owned_kind::weapon, gear_ref(gear_kind::weapon, weapon.get_id()), weapon.get_name(), order, 0,
                                                             weapon.is_ranged() ? 1 : 0, rarity_color(game->weapon_rarity_of(weapon.get_id())), 0, weapon.get_class()));
             if (const auto found = arms.find({weapon.is_ranged(), weapon.get_name()}); found != arms.end()) {

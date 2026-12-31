@@ -53,6 +53,8 @@ namespace user_data {
         std::map<std::pair<bool, int>, int> weapons_by_game_index; // (ranged, game index) -> weapon id
         std::map<int, int> piece_game_indexes; // piece id -> lowest game index
         std::map<int, int> weapon_game_indexes; // weapon id -> game index
+        std::map<int, long> piece_orders;
+        std::map<int, long> weapon_orders;
         std::map<int, int> highest_levels; // piece id -> highest stored upgrade level
         std::map<int, std::string> item_names;
         std::map<int, std::pair<int, int>> item_looks; // icon, colour
@@ -146,7 +148,11 @@ namespace user_data {
         // the weapon id of a weapon record of the game
         [[nodiscard]] std::optional<int> weapon_of_game_index(bool ranged, int game_index) const;
 
-        // the lowest game index of the piece, the order of the game
+        // where the item box of the game sorts gear, a larger number comes later: the pieces by type, the weapons by class
+        [[nodiscard]] std::optional<long> piece_order(int piece_id) const;
+        [[nodiscard]] std::optional<long> weapon_order(int weapon_id) const;
+
+        // the lowest game index of the piece
         [[nodiscard]] std::optional<int> piece_game_index(int piece_id) const;
 
         [[nodiscard]] std::optional<int> weapon_game_index(int weapon_id) const;

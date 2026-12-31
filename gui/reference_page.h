@@ -15,6 +15,7 @@
 #include "search_session/loaded_game.h"
 #include "shown_gear.h"
 
+class QComboBox;
 class QLineEdit;
 class QListView;
 class QSplitter;
@@ -45,6 +46,7 @@ private:
     QToolButton* forward = nullptr;
     QLineEdit* find = nullptr;
     QTabBar* kinds = nullptr;
+    QComboBox* order = nullptr;
     QListView* list = nullptr;
     QStackedWidget* list_pages = nullptr;
     empty_state* nothing = nullptr;
@@ -56,6 +58,8 @@ private:
     void need_data();
     [[nodiscard]] std::optional<user_data::reference_subject> subject_of(const shown_thing& thing);
     [[nodiscard]] user_data::reference_kind chosen_kind() const;
+    // the rows of the chosen tab in the chosen order
+    void fill_rows();
     // the whole list of the chosen tab, its first one unless one of the kind is shown
     void show_kind();
     void search();

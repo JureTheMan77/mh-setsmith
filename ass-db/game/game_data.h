@@ -80,6 +80,7 @@ namespace game {
         std::uint32_t price = 0; // as stored, the smithy charges half of it
         std::vector<upgrade_step> upgrades{};
         std::string description{};
+        int box_order = 0; // where the item box of the game sorts it within its type
     };
 
     struct threshold {
@@ -143,6 +144,7 @@ namespace game {
         std::vector<rapid_fire> rapid{};
         std::vector<coating> coatings{}; // of a bow
         std::string description{};
+        int box_order = 0; // where the item box of the game sorts it within its class
     };
 
     // when the smithy shows a recipe

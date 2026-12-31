@@ -4,6 +4,7 @@
 #include <functional>
 #include <utility>
 
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QItemSelectionModel>
@@ -25,6 +26,7 @@
 namespace {
     using user_data::reference_history;
     using user_data::reference_kind;
+    using user_data::reference_order;
     using user_data::reference_place;
     using user_data::reference_subject;
 
@@ -69,7 +71,16 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
     split = new QSplitter(this);
     split->setObjectName("reference_split");
     split->setChildrenCollapsible(false);
-    list_pages = new QStackedWidget(split);
+    auto* left = new QWidget(split);
+    auto* left_layout = new QVBoxLayout(left);
+    left_layout->setContentsMargins({});
+    order = new QComboBox(left);
+    order->setObjectName("reference_order");
+    order->addItem(qtTrId("owned.game-order"), QVariant::fromValue(static_cast<int>(reference_order::game)));
+    order->addItem(qtTrId("common.name"), QVariant::fromValue(static_cast<int>(reference_order::name)));
+    left_layout->addWidget(order);
+    list_pages = new QStackedWidget(left);
+    left_layout->addWidget(list_pages, 1);
     rows = new reference_list_model(this);
     list = new QListView(list_pages);
     list->setObjectName("reference_list");
@@ -83,7 +94,7 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
     nothing = new empty_state(list_pages);
     nothing->setObjectName("reference_nothing");
     list_pages->addWidget(nothing);
-    split->addWidget(list_pages);
+    split->addWidget(left);
     panel = new reference_panel(split);
     panel->setObjectName("reference_panel");
     split->addWidget(panel);
@@ -105,6 +116,11 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
         if (!moving) {
             show_kind();
         }
+    });
+    connect(order, &QComboBox::currentIndexChanged, this, [this] {
+        const QScopedValueRollback quiet(moving, true);
+        fill_rows();
+        select_shown();
     });
     connect(list->selectionModel(), &QItemSelectionModel::currentChanged, this, [this](const QModelIndex& current) {
         if (const std::optional<reference_subject> subject = rows->subject_at(current); subject && !moving) {
@@ -159,7 +175,7 @@ void reference_page::need_data() {
     data = std::make_shared<const reference_data>(game, icons);
     rows->set_data(data);
     panel->set_data(data);
-    rows->show_kind(chosen_kind());
+    fill_rows();
 }
 
 void reference_page::resizeEvent(QResizeEvent* event) {
@@ -183,6 +199,12 @@ reference_kind reference_page::chosen_kind() const {
     return static_cast<reference_kind>(kinds->currentIndex());
 }
 
+void reference_page::fill_rows() {
+    // hits have an order of their own
+    order->setEnabled(true);
+    rows->show_kind(chosen_kind(), static_cast<reference_order>(order->currentData().toInt()));
+}
+
 void reference_page::show_kind() {
     if (data == nullptr) {
         return;
@@ -190,7 +212,7 @@ void reference_page::show_kind() {
     {
         const QScopedValueRollback quiet(moving, true);
         find->clear();
-        rows->show_kind(chosen_kind());
+        fill_rows();
         list_pages->setCurrentWidget(list);
     }
     if (shown && shown->get_kind() == chosen_kind()) {
@@ -207,9 +229,10 @@ void reference_page::search() {
     }
     const std::string text = find->text().toStdString();
     if (find->text().trimmed().isEmpty()) {
-        rows->show_kind(chosen_kind());
+        fill_rows();
     }
     else {
+        order->setEnabled(false);
         rows->show_hits(data->get_catalog().find(text));
     }
     if (rows->rowCount() == 0) {
@@ -242,7 +265,7 @@ void reference_page::show_place(const reference_place& place) {
         kinds->setCurrentIndex(static_cast<int>(subject.get_kind()));
         if (!rows->row_of(subject).isValid()) {
             find->clear();
-            rows->show_kind(subject.get_kind());
+            fill_rows();
             list_pages->setCurrentWidget(list);
         }
     }

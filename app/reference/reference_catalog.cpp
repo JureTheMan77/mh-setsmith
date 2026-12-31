@@ -1,6 +1,7 @@
 #include "reference_catalog.h"
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <string>
 
@@ -15,10 +16,8 @@ namespace {
     using user_data::reference_kind;
     using user_data::reference_subject;
 
-    // above every game index, so gear without one comes last
-    constexpr long NO_GAME_INDEX = 1000000;
-    constexpr long PIECE_TYPES = 5;
-    constexpr long RANGED_AFTER = 2 * NO_GAME_INDEX;
+    // what the game does not number comes last
+    constexpr long LAST = std::numeric_limits<long>::max();
 
     // gear of one kind by name
     template <typename Things, typename Name>
@@ -40,7 +39,7 @@ user_data::reference_catalog::reference_catalog(const loaded_game& game) {
         if (item) {
             decorations_by_item.emplace(*item, decoration.get_id());
         }
-        numbered.emplace_back(item.value_or(NO_GAME_INDEX), reference_entry({reference_kind::decoration, decoration.get_id()}, decoration.get_name()));
+        numbered.emplace_back(item ? *item : LAST, reference_entry({reference_kind::decoration, decoration.get_id()}, decoration.get_name()));
     }
     add_list(reference_kind::decoration, std::move(numbered));
 
@@ -56,17 +55,14 @@ user_data::reference_catalog::reference_catalog(const loaded_game& game) {
     numbered.clear();
     for (const data_structures::armor_piece_record& record : game.get_data().get_armor_pieces()) {
         const data_structures::armor_piece& piece = *record.get_piece();
-        // the pieces of one set together
-        const long order = game.piece_game_index(piece.get_id()).value_or(NO_GAME_INDEX) * PIECE_TYPES + static_cast<long>(piece.get_type());
-        numbered.emplace_back(order, reference_entry({reference_kind::armor, piece.get_id()}, piece.get_name()));
+        numbered.emplace_back(game.piece_order(piece.get_id()).value_or(LAST), reference_entry({reference_kind::armor, piece.get_id()}, piece.get_name()));
     }
     add_list(reference_kind::armor, std::move(numbered));
 
     numbered.clear();
     const std::vector<data_structures::weapon>& weapons = game.get_weapons().get_weapons();
     for (const data_structures::weapon& weapon : weapons) {
-        const long order = (weapon.is_ranged() ? RANGED_AFTER : 0) + game.weapon_game_index(weapon.get_id()).value_or(NO_GAME_INDEX);
-        numbered.emplace_back(order, reference_entry({reference_kind::weapon, weapon.get_id()}, weapon.get_name()));
+        numbered.emplace_back(game.weapon_order(weapon.get_id()).value_or(LAST), reference_entry({reference_kind::weapon, weapon.get_id()}, weapon.get_name()));
     }
     add_list(reference_kind::weapon, std::move(numbered));
 
@@ -122,6 +118,15 @@ void user_data::reference_catalog::add_uses(const loaded_game& game, const gear_
 
 const std::vector<user_data::reference_entry>& user_data::reference_catalog::entries(const reference_kind kind) const {
     return lists.at(static_cast<std::size_t>(kind));
+}
+
+std::vector<const user_data::reference_entry*> user_data::reference_catalog::entries_by(const reference_kind kind, const reference_order order) const {
+    std::vector<const reference_entry*> out;
+    std::ranges::transform(entries(kind), std::back_inserter(out), [](const reference_entry& entry) { return &entry; });
+    if (order == reference_order::name) {
+        std::ranges::stable_sort(out, {}, &reference_entry::get_folded_name);
+    }
+    return out;
 }
 
 bool user_data::reference_catalog::knows(const reference_subject& subject) const {

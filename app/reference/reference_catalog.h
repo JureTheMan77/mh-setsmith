@@ -21,6 +21,8 @@
 #include "search_session/loaded_game.h"
 
 namespace user_data {
+    enum class reference_order { game, name };
+
     class reference_catalog {
     private:
         //// these fields cannot be changed
@@ -43,6 +45,9 @@ namespace user_data {
 
         // in the order of the game, without the items it only fills its table with
         [[nodiscard]] const std::vector<reference_entry>& entries(reference_kind kind) const;
+
+        // by name without regard to case
+        [[nodiscard]] std::vector<const reference_entry*> entries_by(reference_kind kind, reference_order order) const;
 
         [[nodiscard]] bool knows(const reference_subject& subject) const;
 

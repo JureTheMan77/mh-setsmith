@@ -215,9 +215,10 @@ namespace {
             note(state, std::format("pieces with the same skill twice in their record: {} rows dropped", doubled_skills));
         }
         // every record of the game keeps its number, the merged ones point at the same piece
-        model::table indexes = new_table("ARMOR_GAME_INDEXES", {"TYPE", "GAME_INDEX", "ARMOR_PIECE_ID"});
+        model::table indexes = new_table("ARMOR_GAME_INDEXES", {"TYPE", "GAME_INDEX", "ARMOR_PIECE_ID", "BOX_ORDER"});
         for (const game::piece& piece : state.game.pieces) {
-            indexes.rows.push_back({value::number(std::to_underlying(piece.type)), value::number(piece.index), value::number(state.piece_ids.at({piece.type, trimmed(piece.name)}))});
+            indexes.rows.push_back({value::number(std::to_underlying(piece.type)), value::number(piece.index), value::number(state.piece_ids.at({piece.type, trimmed(piece.name)})),
+                                    value::number(piece.box_order)});
         }
         note(state, std::format("armor game indexes {}", indexes.rows.size()));
         keep(state, std::move(pieces));
@@ -371,7 +372,7 @@ namespace {
     }
 
     void build_weapons(context& state) {
-        model::table weapons = new_table("WEAPON", {"ID", "GAME_INDEX", "RANGED", "NAME", "RARITY", "PRICE", "ATTACK", "DECORATION_SLOTS", "CLASS", "DEFENCE", "AFFINITY", "ATTACK_FACTOR", "DESCRIPTION"});
+        model::table weapons = new_table("WEAPON", {"ID", "GAME_INDEX", "RANGED", "NAME", "RARITY", "PRICE", "ATTACK", "DECORATION_SLOTS", "CLASS", "DEFENCE", "AFFINITY", "ATTACK_FACTOR", "DESCRIPTION", "BOX_ORDER"});
         model::table attributes = new_table("WEAPON_ATTRIBUTES", {"WEAPON_ID", "POSITION", "KIND", "VALUE"});
         model::table sharpness = new_table("WEAPON_SHARPNESS", {"WEAPON_ID", "LEVEL", "RED", "ORANGE", "YELLOW", "GREEN", "BLUE", "WHITE", "PURPLE"});
         model::table bowgun_rows = new_table("WEAPON_BOWGUNS", {"WEAPON_ID", "RELOAD", "RECOIL", "STAGE_1", "STAGE_2", "STAGE_3", "STAGE_4", "STAGE_5", "SHOT_SPEED", "SHOT_REACH", "SHOT_SPREAD", "SHOT_FALL", "SHOT_SWAY"});
@@ -390,7 +391,7 @@ namespace {
             weapons.rows.push_back({
                 value::number(id), value::number(weapon.index), value::flag(weapon.ranged), value::text(trimmed(weapon.name)), value::number(weapon.rarity), value::number(weapon.price),
                 value::number(weapon.attack), value::number(weapon.slots), value::number(weapon.weapon_class), value::number(weapon.defence), value::number(weapon.affinity),
-                value::number(weapon.attack_factor), value::text(weapon.description)
+                value::number(weapon.attack_factor), value::text(weapon.description), value::number(weapon.box_order)
             });
             for (size_t position = 0; position < weapon.attributes.size(); position++) {
                 const game::weapon_attribute& one = weapon.attributes.at(position);

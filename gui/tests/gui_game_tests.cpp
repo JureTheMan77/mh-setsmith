@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "test_support.h"
+#include "common/string_tools.h"
 #include "quick_fights.h"
 #include "quick_import.h"
 
@@ -7725,6 +7726,34 @@ private Q_SLOTS:
         QCOMPARE(note_of("Rathalos Greaves"), QString("Legs"));
     }
 
+    void reference_sorts_by_name() {
+        reference_page page;
+        open_reference_page(page);
+        auto* order = child<QComboBox>(page, "reference_order");
+        QCOMPARE(order->count(), 2);
+        QCOMPARE(order->currentText(), QString("Game order"));
+        QCOMPARE(order->itemText(1), QString("Name"));
+        click_reference_tab(page, 3);
+        const QStringList in_game = reference_rows(page);
+        click_reference_row(page, "Buster Blade");
+        order->setCurrentIndex(1);
+        const QStringList named = reference_rows(page);
+        QVERIFY(std::ranges::is_sorted(named, {}, [](const QString& name) { return util::string_tools::fold_case(name.toStdString()); }));
+        QCOMPARE(named.size(), in_game.size());
+        QCOMPARE(reference_choice(page), QString("Buster Blade"));
+        // the choice holds for the other tabs
+        click_reference_tab(page, 2);
+        QVERIFY(std::ranges::is_sorted(reference_rows(page), {}, [](const QString& name) { return util::string_tools::fold_case(name.toStdString()); }));
+        click_reference_tab(page, 3);
+        order->setCurrentIndex(0);
+        QCOMPARE(reference_rows(page), in_game);
+        // a search keeps its own order by kind, the choice waits for the list
+        child<QLineEdit>(page, "reference_find")->setText("buster");
+        QVERIFY(!order->isEnabled());
+        child<QLineEdit>(page, "reference_find")->clear();
+        QVERIFY(order->isEnabled());
+    }
+
     void reference_finds_in_all_kinds() {
         reference_page page;
         open_reference_page(page);
@@ -8796,10 +8825,10 @@ private Q_SLOTS:
         QVERIFY(dialog.isNull());
         QCOMPARE(changed.count(), 1);
         QCOMPARE(owned_lines(state.get()), (std::vector<std::string>{"armor 1 Fatalis Head Z 0", "armor 5 Fatalis Feet Z 0"}));
-        // in game order the feet come first
-        QCOMPARE(owned_names(page, 2), (QStringList{"Fatalis Feet Z", "Fatalis Head Z"}));
+        // the box has the head before the legs
+        QCOMPARE(owned_names(page, 2), (QStringList{"Fatalis Head Z", "Fatalis Feet Z"}));
         QCOMPARE(child<QTabWidget>(page, "owned_kinds")->tabText(2), QString("Armor (2)"));
-        QCOMPARE(owned_view(page, 2)->currentIndex().data().toString(), QString("Fatalis Feet Z"));
+        QCOMPARE(owned_view(page, 2)->currentIndex().data().toString(), QString("Fatalis Head Z"));
         // a piece ticked and unticked again is not added
         dialog = open_add_dialog(page, 2);
         tick_to_add(*dialog, {"Fatalis Hide Z"});
@@ -10348,6 +10377,28 @@ private Q_SLOTS:
         own_all(page, 0);
         const auto lowest = std::ranges::min(reference()->game->get_materials(), {}, &user_data::material_entry::get_item_id);
         QCOMPARE(owned_names(page, 0).front(), QString::fromStdString(lowest.get_name()));
+    }
+
+    // the item box of the game, the reference and the owned gear agree
+    void owned_game_order_is_the_order_of_the_box() {
+        QTemporaryDir directory;
+        owned_page page;
+        open_owned_page(page, directory);
+        const user_data::reference_catalog catalog(*reference()->game);
+        for (const auto& [tab, kind] : {std::pair(2, user_data::reference_kind::armor), std::pair(3, user_data::reference_kind::weapon)}) {
+            own_all(page, tab);
+            const QStringList owned = owned_names(page, tab);
+            QVERIFY(owned.size() > 1000);
+            QStringList expected;
+            // the owned list leaves out what the other sex wears
+            const QSet<QString> shown(owned.begin(), owned.end());
+            for (const user_data::reference_entry& entry : catalog.entries(kind)) {
+                if (const QString name = QString::fromStdString(entry.get_name()); shown.contains(name)) {
+                    expected.push_back(name);
+                }
+            }
+            QCOMPARE(owned, expected);
+        }
     }
 
     void goal_header_shows_progress() {

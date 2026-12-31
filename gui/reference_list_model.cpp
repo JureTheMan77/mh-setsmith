@@ -48,13 +48,11 @@ void reference_list_model::set_data(std::shared_ptr<const reference_data> new_so
     endResetModel();
 }
 
-void reference_list_model::show_kind(const reference_kind kind) {
+void reference_list_model::show_kind(const reference_kind kind, const user_data::reference_order order) {
     beginResetModel();
     rows.clear();
     if (source != nullptr) {
-        for (const reference_entry& entry : source->get_catalog().entries(kind)) {
-            rows.emplace_back(&entry);
-        }
+        rows.append_range(source->get_catalog().entries_by(kind, order));
     }
     endResetModel();
 }

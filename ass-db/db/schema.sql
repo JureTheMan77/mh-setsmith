@@ -32,8 +32,9 @@
 -- how arrows and ammo fly, version 14 MONSTER_STANCE, MONSTER_BREAK, MONSTER_RANK and MOVE_HIT.TOP,
 -- version 15 MONSTER_STATUS, MONSTER_RAGE, MONSTER_RANK.HEALTH, QUEST_FRAMES and the three columns STUN, version 16 MONSTER_ATTACK,
 -- version 17 how much the speed of a shot is up to chance, version 18 how a shot falls and sways,
--- version 19 MONSTER_ATTACK.MIGHT, MONSTER_RANK.ATTACK and MONSTER_RAGE.ATTACK, version 20 MONSTER_FIGHT.
-PRAGMA user_version = 20;
+-- version 19 MONSTER_ATTACK.MIGHT, MONSTER_RANK.ATTACK and MONSTER_RAGE.ATTACK, version 20 MONSTER_FIGHT,
+-- version 21 BOX_ORDER of the gear and what the reference tells of quests, monsters, zones and vendors.
+PRAGMA user_version = 21;
 
 
 -- Armor piece types.
@@ -118,6 +119,7 @@ CREATE TABLE IF NOT EXISTS ARMOR_GAME_INDEXES
     TYPE           INTEGER NOT NULL, -- Armor piece type id.
     GAME_INDEX     INTEGER NOT NULL, -- Position in the name list of the type, a box entry of a save holds it plus one.
     ARMOR_PIECE_ID INTEGER NOT NULL, -- Armor piece id.
+    BOX_ORDER      INTEGER NOT NULL, -- Where the item box of the game sorts it within the type.
     PRIMARY KEY (TYPE, GAME_INDEX),
     CONSTRAINT XFK_ARMOR_GAME_INDEXES_PIECE__ARMOR_PIECES FOREIGN KEY (ARMOR_PIECE_ID) REFERENCES ARMOR_PIECES (ID)
 );
@@ -244,6 +246,7 @@ CREATE TABLE IF NOT EXISTS WEAPON
     AFFINITY         INTEGER NOT NULL,                -- Percent, can be negative.
     ATTACK_FACTOR    INTEGER NOT NULL,                -- The game shows ATTACK * ATTACK_FACTOR / 100.
     DESCRIPTION      TEXT    NOT NULL,                -- What the game says of it.
+    BOX_ORDER        INTEGER NOT NULL,                -- Where the item box of the game sorts it within the class.
     PRIMARY KEY (ID),
     CONSTRAINT XAK_WEAPON_RANGED_GAME_INDEX UNIQUE (RANGED, GAME_INDEX)
 );

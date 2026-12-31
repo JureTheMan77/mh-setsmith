@@ -45,6 +45,7 @@
 #include "support/made_up_game.h"
 #include "support/made_up_iso.h"
 #include "common/sqlite_statement.h"
+#include "common/string_tools.h"
 #include "data_structures/exclusions.h"
 #include "common/database_location.h"
 #include "data_structures/armor_piece.h"
@@ -658,6 +659,49 @@ namespace {
         CHECK(cipher.get_multiplier_low() == 0x215F && cipher.get_modulus_low() == 0xFF8F);
         CHECK(cipher.get_multiplier_high() == 0xDFA3 && cipher.get_modulus_high() == 0xFFEF);
         CHECK(cipher.get_seed_default_low() == 0x215F && cipher.get_seed_default_high() == 0xDFA3);
+    }
+
+    // where the item box of the game sorts the gear, the numbers are read off the code of the game
+    void game_data_has_the_box_order(const std::filesystem::path& file) {
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        const auto numbers = [&](const std::string& sql) {
+            common::sqlite_statement query = database.prepare(sql);
+            std::vector<int> out;
+            while (query.step()) {
+                out.push_back(query.column_int(0));
+            }
+            return out;
+        };
+        const std::array<std::vector<int>, 5> pieces = {{{2, 3, 4, 5, 7, 8, 13, 14}, {2, 3, 4, 5, 6, 7, 12, 13}, {2, 3, 4, 5, 6, 7, 12, 13}, {3, 2, 5, 4, 6, 7, 8, 9}, {2, 3, 4, 5, 6, 7, 14, 15}}};
+        for (std::size_t type = 0; type < pieces.size(); type++) {
+            CHECK(numbers(std::format("SELECT BOX_ORDER FROM ARMOR_GAME_INDEXES WHERE TYPE = {} ORDER BY GAME_INDEX LIMIT 8", type + 1)) == pieces.at(type));
+        }
+        CHECK(numbers("SELECT BOX_ORDER FROM WEAPON WHERE NOT RANGED ORDER BY GAME_INDEX LIMIT 8") == (std::vector<int>{65, 66, 0, 20, 38, 2, 41, 8}));
+        CHECK(numbers("SELECT BOX_ORDER FROM WEAPON WHERE RANGED ORDER BY GAME_INDEX LIMIT 8") == (std::vector<int>{1, 2, 4, 3, 5, 8, 6, 17}));
+        CHECK(numbers("SELECT 1 FROM ARMOR_GAME_INDEXES GROUP BY TYPE, BOX_ORDER HAVING COUNT(*) > 1").empty());
+        CHECK(numbers("SELECT 1 FROM WEAPON GROUP BY CLASS, BOX_ORDER HAVING COUNT(*) > 1").empty());
+    }
+
+    void loaded_game_orders_gear_as_the_box(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const auto order_of = [&game](const std::string& name) { return game.piece_order(piece_id_of(game, name)); };
+        CHECK(order_of("Rathalos Helm") < order_of("Leather Armor") && order_of("Rathalos Mail") < order_of("Rathalos Vambraces"));
+        CHECK(order_of("Rathalos Vambraces") < order_of("Rathalos Tasset") && order_of("Rathalos Tasset") < order_of("Rathalos Greaves"));
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        // a merged piece stands where its first record does
+        common::sqlite_statement merged = database.prepare(
+            "SELECT g.ARMOR_PIECE_ID, g.TYPE, g.BOX_ORDER, n.ARMOR_PIECE_ID, n.BOX_ORDER FROM ARMOR_GAME_INDEXES g JOIN ARMOR_GAME_INDEXES n ON n.TYPE = g.TYPE AND n.ARMOR_PIECE_ID != g.ARMOR_PIECE_ID"
+            " WHERE g.GAME_INDEX = (SELECT MIN(GAME_INDEX) FROM ARMOR_GAME_INDEXES WHERE ARMOR_PIECE_ID = g.ARMOR_PIECE_ID)"
+            " AND (SELECT COUNT(*) FROM ARMOR_GAME_INDEXES WHERE ARMOR_PIECE_ID = g.ARMOR_PIECE_ID) = 2"
+            " AND n.GAME_INDEX = (SELECT MIN(GAME_INDEX) FROM ARMOR_GAME_INDEXES WHERE ARMOR_PIECE_ID = n.ARMOR_PIECE_ID)");
+        int compared = 0;
+        bool agree = true;
+        while (merged.step()) {
+            compared++;
+            agree = agree && (game.piece_order(merged.column_int(0)) < game.piece_order(merged.column_int(3))) == (merged.column_int(2) < merged.column_int(4));
+        }
+        CHECK(compared > 1000 && agree);
+        CHECK(!game.piece_order(-1).has_value() && !game.weapon_order(-1).has_value());
     }
 
     void loaded_game_has_game_order(const std::filesystem::path& file) {
@@ -4969,16 +5013,37 @@ namespace {
         };
         CHECK(ordered(reference_kind::material, [](const user_data::reference_entry& entry) { return entry.get_subject().get_id(); }));
         CHECK(ordered(reference_kind::decoration, [&](const user_data::reference_entry& entry) { return *game.find_item(entry.get_name()); }));
-        CHECK(ordered(reference_kind::armor, [&](const user_data::reference_entry& entry) { return *game.piece_game_index(entry.get_subject().get_id()); }));
-        // the blades before the ranged ones
-        std::map<int, bool> ranged;
-        for (const data_structures::weapon& weapon : game.get_weapons().get_weapons()) {
-            ranged.emplace(weapon.get_id(), weapon.is_ranged());
-        }
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        // the group of the gear and its place in the box within the group
+        const auto places = [&database](const std::string& sql) {
+            std::map<int, std::pair<int, int>> out;
+            common::sqlite_statement query = database.prepare(sql);
+            while (query.step()) {
+                out.emplace(query.column_int(0), std::pair(query.column_int(1), query.column_int(2)));
+            }
+            return out;
+        };
+        const std::map<int, std::pair<int, int>> pieces = places("SELECT ARMOR_PIECE_ID, TYPE, BOX_ORDER FROM ARMOR_GAME_INDEXES ORDER BY GAME_INDEX");
+        CHECK(ordered(reference_kind::armor, [&](const user_data::reference_entry& entry) { return pieces.at(entry.get_subject().get_id()); }));
+        const std::map<int, std::pair<int, int>> weapons = places("SELECT ID, CLASS, BOX_ORDER FROM WEAPON");
+        using enum data_structures::weapon_class;
+        const std::vector<data_structures::weapon_class> classes = {great_sword, long_sword, hammer, hunting_horn, lance, gunlance, sword_and_shield, dual_blades, light_bowgun, heavy_bowgun, bow};
         CHECK(ordered(reference_kind::weapon, [&](const user_data::reference_entry& entry) {
-            const int weapon = entry.get_subject().get_id();
-            return std::pair(ranged.at(weapon), *game.weapon_game_index(weapon));
+            const auto [kind, order] = weapons.at(entry.get_subject().get_id());
+            return std::pair(std::ranges::find(classes, static_cast<data_structures::weapon_class>(kind)) - classes.begin(), order);
         }));
+    }
+
+    void catalog_orders_by_name_too(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::reference_catalog catalog(game);
+        for (const reference_kind kind : {reference_kind::material, reference_kind::decoration, reference_kind::armor, reference_kind::weapon}) {
+            const std::vector<const user_data::reference_entry*> named = catalog.entries_by(kind, user_data::reference_order::name);
+            CHECK(named.size() == catalog.entries(kind).size());
+            CHECK(std::ranges::is_sorted(named, {}, [](const user_data::reference_entry* entry) { return util::string_tools::fold_case(entry->get_name()); }));
+            const std::vector<const user_data::reference_entry*> in_game = catalog.entries_by(kind, user_data::reference_order::game);
+            CHECK(std::ranges::equal(in_game, catalog.entries(kind), {}, [](const user_data::reference_entry* entry) { return entry; }, [](const user_data::reference_entry& entry) { return &entry; }));
+        }
     }
 
     void catalog_opens_a_jewel_as_decoration(const std::filesystem::path& file) {
@@ -5149,6 +5214,8 @@ int game_part() {
         RUN_CHOSEN(weapon_stats_have_shelling_and_coatings, database);
         RUN_CHOSEN(ammo_clips_by_name, database);
         RUN_CHOSEN(felyne_stage_is_the_lowest, database);
+        RUN_CHOSEN(game_data_has_the_box_order, database);
+        RUN_CHOSEN(loaded_game_orders_gear_as_the_box, database);
         RUN_CHOSEN(loaded_game_has_game_order, database);
         RUN_CHOSEN(decorations_have_game_colours, database);
         RUN_CHOSEN(weapon_properties_from_the_game, database);
@@ -5172,6 +5239,7 @@ int game_part() {
         RUN_CHOSEN(no_damage_without_fights, database);
         RUN_CHOSEN(catalog_has_everything, database);
         RUN_CHOSEN(catalog_keeps_the_order_of_the_game, database);
+        RUN_CHOSEN(catalog_orders_by_name_too, database);
         RUN_CHOSEN(catalog_opens_a_jewel_as_decoration, database);
         RUN_CHOSEN(catalog_finds_in_every_kind, database);
         RUN_CHOSEN(catalog_tells_what_a_material_is_for, database);

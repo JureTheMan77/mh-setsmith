@@ -3183,7 +3183,11 @@ namespace {
         // the second record of the same name, as the Guild Guard pieces have one per gender
         game.pieces.push_back(game.pieces.at(0));
         game.pieces.back().index = 1;
+        game.pieces.back().box_order = 7;
+        game.weapons.at(0).box_order = 65;
         const model::database database = model::build(game);
+        CHECK(column_of(database, "ARMOR_GAME_INDEXES", "BOX_ORDER") == (std::vector<std::string>{"0", "7"}));
+        CHECK(column_of(database, "WEAPON", "BOX_ORDER") == std::vector<std::string>{"65"});
         CHECK(column_of(database, "ARMOR_PIECES", "ID") == std::vector<std::string>{"1"});
         CHECK(column_of(database, "ARMOR_GAME_INDEXES", "TYPE") == (std::vector<std::string>{"1", "1"}));
         CHECK(column_of(database, "ARMOR_GAME_INDEXES", "GAME_INDEX") == (std::vector<std::string>{"0", "1"}));

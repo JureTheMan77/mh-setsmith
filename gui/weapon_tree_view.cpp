@@ -16,8 +16,10 @@
 #include <QPainterPath>
 
 #include "card_colours.h"
+#include "card_parts.h"
 #include "condition_diagram.h"
 #include "game_icons.h"
+#include "icons.h"
 #include "rarity_colors.h"
 #include "ratio_label.h"
 #include "shown_gear.h"
@@ -33,6 +35,7 @@ namespace {
     // between two lines that run side by side in one gap
     constexpr int TRACK_GAP = 6;
     constexpr int ICON = 24;
+    constexpr int ATTRIBUTE_ICON = 16;
     constexpr int ARROW = 4;
 
     enum class mark { start, target, path, other, plain };
@@ -73,6 +76,12 @@ QFrame* weapon_tree_view::node_of(const int weapon_id, const bool owned, const b
     layout->addWidget(new ratio_label(std::bind_front(&game_icons::weapon, icons, weapon.get_class(), rarity_color(game->weapon_rarity_of(weapon_id)), ICON),
                                       ICON, frame));
     layout->addWidget(new QLabel(QString::fromStdString(weapon.get_name()), frame));
+    for (const user_data::attribute_value& value : game->weapon_stats_of(weapon_id).get_attributes()) {
+        const QIcon icon = attribute_icon(value.get_kind(), *icons);
+        QLabel* label = card_parts::pixmap_label([icon](const qreal ratio) { return icon.pixmap(QSize(ATTRIBUTE_ICON, ATTRIBUTE_ICON), ratio); }, QString(), ATTRIBUTE_ICON, frame);
+        label->setObjectName("node_attribute");
+        layout->addWidget(label);
+    }
     const QStringList marks = (owned ? QStringList{qtTrId("owned.owned")} : QStringList()) + (target ? QStringList{qtTrId("weapon.goal")} : QStringList());
     if (!marks.empty()) {
         auto* word = new QLabel(u"(%1)"_s.arg(marks.join(", ")), frame);

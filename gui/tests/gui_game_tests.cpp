@@ -8187,6 +8187,38 @@ private Q_SLOTS:
     }
 
     // no two nodes over each other, and a line is shared only by weapons that become the same ones
+    // of every weapon in its family, of some among the ways on a card
+    void tree_nodes_show_the_element() {
+        const auto& weapons = reference()->game->get_weapons();
+        const user_data::reference_catalog catalog(*reference()->game);
+        const auto next = [&](const int id) -> const std::vector<int>& { return catalog.upgrades_of(id); };
+        weapon_tree_view family(reference()->game, reference()->icons);
+        weapon_tree_view ways(reference()->game, reference()->icons);
+        std::set<std::size_t> amounts;
+        QStringList wrong;
+        for (const data_structures::weapon& weapon : weapons.get_weapons()) {
+            const int id = weapon.get_id();
+            const std::size_t expected = reference()->game->weapon_stats_of(id).get_attributes().size();
+            amounts.insert(expected);
+            const user_data::weapon_tree_layout layout = user_data::layout_around(weapons.chains_to(id), next);
+            family.show_family(layout, id);
+            std::vector<const weapon_tree_view*> drawn = {&family};
+            if (id % 20 == 0) {
+                ways.show_tree(layout, id, {id}, {}, id);
+                drawn.push_back(&ways);
+            }
+            for (const weapon_tree_view* view : drawn) {
+                const auto* node = view->findChild<QFrame*>(QString("weapon_node_%1").arg(id));
+                const QList<QLabel*> marks = node->findChildren<QLabel*>("node_attribute");
+                if (static_cast<std::size_t>(marks.size()) != expected || std::ranges::any_of(marks, [](const QLabel* mark) { return mark->pixmap().isNull(); })) {
+                    wrong.push_back(QString::fromStdString(weapon.get_name()));
+                }
+            }
+        }
+        QCOMPARE(wrong, QStringList());
+        QCOMPARE(amounts, (std::set<std::size_t>{0, 1, 2}));
+    }
+
     void every_family_is_drawn_clearly() {
         const auto& weapons = reference()->game->get_weapons();
         const user_data::reference_catalog catalog(*reference()->game);

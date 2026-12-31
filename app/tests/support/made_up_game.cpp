@@ -25,6 +25,7 @@ namespace {
         // looks the game has: Iron Ore, Attack Jewel, Guts Jewel
         game.item_looks = {{0, 0}, {27, 0xA0A0A0}, {43, 0xFF5D5D}, {43, 0xED93A4}};
         game.item_descriptions = {"", "Made up ore.", "Attack.", "Guts."};
+        game.item_records = {{}, {1, 99, 100, 10}, {4, 99, 100, 50}, {4, 99, 100, 50}};
         // the first eight are the skills the model and the searcher look up by name
         game.skill_names = {"", "Torso Inc", "Defense", "All Resist", "Fire Res", "Water Res", "ThunderRes", "Ice Res", "Dragon Res", "Attack", "Guts", "MixSucRate"};
         game.threshold_names = {"No Skill", "Attack Up (Small)", "Attack Up (Medium)", "Guts"};
@@ -46,7 +47,8 @@ namespace {
                          .shots = {0, 0, 1, 2}, .charge_levels = 3}};
         game.weapon_recipes = {{false, 0, {{TEST_ORE, 1, true}}}, {true, 0, {{TEST_ORE, 1, true}}}};
         // the quests that open the stages of the Felyne
-        game.quests = {{10104, "First Quest"}, {10302, "Second Quest"}, {10501, "Third Quest"}};
+        game.quests = {{.id = 10104, .name = "First Quest", .stars = 2, .map = 11, .goal = "Hunt the ore", .failure = "Time Over", .description = "Bring ore.", .client = "Tester", .fee = 150, .reward = 900, .penalty = 300, .frames = 90000,
+                         .rewards = {{game::reward_kind::main, 0, {{TEST_ORE, 2, 100}}}}, .supplies = {{TEST_ORE, 5}}}, {10302, "Second Quest"}, {10501, "Third Quest"}};
         for (int value = 0; value < 256; value++) {
             game.save.decode_table.push_back(static_cast<char>(value));
         }

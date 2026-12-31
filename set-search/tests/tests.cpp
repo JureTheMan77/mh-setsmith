@@ -3127,6 +3127,7 @@ namespace {
         game.quests = {{10104, "First Quest"}, {10302, "Second Quest"}, {10501, "Third Quest"}};
         game.item_looks = {{0, 0}, {13, 0xFFFFFF}, {13, 0x73CB8D}, {27, 0x5A8CFF}};
         game.item_descriptions = {"", "Common ore.", "", "Bright stone."};
+        game.item_records = {{}, {1, 99, 200, 20}, {4, 99, 0, 180}, {2, 99, 0, 60}};
         game.save.decode_table = std::string(256, 't');
         game.save.japan = {std::string(16, 'j'), std::string(20, 's')};
         game.save.western = {std::string(16, 'w'), std::string(20, 'z')};
@@ -3240,6 +3241,13 @@ namespace {
         game::data untold = small_game();
         untold.item_descriptions.pop_back();
         CHECK(!model_error(untold).empty());
+        game::data unpriced = small_game();
+        unpriced.item_records.pop_back();
+        CHECK(!model_error(unpriced).empty());
+        CHECK(column_of(database, "ITEM", "RARITY") == (std::vector<std::string>{"1", "4", "2"}));
+        CHECK(column_of(database, "ITEM", "CARRY") == (std::vector<std::string>{"99", "99", "99"}));
+        CHECK(column_of(database, "ITEM", "PRICE") == (std::vector<std::string>{"200", "0", "0"}));
+        CHECK(column_of(database, "ITEM", "SELL_PRICE") == (std::vector<std::string>{"20", "180", "60"}));
     }
 
     void test_model_rejects_upgrade_with_unknown_item() {
@@ -4079,6 +4087,33 @@ namespace {
         const model::database database = model::build(game);
         CHECK(column_of(database, "QUESTS", "ID") == (std::vector<std::string>{"10104", "10204", "10302", "10501"}));
         CHECK(column_of(database, "QUESTS", "NAME") == (std::vector<std::string>{"'First Quest'", "'Padded Quest'", "'Second Quest'", "'Third Quest'"}));
+    }
+
+    // two quests with the same chances share one list
+    void test_model_writes_what_quests_give() {
+        game::data game = small_game();
+        const game::chance_list ores = {{1, 2, 70}, {2, 1, 30}};
+        game.quests.at(0).rewards = {{game::reward_kind::main, 0, ores}, {game::reward_kind::hunted, 4, {{3, 1, 100}}}};
+        game.quests.at(0).supplies = {{3, 5}, {1, 1}};
+        game.quests.at(0).requirement = "HR 2 Or Above Only";
+        game.event_quests = {{.id = 60001, .name = "Event Quest", .rank = game::guide_rank::g, .giver = game::quest_giver::event, .stars = 10, .map = 4, .goal = "Hunt", .rewards = {{game::reward_kind::main, 0, ores}}}};
+        const model::database database = model::build(game);
+        CHECK(column_of(database, "QUESTS", "ID") == (std::vector<std::string>{"10104", "10302", "10501", "60001"}));
+        CHECK(column_of(database, "QUESTS", "GIVER") == (std::vector<std::string>{"'village'", "'village'", "'village'", "'event'"}));
+        CHECK(column_of(database, "QUESTS", "RANK") == (std::vector<std::string>{"'low'", "'low'", "'low'", "'g'"}));
+        CHECK(column_of(database, "QUESTS", "STARS").back() == "10" && column_of(database, "QUESTS", "MAP_ID").back() == "4" && column_of(database, "QUESTS", "GOAL").back() == "'Hunt'");
+        CHECK(column_of(database, "QUESTS", "REQUIREMENT") == (std::vector<std::string>{"'HR 2 Or Above Only'", "NULL", "NULL", "NULL"}));
+        CHECK(column_of(database, "QUEST_REWARD", "QUEST_ID") == (std::vector<std::string>{"10104", "10104", "60001"}));
+        CHECK(column_of(database, "QUEST_REWARD", "KIND") == (std::vector<std::string>{"'main'", "'hunted'", "'main'"}));
+        CHECK(column_of(database, "QUEST_REWARD", "CONDITION") == (std::vector<std::string>{"NULL", "4", "NULL"}));
+        CHECK(column_of(database, "QUEST_REWARD", "LIST_ID") == (std::vector<std::string>{"1", "2", "1"}));
+        CHECK(column_of(database, "CHANCE_LIST", "ID") == (std::vector<std::string>{"1", "2"}));
+        CHECK(column_of(database, "CHANCE_LIST_ITEM", "LIST_ID") == (std::vector<std::string>{"1", "1", "2"}));
+        CHECK(column_of(database, "CHANCE_LIST_ITEM", "ITEM_ID") == (std::vector<std::string>{"1", "2", "3"}));
+        CHECK(column_of(database, "CHANCE_LIST_ITEM", "AMOUNT") == (std::vector<std::string>{"2", "1", "1"}));
+        CHECK(column_of(database, "CHANCE_LIST_ITEM", "CHANCE") == (std::vector<std::string>{"70", "30", "100"}));
+        CHECK(column_of(database, "QUEST_SUPPLY", "ITEM_ID") == (std::vector<std::string>{"3", "1"}));
+        CHECK(column_of(database, "QUEST_SUPPLY", "AMOUNT") == (std::vector<std::string>{"5", "1"}));
     }
 
     void test_model_rejects_quest_with_two_names() {
@@ -5058,6 +5093,7 @@ int main() {
     RUN(test_quests_in_reads_records);
     RUN(test_quests_in_rejects_broken_record);
     RUN(test_model_writes_quests);
+    RUN(test_model_writes_what_quests_give);
     RUN(test_model_rejects_quest_with_two_names);
     RUN(test_model_rejects_missing_felyne_quest);
     RUN(test_model_rejects_felyne_piece_of_wrong_sex);

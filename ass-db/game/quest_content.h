@@ -34,6 +34,8 @@ namespace game {
 
     // Every function throws runtime_error with the number of the quest when something does not add up.
     [[nodiscard]] std::size_t quest_subfile_of(const loaded_module& eboot, int id);
+    // the file without its lock
+    [[nodiscard]] std::string open_quest(const loaded_module& eboot, int id, const std::string& locked);
     [[nodiscard]] quest_content read_quest(const loaded_module& eboot, int id, const std::string& locked);
 }
 

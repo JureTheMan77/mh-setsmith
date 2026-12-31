@@ -1,6 +1,7 @@
 #include "game_data.h"
 #include "combination_reader.h"
 #include "description_reader.h"
+#include "event_quests.h"
 #include "fight_sources.h"
 #include "hunter_moves.h"
 #include "loaded_module.h"
@@ -10,6 +11,7 @@
 #include "move_list.h"
 #include "move_reader.h"
 #include "quest_content.h"
+#include "quest_sheet.h"
 #include "shot_reader.h"
 #include "song_reader.h"
 #include "weapon_properties.h"
@@ -57,6 +59,9 @@ namespace {
     constexpr size_t skill_section = 1;
     const std::string skill_anchor = "Torso Inc"; // skill number 1, which is how the array is found
     constexpr int skill_count = 99;
+    // the texts for what a quest asks of the hunter, in the section of the skills
+    const std::string requirement_anchor = "HR 2 Or Above Only"; // the second one, the first asks for nothing
+    constexpr std::ptrdiff_t requirement_count = 22;
     constexpr int threshold_name_count = 217; // name index 0 is "No Skill" and belongs to no threshold
     constexpr size_t item_section = 2;
     constexpr size_t item_description_section = 3;
@@ -552,6 +557,31 @@ namespace {
         return out;
     }
 
+    game::quest_words read_quest_words(const iso::text_archive& archive, const int item_count) {
+        const std::vector<std::string> strings = archive.strings(skill_section);
+        const auto anchor = std::ranges::find(strings, requirement_anchor);
+        if (anchor == strings.begin() || strings.end() - anchor < requirement_count) {
+            throw std::runtime_error("The text archive holds no text " + requirement_anchor + ", so what the quests ask for cannot be found");
+        }
+        return {item_count, {anchor - 1, anchor - 1 + requirement_count}};
+    }
+
+    // the lists hold only names, the rest is in the files. The names in both have to be the same.
+    void read_quest_sheets(const iso::iso_image& image, const game::loaded_module& eboot, const game::quest_words& words, std::vector<game::quest>& quests) {
+        std::map<int, game::quest> sheets;
+        for (game::quest& quest : quests) {
+            if (!sheets.contains(quest.id)) {
+                const std::string open = game::open_quest(eboot, quest.id, iso::data_bin::subfile(image, game::quest_subfile_of(eboot, quest.id)));
+                sheets.emplace(quest.id, game::read_quest_sheet(eboot, open, quest.id, words));
+            }
+            const game::quest& sheet = sheets.at(quest.id);
+            if (sheet.name != quest.name) {
+                throw std::runtime_error(std::format("The quest {} is called {} in the list and {} in its file", quest.id, quest.name, sheet.name));
+            }
+            quest = sheet;
+        }
+    }
+
     // what the smithy draws and what the Felyne sells
     void read_lobby(const iso::iso_image& image, game::data& out) {
         const std::string module = iso::data_bin::subfile(image, lobby_subfile);
@@ -661,6 +691,9 @@ game::data game::read_tables(const iso::iso_image& image) {
     out.monsters = read_monsters(eboot, task, monster_names(archive.strings(monster_name_section)));
     const std::vector<quest_content> quests = read_contents(image, eboot, out.quests);
     const subfile_reader subfile = [&image](const size_t number) { return iso::data_bin::subfile(image, number); };
+    const quest_words words = read_quest_words(archive, static_cast<int>(out.item_names.size()));
+    read_quest_sheets(image, eboot, words, out.quests);
+    out.event_quests = read_event_quests(eboot, subfile, words);
     for (monster& one : out.monsters) {
         one.ranks = ranks_of(task, quests, one.kind);
     }
@@ -686,6 +719,7 @@ game::data game::read_tables(const iso::iso_image& image) {
     std::set<int> item_icons;
     for (size_t item = 0; item < out.item_names.size(); item++) {
         out.item_looks.push_back(item_look_of(binary, static_cast<int>(item)));
+        out.item_records.push_back(read_item_record(eboot, static_cast<int>(item)));
         if (item > 0) {
             item_icons.insert(out.item_looks.back().icon);
         }

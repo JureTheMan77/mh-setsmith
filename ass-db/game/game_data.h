@@ -29,9 +29,11 @@
 #include "attribute_kind.h"
 #include "code_value.h"
 #include "combination.h"
+#include "item_record.h"
 #include "monster.h"
 #include "motion_watch.h"
 #include "move.h"
+#include "quest.h"
 #include "shot.h"
 #include "song.h"
 
@@ -235,13 +237,7 @@ namespace game {
         int stage;
     };
 
-    // a quest of the game, by the number the game shows it under
-    struct quest {
-        int id;
-        std::string name;
-    };
-
-    // the quests of one subfile of DATA.BIN, runtime_error on a broken record
+    // the numbers and names of the quests of one subfile of DATA.BIN, runtime_error on a broken record
     std::vector<quest> quests_in(const std::string& subfile);
 
     struct data {
@@ -263,6 +259,7 @@ namespace game {
         std::vector<felyne_piece> felyne_pieces;
         std::vector<felyne_weapon> felyne_weapons;
         std::vector<quest> quests;
+        std::vector<quest> event_quests; // apart, the fights know nothing of them
         std::vector<monster> monsters;
         std::vector<int> note_colours; // of the notes 1 to 7, 0xRRGGBB
         std::vector<song> songs;
@@ -277,6 +274,7 @@ namespace game {
         std::vector<int> arrow_poison; // by the kind of a shot
         std::vector<icon> icons; // the 36 of read_icons, the 3 of read_status_icons, the note, item_<n> for every icon an item has, then monster_<n>
         std::vector<item_look> item_looks; // index as item_names
+        std::vector<item_record> item_records; // index as item_names
         save_cipher save;
 
         const std::string& item(int index) const;

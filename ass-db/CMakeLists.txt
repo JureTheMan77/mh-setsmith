@@ -36,11 +36,14 @@ add_library(mhfu_ass_db_model STATIC
         game/armor_upgrade.cpp
         game/attack_contacts.cpp
         game/body_reader.cpp
+        game/chance_list.cpp
         game/combination_reader.cpp
         game/description_reader.cpp
+        game/event_quests.cpp
         game/felyne_shop.cpp
         game/hit_reach.cpp
         game/hunter_moves.cpp
+        game/item_record.cpp
         game/loaded_module.cpp
         game/area_ground.cpp
         game/monster_attacks.cpp
@@ -53,6 +56,7 @@ add_library(mhfu_ass_db_model STATIC
         game/pose_reader.cpp
         game/quest_content.cpp
         game/quest_file.cpp
+        game/quest_sheet.cpp
         game/shot_reader.cpp
         game/skeleton_reader.cpp
         game/song_reader.cpp
@@ -64,6 +68,7 @@ add_library(mhfu_ass_db_model STATIC
         game/weapon_draw.cpp
         game/weapon_properties.cpp
         game/game_reader.cpp
+        model/guide_tables.cpp
         model/model.cpp)
 target_include_directories(mhfu_ass_db_model PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(mhfu_ass_db_model PRIVATE -Wall -Wextra -ffp-contract=off)
@@ -88,6 +93,12 @@ target_compile_options(mhfu_hit_reach_tests PRIVATE -Wall -Wextra)
 target_link_libraries(mhfu_hit_reach_tests PRIVATE mhfu_ass_db_model)
 add_test(NAME mhfu_hit_reach_tests COMMAND mhfu_hit_reach_tests)
 set_tests_properties(mhfu_hit_reach_tests PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(mhfu_guide_tests tests/guide_tests.cpp)
+target_compile_options(mhfu_guide_tests PRIVATE -Wall -Wextra)
+target_link_libraries(mhfu_guide_tests PRIVATE mhfu_ass_db_model)
+add_test(NAME mhfu_guide_tests COMMAND mhfu_guide_tests)
+set_tests_properties(mhfu_guide_tests PROPERTIES SKIP_RETURN_CODE 77)
 
 # reading the game and writing the database in one call, with the schema built in, for both programs
 add_library(mhfu_import STATIC

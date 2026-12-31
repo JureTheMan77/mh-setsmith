@@ -124,6 +124,15 @@ std::size_t game::quest_subfile_of(const loaded_module& eboot, const int id) {
     return static_cast<std::size_t>(number - 1);
 }
 
+std::string game::open_quest(const loaded_module& eboot, const int id, const std::string& locked) {
+    try {
+        return opened(eboot, locked);
+    }
+    catch (const std::exception& error) {
+        throw std::runtime_error(std::format("Quest {}: {}", id, error.what()));
+    }
+}
+
 game::quest_content game::read_quest(const loaded_module& eboot, const int id, const std::string& locked) {
     try {
         return read_open(opened(eboot, locked), id);

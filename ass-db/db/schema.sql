@@ -133,6 +133,10 @@ CREATE TABLE IF NOT EXISTS ITEM
     ICON  INTEGER NOT NULL,                -- Icon number of the game, drawn from ICONS row item_<ICON>.
     COLOR INTEGER NOT NULL,                -- Icon colour 0xRRGGBB.
     DESCRIPTION TEXT NOT NULL,             -- What the game says of it, empty for a filler.
+    RARITY INTEGER NOT NULL,               -- 1 to 8, as the game shows it.
+    CARRY INTEGER NOT NULL,                -- How many the hunter has with them at most.
+    PRICE INTEGER NOT NULL,                -- Zenny, whether anyone sells it or not.
+    SELL_PRICE INTEGER NOT NULL,           -- Zenny the shop pays.
     PRIMARY KEY (ID),
     CONSTRAINT XAK_ITEM_NAME UNIQUE (NAME)
 );
@@ -411,14 +415,82 @@ CREATE TABLE IF NOT EXISTS FELYNE_WEAPONS
 );
 
 
+-- Lists of which the game gives one item, every different one once.
+CREATE TABLE IF NOT EXISTS CHANCE_LIST
+(
+    ID INTEGER NOT NULL,
+    PRIMARY KEY (ID)
+);
+
+
+-- The chances of a list add up to 100. The same item can stand in it more than once.
+CREATE TABLE IF NOT EXISTS CHANCE_LIST_ITEM
+(
+    LIST_ID  INTEGER NOT NULL,
+    POSITION INTEGER NOT NULL,
+    ITEM_ID  INTEGER NOT NULL,
+    AMOUNT   INTEGER NOT NULL,
+    CHANCE   INTEGER NOT NULL, -- In percent.
+    PRIMARY KEY (LIST_ID, POSITION),
+    CONSTRAINT XFK_CHANCE_LIST_ITEM_LIST__CHANCE_LIST FOREIGN KEY (LIST_ID) REFERENCES CHANCE_LIST (ID),
+    CONSTRAINT XFK_CHANCE_LIST_ITEM_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID)
+);
+
+CREATE INDEX IF NOT EXISTS XIE_CHANCE_LIST_ITEM_ITEM ON CHANCE_LIST_ITEM (ITEM_ID);
+
+
 -- Every quest of the game by its number, from the quest subfiles of DATA.BIN. 10104 is the fourth quest
 -- of the village elder at 2 stars, common/felyne_quests.h names the three that open the Felyne stages.
 CREATE TABLE IF NOT EXISTS QUESTS
 (
     ID   INTEGER NOT NULL,                -- Quest number of the game.
     NAME TEXT    NOT NULL COLLATE NOCASE,
+    GIVER TEXT   NOT NULL,                -- village, nekoht, guild, event, challenge, treasure or training.
+    RANK TEXT    NOT NULL,                -- first, low, high, g, treasure or training, decides what the monsters and zones give.
+    STARS INTEGER NOT NULL,               -- 9 to 11 of the guild are G1 to G3.
+    MAP_ID INTEGER NOT NULL,
+    GOAL TEXT    NOT NULL,                -- The texts keep the line breaks of the game.
+    FAILURE TEXT NOT NULL,
+    DESCRIPTION TEXT NOT NULL,
+    CLIENT TEXT  NOT NULL,
+    FEE INTEGER  NOT NULL,                -- Zenny, as the next two.
+    REWARD INTEGER NOT NULL,
+    PENALTY INTEGER NOT NULL,             -- For every faint.
+    FRAMES INTEGER NOT NULL,              -- Until it is lost, 30 a second.
+    REQUIREMENT TEXT,                     -- What the game asks of the hunter.
     PRIMARY KEY (ID)
 );
+
+
+-- What a quest gives at its end.
+CREATE TABLE IF NOT EXISTS QUEST_REWARD
+(
+    QUEST_ID  INTEGER NOT NULL,
+    POSITION  INTEGER NOT NULL,
+    KIND      TEXT    NOT NULL, -- main and extra always, slain when the target was killed, hunted, minutes and points as CONDITION says.
+    CONDITION INTEGER,          -- At least so many hunted, within so many minutes or for at least so many points.
+    LIST_ID   INTEGER NOT NULL,
+    PRIMARY KEY (QUEST_ID, POSITION),
+    CONSTRAINT XFK_QUEST_REWARD_QUEST__QUESTS FOREIGN KEY (QUEST_ID) REFERENCES QUESTS (ID),
+    CONSTRAINT XFK_QUEST_REWARD_LIST__CHANCE_LIST FOREIGN KEY (LIST_ID) REFERENCES CHANCE_LIST (ID)
+);
+
+CREATE INDEX IF NOT EXISTS XIE_QUEST_REWARD_LIST ON QUEST_REWARD (LIST_ID);
+
+
+-- What lies in the box at the camp.
+CREATE TABLE IF NOT EXISTS QUEST_SUPPLY
+(
+    QUEST_ID INTEGER NOT NULL,
+    POSITION INTEGER NOT NULL,
+    ITEM_ID  INTEGER NOT NULL,
+    AMOUNT   INTEGER NOT NULL,
+    PRIMARY KEY (QUEST_ID, POSITION),
+    CONSTRAINT XFK_QUEST_SUPPLY_QUEST__QUESTS FOREIGN KEY (QUEST_ID) REFERENCES QUESTS (ID),
+    CONSTRAINT XFK_QUEST_SUPPLY_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID)
+);
+
+CREATE INDEX IF NOT EXISTS XIE_QUEST_SUPPLY_ITEM ON QUEST_SUPPLY (ITEM_ID);
 
 
 -- The large monsters, by the number the game gives a kind. A name the game gives to several has a number.

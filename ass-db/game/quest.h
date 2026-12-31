@@ -1,0 +1,58 @@
+//
+// A quest as the game shows it, with what it gives.
+//
+
+#ifndef MHFU_ASS_DB_QUEST_H
+#define MHFU_ASS_DB_QUEST_H
+
+#include <string>
+#include <vector>
+
+#include "chance_list.h"
+
+namespace game {
+    // what decides which items the monsters and the zones give
+    enum class guide_rank { first, low, high, g, treasure, training };
+
+    enum class quest_giver { village, nekoht, guild, event, challenge, treasure, training };
+
+    // main and extra are always paid, slain when the target was killed, the rest for at least or within so much
+    enum class reward_kind { main, extra, slain, hunted, minutes, points };
+
+    struct quest_reward {
+        reward_kind kind;
+        int condition; // how many are hunted, minutes or points, otherwise 0
+        chance_list list;
+    };
+
+    // of the box at the camp
+    struct supply {
+        int item_index;
+        int amount;
+
+        bool operator==(const supply&) const = default;
+    };
+
+    // a list of quests holds only the number and the name, the file of the quest the rest
+    struct quest {
+        int id = 0;
+        std::string name = {};
+        guide_rank rank = guide_rank::low;
+        quest_giver giver = quest_giver::village;
+        int stars = 1; // 9 to 11 of the guild are G1 to G3
+        int map = 0;
+        std::string goal = {}; // the texts keep the line breaks of the game
+        std::string failure = {};
+        std::string description = {};
+        std::string client = {};
+        int fee = 0;
+        int reward = 0;
+        int penalty = 0; // for every faint
+        int frames = 0; // until it is lost
+        std::string requirement = {}; // empty when everyone may go
+        std::vector<quest_reward> rewards = {};
+        std::vector<supply> supplies = {};
+    };
+}
+
+#endif //MHFU_ASS_DB_QUEST_H

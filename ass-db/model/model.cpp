@@ -1,4 +1,5 @@
 #include "model.h"
+#include "guide_tables.h"
 
 #include <algorithm>
 #include <format>
@@ -268,18 +269,23 @@ namespace {
     ////
 
     void build_items(context& state) {
-        model::table table = new_table("ITEM", {"ID", "NAME", "ICON", "COLOR", "DESCRIPTION"});
+        model::table table = new_table("ITEM", {"ID", "NAME", "ICON", "COLOR", "DESCRIPTION", "RARITY", "CARRY", "PRICE", "SELL_PRICE"});
         if (state.game.item_looks.size() != state.game.item_names.size()) {
             throw std::runtime_error(std::format("The game has {} item names but {} item icons", state.game.item_names.size(), state.game.item_looks.size()));
         }
         if (state.game.item_descriptions.size() != state.game.item_names.size()) {
             throw std::runtime_error(std::format("The game has {} item names but {} item descriptions", state.game.item_names.size(), state.game.item_descriptions.size()));
         }
+        if (state.game.item_records.size() != state.game.item_names.size()) {
+            throw std::runtime_error(std::format("The game has {} item names but {} item records", state.game.item_names.size(), state.game.item_records.size()));
+        }
         // item 0 is the empty slot of a recipe, not an item, and the item index is the id
         for (size_t index = 1; index < state.game.item_names.size(); index++) {
             const game::item_look& look = state.game.item_looks.at(index);
+            const game::item_record& record = state.game.item_records.at(index);
             table.rows.push_back({value::number(static_cast<long long>(index)), value::text(trimmed(state.game.item(static_cast<int>(index)))), value::number(look.icon),
-                                  value::number(look.colour), value::text(state.game.item_descriptions.at(index))});
+                                  value::number(look.colour), value::text(state.game.item_descriptions.at(index)), value::number(record.rarity), value::number(record.carry), value::number(record.price),
+                                  value::number(record.sell_price)});
         }
         note(state, std::format("items {}", table.rows.size()));
         keep(state, std::move(table));
@@ -572,29 +578,18 @@ namespace {
     }
 
     // a quest repeats across subfiles of DATA.BIN, always under the same name
-    void build_quests(context& state) {
-        std::map<int, std::string> names;
-        for (const game::quest& quest : state.game.quests) {
-            const std::string name = trimmed(quest.name);
-            const auto [at, inserted] = names.emplace(quest.id, name);
-            if (!inserted && at->second != name) {
-                throw std::runtime_error(std::format("The quest {} is called both {} and {}", quest.id, at->second, name));
-            }
-            if (!util::string_tools::is_valid_utf8(name)) {
-                throw std::runtime_error(std::format("The name of quest {} is not valid UTF-8", quest.id));
-            }
-        }
+    void build_guide(context& state) {
+        std::vector<model::table> tables = model::guide_tables(state.game);
+        const model::table& quests = *std::ranges::find(tables, std::string("QUESTS"), &model::table::name);
         for (const int id : common::FELYNE_STAGE_QUESTS) {
-            if (!names.contains(id)) {
+            if (std::ranges::none_of(state.game.quests, [id](const game::quest& quest) { return quest.id == id; })) {
                 throw std::runtime_error(std::format("The quest {}, which opens a stage of the Felyne, is not in the game", id));
             }
         }
-        model::table quests = new_table("QUESTS", {"ID", "NAME"});
-        for (const auto& [id, name] : names) {
-            quests.rows.push_back({value::number(id), value::text(name)});
-        }
         note(state, std::format("quests {}", quests.rows.size()));
-        keep(state, std::move(quests));
+        for (model::table& one : tables) {
+            keep(state, std::move(one));
+        }
     }
 
     void build_monsters(context& state) {
@@ -963,7 +958,7 @@ const model::table& model::database::find(const std::string& name) const {
 const std::vector<std::string>& model::table_names() {
     static const std::vector<std::string> names = {
         "ARMOR_PIECE_TYPES", "SKILLS", "SKILL_THRESHOLDS", "ARMOR_PIECES", "ARMOR_PIECE_SKILLS", "ARMOR_GAME_INDEXES", "ITEM", "COMBINATION", "DECORATIONS", "DECORATION_SKILLS",
-        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "QUESTS", "MONSTER", "MONSTER_PART", "MONSTER_POISON", "MONSTER_RAGE", "MONSTER_RANK", "MONSTER_BODY", "MONSTER_STATUS", "MONSTER_STANCE", "MONSTER_ATTACK", "MONSTER_BREAK", "MONSTER_FIGHT", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
+        "ARMOR_PIECE_MATERIALS", "DECORATION_MATERIALS", "WEAPON", "WEAPON_ATTRIBUTES", "WEAPON_SHARPNESS", "WEAPON_BOWGUNS", "WEAPON_SHOTS", "WEAPON_UPGRADE", "WEAPON_MATERIALS", "WEAPON_DRAWS", "ARMOR_UPGRADES", "FELYNE_ARMOR", "FELYNE_WEAPONS", "CHANCE_LIST", "CHANCE_LIST_ITEM", "QUESTS", "QUEST_REWARD", "QUEST_SUPPLY", "MONSTER", "MONSTER_PART", "MONSTER_POISON", "MONSTER_RAGE", "MONSTER_RANK", "MONSTER_BODY", "MONSTER_STATUS", "MONSTER_STANCE", "MONSTER_ATTACK", "MONSTER_BREAK", "MONSTER_FIGHT", "NOTE", "WEAPON_NOTES", "SONG", "SONG_NOTES", "ANIMATION", "MOVE", "MOVE_HIT", "MOVE_NEXT", "CODE_VALUE", "CLASS_FACTOR", "SHELL", "WYVERN_FIRE", "WEAPON_SHELLS", "AMMO", "WEAPON_AMMO", "WEAPON_RAPID", "ARROW", "ARROW_POISON", "WEAPON_COATING", "ICONS",
         "SAVE_KEYS", "SAVE_CIPHER",
     };
     return names;
@@ -1029,7 +1024,7 @@ model::database model::build(const game::data& from_game) {
     build_weapon_draws(state);
     build_piece_upgrades(state);
     build_felyne(state);
-    build_quests(state);
+    build_guide(state);
     build_monsters(state);
     build_rages(state);
     build_ranks(state);

@@ -45,7 +45,7 @@ namespace user_data {
         reference_catalog(const reference_catalog&) = delete;
         reference_catalog& operator=(const reference_catalog&) = delete;
 
-        // in the order of the game, the quests by section, stars and number, without the items the game only fills its table with
+        // in the order of the game, the quests by section, stars and number, the monsters by name, without the items the game only fills its table with
         [[nodiscard]] const std::vector<reference_entry>& entries(reference_kind kind) const;
 
         // what the filter shows, by name without regard to case

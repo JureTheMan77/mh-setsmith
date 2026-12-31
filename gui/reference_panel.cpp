@@ -5,6 +5,7 @@
 #include <QLayout>
 #include <QScrollBar>
 
+#include "creature_details.h"
 #include "gear_details.h"
 #include "item_details.h"
 #include "quest_details.h"
@@ -45,8 +46,11 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
     }
     shown = subject;
     const std::optional<shown_thing> thing = thing_of(subject);
-    if (!thing) {
+    if (!thing && subject.get_kind() == user_data::reference_kind::quest) {
         details = new quest_details(data, subject.get_id(), nullptr);
+    }
+    else if (!thing) {
+        details = new creature_details(data, subject.get_id(), filter, nullptr);
     }
     else if (const int* item = std::get_if<int>(&*thing)) {
         details = new item_details(data, *item, filter, nullptr);

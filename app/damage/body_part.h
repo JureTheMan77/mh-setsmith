@@ -33,7 +33,7 @@ namespace user_data {
         blades
     };
 
-    // By MONSTER.ID, in the order of the parts. Nothing for a part without a body or one that is not a single place, without any for a monster of one part.
+    // By CREATURE.ID, in the order of the parts. Nothing for a part without a body or one that is not a single place, without any for a monster of one part.
     [[nodiscard]] std::vector<std::optional<body_part>> body_parts_of(int monster_id);
 } // user_data
 

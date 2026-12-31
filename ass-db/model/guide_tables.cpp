@@ -2,8 +2,10 @@
 
 #include <format>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "common/string_tools.h"
@@ -75,6 +77,24 @@ namespace {
         throw std::logic_error("A kind of reward without a name");
     }
 
+    std::string place_name(const game::carve_place place) {
+        switch (place) {
+            case game::carve_place::body: return "body";
+            case game::carve_place::tail: return "tail";
+            case game::carve_place::dropped: return "dropped";
+        }
+        throw std::logic_error("A place to carve without a name");
+    }
+
+    std::string status_name(const game::status kind) {
+        switch (kind) {
+            case game::status::paralysis: return "paralysis";
+            case game::status::stun: return "stun";
+            case game::status::sleep: return "sleep";
+        }
+        throw std::logic_error("A status without a name");
+    }
+
     // the lists of the game repeat some quests
     std::map<int, const game::quest*> quests_by_id(const game::data& from_game) {
         std::map<int, const game::quest*> out;
@@ -114,12 +134,62 @@ namespace {
             out.push_back(std::move(*one));
         }
     }
+
+    void add_creatures(const game::data& from_game, std::vector<model::table>& out) {
+        model::table creatures = {"CREATURE", {"ID", "NAME", "ICON", "LARGE"}, {}};
+        model::table parts = {"CREATURE_PART", {"CREATURE_ID", "POSITION", "CUT", "IMPACT", "SHOT", "FIRE", "WATER", "ICE", "THUNDER", "DRAGON", "STUN"}, {}};
+        model::table statuses = {"CREATURE_STATUS", {"CREATURE_ID", "STATUS", "THRESHOLD", "GROWTH", "DRAIN", "DRAIN_FRAMES"}, {}};
+        for (const game::creature& one : from_game.creatures) {
+            const value id = value::number(one.kind);
+            creatures.rows.push_back({id, value::text(util::string_tools::trim(one.name)), value::number(one.icon), value::flag(one.large)});
+            for (const auto& [number, part] : one.parts) {
+                parts.rows.push_back({id, value::number(number), value::number(part.cut), value::number(part.impact), value::number(part.shot), value::number(part.fire), value::number(part.water), value::number(part.ice),
+                                      value::number(part.thunder), value::number(part.dragon), value::number(part.stun)});
+            }
+            if (one.poison.threshold > 0) {
+                statuses.rows.push_back({id, value::text("poison"), value::number(one.poison.threshold), value::number(one.poison.growth), value::number(one.poison.drain), value::number(one.poison.drain_frames)});
+            }
+            for (const game::monster_status& status : one.statuses) {
+                statuses.rows.push_back({id, value::text(status_name(status.kind)), value::number(status.threshold), value::number(status.growth), value::number(status.drain), value::number(status.drain_frames)});
+            }
+        }
+        model::table placed = {"QUEST_MONSTER", {"QUEST_ID", "POSITION", "CREATURE_ID", "AREA", "HEALTH"}, {}};
+        for (const auto& [number, quest] : quests_by_id(from_game)) {
+            // the small ones stand in it once for every time
+            std::set<std::tuple<int, int, double, double, int>> seen;
+            for (const game::quest_creature& one : quest->creatures) {
+                if (seen.emplace(one.kind, one.area, one.x, one.z, one.health).second) {
+                    placed.rows.push_back({value::number(number), value::number(static_cast<long long>(seen.size()) - 1), value::number(one.kind), value::number(one.area), value::number(one.health)});
+                }
+            }
+        }
+        for (model::table* const one : {&creatures, &parts, &statuses, &placed}) {
+            out.push_back(std::move(*one));
+        }
+    }
+
+    void add_materials(const game::data& from_game, chance_lists& lists, std::vector<model::table>& out) {
+        model::table carves = {"CARVE", {"CREATURE_ID", "RANK", "PLACE", "TIMES", "LIST_ID"}, {}};
+        for (const game::carve& one : from_game.carves) {
+            carves.rows.push_back({value::number(one.kind), value::text(rank_name(one.rank)), value::text(place_name(one.place)), value::number(one.times), lists.id_of(one.list)});
+        }
+        model::table rewards = {"CREATURE_REWARD", {"CREATURE_ID", "RANK", "POSITION", "BREAK", "PART", "LIST_ID"}, {}};
+        std::map<std::pair<int, game::guide_rank>, long long> positions;
+        for (const game::creature_reward& one : from_game.creature_rewards) {
+            const auto number = [](const std::optional<int>& what) { return what ? value::number(*what) : value::null(); };
+            rewards.rows.push_back({value::number(one.kind), value::text(rank_name(one.rank)), value::number(positions[{one.kind, one.rank}]++), number(one.broken), number(one.part), lists.id_of(one.list)});
+        }
+        out.push_back(std::move(carves));
+        out.push_back(std::move(rewards));
+    }
 }
 
 std::vector<model::table> model::guide_tables(const game::data& from_game) {
     chance_lists lists;
     std::vector<table> rest;
     add_quests(from_game, lists, rest);
+    add_creatures(from_game, rest);
+    add_materials(from_game, lists, rest);
     std::vector<table> out;
     lists.hand_over(out);
     for (table& one : rest) {

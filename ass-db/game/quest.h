@@ -33,6 +33,17 @@ namespace game {
         bool operator==(const supply&) const = default;
     };
 
+    // one of the monsters of a quest, a small one can stand in it only for a time
+    struct quest_creature {
+        int kind = 0;
+        int row = 0; // of the table with its strength
+        int room = 0; // as the game counts them over all maps
+        double x = 0; // in the room
+        double z = 0;
+        int area = 0; // of the map, 0 is the camp
+        int health = 0;
+    };
+
     // a list of quests holds only the number and the name, the file of the quest the rest
     struct quest {
         int id = 0;
@@ -52,6 +63,8 @@ namespace game {
         std::string requirement = {}; // empty when everyone may go
         std::vector<quest_reward> rewards = {};
         std::vector<supply> supplies = {};
+        int stage = 0; // of the table with the strength of the monsters
+        std::vector<quest_creature> creatures = {};
     };
 }
 

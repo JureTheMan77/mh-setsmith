@@ -1,5 +1,5 @@
 //
-// What only the reference needs of the game data: the quests and where the items come from.
+// What only the reference needs of the game data: the quests, the monsters and where the items come from.
 //
 
 #ifndef MHFU_APP_REFERENCE_BOOK_H
@@ -7,9 +7,11 @@
 
 #include <filesystem>
 #include <map>
+#include <string>
 #include <vector>
 
 #include "common/sqlite_database.h"
+#include "creature_page.h"
 #include "item_facts.h"
 #include "material_source.h"
 #include "quest_page.h"
@@ -18,6 +20,7 @@ namespace user_data {
     class reference_book {
     private:
         std::map<int, quest_page> quests;
+        std::map<int, creature_page> creatures;
         std::map<int, item_facts> facts;
         std::map<int, std::vector<material_source>> sources; // by item id
 
@@ -25,7 +28,12 @@ namespace user_data {
 
         void load_items(const common::sqlite_database& database);
         void load_quests(const common::sqlite_database& database);
+        void load_creatures(const common::sqlite_database& database);
         void add_quest_sources();
+        void add_creature_sources();
+        void sort_sources();
+        // the name of what a source is from
+        [[nodiscard]] const std::string& name_of(const reference_subject& subject) const;
 
     public:
         // reads the file only, throws when it is of another version or cannot be read
@@ -36,8 +44,16 @@ namespace user_data {
             return quests;
         }
 
+        // by CREATURE.ID
+        [[nodiscard]] const std::map<int, creature_page>& get_creatures() const {
+            return creatures;
+        }
+
+        [[nodiscard]] reference_subject subject_of_creature(int id) const;
+
         // out_of_range for an unknown one
         [[nodiscard]] const quest_page& quest(int id) const;
+        [[nodiscard]] const creature_page& creature(int id) const;
         [[nodiscard]] const item_facts& facts_of(int item_id) const;
 
         // by way, then by rank and name; empty for an item nothing gives

@@ -1,5 +1,5 @@
 //
-// The tables of the reference: what the quests give and tell.
+// The tables of the reference: what the quests give and tell, the monsters and their materials.
 //
 
 #ifndef MHFU_ASS_DB_GUIDE_TABLES_H

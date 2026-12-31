@@ -240,8 +240,8 @@ void reference_page::change_rank() {
 void reference_page::fill_rows() {
     // hits have an order of their own
     order->setEnabled(true);
-    // the quests have headings and one order
-    order->setVisible(chosen_kind() != reference_kind::quest);
+    // the quests have headings and one order, the monsters are by name anyway
+    order->setVisible(chosen_kind() < reference_kind::quest);
     rows->show_kind(chosen_kind(), static_cast<reference_order>(order->currentData().toInt()), chosen_rank());
 }
 

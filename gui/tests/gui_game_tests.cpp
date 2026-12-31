@@ -81,6 +81,42 @@ class gui_game_tests : public QObject {
 
     const window_texts built_in;
 
+    static constexpr int OPENING_PARTS = 8;
+
+    // every thing of the catalog, one of as many shares
+    void open_things(const int part) {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_catalog catalog(*reference()->game, reference_book_of_game());
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        int number = 0;
+        int links = 0;
+        for (const user_data::reference_kind kind : user_data::REFERENCE_KINDS) {
+            for (const user_data::reference_entry& entry : catalog.entries(kind)) {
+                if (number++ % OPENING_PARTS != part) {
+                    continue;
+                }
+                page.open(entry.get_subject());
+                QCOMPARE(panel->text_lines().value(0), QString::fromStdString(entry.get_name()));
+                for (const reference_link* link : panel->widget()->findChildren<reference_link*>()) {
+                    QVERIFY2(catalog.knows(link->get_subject()), entry.get_name().c_str());
+                    links++;
+                }
+                for (const link_table* table : panel->widget()->findChildren<link_table*>()) {
+                    for (int row = 0; row < table->model()->rowCount(); row++) {
+                        const auto& subject = table->get_rows().cell_at(table->model()->index(row, 0))->get_subject();
+                        QVERIFY2(table->get_rows().is_heading(row) || !subject || catalog.knows(*subject), entry.get_name().c_str());
+                        links++;
+                    }
+                }
+                // the old panel goes
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            }
+        }
+        QCOMPARE(number, 5420);
+        QVERIFY(links > 20000 / OPENING_PARTS);
+    }
+
     // Qt Test takes a function whose name ends in _data for the data of another one and never runs it
 private Q_SLOTS:
     void diagram_edits_a_group() {
@@ -7704,9 +7740,9 @@ private Q_SLOTS:
         open_reference_page(page);
         const auto* kinds = child<QTabBar>(page, "reference_kinds");
         const auto* list = child<QListView>(page, "reference_list");
-        const std::vector<std::pair<QString, int>> expected = {{"Materials", 1090}, {"Decorations", 168}, {"Armor", 2075}, {"Weapons", 1502}, {"Quests", 511}}; // the quests with nine headings
-        QCOMPARE(kinds->count(), 5);
-        for (int tab = 0; tab < 5; tab++) {
+        const std::vector<std::pair<QString, int>> expected = {{"Materials", 1090}, {"Decorations", 168}, {"Armor", 2075}, {"Weapons", 1502}, {"Quests", 511}, {"Large Monsters", 60}, {"Small Monsters", 23}}; // the quests with nine headings
+        QCOMPARE(kinds->count(), 7);
+        for (int tab = 0; tab < 7; tab++) {
             QCOMPARE(kinds->tabText(tab), expected.at(static_cast<std::size_t>(tab)).first);
             click_reference_tab(page, tab);
             QCOMPARE(kinds->currentIndex(), tab);
@@ -8407,6 +8443,55 @@ private Q_SLOTS:
         QVERIFY(panel->text_lines().contains("Reward If Slain") && panel->text_lines().contains("Requires HR 9 Or Above Only"));
     }
 
+    void panel_tells_a_monster() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto expect = [&](const std::vector<QString>& lines) {
+            for (const QString& line : lines) {
+                QVERIFY2(panel->text_lines().contains(line), qPrintable(line + " in " + panel->text_lines().join(" / ")));
+            }
+        };
+        page.open(user_data::reference_subject(user_data::reference_kind::large_monster, 11));
+        const auto number = [](const int value) { return QLocale().toString(value); };
+        QCOMPARE(panel->text_lines().value(0), QString("Rathalos"));
+        expect({"Weak to Ice 40, Water 30, Dragon 30, Fire 15, Thunder 15", "Cut | Impact | Shot | Fire | Water | Thunder | Ice | Dragon", "High rank | " + number(1920) + "–" + number(4320), "Materials: High rank", "Body ×3", "Tail", "Capture",
+                "Head broken", "Wings broken", "Rathalos Plate | ×1 | 12%"});
+        const QStringList lines = panel->text_lines();
+        QVERIFY(!lines.filter("Poison | ").isEmpty() && !lines.filter("Stun | ").isEmpty() && !lines.filter("Quests (").isEmpty());
+        QVERIFY(!lines.filter("Head | ").isEmpty() && !lines.filter("Wings | ").isEmpty());
+        // the rank leaves only its materials and quests
+        child<QComboBox>(page, "reference_rank")->setCurrentText("G rank");
+        expect({"Materials: G rank"});
+        QCOMPARE(panel->text_lines().filter("Materials: "), QStringList("Materials: G rank"));
+        QVERIFY(panel->text_lines().filter("Village ★").isEmpty());
+        child<QComboBox>(page, "reference_rank")->setCurrentText("All ranks");
+        page.open(user_data::reference_subject(user_data::reference_kind::large_monster, 2));
+        expect({"Head broken 1", "Head broken 2", "Head broken 3"});
+        // a small one has a body and only what is carved
+        page.open(user_data::reference_subject(user_data::reference_kind::small_monster, 16));
+        QVERIFY(!panel->text_lines().filter("Body | ").isEmpty() && !panel->text_lines().contains("Capture"));
+        // a quest shows its monsters and a click on one opens it
+        page.open(user_data::reference_subject(user_data::reference_kind::quest, 10104));
+        expect({"Monsters"});
+        QVERIFY(!panel->text_lines().filter(QRegularExpression("^Giadrome \\| .* HP$")).isEmpty());
+    }
+
+    void list_shows_the_weakness() {
+        reference_page page;
+        open_reference_page(page);
+        click_reference_tab(page, 5);
+        const auto* model = child<QListView>(page, "reference_list")->model();
+        const auto marks_of = [&](const QString& name) { return model->index(static_cast<int>(reference_rows(page).indexOf(name)), 0).data(reference_list_model::weakness_role).toList().size(); };
+        QCOMPARE(marks_of("Rathalos"), 1);
+        QCOMPARE(marks_of("Tigrex"), 1);
+        QCOMPARE(marks_of("Plesioth"), 2);
+        QVERIFY(reference_rows(page).contains("Rajang (Child of Destruction)"));
+        QVERIFY(!child<QComboBox>(page, "reference_order")->isVisibleTo(&page));
+        click_reference_tab(page, 4);
+        QVERIFY(model->index(1, 0).data(reference_list_model::weakness_role).toList().isEmpty());
+    }
+
     void panel_tells_where_a_material_comes_from() {
         reference_page page;
         open_reference_page(page);
@@ -8414,7 +8499,7 @@ private Q_SLOTS:
         page.open(shown_thing(*reference()->game->find_item("Rathalos Plate")));
         const QStringList lines = panel->text_lines();
         QVERIFY(lines.contains("Rarity 5") && lines.contains("Carry 99") && lines.contains("Sells for " + QLocale().toString(4850) + "z"));
-        QVERIFY(lines.contains("Obtained from (4)") && lines.contains("Quest rewards (4)"));
+        QVERIFY(lines.contains("Quest rewards (4)") && lines.contains("Rathalos | High rank | Tail | ×1 | 12%"));
         // a click on a quest of the table opens it
         auto* table = panel->widget()->findChild<link_table*>();
         QVERIFY(table != nullptr);
@@ -8457,9 +8542,9 @@ private Q_SLOTS:
         reference_page page;
         open_reference_page(page);
         const auto* panel = child<reference_panel>(page, "reference_panel");
-        page.open(shown_thing(*reference()->game->find_item("Rathalos Plate")));
+        page.open(shown_thing(*reference()->game->find_item("Rathalos Scale+")));
         child<QComboBox>(page, "reference_rank")->setCurrentText("G rank");
-        QCOMPARE(panel->text_lines().value(0), QString("Rathalos Plate"));
+        QCOMPARE(panel->text_lines().value(0), QString("Rathalos Scale+"));
         QVERIFY(panel->text_lines().contains("Nothing in this rank"));
         QCOMPARE(child<QComboBox>(page, "reference_rank")->currentText(), QString("G rank"));
     }
@@ -8476,7 +8561,7 @@ private Q_SLOTS:
         QCOMPARE(reference_choice(page), QString("The Carnivorous Leader"));
         // the panel shows every rank again too
         page.open(shown_thing(*reference()->game->find_item("Rathalos Plate")));
-        QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("Obtained from (4)"));
+        QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("Rathalos | Low rank | Tail | ×1 | 3%"));
     }
 
     void material_without_a_source_says_so() {
@@ -8507,35 +8592,37 @@ private Q_SLOTS:
         }
     }
 
-    void every_thing_can_be_opened() {
-        reference_page page;
-        open_reference_page(page);
-        const user_data::reference_catalog catalog(*reference()->game, reference_book_of_game());
-        const auto* panel = child<reference_panel>(page, "reference_panel");
-        int opened = 0;
-        int links = 0;
-        for (const user_data::reference_kind kind : user_data::REFERENCE_KINDS) {
-            for (const user_data::reference_entry& entry : catalog.entries(kind)) {
-                page.open(entry.get_subject());
-                QCOMPARE(panel->text_lines().value(0), QString::fromStdString(entry.get_name()));
-                for (const reference_link* link : panel->widget()->findChildren<reference_link*>()) {
-                    QVERIFY2(catalog.knows(link->get_subject()), entry.get_name().c_str());
-                    links++;
-                }
-                for (const link_table* table : panel->widget()->findChildren<link_table*>()) {
-                    for (int row = 0; row < table->model()->rowCount(); row++) {
-                        const auto& subject = table->get_rows().cell_at(table->model()->index(row, 0))->get_subject();
-                        QVERIFY2(table->get_rows().is_heading(row) || !subject || catalog.knows(*subject), entry.get_name().c_str());
-                        links++;
-                    }
-                }
-                opened++;
-                // the old panel goes
-                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-            }
-        }
-        QCOMPARE(opened, 5337);
-        QVERIFY(links > 20000);
+    // minutes in one go, side by side as neighbours they fall into other parts of ctest
+    void every_thing_can_be_opened_1() {
+        open_things(0);
+    }
+
+    void every_thing_can_be_opened_2() {
+        open_things(1);
+    }
+
+    void every_thing_can_be_opened_3() {
+        open_things(2);
+    }
+
+    void every_thing_can_be_opened_4() {
+        open_things(3);
+    }
+
+    void every_thing_can_be_opened_5() {
+        open_things(4);
+    }
+
+    void every_thing_can_be_opened_6() {
+        open_things(5);
+    }
+
+    void every_thing_can_be_opened_7() {
+        open_things(6);
+    }
+
+    void every_thing_can_be_opened_8() {
+        open_things(7);
     }
 
     void panel_follows_the_colours() {

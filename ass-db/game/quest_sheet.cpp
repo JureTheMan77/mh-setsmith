@@ -1,11 +1,13 @@
 #include "quest_sheet.h"
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <format>
 #include <stdexcept>
 
 #include "../util/bytes.h"
+#include "quest_content.h"
 
 namespace {
     // fields of the open file
@@ -24,6 +26,10 @@ namespace {
     constexpr std::size_t stars_at = 0x1A;
     constexpr std::size_t map_at = 0x1C;
     constexpr std::size_t requirement_at = 0x1D;
+
+    // where a monster stands, in its record
+    constexpr std::size_t x_at = 0x20;
+    constexpr std::size_t z_at = 0x28;
 
     // the order of the texts
     enum text { name, goal, failure, description, monsters, client };
@@ -133,6 +139,17 @@ namespace {
         return out;
     }
 
+    std::vector<game::quest_creature> creatures_in(const std::string& file) {
+        std::vector<game::placed_monster> placed = game::large_monsters_in(file);
+        placed.append_range(game::small_monsters_in(file));
+        std::vector<game::quest_creature> out;
+        for (const game::placed_monster& one : placed) {
+            const auto coordinate = [&](const std::size_t at) { return static_cast<double>(std::bit_cast<float>(bytes::u32(one.record, at))); };
+            out.push_back({.kind = one.kind, .row = one.row, .room = one.area, .x = coordinate(x_at), .z = coordinate(z_at)});
+        }
+        return out;
+    }
+
     std::string text_of(const std::string& file, const std::size_t header, const text which) {
         const std::size_t table = bytes::u32(file, bytes::u32(file, header + texts_pointer));
         const std::size_t start = bytes::u32(file, table + 4 * static_cast<std::size_t>(which));
@@ -169,6 +186,8 @@ namespace {
             .requirement = requirement == 0 ? "" : words.requirements.at(requirement),
             .rewards = rewards_in(eboot, file, id, words.item_count),
             .supplies = supplies_in(file, words.item_count),
+            .stage = game::stage_in(file),
+            .creatures = creatures_in(file),
         };
     }
 }

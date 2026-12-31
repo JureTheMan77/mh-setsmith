@@ -6,17 +6,18 @@
 #define SETSMITH_QUEST_DETAILS_H
 
 #include <memory>
+#include <optional>
 
+#include "column_pair.h"
 #include "thing_details.h"
 
 class quest_details : public thing_details {
     Q_OBJECT
 
 private:
-    QBoxLayout* both = nullptr;
-    QVBoxLayout* rewards = nullptr;
-    QVBoxLayout* box = nullptr;
+    std::optional<column_pair> columns; // the rewards and the box
 
+    void add_creatures(const user_data::quest_page& quest);
     void add_rewards(const user_data::quest_page& quest);
     void add_supplies(const user_data::quest_page& quest);
 

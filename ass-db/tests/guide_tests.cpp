@@ -229,6 +229,136 @@ namespace {
         check(error_of([&] { (void)game::read_quest_sheet(game.eboot, astray, 10104, words); }).contains("10104"), "a pointer past the end is told");
         check(error_of([&] { (void)game::read_quest_sheet(game.eboot, open, 10104, {3, words.requirements}); }).contains("10104"), "an item the game does not have is told");
     }
+
+    const game::creature& creature_called(const world& game, const std::string& name) {
+        const auto found = std::ranges::find(game.tables.creatures, name, &game::creature::name);
+        if (found == game.tables.creatures.end()) {
+            throw std::runtime_error("no creature " + name);
+        }
+        return *found;
+    }
+
+    // every quest once, the events too
+    std::vector<game::quest> all_quests(const world& game) {
+        std::vector<game::quest> out;
+        for (const auto& [id, one] : game.quests()) {
+            out.push_back(one);
+        }
+        out.append_range(game.tables.event_quests);
+        return out;
+    }
+
+    void rathalos_tail_as_the_game_has_it(const world& game) {
+        const int kind = creature_called(game, "Rathalos").kind;
+        const auto chance_of = [&](const game::guide_rank rank, const game::carve_place place, const std::string& item) {
+            int out = 0;
+            for (const game::carve& one : game.tables.carves) {
+                if (one.kind == kind && one.rank == rank && one.place == place) {
+                    for (const game::chance_item& given : one.list) {
+                        out += given.item_index == game.item(item) ? given.chance : 0;
+                    }
+                }
+            }
+            return out;
+        };
+        using enum game::guide_rank;
+        using enum game::carve_place;
+        check_same(chance_of(low, tail, "Rathalos Plate"), 3, "Plate from a tail of low rank");
+        check_same(chance_of(high, tail, "Rathalos Plate"), 12, "Plate from a tail of high rank");
+        check_same(chance_of(high, tail, "Rathalos Ruby"), 2, "Ruby from a tail of high rank");
+        check_same(chance_of(g, tail, "HvnlyRathalosScl"), 2, "Scale from a tail of G rank");
+        check_same(chance_of(first, tail, "Rathalos Plate"), 0, "Plate from a tail of the first quests");
+        for (const game::carve& one : game.tables.carves) {
+            check(one.kind != kind || one.times == (one.place == body ? 3 : 1), std::format("Rathalos is carved {} times at {}", one.times, std::to_underlying(one.place)));
+        }
+    }
+
+    void no_filler_is_a_source(const world& game) {
+        std::map<int, std::set<game::guide_rank>> lived;
+        for (const game::quest& quest : all_quests(game)) {
+            for (const game::quest_creature& one : quest.creatures) {
+                lived[one.kind].insert(quest.rank);
+            }
+        }
+        const std::set<int> fillers{game.item("Dung"), game.item("－－－－－－")};
+        const auto check_list = [&](const int kind, const game::guide_rank rank, const game::chance_list& list, const std::string& what) {
+            check(lived.contains(kind) && lived.at(kind).contains(rank), std::format("{} of monster {} at rank {}, where nobody meets it", what, kind, std::to_underlying(rank)));
+            // a Blangonga also drops real Dung, among other things
+            check(list.size() > 1 || !fillers.contains(list.front().item_index), std::format("{} of monster {} is a filler", what, kind));
+        };
+        std::set<std::tuple<int, game::guide_rank, game::carve_place>> carves;
+        for (const game::carve& one : game.tables.carves) {
+            check_list(one.kind, one.rank, one.list, "a carve");
+            check(carves.emplace(one.kind, one.rank, one.place).second, "one list for every place");
+        }
+        std::set<std::tuple<int, game::guide_rank, std::optional<int>>> rewards;
+        for (const game::creature_reward& one : game.tables.creature_rewards) {
+            check_list(one.kind, one.rank, one.list, "a reward");
+            check(rewards.emplace(one.kind, one.rank, one.broken).second && one.broken.has_value() == one.part.has_value(), "one list for every break");
+        }
+        const int kirin = creature_called(game, "Kirin").kind;
+        check(std::ranges::none_of(game.tables.creature_rewards, [&](const game::creature_reward& one) { return one.kind == kirin && one.broken; }), "nothing of Kirin breaks");
+        const auto pays = [&](const std::string& name, const int part, const std::string& item) {
+            const int kind = creature_called(game, name).kind;
+            return std::ranges::any_of(game.tables.creature_rewards, [&](const game::creature_reward& one) { return one.kind == kind && one.part == part && std::ranges::contains(one.list, game.item(item), &game::chance_item::item_index); });
+        };
+        check(pays("Rajang", 4, "Rajang Tail") && pays("Rajang", 0, "Rajang Horn"), "the tail and the horns of Rajang");
+        check(std::ranges::none_of(game.tables.creature_rewards, [&](const game::creature_reward& one) { return one.kind == 89 && one.broken; }), "the second Rajang breaks nothing");
+    }
+
+    void every_creature_is_read(const world& game) {
+        std::set<int> large;
+        std::set<int> small;
+        for (const game::creature& one : game.tables.creatures) {
+            (one.large ? large : small).insert(one.kind);
+            check(!one.parts.empty() && !one.name.empty(), std::format("monster {} can be hit", one.kind));
+        }
+        check(small == std::set<int>{3, 4, 5, 9, 12, 13, 16, 19, 23, 24, 25, 30, 34, 35, 56, 57, 61, 62, 63, 66, 69, 70, 73}, "the small monsters");
+        check_same<std::size_t>(large.size(), 60, "large monsters");
+        for (const game::monster& one : game.tables.monsters) {
+            const game::creature& same = creature_called(game, one.name);
+            check(same.kind == one.kind && same.icon == one.icon && same.large, one.name + " is the same twice");
+            for (const auto& [number, part] : same.parts) {
+                check(part == one.parts.at(static_cast<std::size_t>(number)), std::format("part {} of {}", number, one.name));
+            }
+        }
+        for (const int kind : small) {
+            check(std::ranges::contains(game.tables.icons, std::format("monster_{}", std::ranges::find(game.tables.creatures, kind, &game::creature::kind)->icon), &game::icon::name), std::format("the picture of monster {}", kind));
+        }
+        const auto numbers_of = [&](const std::string& name) {
+            std::vector<int> out;
+            for (const game::creature_part& one : creature_called(game, name).parts) {
+                out.push_back(one.number);
+            }
+            return out;
+        };
+        check(numbers_of("Genprey") == std::vector{0} && numbers_of("Popo") == std::vector{0}, "a part that lets everything through is one");
+        check(numbers_of("Cephalos") == std::vector{0, 1, 2, 3, 4, 5, 6} && numbers_of("Remobra") == std::vector{0, 1, 2} && numbers_of("Blango") == std::vector{0}, "parts of small monsters");
+    }
+
+    void every_quest_places_its_creatures(const world& game) {
+        std::map<int, std::set<std::pair<game::guide_rank, int>>> healths;
+        std::size_t large = 0;
+        for (const game::quest& quest : all_quests(game)) {
+            for (const game::quest_creature& one : quest.creatures) {
+                const auto known = std::ranges::find(game.tables.creatures, one.kind, &game::creature::kind);
+                check(known != game.tables.creatures.end() && one.area >= 0 && one.area < 20 && one.health > 0, std::format("quest {} has monster {}", quest.id, one.kind));
+                large += known->large ? 1 : 0;
+                healths[one.kind].emplace(quest.rank, one.health);
+            }
+        }
+        check(large > 500, "large monsters in the quests");
+        // the median of the fights lies among them
+        for (const game::monster& monster : game.tables.monsters) {
+            for (const game::monster_rank& rank : monster.ranks) {
+                const game::guide_rank same = rank.rank == 1 ? game::guide_rank::low : rank.rank == 2 ? game::guide_rank::high : game::guide_rank::g;
+                check(healths.at(monster.kind).contains({same, rank.health}), std::format("{} has the health {} in no quest of rank {}", monster.name, rank.health, rank.rank));
+            }
+        }
+        const game::quest leader = game.quests().at(10104);
+        const auto giadrome = std::ranges::find(leader.creatures, creature_called(game, "Giadrome").kind, &game::quest_creature::kind);
+        check(giadrome != leader.creatures.end() && giadrome->area > 0, "the Giadrome of The Carnivorous Leader");
+    }
 }
 
 // the name of a test runs only that one
@@ -244,6 +374,8 @@ int main(const int arguments, const char* const* const values) {
         {"chances_must_add_up", chances_must_add_up}, {"item_fields", item_fields}, {"every_quest_is_read", every_quest_is_read}, {"every_reward_has_its_condition", every_reward_has_its_condition},
         {"every_quest_has_its_giver", every_quest_has_its_giver}, {"a_quest_as_the_game_shows_it", a_quest_as_the_game_shows_it}, {"event_quests_are_read", event_quests_are_read},
         {"missing_event_quests_are_told", missing_event_quests_are_told}, {"a_broken_quest_names_itself", a_broken_quest_names_itself},
+        {"rathalos_tail_as_the_game_has_it", rathalos_tail_as_the_game_has_it}, {"no_filler_is_a_source", no_filler_is_a_source}, {"every_creature_is_read", every_creature_is_read},
+        {"every_quest_places_its_creatures", every_quest_places_its_creatures},
     };
     for (const auto& [name, test] : tests) {
         if (arguments > 1 && name != values[1]) {

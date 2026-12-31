@@ -14,8 +14,10 @@
 #include <QAbstractListModel>
 #include <QIcon>
 #include <QString>
+#include <QVariant>
 
 #include "reference_data.h"
+#include "search_session/weapon_attribute.h"
 
 class reference_list_model : public QAbstractListModel {
     Q_OBJECT
@@ -29,9 +31,11 @@ private:
     std::map<int, QString> piece_types; // by the id of the piece
     bool of_search = false; // then a quest tells its giver too
     mutable std::map<user_data::reference_subject, QIcon> drawn;
+    mutable std::map<user_data::weapon_attribute, QIcon> elements;
 
     [[nodiscard]] QIcon icon_of(const user_data::reference_subject& subject) const;
     [[nodiscard]] QString note_of(const user_data::reference_subject& subject) const;
+    [[nodiscard]] QVariantList weakness_of(const user_data::reference_subject& subject) const;
     void add_quests(const std::vector<const user_data::reference_entry*>& quests);
 
 public:
@@ -39,7 +43,8 @@ public:
 
     enum role {
         heading_role = Qt::UserRole + 1, // whether the row is a heading
-        note_role // on the right of the row, may be empty
+        note_role, // on the right of the row, may be empty
+        weakness_role // the icons of the elements a monster is weak to, there instead of a note
     };
 
     using QAbstractListModel::QAbstractListModel;

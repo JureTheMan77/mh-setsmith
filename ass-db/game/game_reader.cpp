@@ -5,6 +5,8 @@
 #include "fight_sources.h"
 #include "hunter_moves.h"
 #include "loaded_module.h"
+#include "carve_reader.h"
+#include "creature_reader.h"
 #include "monster_motion.h"
 #include "monster_quests.h"
 #include "monster_reader.h"
@@ -582,6 +584,21 @@ namespace {
         }
     }
 
+    // what the monsters give in the ranks they are met in
+    void read_materials(const game::loaded_module& task, const game::loaded_module& sub, game::data& out) {
+        game::lived_ranks lived;
+        for (std::vector<game::quest>* const list : {&out.quests, &out.event_quests}) {
+            for (game::quest& quest : *list) {
+                game::settle_creatures(task, sub, out.creatures, quest);
+                for (const game::quest_creature& one : quest.creatures) {
+                    lived[one.kind].insert(quest.rank);
+                }
+            }
+        }
+        out.carves = game::read_carves(sub, lived, out.item_names);
+        out.creature_rewards = game::read_creature_rewards(sub, lived, out.item_names);
+    }
+
     // what the smithy draws and what the Felyne sells
     void read_lobby(const iso::iso_image& image, game::data& out) {
         const std::string module = iso::data_bin::subfile(image, lobby_subfile);
@@ -688,7 +705,8 @@ game::data game::read_tables(const iso::iso_image& image) {
     read_lobby(image, out);
     read_quests(image, out);
     const loaded_module task = loaded_module::overlay(iso::data_bin::subfile(image, task_subfile), task_name, task_load_address);
-    out.monsters = read_monsters(eboot, task, monster_names(archive.strings(monster_name_section)));
+    const std::vector<std::string> names = monster_names(archive.strings(monster_name_section));
+    out.monsters = read_monsters(eboot, task, names);
     const std::vector<quest_content> quests = read_contents(image, eboot, out.quests);
     const subfile_reader subfile = [&image](const size_t number) { return iso::data_bin::subfile(image, number); };
     const quest_words words = read_quest_words(archive, static_cast<int>(out.item_names.size()));
@@ -697,9 +715,11 @@ game::data game::read_tables(const iso::iso_image& image) {
     for (monster& one : out.monsters) {
         one.ranks = ranks_of(task, quests, one.kind);
     }
+    const loaded_module sub = loaded_module::overlay(iso::data_bin::subfile(image, sub_subfile), sub_name, sub_load_address);
+    out.creatures = read_creatures(eboot, task, subfile, names, out.monsters);
+    read_materials(task, sub, out);
     out.note_colours = read_note_colours(eboot);
     out.songs = read_songs(eboot, task, iso::text_archive::from_iso(image, quest_text_subfile).strings(quest_text_section));
-    const loaded_module sub = loaded_module::overlay(iso::data_bin::subfile(image, sub_subfile), sub_name, sub_load_address);
     hunter_moves hunter = read_hunter_moves({eboot, task, sub}, subfile);
     out.animations = std::move(hunter.animations);
     out.moves = std::move(hunter.moves);
@@ -726,7 +746,7 @@ game::data game::read_tables(const iso::iso_image& image) {
     }
     std::ranges::move(read_item_icons(binary, sheet, item_icons), std::back_inserter(out.icons));
     std::set<int> monster_icons;
-    for (const monster& one : out.monsters) {
+    for (const creature& one : out.creatures) {
         monster_icons.insert(one.icon);
     }
     std::ranges::move(read_monster_icons(sheet, monster_icons), std::back_inserter(out.icons));

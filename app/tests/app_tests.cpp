@@ -109,6 +109,8 @@
 #include "user_data/user_file.h"
 #include "reference/reference_catalog.h"
 #include "reference/reference_history.h"
+#include "reference/weak_elements.h"
+#include "damage/body_part.h"
 #include "save_game/aes128.h"
 #include "save_game/sha1.h"
 #include "save_game/save_error.h"
@@ -349,7 +351,7 @@ namespace {
         CHECK(number("SELECT COUNT(*) FROM ARMOR_GAME_INDEXES") == 2091);
         CHECK(number("SELECT COUNT(DISTINCT ARMOR_PIECE_ID) FROM ARMOR_GAME_INDEXES") == 2075);
         CHECK(number("SELECT COUNT(*) FROM ITEM WHERE (SELECT COUNT(*) FROM ICONS WHERE NAME = 'item_' || ITEM.ICON) != 2") == 0);
-        CHECK(number("SELECT COUNT(*) FROM ICONS") == 36 + 3 + 1 + 2 * number("SELECT COUNT(DISTINCT ICON) FROM ITEM") + number("SELECT COUNT(DISTINCT ICON) FROM MONSTER"));
+        CHECK(number("SELECT COUNT(*) FROM ICONS") == 36 + 3 + 1 + 2 * number("SELECT COUNT(DISTINCT ICON) FROM ITEM") + number("SELECT COUNT(DISTINCT ICON) FROM CREATURE"));
         CHECK(number("SELECT COUNT(*) FROM SAVE_KEYS WHERE length(PSP_KEY) = 16 AND length(SALT) = 20") == 2);
         CHECK(number("SELECT COUNT(*) FROM SAVE_KEYS") == 2);
         CHECK(number("SELECT COUNT(*) FROM SAVE_CIPHER WHERE length(DECODE_TABLE) = 256") == 1);
@@ -4987,6 +4989,23 @@ namespace {
         return names;
     }
 
+    user_data::creature_part part_letting(const int fire, const int water, const int ice, const int thunder, const int dragon) {
+        return {0, user_data::target_part(10, 10, 10, fire, water, ice, thunder, dragon)};
+    }
+
+    void weakest_elements_of_a_tie() {
+        using enum user_data::weapon_attribute;
+        const std::vector parts = {part_letting(10, 35, 5, 0, 0), part_letting(5, 0, 0, 35, 20)};
+        CHECK(user_data::weakest_elements(parts) == (std::vector{water, thunder}));
+        const std::vector<std::pair<user_data::weapon_attribute, int>> all = {{water, 35}, {thunder, 35}, {dragon, 20}, {fire, 10}, {ice, 5}};
+        CHECK(user_data::elements_by_weakness(parts) == all);
+    }
+
+    void no_weakness_without_elements() {
+        CHECK(user_data::weakest_elements({part_letting(0, 0, 0, 0, 0)}).empty());
+        CHECK(user_data::weakest_elements({}).empty() && user_data::elements_by_weakness({}).size() == 5);
+    }
+
     void rank_filter_shows_the_first_quests_as_low() {
         using user_data::guide_rank;
         using user_data::rank_filter;
@@ -5022,12 +5041,94 @@ namespace {
         common::sqlite_statement items = database.prepare("SELECT ID FROM ITEM");
         while (items.step()) {
             for (const user_data::material_source& one : book.sources_of(items.column_int(0))) {
+                if (one.get_way() > user_data::source_way::supply) {
+                    continue;
+                }
                 CHECK(one.get_from().get_kind() == reference_kind::quest && one.get_rank() == book.quest(one.get_from().get_id()).get_sign().get_rank());
                 found.emplace(one.get_way(), items.column_int(0), one.get_from().get_id(), one.get_amount(), one.get_chance(), one.get_detail());
                 quests.insert(one.get_from().get_id());
             }
         }
         CHECK(found == expected && quests.size() == 502);
+    }
+
+    // every row the monsters give in the ranks a hunter keeps it, once from each side
+    void sources_and_carves_agree(const std::filesystem::path& file) {
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        using row = std::tuple<int, int, std::string, std::string, int, std::optional<int>>; // item, monster, rank, way, amount, chance
+        const std::vector<std::string> ranks = {"first", "low", "high", "g", "treasure", "training"};
+        std::multiset<row> expected;
+        common::sqlite_statement rows = database.prepare("SELECT I.ITEM_ID, G.CREATURE_ID, G.RANK, G.WAY, I.AMOUNT, I.CHANCE FROM (SELECT CREATURE_ID, RANK, 'carve' WAY, LIST_ID FROM CARVE UNION ALL"
+                                                         " SELECT CREATURE_ID, RANK, CASE WHEN BREAK IS NULL THEN 'capture' ELSE 'break' END, LIST_ID FROM CREATURE_REWARD) G JOIN CHANCE_LIST_ITEM I ON I.LIST_ID = G.LIST_ID"
+                                                         " WHERE G.RANK NOT IN ('treasure', 'training')");
+        while (rows.step()) {
+            expected.emplace(rows.column_int(0), rows.column_int(1), rows.column_text(2), rows.column_text(3), rows.column_int(4), rows.column_int(5));
+        }
+        std::multiset<row> found;
+        common::sqlite_statement items = database.prepare("SELECT ID FROM ITEM");
+        while (items.step()) {
+            for (const user_data::material_source& one : book.sources_of(items.column_int(0))) {
+                if (one.get_way() < user_data::source_way::carve) {
+                    continue;
+                }
+                const user_data::creature_gain& gain = book.creature(one.get_from().get_id()).get_gains().at(static_cast<std::size_t>(one.get_detail()));
+                CHECK(gain.get_rank() == one.get_rank() && one.get_from() == book.subject_of_creature(one.get_from().get_id()));
+                const std::string way = one.get_way() == user_data::source_way::carve ? "carve" : one.get_way() == user_data::source_way::capture ? "capture" : "break";
+                found.emplace(items.column_int(0), one.get_from().get_id(), ranks.at(static_cast<std::size_t>(*one.get_rank())), way, one.get_amount(), one.get_chance());
+            }
+        }
+        CHECK(found == expected && found.size() == 2897);
+    }
+
+    // the fights take the health of one of the quests of the rank
+    void health_is_a_range(const std::filesystem::path& file) {
+        using user_data::guide_rank;
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        const std::vector<std::set<guide_rank>> ranks = {{guide_rank::first, guide_rank::low}, {guide_rank::high}, {guide_rank::g}};
+        common::sqlite_statement rows = database.prepare("SELECT MONSTER_ID, RANK, HEALTH FROM MONSTER_RANK");
+        int checked = 0;
+        while (rows.step()) {
+            const std::set<guide_rank>& of_rank = ranks.at(static_cast<std::size_t>(rows.column_int(1) - 1));
+            const int health = rows.column_int(2);
+            CHECK(std::ranges::any_of(book.creature(rows.column_int(0)).get_healths(), [&](const user_data::health_range& range) {
+                return of_rank.contains(range.get_rank()) && range.get_least() <= health && health <= range.get_most();
+            }));
+            checked++;
+        }
+        CHECK(checked > 100);
+    }
+
+    void a_monster_page_tells_what_the_game_has(const std::filesystem::path& file) {
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        const user_data::creature_page& rathalos = book.creature(11);
+        using user_data::guide_rank;
+        CHECK(rathalos.get_name() == "Rathalos" && rathalos.is_large() && rathalos.get_parts().size() == 7);
+        const std::vector<user_data::health_range>& healths = rathalos.get_healths();
+        CHECK(std::ranges::contains(healths, user_data::health_range(guide_rank::high, 1920, 4320)) && std::ranges::contains(healths, user_data::health_range(guide_rank::g, 3200, 6080)));
+        CHECK(user_data::weakest_elements(rathalos.get_parts()) == std::vector{user_data::weapon_attribute::ice});
+        CHECK(rathalos.get_statuses().size() == 4 && rathalos.get_statuses().front().get_kind() == user_data::ailment::poison);
+        const auto has_rathalos = [&](const int id) { return std::ranges::contains(book.quest(id).get_creatures(), 11, &user_data::quest_creature::get_creature_id); };
+        CHECK(std::ranges::contains(rathalos.get_quests(), 108) && std::ranges::all_of(rathalos.get_quests(), has_rathalos));
+        // the breaks of one part have numbers, the only one has none
+        const auto numbers_of = [&](const int monster) {
+            std::vector<int> out;
+            for (const user_data::creature_gain& gain : book.creature(monster).get_gains()) {
+                if (gain.get_way() == user_data::gain_way::broken_part && gain.get_rank() == guide_rank::high) {
+                    out.push_back(gain.get_number());
+                }
+            }
+            return out;
+        };
+        CHECK(numbers_of(11) == (std::vector{0, 0}));
+        CHECK(numbers_of(2) == (std::vector{1, 2, 3, 0, 0}));
+        for (const auto& [id, page] : book.get_creatures()) {
+            const std::size_t names = user_data::body_parts_of(id).size();
+            // a Shen Gaoren has a seventh part nobody named yet
+            CHECK(id == 55 || page.get_parts().size() == 1 || std::ranges::all_of(page.get_parts(), [&](const user_data::creature_part& part) { return static_cast<std::size_t>(part.get_number()) < names; }));
+            CHECK(!page.get_healths().empty() && !page.get_quests().empty());
+        }
     }
 
     void quests_of(const user_data::reference_book& book, const int item, const user_data::source_way way, std::set<int>& out) {
@@ -5074,7 +5175,12 @@ namespace {
         CHECK(sections_of(user_data::rank_filter::all) == (std::vector<quest_section>{village, nekoht, guild_low, guild_high, guild_g, event, challenge, treasure, training}));
         CHECK(sections_of(user_data::rank_filter::high) == (std::vector<quest_section>{village, nekoht, guild_high, event}));
         CHECK(sections_of(user_data::rank_filter::training) == (std::vector<quest_section>{challenge, training}));
-        CHECK(catalog.find("rathalos", user_data::rank_filter::g).back().get_entries().size() < catalog.find("rathalos").back().get_entries().size());
+        const auto quests_found = [&](const user_data::rank_filter filter) {
+            const std::vector<user_data::reference_hits> hits = catalog.find("rathalos", filter);
+            const auto found = std::ranges::find(hits, reference_kind::quest, &user_data::reference_hits::get_kind);
+            return found != hits.end() ? found->get_entries().size() : 0;
+        };
+        CHECK(quests_found(user_data::rank_filter::g) < quests_found(user_data::rank_filter::all));
     }
 
     void catalog_has_everything(const std::filesystem::path& file) {
@@ -5085,6 +5191,7 @@ namespace {
         CHECK(catalog.entries(reference_kind::armor).size() == 2075);
         CHECK(catalog.entries(reference_kind::weapon).size() == 1502);
         CHECK(catalog.entries(reference_kind::quest).size() == 502);
+        CHECK(catalog.entries(reference_kind::large_monster).size() == 60 && catalog.entries(reference_kind::small_monster).size() == 23);
         const std::set<std::string> materials = names_of(catalog.entries(reference_kind::material));
         CHECK(materials.contains("Potion") && materials.contains("Iron Ore"));
         CHECK(!materials.contains("Dummy") && !materials.contains("No Coating") && !materials.contains("Guts Jewel"));
@@ -5330,6 +5437,9 @@ int game_part() {
         RUN_CHOSEN(no_damage_without_fights, database);
         RUN_CHOSEN(catalog_has_everything, database);
         RUN_CHOSEN(sources_and_rewards_agree, database);
+        RUN_CHOSEN(sources_and_carves_agree, database);
+        RUN_CHOSEN(a_monster_page_tells_what_the_game_has, database);
+        RUN_CHOSEN(health_is_a_range, database);
         RUN_CHOSEN(rathalos_plate_comes_from_four_quests, database);
         RUN_CHOSEN(village_and_guild_quests_stay_apart_in_the_catalog, database);
         RUN_CHOSEN(catalog_keeps_the_order_of_the_game, database);
@@ -5379,6 +5489,8 @@ int main(const int argc, char** argv) {
     RUN(history_keeps_the_scroll);
     RUN(history_ignores_the_same_subject);
     RUN(rank_filter_shows_the_first_quests_as_low);
+    RUN(weakest_elements_of_a_tie);
+    RUN(no_weakness_without_elements);
     RUN(aes128_fips197);
     RUN(aes128_cbc_chains);
     RUN(aes128_rejects_bad_lengths);

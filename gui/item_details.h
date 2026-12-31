@@ -13,6 +13,13 @@ class item_details : public thing_details {
     Q_OBJECT
 
 private:
+    struct source_line {
+        QString name;
+        QString place;
+        QString note;
+    };
+
+    [[nodiscard]] source_line line_of(const user_data::material_source& source) const;
     void add_sources(int item, user_data::rank_filter filter);
     void add_combinations(int item);
     void add_uses(int item);

@@ -4,7 +4,9 @@
 #include <ranges>
 #include <utility>
 
+#include "icons.h"
 #include "rank_words.h"
+#include "reference/weak_elements.h"
 #include "reference_thing.h"
 #include "thing_look.h"
 
@@ -33,6 +35,8 @@ QString reference_list_model::kind_name(const reference_kind kind) {
         case reference_kind::armor: return qtTrId("owned.armor");
         case reference_kind::weapon: return qtTrId("owned.weapons");
         case reference_kind::quest: return qtTrId("reference.quests");
+        case reference_kind::large_monster: return qtTrId("reference.large-monsters");
+        case reference_kind::small_monster: return qtTrId("reference.small-monsters");
     }
     return {};
 }
@@ -126,6 +130,7 @@ QVariant reference_list_model::data(const QModelIndex& index, const int role) co
         }
         case heading_role: return false;
         case note_role: return note_of(entry.get_subject());
+        case weakness_role: return weakness_of(entry.get_subject());
         default: return {};
     }
 }
@@ -143,6 +148,17 @@ QString reference_list_model::note_of(const reference_subject& subject) const {
         }
         default: return {};
     }
+}
+
+QVariantList reference_list_model::weakness_of(const reference_subject& subject) const {
+    QVariantList out;
+    if (subject.get_kind() == reference_kind::large_monster || subject.get_kind() == reference_kind::small_monster) {
+        for (const user_data::weapon_attribute element : user_data::weakest_elements(source->get_book().creature(subject.get_id()).get_parts())) {
+            const auto kept = elements.find(element);
+            out << (kept != elements.end() ? kept->second : elements.emplace(element, attribute_icon(element, *source->get_icons())).first->second);
+        }
+    }
+    return out;
 }
 
 QIcon reference_list_model::icon_of(const reference_subject& subject) const {

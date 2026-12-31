@@ -32,6 +32,11 @@ namespace game {
         std::vector<placed_monster> monsters;
     };
 
+    // the monsters of an open file, runtime_error when it is cut off
+    [[nodiscard]] std::vector<placed_monster> large_monsters_in(const std::string& open);
+    [[nodiscard]] std::vector<placed_monster> small_monsters_in(const std::string& open);
+    [[nodiscard]] int stage_in(const std::string& open);
+
     // Every function throws runtime_error with the number of the quest when something does not add up.
     [[nodiscard]] std::size_t quest_subfile_of(const loaded_module& eboot, int id);
     // the file without its lock

@@ -47,20 +47,10 @@ namespace {
         return std::ranges::all_of(elements, [](const int one) { return one == 100; }) || elements == std::array{0, 0, 100, 0, 0};
     }
 
-    std::vector<game::monster_part> parts_of(const game::loaded_module& task, const std::uint32_t kind) {
-        // the first of the states a monster can be in
-        const std::uint32_t table = task.u32(task.u32(parts_table + kind * kind_record));
+    std::vector<game::monster_part> parts_of(const game::loaded_module& task, const int kind) {
         std::vector<game::monster_part> out;
-        for (std::uint32_t number = 0; number < part_count; number++) {
-            const std::uint32_t at = table + number * part_record;
-            const auto percent = [&](const std::uint32_t field) {
-                const int value = task.u8(at + field);
-                if (value > 200) {
-                    throw std::runtime_error(std::format("Part {} of monster {} lets {} percent through, which the game does not have", number, kind, value));
-                }
-                return value;
-            };
-            const game::monster_part part = {percent(1), percent(2), percent(3), percent(4), percent(5), percent(6), percent(7), percent(8), percent(9)};
+        for (int number = 0; number < part_count; number++) {
+            const game::monster_part part = game::part_of(task, kind, number);
             if (!is_unused(part)) {
                 out.push_back(part);
             }
@@ -102,15 +92,34 @@ namespace {
         }
         return *found.begin();
     }
+}
 
-    game::monster_poison poison_of(const game::loaded_module& task, const std::uint32_t kind) {
-        const auto field = [&](const std::uint32_t number) { return task.s16(poison_table + kind * kind_record + 2 * number); };
-        const game::monster_poison out = {field(0), field(1), field(2), field(3), field(4), field(5), field(6)};
-        if ((out.threshold < 1 && out.threshold != -1) || out.drain_frames < 1 || out.drain < 0 || out.tick_damage < 0 || out.length < 0 || out.tick_frames < 1 || out.growth < 0) {
-            throw std::runtime_error(std::format("Monster {} has poison values the game does not have", kind));
+game::monster_part game::part_of(const loaded_module& task, const int kind, const int number) {
+    const std::uint32_t table = task.u32(task.u32(parts_table + static_cast<std::uint32_t>(kind) * kind_record));
+    const std::uint32_t at = table + static_cast<std::uint32_t>(number) * part_record;
+    const auto percent = [&](const std::uint32_t field) {
+        const int value = task.u8(at + field);
+        if (value > 200) {
+            throw std::runtime_error(std::format("Part {} of monster {} lets {} percent through, which the game does not have", number, kind, value));
         }
-        return out;
+        return value;
+    };
+    return {percent(1), percent(2), percent(3), percent(4), percent(5), percent(6), percent(7), percent(8), percent(9)};
+}
+
+game::monster_poison game::poison_of(const loaded_module& task, const int kind) {
+    const auto field = [&](const std::uint32_t number) { return task.s16(poison_table + static_cast<std::uint32_t>(kind) * kind_record + 2 * number); };
+    const monster_poison out = {field(0), field(1), field(2), field(3), field(4), field(5), field(6)};
+    if ((out.threshold < 1 && out.threshold != -1) || out.drain_frames < 1 || out.drain < 0 || out.tick_damage < 0 || out.length < 0 || out.tick_frames < 1 || out.growth < 0) {
+        throw std::runtime_error(std::format("Monster {} has poison values the game does not have", kind));
     }
+    return out;
+}
+
+std::map<int, int> game::small_monster_icons(const loaded_module& eboot) {
+    std::map<int, int> out = icons_of_list(eboot);
+    std::erase_if(out, [](const auto& listed) { return std::ranges::contains(large, listed.first); });
+    return out;
 }
 
 std::vector<std::string> game::monster_names(const std::vector<std::string>& texts) {
@@ -139,7 +148,7 @@ std::vector<game::monster> game::read_monsters(const loaded_module& eboot, const
     std::vector<monster> out;
     for (const int kind : large) {
         const auto variant = variants.find(kind);
-        monster one = {kind, (variant == variants.end() ? "" : variant->second) + names.at(static_cast<std::size_t>(kind)), parts_of(task, static_cast<std::uint32_t>(kind)), poison_of(task, static_cast<std::uint32_t>(kind)),
+        monster one = {kind, (variant == variants.end() ? "" : variant->second) + names.at(static_cast<std::size_t>(kind)), parts_of(task, kind), poison_of(task, kind),
                        icon_of(kind, names, listed)};
         const bool known = std::ranges::any_of(out, [&](const monster& other) { return other.name == one.name && other.parts == one.parts && other.poison == one.poison; });
         if (!known) {

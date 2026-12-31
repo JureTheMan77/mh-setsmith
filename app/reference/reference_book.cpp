@@ -5,6 +5,7 @@
 #include <format>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -14,8 +15,11 @@
 #include "db/controller.h"
 
 namespace {
+    using user_data::ailment;
     using user_data::chance_row;
+    using user_data::gain_way;
     using user_data::guide_rank;
+    using user_data::quest_creature;
     using user_data::quest_giver;
     using user_data::reward_kind;
     using user_data::supply_row;
@@ -46,6 +50,16 @@ namespace {
         return named(std::to_array<std::pair<std::string_view, reward_kind>>({{"main", main}, {"extra", extra}, {"slain", slain}, {"hunted", hunted}, {"minutes", minutes}, {"points", points}}), name);
     }
 
+    ailment ailment_named(const std::string& name) {
+        using enum ailment;
+        return named(std::to_array<std::pair<std::string_view, ailment>>({{"poison", poison}, {"paralysis", paralysis}, {"sleep", sleep}, {"stun", stun}}), name);
+    }
+
+    gain_way place_named(const std::string& name) {
+        using enum gain_way;
+        return named(std::to_array<std::pair<std::string_view, gain_way>>({{"body", body}, {"tail", tail}, {"dropped", dropped}}), name);
+    }
+
     std::map<int, std::vector<chance_row>> chance_lists(const common::sqlite_database& database) {
         std::map<int, std::vector<chance_row>> out;
         common::sqlite_statement rows = database.prepare("SELECT LIST_ID, ITEM_ID, AMOUNT, CHANCE FROM CHANCE_LIST_ITEM ORDER BY LIST_ID, POSITION");
@@ -53,6 +67,17 @@ namespace {
             out[rows.column_int(0)].emplace_back(rows.column_int(1), rows.column_int(2), rows.column_int(3));
         }
         return out;
+    }
+
+    void add_creature(std::vector<quest_creature>& met, const int id, const int health, const int area) {
+        const auto same = std::ranges::find_if(met, [&](const quest_creature& one) { return one.get_creature_id() == id && one.get_health() == health; });
+        if (same == met.end()) {
+            met.emplace_back(id, health, 1, std::set<int>{area});
+            return;
+        }
+        std::set<int> areas = same->get_areas();
+        areas.insert(area);
+        *same = quest_creature(id, health, same->get_count() + 1, std::move(areas));
     }
 
     // the box has a stack for every hunter
@@ -75,7 +100,10 @@ user_data::reference_book user_data::reference_book::load(const std::filesystem:
     reference_book out;
     out.load_items(database);
     out.load_quests(database);
+    out.load_creatures(database);
     out.add_quest_sources();
+    out.add_creature_sources();
+    out.sort_sources();
     return out;
 }
 
@@ -98,13 +126,68 @@ void user_data::reference_book::load_quests(const common::sqlite_database& datab
     while (box.step()) {
         add_supply(supplies[box.column_int(0)], supply_row(box.column_int(1), box.column_int(2)));
     }
+    std::map<int, std::vector<quest_creature>> met;
+    common::sqlite_statement standing = database.prepare("SELECT M.QUEST_ID, M.CREATURE_ID, M.HEALTH, M.AREA FROM QUEST_MONSTER M JOIN CREATURE C ON C.ID = M.CREATURE_ID ORDER BY M.QUEST_ID, C.LARGE DESC, M.POSITION");
+    while (standing.step()) {
+        add_creature(met[standing.column_int(0)], standing.column_int(1), standing.column_int(2), standing.column_int(3));
+    }
     common::sqlite_statement rows = database.prepare("SELECT ID, GIVER, RANK, STARS, NAME, GOAL, CLIENT, DESCRIPTION, FEE, REWARD, PENALTY, FRAMES, REQUIREMENT FROM QUESTS");
     while (rows.step()) {
         const int id = rows.column_int(0);
         quests.emplace(id, quest_page(id, quest_sign(giver_named(rows.column_text(1)), rank_named(rows.column_text(2)), rows.column_int(3)),
                                       quest_texts(rows.column_text(4), rows.column_text(5), rows.column_text(6), rows.column_text(7)),
                                       quest_terms(rows.column_int(8), rows.column_int(9), rows.column_int(10), rows.column_int(11) / FRAMES_A_MINUTE, rows.column_is_null(12) ? "" : rows.column_text(12)),
-                                      std::move(rewards[id]), std::move(supplies[id])));
+                                      std::move(rewards[id]), std::move(supplies[id]), std::move(met[id])));
+    }
+}
+
+void user_data::reference_book::load_creatures(const common::sqlite_database& database) {
+    const std::map<int, std::vector<chance_row>> lists = chance_lists(database);
+    std::map<int, std::vector<creature_part>> parts;
+    common::sqlite_statement hit = database.prepare("SELECT CREATURE_ID, POSITION, CUT, IMPACT, SHOT, FIRE, WATER, ICE, THUNDER, DRAGON, STUN FROM CREATURE_PART ORDER BY CREATURE_ID, POSITION");
+    while (hit.step()) {
+        const auto percent = [&](const int column) { return hit.column_int(column); };
+        parts[percent(0)].emplace_back(percent(1), target_part(percent(2), percent(3), percent(4), percent(5), percent(6), percent(7), percent(8), percent(9)).with_stun(percent(10)));
+    }
+    std::map<int, std::vector<creature_status>> statuses;
+    common::sqlite_statement built = database.prepare("SELECT CREATURE_ID, STATUS, THRESHOLD, GROWTH, DRAIN, DRAIN_FRAMES FROM CREATURE_STATUS");
+    while (built.step()) {
+        statuses[built.column_int(0)].emplace_back(ailment_named(built.column_text(1)), built.column_int(2), built.column_int(3), built.column_int(4), built.column_int(5));
+    }
+    std::map<int, std::vector<creature_gain>> gains;
+    common::sqlite_statement carved = database.prepare("SELECT CREATURE_ID, RANK, PLACE, TIMES, LIST_ID FROM CARVE");
+    while (carved.step()) {
+        gains[carved.column_int(0)].emplace_back(place_named(carved.column_text(2)), rank_named(carved.column_text(1)), carved.column_int(3), std::nullopt, 0, lists.at(carved.column_int(4)));
+    }
+    common::sqlite_statement paid = database.prepare("SELECT CREATURE_ID, RANK, PART, LIST_ID, ROW_NUMBER() OVER (PARTITION BY CREATURE_ID, RANK, PART ORDER BY BREAK), COUNT(*) OVER (PARTITION BY CREATURE_ID, RANK, PART)"
+                                                     " FROM CREATURE_REWARD ORDER BY CREATURE_ID, RANK, BREAK");
+    while (paid.step()) {
+        const bool captured = paid.column_is_null(2);
+        gains[paid.column_int(0)].emplace_back(captured ? gain_way::capture : gain_way::broken_part, rank_named(paid.column_text(1)), 1, captured ? std::nullopt : std::optional(paid.column_int(2)),
+                                               paid.column_int(5) > 1 ? paid.column_int(4) : 0, lists.at(paid.column_int(3)));
+    }
+    std::map<int, std::map<guide_rank, std::pair<int, int>>> healths;
+    std::map<int, std::vector<int>> met_in;
+    for (const auto& [id, page] : quests) {
+        for (const quest_creature& one : page.get_creatures()) {
+            const auto [range, added] = healths[one.get_creature_id()].emplace(page.get_sign().get_rank(), std::pair(one.get_health(), one.get_health()));
+            range->second = {std::min(range->second.first, one.get_health()), std::max(range->second.second, one.get_health())};
+            if (std::vector<int>& of_creature = met_in[one.get_creature_id()]; of_creature.empty() || of_creature.back() != id) {
+                of_creature.push_back(id);
+            }
+        }
+    }
+    common::sqlite_statement rows = database.prepare("SELECT ID, NAME, ICON, LARGE FROM CREATURE");
+    while (rows.step()) {
+        const int id = rows.column_int(0);
+        std::ranges::sort(statuses[id], {}, &creature_status::get_kind);
+        std::ranges::stable_sort(gains[id], {}, [](const creature_gain& one) { return std::pair(one.get_rank(), one.get_way()); });
+        std::vector<health_range> ranges;
+        for (const auto& [rank, health] : healths[id]) {
+            ranges.emplace_back(rank, health.first, health.second);
+        }
+        std::ranges::stable_sort(met_in[id], {}, [this](const int quest) { return std::pair(quests.at(quest).get_sign().get_section(), quests.at(quest).get_sign().get_stars()); });
+        creatures.emplace(id, creature_page(rows.column_text(1), rows.column_int(2), rows.column_int(3) != 0, std::move(parts[id]), std::move(statuses[id]), std::move(gains[id]), std::move(ranges), std::move(met_in[id])));
     }
 }
 
@@ -121,13 +204,41 @@ void user_data::reference_book::add_quest_sources() {
             sources[supply.get_item_id()].emplace_back(source_way::supply, from, rank, supply.get_amount(), std::nullopt, 0);
         }
     }
-    const auto place = [this](const material_source& one) {
-        const quest_page& page = quests.at(one.get_from().get_id());
-        return std::tuple(one.get_way(), page.get_sign().get_rank(), page.get_texts().get_name(), one.get_from().get_id(), one.get_detail());
-    };
+}
+
+void user_data::reference_book::add_creature_sources() {
+    for (const auto& [id, page] : creatures) {
+        for (std::size_t number = 0; number < page.get_gains().size(); number++) {
+            const creature_gain& gain = page.get_gains().at(number);
+            // a hunter keeps nothing of these
+            if (gain.get_rank() == guide_rank::treasure || gain.get_rank() == guide_rank::training) {
+                continue;
+            }
+            const source_way way = gain.get_way() == gain_way::capture ? source_way::capture : gain.get_way() == gain_way::broken_part ? source_way::broken_part : source_way::carve;
+            for (const chance_row& row : gain.get_rows()) {
+                sources[row.get_item_id()].emplace_back(way, subject_of_creature(id), gain.get_rank(), row.get_amount(), row.get_chance(), static_cast<int>(number));
+            }
+        }
+    }
+}
+
+void user_data::reference_book::sort_sources() {
+    const auto place = [this](const material_source& one) { return std::tuple(one.get_way(), one.get_rank(), name_of(one.get_from()), one.get_from().get_id(), one.get_detail()); };
     for (std::vector<material_source>& all : sources | std::views::values) {
         std::ranges::stable_sort(all, {}, place);
     }
+}
+
+const std::string& user_data::reference_book::name_of(const reference_subject& subject) const {
+    return subject.get_kind() == reference_kind::quest ? quests.at(subject.get_id()).get_texts().get_name() : creatures.at(subject.get_id()).get_name();
+}
+
+user_data::reference_subject user_data::reference_book::subject_of_creature(const int id) const {
+    return {creatures.at(id).is_large() ? reference_kind::large_monster : reference_kind::small_monster, id};
+}
+
+const user_data::creature_page& user_data::reference_book::creature(const int id) const {
+    return creatures.at(id);
 }
 
 const user_data::quest_page& user_data::reference_book::quest(const int id) const {

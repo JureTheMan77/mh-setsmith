@@ -8,18 +8,20 @@
 #include <optional>
 #include <utility>
 
+#include <QIcon>
 #include <QString>
 
 #include "reference/reference_subject.h"
 
 class table_cell {
 public:
-    enum class look { plain, quiet, number, link };
+    enum class look { plain, quiet, number, link, head, icon };
 
 private:
     QString text;
     look shown;
     std::optional<user_data::reference_subject> subject;
+    QIcon mark;
 
     table_cell(QString text, const look shown, const std::optional<user_data::reference_subject>& subject = std::nullopt)
         : text(std::move(text)), shown(shown), subject(subject) {
@@ -44,8 +46,30 @@ public:
         return {std::move(name), look::link, subject};
     }
 
+    // above a column of numbers
+    [[nodiscard]] static table_cell head(QString text) {
+        return {std::move(text), look::head};
+    }
+
+    // an icon above a column of numbers, its name is the tooltip
+    [[nodiscard]] static table_cell icon(const QIcon& icon, QString name) {
+        return table_cell(std::move(name), look::icon).with_mark(icon);
+    }
+
+    // the same with an icon in front of the text
+    [[nodiscard]] table_cell with_mark(const QIcon& icon) const {
+        table_cell out = *this;
+        out.mark = icon;
+        return out;
+    }
+
     [[nodiscard]] const QString& get_text() const {
         return text;
+    }
+
+    // null for a cell without one, a link has the icon of what it opens
+    [[nodiscard]] const QIcon& get_mark() const {
+        return mark;
     }
 
     [[nodiscard]] look get_look() const {

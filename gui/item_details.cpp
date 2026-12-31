@@ -8,6 +8,7 @@
 #include <QVBoxLayout>
 
 #include "cost_text.h"
+#include "creature_words.h"
 #include "link_table.h"
 #include "rank_words.h"
 #include "source_words.h"
@@ -73,13 +74,25 @@ void item_details::add_sources(const int item, const user_data::rank_filter filt
             const auto count = std::ranges::count(shown, *way, &user_data::material_source::get_way);
             add_table_heading(table, qtTrId("reference.hits").arg(source_words::way_name(*way)).arg(count));
         }
-        const user_data::quest_page& quest = get_data().get_book().quest(one->get_from().get_id());
-        const QString note = one->get_way() == user_data::source_way::reward ? source_words::reward_note(quest.get_rewards().at(static_cast<std::size_t>(one->get_detail()))) : QString();
-        add_table_row(table, {table_cell::link(QString::fromStdString(quest.get_texts().get_name()), one->get_from()), table_cell::quiet(rank_words::place(quest.get_sign())), table_cell::quiet(note),
+        const source_line told = line_of(*one);
+        add_table_row(table, {table_cell::link(told.name, one->get_from()), table_cell::quiet(told.place), table_cell::quiet(told.note),
                               table_cell::number(source_words::amount(one->get_amount())), table_cell::number(one->get_chance() ? source_words::chance(*one->get_chance()) : QString())});
     }
     table->finish();
     rows()->addWidget(table);
+}
+
+item_details::source_line item_details::line_of(const user_data::material_source& source) const {
+    const user_data::reference_book& book = get_data().get_book();
+    const int id = source.get_from().get_id();
+    const auto detail = static_cast<std::size_t>(source.get_detail());
+    if (source.get_from().get_kind() == user_data::reference_kind::quest) {
+        const user_data::quest_page& quest = book.quest(id);
+        return {QString::fromStdString(quest.get_texts().get_name()), rank_words::place(quest.get_sign()),
+                source.get_way() == user_data::source_way::reward ? source_words::reward_note(quest.get_rewards().at(detail)) : QString()};
+    }
+    const user_data::creature_page& creature = book.creature(id);
+    return {QString::fromStdString(creature.get_name()), source.get_rank() ? rank_words::rank_name(*source.get_rank()) : QString(), creature_words::gain_note(id, creature, creature.get_gains().at(detail))};
 }
 
 void item_details::add_combinations(const int item) {

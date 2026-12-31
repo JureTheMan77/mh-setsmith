@@ -25,11 +25,19 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
         place.setTop(place.bottom() - table->verticalHeader()->defaultSectionSize());
     }
     else {
-        place.setWidth(place.width() - link_table::COLUMN_GAP);
+        place.setWidth(place.width() - table->get_gap());
         switch (cell->get_look()) {
             case table_cell::look::plain: break;
             case table_cell::look::quiet: colour = muted_colour(palette); break;
             case table_cell::look::number: side = Qt::AlignRight; break;
+            case table_cell::look::head:
+                side = Qt::AlignRight;
+                colour = muted_colour(palette);
+                break;
+            case table_cell::look::icon:
+                cell->get_mark().paint(painter, place, Qt::AlignRight | Qt::AlignVCenter);
+                painter->restore();
+                return;
             case table_cell::look::link:
                 colour = link_colour(palette);
                 font.setUnderline(table->is_hovered(index));
@@ -37,6 +45,10 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
                                     table->get_rows().look_at(*cell->get_subject()).draw(link_table::ICON_SIZE, table->devicePixelRatioF()));
                 place.setLeft(place.left() + link_table::ICON_SIZE + link_table::ICON_GAP);
                 break;
+        }
+        if (!cell->get_mark().isNull()) {
+            cell->get_mark().paint(painter, QRect(place.left(), place.top(), link_table::ICON_SIZE, place.height()));
+            place.setLeft(place.left() + link_table::ICON_SIZE + link_table::ICON_GAP);
         }
     }
     painter->setFont(font);

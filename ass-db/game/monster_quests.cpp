@@ -21,6 +21,16 @@ namespace {
 
     constexpr int ranks = 3;
 
+    std::uint32_t strength_of(const game::loaded_module& task, const int stage, const int row, const int kind) {
+        const auto of_class = static_cast<std::uint32_t>(task.u8(monster_class + kind_record * static_cast<std::uint32_t>(kind)));
+        const std::uint32_t stages = task.u32(strength_tables + 4 * of_class);
+        return task.u32(stages + 4 * static_cast<std::uint32_t>(stage)) + row_length * static_cast<std::uint32_t>(row);
+    }
+
+    double health_at_row(const game::loaded_module& task, const std::uint32_t row, const int kind) {
+        return task.f32(row + health_at) * static_cast<float>(game::health_of(task, kind));
+    }
+
     double median(std::vector<double> values) {
         std::ranges::sort(values);
         return values.at((values.size() - 1) / 2);
@@ -52,9 +62,11 @@ std::vector<game::monster_place> game::places_of(const std::vector<quest_content
     return out;
 }
 
+int game::health_in(const loaded_module& task, const int stage, const int row, const int kind) {
+    return static_cast<int>(health_at_row(task, strength_of(task, stage, row, kind), kind));
+}
+
 std::vector<game::monster_rank> game::ranks_of(const loaded_module& task, const std::vector<quest_content>& quests, const int kind) {
-    const auto of_class = static_cast<std::uint32_t>(task.u8(monster_class + kind_record * static_cast<std::uint32_t>(kind)));
-    const std::uint32_t stages = task.u32(strength_tables + 4 * of_class);
     std::vector<monster_rank> out;
     for (int rank = 1; rank <= ranks; rank++) {
         std::vector<double> healths;
@@ -71,8 +83,8 @@ std::vector<game::monster_rank> game::ranks_of(const loaded_module& task, const 
                 if (one.kind != kind) {
                     continue;
                 }
-                const std::uint32_t row = task.u32(stages + 4 * static_cast<std::uint32_t>(quest.stage)) + row_length * static_cast<std::uint32_t>(one.row);
-                healths.push_back(task.f32(row + health_at) * static_cast<float>(health_of(task, kind)));
+                const std::uint32_t row = strength_of(task, quest.stage, one.row, kind);
+                healths.push_back(health_at_row(task, row, kind));
                 attacks.push_back(task.f32(row + attack_at));
                 damages.push_back(task.f32(row + damage_at));
                 part_healths.push_back(task.f32(row + part_health_at) / damages.back());

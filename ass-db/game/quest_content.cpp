@@ -22,6 +22,7 @@ namespace {
     // fields of the open file
     constexpr std::size_t header_pointer = 0x0;
     constexpr std::size_t groups_pointer = 0x14;
+    constexpr std::size_t small_pointer = 0x18; // to a list of such lists
     constexpr std::size_t rank_at = 0x44;
     constexpr std::size_t stage_at = 0x49;
     constexpr std::size_t row_at = 0x4B;
@@ -72,19 +73,15 @@ namespace {
         }
     }
 
-    std::vector<game::placed_monster> monsters_in(const std::string& file) {
-        std::vector<game::placed_monster> out;
+    void add_monsters(const std::string& file, std::size_t at, std::vector<game::placed_monster>& out) {
         const int row = bytes::u8(file, row_at);
-        for (std::size_t group = bytes::u32(file, groups_pointer); bytes::u32(file, group) != 0; group += group_length) {
-            for (std::size_t at = bytes::u32(file, group + monsters_pointer); bytes::u16(file, at) != end_of_monsters; at += monster_length) {
-                if (!bytes::fits(file, at, monster_length)) {
-                    throw std::runtime_error("a monster is cut off");
-                }
-                const int own_row = bytes::u8(file, at + monster_row_at);
-                out.push_back({bytes::u16(file, at), own_row == row_of_quest ? row : own_row, bytes::u16(file, at + monster_area_at), file.substr(at, monster_length)});
+        for (; bytes::u16(file, at) != end_of_monsters; at += monster_length) {
+            if (!bytes::fits(file, at, monster_length)) {
+                throw std::runtime_error("a monster is cut off");
             }
+            const int own_row = bytes::u8(file, at + monster_row_at);
+            out.push_back({bytes::u16(file, at), own_row == row_of_quest ? row : own_row, bytes::u16(file, at + monster_area_at), file.substr(at, monster_length)});
         }
-        return out;
     }
 
     game::quest_content read_open(const std::string& file, const int id) {
@@ -92,7 +89,7 @@ namespace {
         if (bytes::u16(file, header + id_at) != id) {
             throw std::runtime_error("the file is of another one");
         }
-        return {id, rank_of(bytes::u8(file, rank_at)), bytes::u8(file, stage_at), (bytes::u32(file, header) & hard_quest) != 0, bytes::u8(file, header + map_at), static_cast<int>(bytes::u32(file, header + frames_at)), monsters_in(file)};
+        return {id, rank_of(bytes::u8(file, rank_at)), bytes::u8(file, stage_at), (bytes::u32(file, header) & hard_quest) != 0, bytes::u8(file, header + map_at), static_cast<int>(bytes::u32(file, header + frames_at)), game::large_monsters_in(file)};
     }
 
     // the sorts of quests by their numbers: five of the village, two and three of the guild and the ones after them
@@ -108,6 +105,34 @@ namespace {
         }
         return id < 40000 ? 10 : id < 50000 ? 11 : 12;
     }
+}
+
+std::vector<game::placed_monster> game::large_monsters_in(const std::string& open) {
+    std::vector<placed_monster> out;
+    for (std::size_t group = bytes::u32(open, groups_pointer); bytes::u32(open, group) != 0; group += group_length) {
+        add_monsters(open, bytes::u32(open, group + monsters_pointer), out);
+    }
+    return out;
+}
+
+std::vector<game::placed_monster> game::small_monsters_in(const std::string& open) {
+    std::vector<placed_monster> out;
+    const std::size_t lists = bytes::u32(open, small_pointer);
+    for (std::size_t at = lists; lists != 0 && bytes::u32(open, at) != 0; at += 4) {
+        for (std::size_t group = bytes::u32(open, at); bytes::u32(open, group + monsters_pointer) != 0; group += group_length) {
+            const std::size_t before = out.size();
+            add_monsters(open, bytes::u32(open, group + monsters_pointer), out);
+            // only their group knows the room
+            for (std::size_t number = before; number < out.size(); number++) {
+                out.at(number).area = static_cast<int>(bytes::u32(open, group));
+            }
+        }
+    }
+    return out;
+}
+
+int game::stage_in(const std::string& open) {
+    return bytes::u8(open, stage_at);
 }
 
 std::size_t game::quest_subfile_of(const loaded_module& eboot, const int id) {

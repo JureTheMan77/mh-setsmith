@@ -4116,6 +4116,38 @@ namespace {
         CHECK(column_of(database, "QUEST_SUPPLY", "AMOUNT") == (std::vector<std::string>{"5", "1"}));
     }
 
+    void test_model_writes_what_creatures_give() {
+        game::data game = small_game();
+        const game::monster_part hide{.cut = 50, .impact = 40, .shot = 30, .fire = 5, .water = 6, .ice = 7, .thunder = 8, .dragon = 9, .stun = 10};
+        game.creatures = {{.kind = 11, .name = "Test Wyvern ", .large = true, .icon = 3, .parts = {{0, hide}, {2, hide}}, .poison = {110, 150, 10, 0, 0, 0, 75},
+                           .statuses = {{.kind = game::status::sleep, .threshold = 150, .drain_frames = 300, .drain = 5, .growth = 50}}},
+                          {.kind = 16, .name = "Test Raptor", .large = false, .icon = 0, .parts = {{0, hide}}, .poison = {-1, 0, 0, 0, 0, 0, 0}, .statuses = {}}};
+        const game::chance_list ores = {{1, 1, 100}};
+        const game::chance_list scales = {{2, 1, 60}, {3, 2, 40}};
+        // the raptor of the second wave stands where the first one did
+        game.quests.at(0).creatures = {{.kind = 11, .x = 5, .area = 3, .health = 1920}, {.kind = 16, .x = 1, .area = 2, .health = 42}, {.kind = 16, .x = 1, .area = 2, .health = 42}, {.kind = 16, .x = 2, .area = 2, .health = 42}};
+        game.carves = {{11, game::guide_rank::high, game::carve_place::tail, 1, scales}, {16, game::guide_rank::first, game::carve_place::body, 2, ores}};
+        game.creature_rewards = {{11, game::guide_rank::high, std::nullopt, std::nullopt, ores}, {11, game::guide_rank::high, 1, 2, scales}, {11, game::guide_rank::g, 1, 2, scales}};
+        const model::database database = model::build(game);
+        CHECK(column_of(database, "CREATURE", "NAME") == (std::vector<std::string>{"'Test Wyvern'", "'Test Raptor'"}));
+        CHECK(column_of(database, "CREATURE", "LARGE") == (std::vector<std::string>{"true", "false"}) && column_of(database, "CREATURE", "ICON") == (std::vector<std::string>{"3", "0"}));
+        CHECK(column_of(database, "CREATURE_PART", "POSITION") == (std::vector<std::string>{"0", "2", "0"}));
+        CHECK(column_of(database, "CREATURE_PART", "CUT").front() == "50" && column_of(database, "CREATURE_PART", "ICE").front() == "7" && column_of(database, "CREATURE_PART", "STUN").front() == "10");
+        CHECK(column_of(database, "CREATURE_STATUS", "STATUS") == (std::vector<std::string>{"'poison'", "'sleep'"}));
+        CHECK(column_of(database, "CREATURE_STATUS", "THRESHOLD") == (std::vector<std::string>{"110", "150"}) && column_of(database, "CREATURE_STATUS", "DRAIN_FRAMES") == (std::vector<std::string>{"150", "300"}));
+        CHECK(column_of(database, "QUEST_MONSTER", "CREATURE_ID") == (std::vector<std::string>{"11", "16", "16"}));
+        CHECK(column_of(database, "QUEST_MONSTER", "POSITION") == (std::vector<std::string>{"0", "1", "2"}));
+        CHECK(column_of(database, "QUEST_MONSTER", "AREA") == (std::vector<std::string>{"3", "2", "2"}) && column_of(database, "QUEST_MONSTER", "HEALTH") == (std::vector<std::string>{"1920", "42", "42"}));
+        CHECK(column_of(database, "CARVE", "PLACE") == (std::vector<std::string>{"'tail'", "'body'"}) && column_of(database, "CARVE", "TIMES") == (std::vector<std::string>{"1", "2"}));
+        CHECK(column_of(database, "CREATURE_REWARD", "RANK") == (std::vector<std::string>{"'high'", "'high'", "'g'"}));
+        CHECK(column_of(database, "CREATURE_REWARD", "POSITION") == (std::vector<std::string>{"0", "1", "0"}));
+        CHECK(column_of(database, "CREATURE_REWARD", "BREAK") == (std::vector<std::string>{"NULL", "1", "1"}) && column_of(database, "CREATURE_REWARD", "PART") == (std::vector<std::string>{"NULL", "2", "2"}));
+        // the same list is there once
+        const std::vector<std::string> carved = column_of(database, "CARVE", "LIST_ID");
+        const std::vector<std::string> paid = column_of(database, "CREATURE_REWARD", "LIST_ID");
+        CHECK(paid == (std::vector<std::string>{carved.at(1), carved.at(0), carved.at(0)}) && column_of(database, "CHANCE_LIST", "ID").size() == 2);
+    }
+
     void test_model_rejects_quest_with_two_names() {
         game::data game = small_game();
         game.quests.push_back({10104, "Other Quest"});
@@ -5094,6 +5126,7 @@ int main() {
     RUN(test_quests_in_rejects_broken_record);
     RUN(test_model_writes_quests);
     RUN(test_model_writes_what_quests_give);
+    RUN(test_model_writes_what_creatures_give);
     RUN(test_model_rejects_quest_with_two_names);
     RUN(test_model_rejects_missing_felyne_quest);
     RUN(test_model_rejects_felyne_piece_of_wrong_sex);

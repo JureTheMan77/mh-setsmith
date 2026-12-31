@@ -10,6 +10,12 @@
 namespace {
     constexpr int PADDING = 6;
     constexpr int ROOM_FOR_NOTES = 220;
+    constexpr int MARK = 16;
+    constexpr int MARK_GAP = 2;
+
+    int width_of(const QVariantList& marks) {
+        return static_cast<int>(marks.size()) * (MARK + MARK_GAP);
+    }
 }
 
 QString reference_row_delegate::note_of(const QStyleOptionViewItem& option, const QModelIndex& index) {
@@ -20,6 +26,10 @@ void reference_row_delegate::initStyleOption(QStyleOptionViewItem* option, const
     QStyledItemDelegate::initStyleOption(option, index);
     if (const QString note = note_of(*option, index); !note.isEmpty()) {
         const int room = option->rect.width() - option->decorationSize.width() - option->fontMetrics.horizontalAdvance(note) - 4 * PADDING;
+        option->text = option->fontMetrics.elidedText(option->text, Qt::ElideRight, room);
+    }
+    if (const QVariantList marks = index.data(reference_list_model::weakness_role).toList(); !marks.isEmpty()) {
+        const int room = option->rect.width() - option->decorationSize.width() - width_of(marks) - 4 * PADDING;
         option->text = option->fontMetrics.elidedText(option->text, Qt::ElideRight, room);
     }
 }
@@ -36,6 +46,12 @@ void reference_row_delegate::paint(QPainter* painter, const QStyleOptionViewItem
         return;
     }
     QStyledItemDelegate::paint(painter, option, index);
+    const QVariantList marks = index.data(reference_list_model::weakness_role).toList();
+    QRect place(option.rect.right() - PADDING - width_of(marks), option.rect.top(), MARK, option.rect.height());
+    for (const QVariant& mark : marks) {
+        mark.value<QIcon>().paint(painter, place);
+        place.translate(MARK + MARK_GAP, 0);
+    }
     const QString note = note_of(option, index);
     if (note.isEmpty()) {
         return;

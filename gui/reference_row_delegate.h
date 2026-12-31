@@ -1,5 +1,5 @@
 //
-// A row of the reference list: icon and name with a quiet note on the right, a heading in bold
+// A row of the reference list: icon and name with a quiet note or the weakness of a monster on the right, a heading in bold
 //
 
 #ifndef SETSMITH_REFERENCE_ROW_DELEGATE_H

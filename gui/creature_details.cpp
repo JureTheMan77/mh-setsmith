@@ -1,0 +1,220 @@
+#include "creature_details.h"
+
+#include <algorithm>
+#include <array>
+#include <map>
+
+#include <QHBoxLayout>
+#include <QLocale>
+#include <QVBoxLayout>
+
+#include "card_parts.h"
+#include "creature_words.h"
+#include "icons.h"
+#include "link_table.h"
+#include "rank_words.h"
+#include "ratio_label.h"
+#include "reference/weak_elements.h"
+#include "search_session/weapon_words.h"
+#include "source_words.h"
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+    using user_data::ailment;
+    using user_data::creature_gain;
+    using user_data::gain_way;
+    using user_data::weapon_attribute;
+
+    constexpr int ICON = 16;
+    constexpr int FRAMES = 30; // of the game in a second
+    // in the order of the weapon window
+    constexpr std::array ELEMENTS{weapon_attribute::fire, weapon_attribute::water, weapon_attribute::thunder, weapon_attribute::ice, weapon_attribute::dragon};
+
+    QString number(const int value) {
+        return QLocale().toString(value);
+    }
+
+    QString element_name(const weapon_attribute element) {
+        return QString::fromStdString(user_data::attribute_name(element));
+    }
+
+    QIcon ailment_icon(const ailment kind, const game_icons& icons) {
+        switch (kind) {
+            case ailment::poison: return attribute_icon(weapon_attribute::poison, icons);
+            case ailment::paralysis: return attribute_icon(weapon_attribute::paralysis, icons);
+            case ailment::sleep: return attribute_icon(weapon_attribute::sleep, icons);
+            case ailment::stun: break;
+        }
+        return {};
+    }
+}
+
+creature_details::creature_details(std::shared_ptr<const reference_data> data_arg, const int creature_id, const user_data::rank_filter filter, QWidget* parent)
+    : thing_details(data_arg, data_arg->get_book().subject_of_creature(creature_id), {}, parent), id(creature_id), creature(get_data().get_book().creature(creature_id)) {
+    add_weakness();
+    numbers.emplace(rows());
+    add_parts();
+    add_healths();
+    add_statuses();
+    add_gains(filter);
+    add_quests(filter);
+    rows()->addStretch(1);
+}
+
+void creature_details::add_weakness() {
+    if (user_data::weakest_elements(creature.get_parts()).empty()) {
+        return;
+    }
+    auto* row = new QHBoxLayout();
+    row->setSpacing(4);
+    row->addWidget(quiet(qtTrId("creature.weak-to")));
+    QStringList told;
+    for (const auto& [element, share] : user_data::elements_by_weakness(creature.get_parts())) {
+        row->addSpacing(GAP);
+        auto* icon = new ratio_label([element, icons = get_data().get_icons()](const qreal ratio) { return attribute_icon(element, *icons).pixmap({ICON, ICON}, ratio); }, ICON, this);
+        icon->setToolTip(element_name(element));
+        row->addWidget(icon);
+        row->addWidget(share > 0 ? text(number(share)) : quiet(number(share)));
+        told << element_name(element) + u" "_s + number(share);
+    }
+    row->addStretch(1);
+    rows()->addSpacing(PART_GAP);
+    rows()->addLayout(row);
+    add_text_line(qtTrId("creature.weak-to") + u" "_s + told.join(u", "_s));
+}
+
+void creature_details::add_parts() {
+    link_table* table = new_table(4 + static_cast<int>(ELEMENTS.size()));
+    table->set_gap(link_table::SMALL_GAP);
+    add_table_heading(table, qtTrId("creature.parts"));
+    std::vector head{table_cell::quiet({}), table_cell::head(qtTrId("creature.cut")), table_cell::head(qtTrId("creature.impact")), table_cell::head(qtTrId("creature.shot"))};
+    for (const weapon_attribute element : ELEMENTS) {
+        head.push_back(table_cell::icon(attribute_icon(element, *get_data().get_icons()), element_name(element)));
+    }
+    add_table_row(table, std::move(head));
+    for (const user_data::creature_part& part : creature.get_parts()) {
+        const user_data::target_part& share = part.get_share();
+        std::vector cells{table_cell::plain(creature_words::part_name(id, creature, part.get_number())), table_cell::number(number(share.get_cut())),
+                          table_cell::number(number(share.get_impact())), table_cell::number(number(share.get_shot()))};
+        for (const weapon_attribute element : ELEMENTS) {
+            cells.push_back(table_cell::number(number(share.get_element(element))));
+        }
+        add_table_row(table, std::move(cells));
+    }
+    table->finish();
+    numbers->get_left()->addSpacing(PART_GAP);
+    numbers->get_left()->addWidget(table);
+    numbers->get_left()->addStretch(1);
+}
+
+void creature_details::add_healths() {
+    link_table* table = new_table(2);
+    add_table_heading(table, qtTrId("creature.health"));
+    for (const user_data::health_range& one : creature.get_healths()) {
+        const QString least = number(one.get_least());
+        add_table_row(table, {table_cell::plain(rank_words::rank_name(one.get_rank())), table_cell::number(one.get_least() == one.get_most() ? least : least + u"–"_s + number(one.get_most()))});
+    }
+    table->finish();
+    numbers->get_right()->addSpacing(PART_GAP);
+    numbers->get_right()->addWidget(table);
+}
+
+void creature_details::add_statuses() {
+    if (!creature.get_statuses().empty()) {
+        link_table* table = new_table(4);
+        add_table_heading(table, qtTrId("creature.status"));
+        add_table_row(table, {table_cell::quiet({}), table_cell::head(qtTrId("creature.threshold")), table_cell::head(qtTrId("creature.growth")), table_cell::head(qtTrId("creature.drain"))});
+        for (const user_data::creature_status& one : creature.get_statuses()) {
+            const QString drain = one.get_drain() > 0 && one.get_drain_frames() > 0 ? qtTrId("creature.drain-in").arg(number(one.get_drain())).arg(QLocale().toString(one.get_drain_frames() / static_cast<double>(FRAMES))) : QString();
+            add_table_row(table, {table_cell::plain(creature_words::ailment_name(one.get_kind())).with_mark(ailment_icon(one.get_kind(), *get_data().get_icons())), table_cell::number(number(one.get_threshold())),
+                                  table_cell::number(u"+"_s + number(one.get_growth())), table_cell::number(drain)});
+        }
+        table->finish();
+        numbers->get_right()->addSpacing(PART_GAP);
+        numbers->get_right()->addWidget(table);
+    }
+    numbers->get_right()->addStretch(1);
+}
+
+void creature_details::add_gains(const user_data::rank_filter filter) {
+    if (creature.get_gains().empty()) {
+        return;
+    }
+    // the carves of a rank and its rewards
+    std::map<user_data::guide_rank, std::array<std::vector<const creature_gain*>, 2>> of_ranks;
+    for (const creature_gain& gain : creature.get_gains()) {
+        if (user_data::shows(filter, gain.get_rank())) {
+            of_ranks[gain.get_rank()].at(gain.get_way() < gain_way::capture ? 0 : 1).push_back(&gain);
+        }
+    }
+    if (of_ranks.empty()) {
+        add_heading(rows(), qtTrId("cost.materials"));
+        add_text_line(qtTrId("cost.materials"));
+        rows()->addWidget(quiet(qtTrId("reference.none-in-rank")));
+        add_text_line(qtTrId("reference.none-in-rank"));
+        return;
+    }
+    for (const auto& [rank, columns] : of_ranks) {
+        const QString heading = qtTrId("creature.materials-in").arg(rank_words::rank_name(rank));
+        add_heading(rows(), heading);
+        add_text_line(heading);
+        const column_pair& pair = gains.emplace_back(rows());
+        add_gain(pair.get_left(), columns[0]);
+        add_gain(pair.get_right(), columns[1]);
+    }
+}
+
+void creature_details::add_gain(QVBoxLayout* to, const std::vector<const creature_gain*>& of_column) {
+    if (of_column.empty()) {
+        return;
+    }
+    link_table* table = new_table(3);
+    for (const creature_gain* gain : of_column) {
+        add_table_heading(table, creature_words::gain_name(id, creature, *gain));
+        for (const user_data::chance_row& row : gain->get_rows()) {
+            add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount())), table_cell::number(source_words::chance(row.get_chance()))});
+        }
+    }
+    table->finish();
+    to->addWidget(table);
+    to->addStretch(1);
+}
+
+void creature_details::add_quests(const user_data::rank_filter filter) {
+    const user_data::reference_book& book = get_data().get_book();
+    std::vector<const user_data::quest_page*> shown;
+    for (const int quest : creature.get_quests()) {
+        if (const user_data::quest_page& page = book.quest(quest); user_data::shows(filter, page.get_sign().get_rank())) {
+            shown.push_back(&page);
+        }
+    }
+    const QString heading = shown.empty() ? qtTrId("reference.quests") : qtTrId("reference.hits").arg(qtTrId("reference.quests")).arg(shown.size());
+    add_heading(rows(), heading);
+    add_text_line(heading);
+    if (shown.empty()) {
+        rows()->addWidget(quiet(qtTrId("reference.none-in-rank")));
+        add_text_line(qtTrId("reference.none-in-rank"));
+        return;
+    }
+    link_table* table = new_table(4);
+    for (const user_data::quest_page* page : shown) {
+        for (const user_data::quest_creature& one : page->get_creatures()) {
+            if (one.get_creature_id() != id) {
+                continue;
+            }
+            const QString count = creature.is_large() && one.get_count() > 1 ? source_words::amount(one.get_count()) : QString();
+            add_table_row(table, {table_cell::link(QString::fromStdString(page->get_texts().get_name()), {user_data::reference_kind::quest, page->get_id()}), table_cell::quiet(rank_words::place(page->get_sign())),
+                                  table_cell::number(count), table_cell::number(qtTrId("creature.health-of").arg(number(one.get_health())))});
+        }
+    }
+    table->finish();
+    rows()->addWidget(table);
+}
+
+void creature_details::fit(const int width) {
+    const QMargins edges = rows()->contentsMargins();
+    const int room = width - edges.left() - edges.right();
+    column_pair::fit({&*numbers, 1}, room);
+    column_pair::fit(gains, room);
+}

@@ -25,6 +25,9 @@ namespace game {
     // where most of the quests with a rank put it, the usual one first
     [[nodiscard]] std::vector<monster_place> places_of(const std::vector<quest_content>& quests, int kind);
 
+    // of a monster in a quest, by the stage of the quest and the row of the monster
+    [[nodiscard]] int health_in(const loaded_module& task, int stage, int row, int kind);
+
     // the ranks it is hunted in, the values are the median of the quests
     [[nodiscard]] std::vector<monster_rank> ranks_of(const loaded_module& task, const std::vector<quest_content>& quests, int kind);
 }

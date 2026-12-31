@@ -76,10 +76,14 @@ void link_table::measure() {
         }
         for (int column = 0; column < rows->columnCount(); column++) {
             const table_cell& cell = *rows->cell_at(rows->index(row, column));
-            const int icon = cell.get_subject() ? ICON_SIZE + ICON_GAP : 0;
             int& width = widths.at(static_cast<std::size_t>(column));
+            if (cell.get_look() == table_cell::look::icon) {
+                width = std::max(width, ICON_SIZE + gap);
+                continue;
+            }
+            const int icon = cell.get_subject() || !cell.get_mark().isNull() ? ICON_SIZE + ICON_GAP : 0;
             // the advance is rounded
-            width = std::max(width, icon + fontMetrics().horizontalAdvance(cell.get_text()) + 1 + COLUMN_GAP);
+            width = std::max(width, icon + fontMetrics().horizontalAdvance(cell.get_text()) + 1 + gap);
         }
     }
     const int all = std::accumulate(widths.begin(), widths.end(), 0);

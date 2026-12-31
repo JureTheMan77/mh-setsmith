@@ -19,12 +19,13 @@ namespace user_data {
         static const std::map<int, parts> all{
             {1, wyvern}, {6, wyvern}, {11, wyvern}, {14, wyvern}, {17, wyvern}, {22, wyvern}, {26, wyvern}, {37, wyvern}, {38, wyvern}, {40, wyvern},
             {41, wyvern}, {42, wyvern}, {43, wyvern}, {44, wyvern}, {47, wyvern}, {49, wyvern}, {78, wyvern}, {82, wyvern},
-            {8, finned}, {21, finned}, {46, finned}, {83, finned},
+            {8, finned}, {21, finned}, {46, finned}, {83, finned}, {34, finned},
             {15, soft_wyvern}, {45, soft_wyvern}, {20, soft_wyvern}, {39, soft_wyvern},
             {2, fatalis}, {36, fatalis}, {71, fatalis},
             {7, lao_shan}, {50, lao_shan},
             {48, crab}, {86, crab}, {67, crab}, {87, crab}, {55, crab},
-            {51, ape}, {52, ape}, {53, ape}, {84, ape}, {85, ape},
+            {51, ape}, {52, ape}, {53, ape}, {84, ape}, {85, ape}, {89, ape},
+            {25, {head, body}}, {63, {body, wings, tail}}, // Apceros and Remobra
             {54, elder}, {60, elder}, {64, elder}, {65, elder},
             {75, clawed}, {76, clawed},
             {33, {head, body, horn}},

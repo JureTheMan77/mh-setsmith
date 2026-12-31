@@ -49,7 +49,7 @@ namespace user_data {
             return chance;
         }
 
-        // by the way: the number of the reward of the quest
+        // by the way: the number of the reward of the quest or of the gain of the monster
         [[nodiscard]] int get_detail() const {
             return detail;
         }

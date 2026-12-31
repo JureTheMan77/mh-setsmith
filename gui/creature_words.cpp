@@ -1,0 +1,59 @@
+#include "creature_words.h"
+
+#include "damage/body_part.h"
+#include "part_words.h"
+#include "search_session/weapon_words.h"
+#include "source_words.h"
+
+using namespace Qt::Literals::StringLiterals;
+
+namespace {
+    using user_data::gain_way;
+
+    QString with_number(const QString& words, const int number) {
+        return number > 0 ? words + u" %1"_s.arg(number) : words;
+    }
+}
+
+QString creature_words::part_name(const int creature_id, const user_data::creature_page& creature, const int number) {
+    if (creature.get_parts().size() == 1) {
+        return qtTrId("part.body");
+    }
+    const std::vector<std::optional<user_data::body_part>> names = user_data::body_parts_of(creature_id);
+    const auto place = static_cast<std::size_t>(number);
+    return place < names.size() && names[place] ? part_word(*names[place]) : qtTrId("damage.part").arg(number + 1);
+}
+
+QString creature_words::gain_name(const int creature_id, const user_data::creature_page& creature, const user_data::creature_gain& gain) {
+    if (gain.get_way() == gain_way::capture) {
+        return qtTrId("creature.capture");
+    }
+    if (gain.get_way() == gain_way::broken_part) {
+        return with_number(qtTrId("creature.broken").arg(part_name(creature_id, creature, gain.get_part().value_or(0))), gain.get_number());
+    }
+    return gain_note(creature_id, creature, gain);
+}
+
+QString creature_words::gain_note(const int creature_id, const user_data::creature_page& creature, const user_data::creature_gain& gain) {
+    const auto times = [&](const QString& place) { return gain.get_times() > 1 ? place + u" "_s + source_words::amount(gain.get_times()) : place; };
+    switch (gain.get_way()) {
+        case gain_way::body: return times(qtTrId("part.body"));
+        case gain_way::tail: return times(qtTrId("part.tail"));
+        case gain_way::dropped: return qtTrId("creature.dropped");
+        case gain_way::capture: return {};
+        case gain_way::broken_part: return with_number(part_name(creature_id, creature, gain.get_part().value_or(0)), gain.get_number());
+    }
+    return {};
+}
+
+QString creature_words::ailment_name(const user_data::ailment kind) {
+    using user_data::ailment;
+    using user_data::weapon_attribute;
+    switch (kind) {
+        case ailment::poison: return QString::fromStdString(user_data::attribute_name(weapon_attribute::poison));
+        case ailment::paralysis: return QString::fromStdString(user_data::attribute_name(weapon_attribute::paralysis));
+        case ailment::sleep: return QString::fromStdString(user_data::attribute_name(weapon_attribute::sleep));
+        case ailment::stun: return qtTrId("creature.stun");
+    }
+    return {};
+}

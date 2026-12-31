@@ -11,8 +11,6 @@
 using namespace Qt::Literals::StringLiterals;
 
 namespace {
-    constexpr int BETWEEN = 40;
-
     // the lines are as wide as the screen of the game
     QString in_one_line(const std::string& text) {
         return QString::fromStdString(text).replace(u'\n', u' ');
@@ -39,16 +37,30 @@ quest_details::quest_details(std::shared_ptr<const reference_data> data_arg, con
         {qtTrId("quest.fee"), money(terms.get_fee())},
         {qtTrId("quest.penalty"), money(terms.get_penalty())},
     });
-    both = new QBoxLayout(QBoxLayout::LeftToRight);
-    rows()->addLayout(both);
-    rewards = new QVBoxLayout();
-    both->addLayout(rewards);
+    add_creatures(page);
+    columns.emplace(rows());
     add_rewards(page);
-    box = new QVBoxLayout();
-    both->addLayout(box);
     add_supplies(page);
-    both->addStretch(1);
     rows()->addStretch(1);
+}
+
+void quest_details::add_creatures(const user_data::quest_page& quest) {
+    if (quest.get_creatures().empty()) {
+        return;
+    }
+    const user_data::reference_book& book = get_data().get_book();
+    link_table* table = new_table(3);
+    add_table_heading(table, qtTrId("creature.monsters"));
+    for (const user_data::quest_creature& one : quest.get_creatures()) {
+        const user_data::creature_page& creature = book.creature(one.get_creature_id());
+        // the small ones come back, their number tells nothing
+        const QString count = creature.is_large() && one.get_count() > 1 ? source_words::amount(one.get_count()) : QString();
+        add_table_row(table, {table_cell::link(QString::fromStdString(creature.get_name()), book.subject_of_creature(one.get_creature_id())), table_cell::number(count),
+                              table_cell::number(qtTrId("creature.health-of").arg(QLocale().toString(one.get_health())))});
+    }
+    table->finish();
+    rows()->addSpacing(PART_GAP);
+    rows()->addWidget(table);
 }
 
 void quest_details::add_rewards(const user_data::quest_page& quest) {
@@ -60,9 +72,9 @@ void quest_details::add_rewards(const user_data::quest_page& quest) {
         }
     }
     table->finish();
-    rewards->addSpacing(PART_GAP);
-    rewards->addWidget(table);
-    rewards->addStretch(1);
+    columns->get_left()->addSpacing(PART_GAP);
+    columns->get_left()->addWidget(table);
+    columns->get_left()->addStretch(1);
 }
 
 void quest_details::add_supplies(const user_data::quest_page& quest) {
@@ -75,14 +87,12 @@ void quest_details::add_supplies(const user_data::quest_page& quest) {
         add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount()))});
     }
     table->finish();
-    box->addSpacing(PART_GAP);
-    box->addWidget(table);
-    box->addStretch(1);
+    columns->get_right()->addSpacing(PART_GAP);
+    columns->get_right()->addWidget(table);
+    columns->get_right()->addStretch(1);
 }
 
 void quest_details::fit(const int width) {
     const QMargins edges = rows()->contentsMargins();
-    const bool beside = edges.left() + rewards->sizeHint().width() + BETWEEN + box->sizeHint().width() + edges.right() <= width;
-    both->setDirection(beside ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-    both->setSpacing(beside ? BETWEEN : 0);
+    column_pair::fit({&*columns, 1}, width - edges.left() - edges.right());
 }

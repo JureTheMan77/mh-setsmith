@@ -57,6 +57,9 @@ QVariant link_table_model::data(const QModelIndex& index, const int role) const 
     if (role == Qt::DisplayRole) {
         return cell->get_text();
     }
+    if (role == Qt::ToolTipRole && cell->get_look() == table_cell::look::icon) {
+        return cell->get_text();
+    }
     if (role == GEAR_ROLE && cell->get_subject()) {
         const std::optional<shown_thing> thing = thing_of(*cell->get_subject());
         return thing ? QVariant::fromValue(*thing) : QVariant();

@@ -172,10 +172,16 @@ add_library(mhfu_app STATIC
         notices/problem_of.cpp
         notices/problem_of.h
         reference/chance_row.h
+        reference/creature_gain.h
+        reference/creature_page.h
+        reference/creature_part.h
+        reference/creature_status.h
         reference/guide_rank.h
+        reference/health_range.h
         reference/item_facts.h
         reference/material_source.h
         reference/material_use.h
+        reference/quest_creature.h
         reference/quest_giver.h
         reference/quest_page.h
         reference/quest_reward.h
@@ -196,6 +202,8 @@ add_library(mhfu_app STATIC
         reference/reward_kind.h
         reference/source_way.h
         reference/supply_row.h
+        reference/weak_elements.cpp
+        reference/weak_elements.h
         save_game/aes128.cpp
         save_game/aes128.h
         save_game/box_entry.h

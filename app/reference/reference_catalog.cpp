@@ -79,6 +79,21 @@ user_data::reference_catalog::reference_catalog(const loaded_game& game, const r
     }
     add_list(reference_kind::quest, std::move(numbered));
 
+    for (const reference_kind kind : {reference_kind::large_monster, reference_kind::small_monster}) {
+        std::vector<reference_entry> named;
+        for (const auto& [id, page] : book.get_creatures()) {
+            if (book.subject_of_creature(id).get_kind() == kind) {
+                named.emplace_back(reference_subject(kind, id), page.get_name());
+            }
+        }
+        std::ranges::sort(named, {}, &reference_entry::get_folded_name);
+        numbered.clear();
+        for (reference_entry& entry : named) {
+            numbered.emplace_back(static_cast<long>(numbered.size()), std::move(entry));
+        }
+        add_list(kind, std::move(numbered));
+    }
+
     for (const int weapon : ids_by_name(weapons, [](const data_structures::weapon& one) { return std::pair(one.get_name(), one.get_id()); })) {
         add_uses(game, {gear_kind::weapon, weapon});
         if (const std::optional<weapon_upgrade_recipe>& upgrade = game.get_smithy().upgrade_to(weapon)) {

@@ -30,6 +30,7 @@
 #include "code_value.h"
 #include "combination.h"
 #include "item_record.h"
+#include "creature.h"
 #include "monster.h"
 #include "motion_watch.h"
 #include "move.h"
@@ -261,6 +262,9 @@ namespace game {
         std::vector<quest> quests;
         std::vector<quest> event_quests; // apart, the fights know nothing of them
         std::vector<monster> monsters;
+        std::vector<creature> creatures; // all of them, for the reference
+        std::vector<carve> carves;
+        std::vector<creature_reward> creature_rewards;
         std::vector<int> note_colours; // of the notes 1 to 7, 0xRRGGBB
         std::vector<song> songs;
         std::map<int, animation_lengths> animations; // by weapon class, -1 for the ones every class has

@@ -1,0 +1,38 @@
+//
+// A monster in the reference: what it is weak to, its health and parts, what it gives and the quests it is in
+//
+
+#ifndef SETSMITH_CREATURE_DETAILS_H
+#define SETSMITH_CREATURE_DETAILS_H
+
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include "column_pair.h"
+#include "thing_details.h"
+
+class creature_details : public thing_details {
+    Q_OBJECT
+
+private:
+    int id;
+    const user_data::creature_page& creature; // of the data, which lives as long
+    std::optional<column_pair> numbers; // the parts beside health and status
+    std::vector<column_pair> gains; // the carves of a rank beside its rewards
+
+    void add_weakness();
+    void add_parts();
+    void add_healths();
+    void add_statuses();
+    void add_gains(user_data::rank_filter filter);
+    void add_gain(QVBoxLayout* to, const std::vector<const user_data::creature_gain*>& of_column);
+    void add_quests(user_data::rank_filter filter);
+
+public:
+    creature_details(std::shared_ptr<const reference_data> data, int creature, user_data::rank_filter filter, QWidget* parent);
+
+    void fit(int width) override;
+};
+
+#endif //SETSMITH_CREATURE_DETAILS_H

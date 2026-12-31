@@ -7,7 +7,7 @@
 
 namespace user_data {
     // in the order the reference lists them
-    enum class source_way { reward, supply };
+    enum class source_way { reward, supply, carve, capture, broken_part };
 } // user_data
 
 #endif //MHFU_APP_SOURCE_WAY_H

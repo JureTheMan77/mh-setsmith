@@ -163,6 +163,8 @@ add_library(setsmith_window STATIC
         card_colours.cpp
         card_column.cpp
         card_column.h
+        column_pair.cpp
+        column_pair.h
         card_colours.h
         card_parts.cpp
         card_parts.h
@@ -211,6 +213,10 @@ add_library(setsmith_window STATIC
         shown_gear.h
         material_item.cpp
         material_item.h
+        creature_details.cpp
+        creature_details.h
+        creature_words.cpp
+        creature_words.h
         gear_details.cpp
         gear_details.h
         item_details.cpp

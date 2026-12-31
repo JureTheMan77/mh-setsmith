@@ -14,6 +14,8 @@
 #include <vector>
 
 #include "material_use.h"
+#include "rank_filter.h"
+#include "reference_book.h"
 #include "reference_entry.h"
 #include "reference_hits.h"
 #include "reference_subject.h"
@@ -26,7 +28,7 @@ namespace user_data {
     class reference_catalog {
     private:
         //// these fields cannot be changed
-        std::array<std::vector<reference_entry>, 4> lists; // by reference_kind
+        std::array<std::vector<reference_entry>, REFERENCE_KINDS.size()> lists; // by reference_kind
         std::set<reference_subject> known; // all of the lists
         std::map<int, int> decorations_by_item;
         std::map<int, std::vector<material_use>> uses; // by item id
@@ -38,16 +40,16 @@ namespace user_data {
         void add_uses(const loaded_game& game, const gear_ref& gear);
 
     public:
-        explicit reference_catalog(const loaded_game& game);
+        reference_catalog(const loaded_game& game, const reference_book& book);
         // the hits point into it
         reference_catalog(const reference_catalog&) = delete;
         reference_catalog& operator=(const reference_catalog&) = delete;
 
-        // in the order of the game, without the items it only fills its table with
+        // in the order of the game, the quests by section, stars and number, without the items the game only fills its table with
         [[nodiscard]] const std::vector<reference_entry>& entries(reference_kind kind) const;
 
-        // by name without regard to case
-        [[nodiscard]] std::vector<const reference_entry*> entries_by(reference_kind kind, reference_order order) const;
+        // what the filter shows, by name without regard to case
+        [[nodiscard]] std::vector<const reference_entry*> entries_by(reference_kind kind, reference_order order, rank_filter filter = rank_filter::all) const;
 
         [[nodiscard]] bool knows(const reference_subject& subject) const;
 
@@ -55,8 +57,8 @@ namespace user_data {
         [[nodiscard]] std::optional<reference_subject> of_item(int item_id) const;
         [[nodiscard]] std::optional<reference_subject> of_gear(const gear_ref& gear) const;
 
-        // anywhere in the name without regard to case, a kind without a hit is left out; everything for a blank text
-        [[nodiscard]] std::vector<reference_hits> find(std::string_view text) const;
+        // what the filter shows, anywhere in the name without regard to case, a kind without a hit is left out; everything for a blank text
+        [[nodiscard]] std::vector<reference_hits> find(std::string_view text, rank_filter filter = rank_filter::all) const;
 
         // weapons, pieces, decorations, by name within; armor upgrades are not among them
         [[nodiscard]] const std::vector<material_use>& uses_of(int item_id) const;

@@ -973,7 +973,7 @@ private Q_SLOTS:
             };
             reference_page page;
             open_reference_page(page);
-            for (const auto& [name, tab, search] : {std::tuple<QString, int, QString>("Iron Ore", 0, ""), {"Guts Jewel", 1, ""}, {"Rathalos Mail", 2, ""}, {"Buster Blade", 3, ""}, {"Bone Blade", 3, ""}, {"Azure Ogre Sword", 3, ""}, {"Bone Katana \"Wolf\"", 3, ""}, {"Rathalos Plate", 0, "rathalos"}}) {
+            for (const auto& [name, tab, search] : {std::tuple<QString, int, QString>("Iron Ore", 0, ""), {"Guts Jewel", 1, ""}, {"Rathalos Mail", 2, ""}, {"Buster Blade", 3, ""}, {"Bone Blade", 3, ""}, {"Azure Ogre Sword", 3, ""}, {"Bone Katana \"Wolf\"", 3, ""}, {"Rathalos Plate", 0, "rathalos"}, {"Rathalos Plate", 0, ""}, {"Hvy Armor Sphere", 0, ""}, {"The Carnivorous Leader", 4, ""}, {"A Horde of Congalalas", 4, ""}, {"Eliminate the Rathalos!", 4, "rathalos"}}) {
                 click_reference_tab(page, tab);
                 child<QLineEdit>(page, "reference_find")->setText(search);
                 click_reference_row(page, name);
@@ -1000,7 +1000,7 @@ private Q_SLOTS:
 
             child<QLineEdit>(page, "reference_find")->clear();
             page.resize(552, 700);
-            for (const auto& [name, tab] : {std::pair<QString, int>("Ice Crystal", 0), {"Rathalos Mail", 2}, {"Buster Blade", 3}}) {
+            for (const auto& [name, tab] : {std::pair<QString, int>("Ice Crystal", 0), {"Rathalos Mail", 2}, {"Buster Blade", 3}, {"The Carnivorous Leader", 4}}) {
                 click_reference_tab(page, tab);
                 click_reference_row(page, name);
                 QVERIFY(save(page, "narrow-" + QString(name).remove(' ').toLower()));

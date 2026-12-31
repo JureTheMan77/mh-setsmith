@@ -1,0 +1,48 @@
+//
+// The rows of a table in the reference: cells, or a heading over all of the columns
+//
+
+#ifndef SETSMITH_LINK_TABLE_MODEL_H
+#define SETSMITH_LINK_TABLE_MODEL_H
+
+#include <map>
+#include <memory>
+#include <vector>
+
+#include <QAbstractTableModel>
+
+#include "reference_data.h"
+#include "table_cell.h"
+#include "thing_look.h"
+
+class link_table_model : public QAbstractTableModel {
+    Q_OBJECT
+
+private:
+    // a heading is a row of one cell
+    using table_row = std::vector<table_cell>;
+
+    std::shared_ptr<const reference_data> source;
+    int columns;
+    std::vector<table_row> rows;
+    mutable std::map<user_data::reference_subject, thing_look> looks;
+
+public:
+    // columns are at least 2
+    link_table_model(std::shared_ptr<const reference_data> source, int columns, QObject* parent);
+
+    // invalid_argument for another number of cells
+    void add_row(std::vector<table_cell> cells);
+    void add_heading(const QString& text);
+
+    [[nodiscard]] bool is_heading(int row) const;
+    // nothing for a cell a heading covers
+    [[nodiscard]] const table_cell* cell_at(const QModelIndex& index) const;
+    [[nodiscard]] const thing_look& look_at(const user_data::reference_subject& subject) const;
+
+    [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
+    [[nodiscard]] int columnCount(const QModelIndex& parent = {}) const override;
+    [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
+};
+
+#endif //SETSMITH_LINK_TABLE_MODEL_H

@@ -4,6 +4,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 
 #include "common/string_tools.h"
 
@@ -31,7 +32,7 @@ namespace {
     }
 }
 
-user_data::reference_catalog::reference_catalog(const loaded_game& game) {
+user_data::reference_catalog::reference_catalog(const loaded_game& game, const reference_book& book) {
     const std::vector<data_structures::decoration>& decorations = game.get_data().get_decorations();
     std::vector<std::pair<long, reference_entry>> numbered;
     for (const data_structures::decoration& decoration : decorations) {
@@ -65,6 +66,18 @@ user_data::reference_catalog::reference_catalog(const loaded_game& game) {
         numbered.emplace_back(game.weapon_order(weapon.get_id()).value_or(LAST), reference_entry({reference_kind::weapon, weapon.get_id()}, weapon.get_name()));
     }
     add_list(reference_kind::weapon, std::move(numbered));
+
+    std::vector<std::pair<std::tuple<quest_section, int, int>, reference_entry>> quests;
+    for (const auto& [id, page] : book.get_quests()) {
+        const quest_sign& sign = page.get_sign();
+        quests.emplace_back(std::tuple(sign.get_section(), sign.get_stars(), id), reference_entry({reference_kind::quest, id}, page.get_texts().get_name(), sign.get_rank()));
+    }
+    std::ranges::sort(quests, {}, &decltype(quests)::value_type::first);
+    numbered.clear();
+    for (auto& [place, entry] : quests) {
+        numbered.emplace_back(static_cast<long>(numbered.size()), std::move(entry));
+    }
+    add_list(reference_kind::quest, std::move(numbered));
 
     for (const int weapon : ids_by_name(weapons, [](const data_structures::weapon& one) { return std::pair(one.get_name(), one.get_id()); })) {
         add_uses(game, {gear_kind::weapon, weapon});
@@ -120,9 +133,13 @@ const std::vector<user_data::reference_entry>& user_data::reference_catalog::ent
     return lists.at(static_cast<std::size_t>(kind));
 }
 
-std::vector<const user_data::reference_entry*> user_data::reference_catalog::entries_by(const reference_kind kind, const reference_order order) const {
+std::vector<const user_data::reference_entry*> user_data::reference_catalog::entries_by(const reference_kind kind, const reference_order order, const rank_filter filter) const {
     std::vector<const reference_entry*> out;
-    std::ranges::transform(entries(kind), std::back_inserter(out), [](const reference_entry& entry) { return &entry; });
+    for (const reference_entry& entry : entries(kind)) {
+        if (shows(filter, entry.get_rank())) {
+            out.push_back(&entry);
+        }
+    }
     if (order == reference_order::name) {
         std::ranges::stable_sort(out, {}, &reference_entry::get_folded_name);
     }
@@ -153,13 +170,13 @@ std::optional<user_data::reference_subject> user_data::reference_catalog::of_gea
     return knows(subject) ? std::optional(subject) : std::nullopt;
 }
 
-std::vector<user_data::reference_hits> user_data::reference_catalog::find(const std::string_view text) const {
+std::vector<user_data::reference_hits> user_data::reference_catalog::find(const std::string_view text, const rank_filter filter) const {
     const std::string wanted = util::string_tools::fold_case(util::string_tools::trim(std::string(text)));
     std::vector<reference_hits> out;
-    for (const reference_kind kind : {reference_kind::material, reference_kind::decoration, reference_kind::armor, reference_kind::weapon}) {
+    for (const reference_kind kind : REFERENCE_KINDS) {
         std::vector<const reference_entry*> found;
         for (const reference_entry& entry : entries(kind)) {
-            if (entry.get_folded_name().contains(wanted)) {
+            if (shows(filter, entry.get_rank()) && entry.get_folded_name().contains(wanted)) {
                 found.push_back(&entry);
             }
         }

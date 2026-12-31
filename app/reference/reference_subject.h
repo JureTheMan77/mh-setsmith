@@ -1,21 +1,24 @@
 //
-// What the reference can show: a material, decoration, piece or weapon by its database id.
+// What the reference can show, by its kind and its database id.
 //
 
 #ifndef MHFU_APP_REFERENCE_SUBJECT_H
 #define MHFU_APP_REFERENCE_SUBJECT_H
 
+#include <array>
 #include <compare>
 
 namespace user_data {
     // in the order of the tabs
-    enum class reference_kind { material, decoration, armor, weapon };
+    enum class reference_kind { material, decoration, armor, weapon, quest };
+
+    inline constexpr std::array REFERENCE_KINDS = {reference_kind::material, reference_kind::decoration, reference_kind::armor, reference_kind::weapon, reference_kind::quest};
 
     class reference_subject {
     private:
         //// these fields cannot be changed
         reference_kind kind;
-        int id; // of ITEM, DECORATIONS, ARMOR_PIECES or WEAPON
+        int id; // of ITEM, DECORATIONS, ARMOR_PIECES, WEAPON or QUESTS
         ////
 
     public:

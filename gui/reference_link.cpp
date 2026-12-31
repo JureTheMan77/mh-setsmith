@@ -15,10 +15,12 @@ namespace {
 }
 
 reference_link::reference_link(const reference_data& data, const user_data::reference_subject& subject, QWidget* parent)
-    : QWidget(parent), subject(subject), look(data.get_game(), data.get_icons(), thing_of(subject)) {
+    : QWidget(parent), subject(subject), look(look_of(data, subject)) {
     setCursor(Qt::PointingHandCursor);
     setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-    show_gear(this, thing_of(subject));
+    if (const std::optional<shown_thing> thing = thing_of(subject)) {
+        show_gear(this, *thing);
+    }
     refresh_colours();
 }
 

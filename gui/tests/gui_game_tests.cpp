@@ -7704,15 +7704,16 @@ private Q_SLOTS:
         open_reference_page(page);
         const auto* kinds = child<QTabBar>(page, "reference_kinds");
         const auto* list = child<QListView>(page, "reference_list");
-        const std::vector<std::pair<QString, int>> expected = {{"Materials", 1090}, {"Decorations", 168}, {"Armor", 2075}, {"Weapons", 1502}};
-        QCOMPARE(kinds->count(), 4);
-        for (int tab = 0; tab < 4; tab++) {
+        const std::vector<std::pair<QString, int>> expected = {{"Materials", 1090}, {"Decorations", 168}, {"Armor", 2075}, {"Weapons", 1502}, {"Quests", 511}}; // the quests with nine headings
+        QCOMPARE(kinds->count(), 5);
+        for (int tab = 0; tab < 5; tab++) {
             QCOMPARE(kinds->tabText(tab), expected.at(static_cast<std::size_t>(tab)).first);
             click_reference_tab(page, tab);
             QCOMPARE(kinds->currentIndex(), tab);
             QCOMPARE(list->model()->rowCount(), expected.at(static_cast<std::size_t>(tab)).second);
-            QCOMPARE(reference_choice(page), list->model()->index(0, 0).data().toString());
-            QVERIFY(!list->model()->index(0, 0).data(Qt::DecorationRole).value<QIcon>().isNull());
+            const int first = list->model()->index(0, 0).data(reference_list_model::heading_role).toBool() ? 1 : 0;
+            QCOMPARE(reference_choice(page), list->model()->index(first, 0).data().toString());
+            QVERIFY(!list->model()->index(first, 0).data(Qt::DecorationRole).value<QIcon>().isNull());
         }
         const auto note_of = [&](const QString& name) {
             return list->model()->index(static_cast<int>(reference_rows(page).indexOf(name)), 0).data(reference_list_model::note_role).toString();
@@ -7865,7 +7866,7 @@ private Q_SLOTS:
     // the first thing opened from elsewhere is no second step after a first material
     void reference_opens_before_it_is_shown() {
         reference_page page;
-        page.set_game(reference()->game, reference()->icons);
+        page.set_game(reference()->game, reference()->icons, game_file());
         page.open(shown_thing(*reference()->game->find_item("Iron Ore")));
         page.show();
         QCOMPARE(reference_choice(page), QString("Iron Ore"));
@@ -7878,10 +7879,10 @@ private Q_SLOTS:
         QVERIFY(!page.isEnabled());
         QVERIFY(!page.knows(shown_thing(1)));
         page.open(shown_thing(1));
-        page.set_game(reference()->game, reference()->icons);
+        page.set_game(reference()->game, reference()->icons, game_file());
         QVERIFY(page.isEnabled());
         QCOMPARE(reference_rows(page).size(), 1090);
-        page.set_game(nullptr, game_icons::none());
+        page.set_game(nullptr, game_icons::none(), {});
         QVERIFY(!page.isEnabled());
         QVERIFY(reference_rows(page).isEmpty());
     }
@@ -7893,11 +7894,11 @@ private Q_SLOTS:
         click_reference_row(page, "Iron Ore");
         const auto* back = child<QToolButton>(page, "reference_back");
         // the same game again changes nothing
-        page.set_game(reference()->game, reference()->icons);
+        page.set_game(reference()->game, reference()->icons, game_file());
         QVERIFY(back->isEnabled());
         QCOMPARE(reference_choice(page), QString("Iron Ore"));
         child<QLineEdit>(page, "reference_find")->setText("ore");
-        page.set_game(std::make_shared<const user_data::loaded_game>(*reference()->game), reference()->icons);
+        page.set_game(std::make_shared<const user_data::loaded_game>(*reference()->game), reference()->icons, game_file());
         QVERIFY(!back->isEnabled());
         QCOMPARE(child<QLineEdit>(page, "reference_find")->text(), QString());
         QCOMPARE(reference_choice(page), first);
@@ -7937,13 +7938,18 @@ private Q_SLOTS:
         open_reference_page(page);
         const user_data::loaded_game& game = *reference()->game;
         const auto* panel = child<reference_panel>(page, "reference_panel");
-        const user_data::reference_catalog catalog(game);
+        const user_data::reference_catalog catalog(game, reference_book_of_game());
         const user_data::owned_list nothing({}, {}, {}, {});
         int compared = 0;
-        for (const user_data::reference_kind kind : {user_data::reference_kind::material, user_data::reference_kind::decoration, user_data::reference_kind::armor, user_data::reference_kind::weapon}) {
+        for (const user_data::reference_kind kind : user_data::REFERENCE_KINDS) {
             const std::vector<user_data::reference_entry>& entries = catalog.entries(kind);
             for (std::size_t place = 0; place < entries.size(); place += entries.size() / 50) {
-                const shown_thing thing = thing_of(entries.at(place).get_subject());
+                const std::optional<shown_thing> there = thing_of(entries.at(place).get_subject());
+                if (!there) {
+                    // only the reference shows it
+                    break;
+                }
+                const shown_thing& thing = *there;
                 page.open(entries.at(place).get_subject());
                 const QStringList lines = panel->text_lines();
                 const thing_tip tip(reference()->game, reference()->icons, thing, nothing, QString(), QSize(1920, 1080), nullptr);
@@ -7994,8 +8000,9 @@ private Q_SLOTS:
         QTest::mouseClick(node("Ravager Blade"), Qt::LeftButton);
         QCOMPARE(reference_choice(page), QString("Ravager Blade"));
         // no upgrades, no tree
+        const user_data::reference_catalog catalog(*reference()->game, reference_book_of_game());
         const auto lone = std::ranges::find_if(weapons.get_weapons(), [&](const data_structures::weapon& one) {
-            return weapons.chains_to(one.get_id()).front().size() == 1 && user_data::reference_catalog(*reference()->game).upgrades_of(one.get_id()).empty();
+            return weapons.chains_to(one.get_id()).front().size() == 1 && catalog.upgrades_of(one.get_id()).empty();
         });
         open(lone->get_name().c_str());
         QVERIFY(!panel->text_lines().contains("Upgrades"));
@@ -8013,7 +8020,7 @@ private Q_SLOTS:
         page.resize(552, 700);
         QCoreApplication::processEvents();
         QVERIFY2(list->width() <= 200, qPrintable(QString::number(list->width())));
-        const user_data::reference_catalog catalog(game);
+        const user_data::reference_catalog catalog(game, reference_book_of_game());
         const auto places = [&] { return std::pair(panel->findChild<gear_stats*>()->geometry(), panel->findChildren<reference_link*>().front()->geometry()); };
         QStringList cut;
         for (const auto kind : {user_data::reference_kind::material, user_data::reference_kind::decoration, user_data::reference_kind::armor, user_data::reference_kind::weapon}) {
@@ -8190,7 +8197,7 @@ private Q_SLOTS:
     // of every weapon in its family, of some among the ways on a card
     void tree_nodes_show_the_element() {
         const auto& weapons = reference()->game->get_weapons();
-        const user_data::reference_catalog catalog(*reference()->game);
+        const user_data::reference_catalog catalog(*reference()->game, reference_book_of_game());
         const auto next = [&](const int id) -> const std::vector<int>& { return catalog.upgrades_of(id); };
         weapon_tree_view family(reference()->game, reference()->icons);
         weapon_tree_view ways(reference()->game, reference()->icons);
@@ -8221,7 +8228,7 @@ private Q_SLOTS:
 
     void every_family_is_drawn_clearly() {
         const auto& weapons = reference()->game->get_weapons();
-        const user_data::reference_catalog catalog(*reference()->game);
+        const user_data::reference_catalog catalog(*reference()->game, reference_book_of_game());
         const auto next = [&](const int id) -> const std::vector<int>& { return catalog.upgrades_of(id); };
         weapon_tree_view view(reference()->game, reference()->icons);
         struct run {
@@ -8338,14 +8345,176 @@ private Q_SLOTS:
         QCOMPARE(reference_choice(page), QString("Machalite Ore"));
     }
 
+    // the headings of the quests in their order with the givers below them
+    void village_and_guild_quests_stay_apart() {
+        reference_page page;
+        open_reference_page(page);
+        click_reference_tab(page, 4);
+        const user_data::reference_book book = reference_book_of_game();
+        const auto* list = child<QListView>(page, "reference_list");
+        const auto headings = [&] {
+            QStringList out;
+            QString giver;
+            for (int row = 0; row < list->model()->rowCount(); row++) {
+                const QModelIndex index = list->model()->index(row, 0);
+                if (index.data(reference_list_model::heading_role).toBool()) {
+                    out << index.data().toString().section(" (", 0, 0);
+                    continue;
+                }
+                const auto subject = static_cast<const reference_list_model*>(list->model())->subject_at(index);
+                const bool of_village = book.quest(subject->get_id()).get_sign().get_giver() == user_data::quest_giver::village;
+                if (of_village != (out.back() == "Village")) {
+                    out << "a quest of another giver";
+                }
+            }
+            return out;
+        };
+        QCOMPARE(headings(), (QStringList{"Village", "Nekoht", "Guild Low Rank", "Guild High Rank", "Guild G Rank", "Event", "Challenge", "Treasure Hunt", "Training"}));
+        QVERIFY(!child<QComboBox>(page, "reference_order")->isVisible());
+        child<QComboBox>(page, "reference_rank")->setCurrentText("High rank");
+        QCOMPARE(headings(), (QStringList{"Village", "Nekoht", "Guild High Rank", "Event"}));
+        const auto note_of = [&](const QString& name) { return list->model()->index(static_cast<int>(reference_rows(page).indexOf(name)), 0).data(reference_list_model::note_role).toString(); };
+        QCOMPARE(note_of("High Altitude King"), QString());
+        child<QComboBox>(page, "reference_rank")->setCurrentText("All ranks");
+        QCOMPARE(note_of("The Carnivorous Leader"), QString("★2"));
+        QCOMPARE(note_of("JUMP: Red Rumble Roundup"), QString("G2"));
+        QCOMPARE(note_of("Challenge Quest 1"), QString());
+        // a search has them under one heading, each with its giver
+        child<QLineEdit>(page, "reference_find")->setText("carnivorous leader");
+        QCOMPARE(reference_rows(page).front(), QString("Quests (1)"));
+        QCOMPARE(note_of("The Carnivorous Leader"), QString("Village ★2"));
+        click_reference_tab(page, 0);
+        QVERIFY(child<QComboBox>(page, "reference_order")->isVisible());
+    }
+
+    void panel_tells_a_quest() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        page.open(user_data::reference_subject(user_data::reference_kind::quest, 10104));
+        const QStringList lines = panel->text_lines();
+        QCOMPARE(lines.value(0), QString("The Carnivorous Leader"));
+        QVERIFY(lines.value(1).startsWith("It seems that I can trust you with a difficult job"));
+        for (const QString line : {"Given by Village ★2", "Rank Low rank", "Goal Hunt the Giadrome", "Client Pokke Village Chief", "Time 50 min", "Reward 900z", "Fee 150z", "Penalty 300z", "Reward", "Giadrome Claw | ×1 | 1%", "Screamer | ×2 | 28%", "Supply Box", "Map | ×1", "Poison Coating | ×15"}) {
+            QVERIFY2(lines.contains(line), qPrintable(line + " in " + lines.join(" / ")));
+        }
+        QVERIFY(lines.filter("Requires").isEmpty());
+        page.open(user_data::reference_subject(user_data::reference_kind::quest, 1220));
+        QVERIFY(panel->text_lines().contains("Reward for 4 Hunted") && panel->text_lines().contains("Extra Reward"));
+        page.open(user_data::reference_subject(user_data::reference_kind::quest, 22001));
+        QVERIFY(panel->text_lines().contains("Reward Within 5 min"));
+        page.open(user_data::reference_subject(user_data::reference_kind::quest, 3230));
+        QVERIFY(panel->text_lines().contains("Reward If Slain") && panel->text_lines().contains("Requires HR 9 Or Above Only"));
+    }
+
+    void panel_tells_where_a_material_comes_from() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        page.open(shown_thing(*reference()->game->find_item("Rathalos Plate")));
+        const QStringList lines = panel->text_lines();
+        QVERIFY(lines.contains("Rarity 5") && lines.contains("Carry 99") && lines.contains("Sells for " + QLocale().toString(4850) + "z"));
+        QVERIFY(lines.contains("Obtained from (4)") && lines.contains("Quest rewards (4)"));
+        // a click on a quest of the table opens it
+        auto* table = panel->widget()->findChild<link_table*>();
+        QVERIFY(table != nullptr);
+        const QModelIndex quest = table->model()->index(1, 0);
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->visualRect(quest).topLeft() + QPoint(30, 8));
+        QCOMPARE(child<QTabBar>(page, "reference_kinds")->currentIndex(), 4);
+        QCOMPARE(reference_choice(page), lines.at(lines.indexOf("Quest rewards (4)") + 1).section(" | ", 0, 0));
+        // the free room beside the name is no link
+        page.open(shown_thing(*reference()->game->find_item("Rathalos Plate")));
+        table = panel->widget()->findChild<link_table*>();
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->visualRect(table->model()->index(1, 3)).center());
+        QCOMPARE(reference_choice(page), QString("Rathalos Plate"));
+    }
+
+    void rank_hides_rows_and_quests() {
+        reference_page page;
+        open_reference_page(page);
+        auto* rank = child<QComboBox>(page, "reference_rank");
+        QCOMPARE(rank->count(), 6);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        page.open(shown_thing(*reference()->game->find_item("Hvy Armor Sphere")));
+        const auto count = [&] { return panel->text_lines().filter(QRegularExpression("^Obtained from \\((\\d+)\\)$")).value(0).section('(', 1).chopped(1).toInt(); };
+        const int all = count();
+        int parts = 0;
+        for (int choice = 1; choice < rank->count(); choice++) {
+            rank->setCurrentIndex(choice);
+            parts += count();
+            QCOMPARE(reference_choice(page), QString("Hvy Armor Sphere"));
+        }
+        QVERIFY(all > 100);
+        QCOMPARE(parts, all);
+        // a search keeps to the rank too
+        child<QLineEdit>(page, "reference_find")->setText("carnivorous leader");
+        QVERIFY(reference_rows(page).isEmpty());
+        rank->setCurrentIndex(0);
+        QCOMPARE(reference_rows(page).size(), 2);
+    }
+
+    void rank_without_rows_says_so() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        page.open(shown_thing(*reference()->game->find_item("Rathalos Plate")));
+        child<QComboBox>(page, "reference_rank")->setCurrentText("G rank");
+        QCOMPARE(panel->text_lines().value(0), QString("Rathalos Plate"));
+        QVERIFY(panel->text_lines().contains("Nothing in this rank"));
+        QCOMPARE(child<QComboBox>(page, "reference_rank")->currentText(), QString("G rank"));
+    }
+
+    void link_to_a_hidden_quest_shows_all_ranks() {
+        reference_page page;
+        open_reference_page(page);
+        auto* rank = child<QComboBox>(page, "reference_rank");
+        rank->setCurrentText("G rank");
+        page.open(user_data::reference_subject(user_data::reference_kind::quest, 3001));
+        QCOMPARE(rank->currentText(), QString("G rank"));
+        page.open(user_data::reference_subject(user_data::reference_kind::quest, 10104));
+        QCOMPARE(rank->currentText(), QString("All ranks"));
+        QCOMPARE(reference_choice(page), QString("The Carnivorous Leader"));
+        // the panel shows every rank again too
+        page.open(shown_thing(*reference()->game->find_item("Rathalos Plate")));
+        QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("Obtained from (4)"));
+    }
+
+    void material_without_a_source_says_so() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_book book = reference_book_of_game();
+        const user_data::reference_catalog catalog(*reference()->game, book);
+        const auto lonely = std::ranges::find_if(catalog.entries(user_data::reference_kind::material), [&](const user_data::reference_entry& entry) {
+            const int item = entry.get_subject().get_id();
+            return book.sources_of(item).empty() && reference()->game->get_combinations().making(item).empty();
+        });
+        QVERIFY(lonely != catalog.entries(user_data::reference_kind::material).end());
+        page.open(lonely->get_subject());
+        QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("No known source"));
+    }
+
+    // the items with the most sources
+    void long_tables_open_at_once() {
+        reference_page page;
+        open_reference_page(page);
+        for (const std::string name : {"Hvy Armor Sphere", "Ration"}) {
+            QElapsedTimer time;
+            time.start();
+            page.open(shown_thing(*reference()->game->find_item(name)));
+            page.repaint();
+            qInfo("%s: %lld ms", name.c_str(), time.elapsed());
+            QVERIFY(time.elapsed() < 600);
+        }
+    }
+
     void every_thing_can_be_opened() {
         reference_page page;
         open_reference_page(page);
-        const user_data::reference_catalog catalog(*reference()->game);
+        const user_data::reference_catalog catalog(*reference()->game, reference_book_of_game());
         const auto* panel = child<reference_panel>(page, "reference_panel");
         int opened = 0;
         int links = 0;
-        for (const user_data::reference_kind kind : {user_data::reference_kind::material, user_data::reference_kind::decoration, user_data::reference_kind::armor, user_data::reference_kind::weapon}) {
+        for (const user_data::reference_kind kind : user_data::REFERENCE_KINDS) {
             for (const user_data::reference_entry& entry : catalog.entries(kind)) {
                 page.open(entry.get_subject());
                 QCOMPARE(panel->text_lines().value(0), QString::fromStdString(entry.get_name()));
@@ -8353,12 +8522,19 @@ private Q_SLOTS:
                     QVERIFY2(catalog.knows(link->get_subject()), entry.get_name().c_str());
                     links++;
                 }
+                for (const link_table* table : panel->widget()->findChildren<link_table*>()) {
+                    for (int row = 0; row < table->model()->rowCount(); row++) {
+                        const auto& subject = table->get_rows().cell_at(table->model()->index(row, 0))->get_subject();
+                        QVERIFY2(table->get_rows().is_heading(row) || !subject || catalog.knows(*subject), entry.get_name().c_str());
+                        links++;
+                    }
+                }
                 opened++;
+                // the old panel goes
+                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
             }
-            // the old panels go
-            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         }
-        QCOMPARE(opened, 4835);
+        QCOMPARE(opened, 5337);
         QVERIFY(links > 20000);
     }
 
@@ -8394,7 +8570,7 @@ private Q_SLOTS:
     }
 
     static QString thing_name(const shown_thing& thing) {
-        const user_data::reference_catalog catalog(*reference()->game);
+        const user_data::reference_catalog catalog(*reference()->game, reference_book_of_game());
         const int* item = std::get_if<int>(&thing);
         const std::optional<user_data::reference_subject> subject = item != nullptr ? catalog.of_item(*item) : catalog.of_gear(std::get<user_data::gear_ref>(thing));
         const auto& entries = catalog.entries(subject->get_kind());
@@ -8491,7 +8667,7 @@ private Q_SLOTS:
         auto* layout = new QVBoxLayout(&window);
         auto* place = new QLabel("place", &window);
         // a link opens when the button is let go
-        auto* page = new reference_link(reference_data(reference()->game, reference()->icons), {user_data::reference_kind::weapon, reference()->game->get_weapons().find("Bone Blade")->get_id()}, &window);
+        auto* page = new reference_link(reference_data(reference()->game, reference()->icons, reference_book_of_game()), {user_data::reference_kind::weapon, reference()->game->get_weapons().find("Bone Blade")->get_id()}, &window);
         layout->addWidget(place);
         layout->addWidget(page);
         show_gear(place, shown_thing(1));
@@ -10416,7 +10592,7 @@ private Q_SLOTS:
         QTemporaryDir directory;
         owned_page page;
         open_owned_page(page, directory);
-        const user_data::reference_catalog catalog(*reference()->game);
+        const user_data::reference_catalog catalog(*reference()->game, reference_book_of_game());
         for (const auto& [tab, kind] : {std::pair(2, user_data::reference_kind::armor), std::pair(3, user_data::reference_kind::weapon)}) {
             own_all(page, tab);
             const QStringList owned = owned_names(page, tab);

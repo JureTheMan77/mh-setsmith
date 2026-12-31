@@ -2757,7 +2757,7 @@ namespace {
     // every edge among the ancestors and the descendants once, by the tables; an edge goes up only beside its reverse
     void every_weapon_family_lays_out(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
-        const user_data::reference_catalog catalog(game);
+        const user_data::reference_catalog catalog(game, user_data::reference_book::load(file));
         std::map<int, std::set<int>> above;
         std::map<int, std::set<int>> below;
         const common::sqlite_database database = common::sqlite_database::open_read_only(file);
@@ -4987,17 +4987,108 @@ namespace {
         return names;
     }
 
+    void rank_filter_shows_the_first_quests_as_low() {
+        using user_data::guide_rank;
+        using user_data::rank_filter;
+        const std::array filters = {rank_filter::all, rank_filter::low, rank_filter::high, rank_filter::g, rank_filter::treasure, rank_filter::training};
+        // for every rank the only choice besides all that shows it
+        const std::vector<std::pair<guide_rank, rank_filter>> expected = {{guide_rank::first, rank_filter::low}, {guide_rank::low, rank_filter::low}, {guide_rank::high, rank_filter::high}, {guide_rank::g, rank_filter::g}, {guide_rank::treasure, rank_filter::treasure}, {guide_rank::training, rank_filter::training}};
+        for (const auto& [rank, own] : expected) {
+            for (const rank_filter filter : filters) {
+                CHECK(user_data::shows(filter, rank) == (filter == rank_filter::all || filter == own));
+            }
+        }
+        for (const rank_filter filter : filters) {
+            CHECK(user_data::shows(filter, std::nullopt));
+        }
+    }
+
+    // every row of the tables has one source at its item, and the other way round
+    void sources_and_rewards_agree(const std::filesystem::path& file) {
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        using row = std::tuple<user_data::source_way, int, int, int, std::optional<int>, int>; // item, quest, amount, chance, number of the reward
+        std::multiset<row> expected;
+        common::sqlite_statement rewards = database.prepare("SELECT I.ITEM_ID, R.QUEST_ID, I.AMOUNT, I.CHANCE, R.POSITION FROM QUEST_REWARD R JOIN CHANCE_LIST_ITEM I ON I.LIST_ID = R.LIST_ID");
+        while (rewards.step()) {
+            expected.emplace(user_data::source_way::reward, rewards.column_int(0), rewards.column_int(1), rewards.column_int(2), rewards.column_int(3), rewards.column_int(4));
+        }
+        common::sqlite_statement supplies = database.prepare("SELECT ITEM_ID, QUEST_ID, SUM(AMOUNT) FROM QUEST_SUPPLY GROUP BY QUEST_ID, ITEM_ID");
+        while (supplies.step()) {
+            expected.emplace(user_data::source_way::supply, supplies.column_int(0), supplies.column_int(1), supplies.column_int(2), std::nullopt, 0);
+        }
+        std::multiset<row> found;
+        std::set<int> quests;
+        common::sqlite_statement items = database.prepare("SELECT ID FROM ITEM");
+        while (items.step()) {
+            for (const user_data::material_source& one : book.sources_of(items.column_int(0))) {
+                CHECK(one.get_from().get_kind() == reference_kind::quest && one.get_rank() == book.quest(one.get_from().get_id()).get_sign().get_rank());
+                found.emplace(one.get_way(), items.column_int(0), one.get_from().get_id(), one.get_amount(), one.get_chance(), one.get_detail());
+                quests.insert(one.get_from().get_id());
+            }
+        }
+        CHECK(found == expected && quests.size() == 502);
+    }
+
+    void quests_of(const user_data::reference_book& book, const int item, const user_data::source_way way, std::set<int>& out) {
+        for (const user_data::material_source& one : book.sources_of(item)) {
+            if (one.get_way() == way) {
+                out.insert(one.get_from().get_id());
+            }
+        }
+    }
+
+    void rathalos_plate_comes_from_four_quests(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        std::set<int> quests;
+        quests_of(book, *game.find_item("Rathalos Plate"), user_data::source_way::reward, quests);
+        CHECK(quests == (std::set<int>{2214, 2234, 11211, 11213}));
+        CHECK(book.facts_of(*game.find_item("Rathalos Plate")) == user_data::item_facts(5, 99, 48500, 4850));
+        CHECK(book.sources_of(-1).empty());
+        const user_data::quest_page& giadrome = book.quest(10104);
+        CHECK(giadrome.get_texts().get_client() == "Pokke Village Chief" && giadrome.get_terms().get_minutes() == 50 && giadrome.get_terms().get_requirement().empty());
+        // four stacks of the box are one row
+        CHECK(book.quest(108).get_supplies().front() == user_data::supply_row(*game.find_item("Map"), 4));
+        CHECK(giadrome.get_sign() == user_data::quest_sign(user_data::quest_giver::village, user_data::guide_rank::low, 2));
+    }
+
+    // the sections in their order, each without a quest of another giver
+    void village_and_guild_quests_stay_apart_in_the_catalog(const std::filesystem::path& file) {
+        const user_data::loaded_game game = user_data::loaded_game::load(file);
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        const user_data::reference_catalog catalog(game, book);
+        using user_data::quest_section;
+        const auto sections_of = [&](const user_data::rank_filter filter) {
+            std::vector<quest_section> out;
+            for (const user_data::reference_entry* entry : catalog.entries_by(reference_kind::quest, user_data::reference_order::game, filter)) {
+                const user_data::quest_sign& sign = book.quest(entry->get_subject().get_id()).get_sign();
+                CHECK((sign.get_section() == quest_section::village) == (sign.get_giver() == user_data::quest_giver::village));
+                if (out.empty() || out.back() != sign.get_section()) {
+                    out.push_back(sign.get_section());
+                }
+            }
+            return out;
+        };
+        using enum quest_section;
+        CHECK(sections_of(user_data::rank_filter::all) == (std::vector<quest_section>{village, nekoht, guild_low, guild_high, guild_g, event, challenge, treasure, training}));
+        CHECK(sections_of(user_data::rank_filter::high) == (std::vector<quest_section>{village, nekoht, guild_high, event}));
+        CHECK(sections_of(user_data::rank_filter::training) == (std::vector<quest_section>{challenge, training}));
+        CHECK(catalog.find("rathalos", user_data::rank_filter::g).back().get_entries().size() < catalog.find("rathalos").back().get_entries().size());
+    }
+
     void catalog_has_everything(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
-        const user_data::reference_catalog catalog(game);
+        const user_data::reference_catalog catalog(game, user_data::reference_book::load(file));
         CHECK(catalog.entries(reference_kind::material).size() == 1090);
         CHECK(catalog.entries(reference_kind::decoration).size() == 168);
         CHECK(catalog.entries(reference_kind::armor).size() == 2075);
         CHECK(catalog.entries(reference_kind::weapon).size() == 1502);
+        CHECK(catalog.entries(reference_kind::quest).size() == 502);
         const std::set<std::string> materials = names_of(catalog.entries(reference_kind::material));
         CHECK(materials.contains("Potion") && materials.contains("Iron Ore"));
         CHECK(!materials.contains("Dummy") && !materials.contains("No Coating") && !materials.contains("Guts Jewel"));
-        for (const reference_kind kind : {reference_kind::material, reference_kind::decoration, reference_kind::armor, reference_kind::weapon}) {
+        for (const reference_kind kind : user_data::REFERENCE_KINDS) {
             CHECK(std::ranges::all_of(catalog.entries(kind), [&](const user_data::reference_entry& entry) {
                 return entry.get_subject().get_kind() == kind && catalog.knows(entry.get_subject());
             }));
@@ -5007,7 +5098,7 @@ namespace {
 
     void catalog_keeps_the_order_of_the_game(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
-        const user_data::reference_catalog catalog(game);
+        const user_data::reference_catalog catalog(game, user_data::reference_book::load(file));
         const auto ordered = [&catalog](const reference_kind kind, const auto& number_of) {
             return std::ranges::is_sorted(catalog.entries(kind), {}, [&](const user_data::reference_entry& entry) { return number_of(entry); });
         };
@@ -5036,8 +5127,8 @@ namespace {
 
     void catalog_orders_by_name_too(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
-        const user_data::reference_catalog catalog(game);
-        for (const reference_kind kind : {reference_kind::material, reference_kind::decoration, reference_kind::armor, reference_kind::weapon}) {
+        const user_data::reference_catalog catalog(game, user_data::reference_book::load(file));
+        for (const reference_kind kind : user_data::REFERENCE_KINDS) {
             const std::vector<const user_data::reference_entry*> named = catalog.entries_by(kind, user_data::reference_order::name);
             CHECK(named.size() == catalog.entries(kind).size());
             CHECK(std::ranges::is_sorted(named, {}, [](const user_data::reference_entry* entry) { return util::string_tools::fold_case(entry->get_name()); }));
@@ -5048,7 +5139,7 @@ namespace {
 
     void catalog_opens_a_jewel_as_decoration(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
-        const user_data::reference_catalog catalog(game);
+        const user_data::reference_catalog catalog(game, user_data::reference_book::load(file));
         const auto jewel = std::ranges::find(game.get_data().get_decorations(), std::string("Guts Jewel"), &data_structures::decoration::get_name);
         CHECK(catalog.of_item(*game.find_item("Guts Jewel")) == reference_subject(reference_kind::decoration, jewel->get_id()));
         const int ore = *game.find_item("Iron Ore");
@@ -5064,7 +5155,7 @@ namespace {
 
     void catalog_finds_in_every_kind(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
-        const user_data::reference_catalog catalog(game);
+        const user_data::reference_catalog catalog(game, user_data::reference_book::load(file));
         const std::vector<user_data::reference_hits> plate = catalog.find("  RATHALOS PLATE ");
         CHECK(plate.size() == 1 && plate.at(0).get_kind() == reference_kind::material && names_of(plate.at(0).get_entries()) == std::set<std::string>{"Rathalos Plate"});
         const std::vector<user_data::reference_hits> guts = catalog.find("guts jewel");
@@ -5080,7 +5171,7 @@ namespace {
         CHECK(quoted.size() == 1 && names_of(quoted.at(0).get_entries()) == std::set<std::string>({"Cat's Soul", "Cat's Soul G"}));
         for (const std::string blank : {"", "   "}) {
             const std::vector<user_data::reference_hits> all = catalog.find(blank);
-            CHECK(all.size() == 4);
+            CHECK(all.size() == user_data::REFERENCE_KINDS.size());
             CHECK(std::ranges::all_of(all, [&](const user_data::reference_hits& hits) { return hits.get_entries().size() == catalog.entries(hits.get_kind()).size(); }));
         }
     }
@@ -5090,7 +5181,7 @@ namespace {
         using data_structures::step_kind;
         using user_data::gear_kind;
         const user_data::loaded_game game = user_data::loaded_game::load(file);
-        const user_data::reference_catalog catalog(game);
+        const user_data::reference_catalog catalog(game, user_data::reference_book::load(file));
         using use = std::tuple<int, gear_kind, int, step_kind, int>;
         std::set<use> stored;
         const common::sqlite_database database = common::sqlite_database::open_read_only(file);
@@ -5142,7 +5233,7 @@ namespace {
 
     void catalog_tells_upgrades(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
-        const user_data::reference_catalog catalog(game);
+        const user_data::reference_catalog catalog(game, user_data::reference_book::load(file));
         const auto id_of = [&game](const std::string& name) { return game.get_weapons().find(name)->get_id(); };
         CHECK(catalog.upgrades_of(id_of("Buster Blade")) == std::vector<int>({id_of("Cat's Soul"), id_of("Ravager Blade")}));
         CHECK(catalog.upgrades_of(-1).empty());
@@ -5238,6 +5329,9 @@ int game_part() {
         RUN_CHOSEN(a_finished_monster_is_simulated, database);
         RUN_CHOSEN(no_damage_without_fights, database);
         RUN_CHOSEN(catalog_has_everything, database);
+        RUN_CHOSEN(sources_and_rewards_agree, database);
+        RUN_CHOSEN(rathalos_plate_comes_from_four_quests, database);
+        RUN_CHOSEN(village_and_guild_quests_stay_apart_in_the_catalog, database);
         RUN_CHOSEN(catalog_keeps_the_order_of_the_game, database);
         RUN_CHOSEN(catalog_orders_by_name_too, database);
         RUN_CHOSEN(catalog_opens_a_jewel_as_decoration, database);
@@ -5284,6 +5378,7 @@ int main(const int argc, char** argv) {
     RUN(history_goes_back_and_forward);
     RUN(history_keeps_the_scroll);
     RUN(history_ignores_the_same_subject);
+    RUN(rank_filter_shows_the_first_quests_as_low);
     RUN(aes128_fips197);
     RUN(aes128_cbc_chains);
     RUN(aes128_rejects_bad_lengths);

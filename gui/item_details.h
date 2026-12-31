@@ -1,5 +1,5 @@
 //
-// A material or another item in the reference: how it is combined and what it is used for
+// A material or another item in the reference: where it comes from, how it is combined and what it is used for
 //
 
 #ifndef SETSMITH_ITEM_DETAILS_H
@@ -13,11 +13,12 @@ class item_details : public thing_details {
     Q_OBJECT
 
 private:
+    void add_sources(int item, user_data::rank_filter filter);
     void add_combinations(int item);
     void add_uses(int item);
 
 public:
-    item_details(std::shared_ptr<const reference_data> data, int item, QWidget* parent);
+    item_details(std::shared_ptr<const reference_data> data, int item, user_data::rank_filter filter, QWidget* parent);
 };
 
 #endif //SETSMITH_ITEM_DETAILS_H

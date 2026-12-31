@@ -1,6 +1,7 @@
 #include "reference_page.h"
 
 #include <algorithm>
+#include <exception>
 #include <functional>
 #include <utility>
 
@@ -19,6 +20,7 @@
 
 #include "empty_state.h"
 #include "game_icons.h"
+#include "rank_words.h"
 #include "reference_list_model.h"
 #include "reference_panel.h"
 #include "reference_row_delegate.h"
@@ -58,12 +60,19 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
     find->setPlaceholderText(qtTrId("reference.find"));
     find->setClearButtonEnabled(true);
     bar->addWidget(find, 1);
+    ranks = new QComboBox(this);
+    ranks->setObjectName("reference_rank");
+    using enum user_data::rank_filter;
+    for (const user_data::rank_filter filter : {all, low, high, g, treasure, training}) {
+        ranks->addItem(rank_words::filter_name(filter), QVariant::fromValue(static_cast<int>(filter)));
+    }
+    bar->addWidget(ranks);
     layout->addLayout(bar);
 
     kinds = new QTabBar(this);
     kinds->setObjectName("reference_kinds");
     kinds->setExpanding(false);
-    for (const reference_kind kind : {reference_kind::material, reference_kind::decoration, reference_kind::armor, reference_kind::weapon}) {
+    for (const reference_kind kind : user_data::REFERENCE_KINDS) {
         kinds->addTab(reference_list_model::kind_name(kind));
     }
     layout->addWidget(kinds);
@@ -117,6 +126,7 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
             show_kind();
         }
     });
+    connect(ranks, &QComboBox::currentIndexChanged, this, &reference_page::change_rank);
     connect(order, &QComboBox::currentIndexChanged, this, [this] {
         const QScopedValueRollback quiet(moving, true);
         fill_rows();
@@ -131,12 +141,13 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
     setEnabled(false);
 }
 
-void reference_page::set_game(std::shared_ptr<const user_data::loaded_game> new_game, std::shared_ptr<const game_icons> new_icons) {
+void reference_page::set_game(std::shared_ptr<const user_data::loaded_game> new_game, std::shared_ptr<const game_icons> new_icons, const std::filesystem::path& new_file) {
     if (new_game == game) {
         return;
     }
     game = std::move(new_game);
     icons = std::move(new_icons);
+    file = new_file;
     history.clear();
     shown.reset();
     // the rows point into the old data
@@ -172,7 +183,15 @@ void reference_page::need_data() {
     if (data != nullptr || game == nullptr) {
         return;
     }
-    data = std::make_shared<const reference_data>(game, icons);
+    try {
+        data = std::make_shared<const reference_data>(game, icons, user_data::reference_book::load(file));
+    }
+    catch (const std::exception&) {
+        // the file was fine when the game was read from it
+        nothing->show_state(icon_drawer(), qtTrId("reference.unreadable"));
+        list_pages->setCurrentWidget(nothing);
+        return;
+    }
     rows->set_data(data);
     panel->set_data(data);
     fill_rows();
@@ -199,10 +218,31 @@ reference_kind reference_page::chosen_kind() const {
     return static_cast<reference_kind>(kinds->currentIndex());
 }
 
+user_data::rank_filter reference_page::chosen_rank() const {
+    return static_cast<user_data::rank_filter>(ranks->currentData().toInt());
+}
+
+void reference_page::change_rank() {
+    if (moving || data == nullptr) {
+        return;
+    }
+    panel->set_filter(chosen_rank());
+    if (find->text().trimmed().isEmpty()) {
+        const QScopedValueRollback quiet(moving, true);
+        fill_rows();
+        select_shown();
+    }
+    else {
+        search();
+    }
+}
+
 void reference_page::fill_rows() {
     // hits have an order of their own
     order->setEnabled(true);
-    rows->show_kind(chosen_kind(), static_cast<reference_order>(order->currentData().toInt()));
+    // the quests have headings and one order
+    order->setVisible(chosen_kind() != reference_kind::quest);
+    rows->show_kind(chosen_kind(), static_cast<reference_order>(order->currentData().toInt()), chosen_rank());
 }
 
 void reference_page::show_kind() {
@@ -218,8 +258,8 @@ void reference_page::show_kind() {
     if (shown && shown->get_kind() == chosen_kind()) {
         select_shown();
     }
-    else if (const auto& entries = data->get_catalog().entries(chosen_kind()); !entries.empty()) {
-        open(entries.front().get_subject());
+    else if (const std::optional<reference_subject> first = rows->first_subject()) {
+        open(*first);
     }
 }
 
@@ -233,7 +273,7 @@ void reference_page::search() {
     }
     else {
         order->setEnabled(false);
-        rows->show_hits(data->get_catalog().find(text));
+        rows->show_hits(data->get_catalog().find(text, chosen_rank()));
     }
     if (rows->rowCount() == 0) {
         nothing->show_state(icons->has_icons() ? icon_drawer(std::bind_front(&game_icons::material, icons)) : icon_drawer(), qtTrId("reference.nothing"));
@@ -267,6 +307,12 @@ void reference_page::show_place(const reference_place& place) {
             find->clear();
             fill_rows();
             list_pages->setCurrentWidget(list);
+        }
+        if (!rows->row_of(subject).isValid()) {
+            // the chosen rank hides it
+            ranks->setCurrentIndex(0);
+            panel->set_filter(chosen_rank());
+            fill_rows();
         }
     }
     select_shown();

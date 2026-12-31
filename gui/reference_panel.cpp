@@ -7,6 +7,7 @@
 
 #include "gear_details.h"
 #include "item_details.h"
+#include "quest_details.h"
 #include "reference_thing.h"
 
 reference_panel::reference_panel(QWidget* parent) : QScrollArea(parent) {
@@ -18,7 +19,19 @@ void reference_panel::set_data(std::shared_ptr<const reference_data> new_data) {
         old->deleteLater();
     }
     details = nullptr;
+    shown.reset();
     data = std::move(new_data);
+}
+
+void reference_panel::set_filter(const user_data::rank_filter new_filter) {
+    if (filter == new_filter) {
+        return;
+    }
+    filter = new_filter;
+    if (shown) {
+        const user_data::reference_subject subject = *shown;
+        show_subject(subject, scroll());
+    }
 }
 
 void reference_panel::show_subject(const user_data::reference_subject& subject, const int scroll) {
@@ -30,12 +43,16 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
         old->hide();
         old->deleteLater();
     }
-    const shown_thing thing = thing_of(subject);
-    if (const int* item = std::get_if<int>(&thing)) {
-        details = new item_details(data, *item, nullptr);
+    shown = subject;
+    const std::optional<shown_thing> thing = thing_of(subject);
+    if (!thing) {
+        details = new quest_details(data, subject.get_id(), nullptr);
+    }
+    else if (const int* item = std::get_if<int>(&*thing)) {
+        details = new item_details(data, *item, filter, nullptr);
     }
     else {
-        details = new gear_details(data, subject, std::get<user_data::gear_ref>(thing), nullptr);
+        details = new gear_details(data, subject, std::get<user_data::gear_ref>(*thing), nullptr);
     }
     connect(details, &thing_details::link_clicked, this, &reference_panel::link_clicked);
     details->fit(viewport()->width());

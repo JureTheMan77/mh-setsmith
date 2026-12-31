@@ -215,6 +215,16 @@ add_library(setsmith_window STATIC
         gear_details.h
         item_details.cpp
         item_details.h
+        link_table.cpp
+        link_table.h
+        link_table_delegate.cpp
+        link_table_delegate.h
+        link_table_model.cpp
+        link_table_model.h
+        quest_details.cpp
+        quest_details.h
+        rank_words.cpp
+        rank_words.h
         reference_data.h
         reference_link.cpp
         reference_link.h
@@ -230,6 +240,9 @@ add_library(setsmith_window STATIC
         reference_row_delegate.h
         reference_thing.cpp
         reference_thing.h
+        source_words.cpp
+        source_words.h
+        table_cell.h
         weapon_family.cpp
         weapon_family.h
         thing_details.cpp

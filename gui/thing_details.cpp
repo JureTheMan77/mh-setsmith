@@ -11,6 +11,7 @@
 #include "card_colours.h"
 #include "card_parts.h"
 #include "icons.h"
+#include "link_table.h"
 #include "ratio_label.h"
 #include "reference_link.h"
 #include "reference_thing.h"
@@ -33,7 +34,7 @@ thing_details::thing_details(std::shared_ptr<const reference_data> data_arg, con
     : QWidget(parent), data(std::move(data_arg)), body(new QVBoxLayout(this)) {
     body->setContentsMargins(MARGIN, MARGIN, MARGIN, MARGIN);
     body->setSpacing(ROW_GAP);
-    const thing_look look(data->get_game(), data->get_icons(), thing_of(subject));
+    const thing_look look = look_of(*data, subject);
     auto* head = new QHBoxLayout();
     head->setSpacing(12);
     head->addWidget(new ratio_label([look](const qreal ratio) { return look.draw(HEAD_ICON, ratio); }, HEAD_ICON, this));
@@ -82,6 +83,48 @@ QGridLayout* thing_details::add_grid(QBoxLayout* to, const int wide_column) {
     grid->setColumnStretch(wide_column, 1);
     to->addLayout(grid);
     return grid;
+}
+
+void thing_details::add_facts(QBoxLayout* to, const std::vector<std::pair<QString, QString>>& facts) {
+    QGridLayout* grid = add_grid(to, 1);
+    for (const auto& [name, value] : facts) {
+        if (value.isEmpty()) {
+            continue;
+        }
+        const int row = grid->rowCount();
+        grid->addWidget(quiet(name), row, 0, Qt::AlignLeft | Qt::AlignTop);
+        auto* told = card_parts::text_label(value, this);
+        told->setWordWrap(true);
+        grid->addWidget(told, row, 1);
+        lines << name + u" "_s + value;
+    }
+}
+
+link_table* thing_details::new_table(const int columns) {
+    auto* table = new link_table(data, columns, this);
+    connect(table, &link_table::link_clicked, this, &thing_details::link_clicked);
+    return table;
+}
+
+void thing_details::add_table_row(link_table* table, std::vector<table_cell> cells) {
+    QStringList told;
+    for (const table_cell& cell : cells) {
+        if (!cell.get_text().isEmpty()) {
+            told << cell.get_text();
+        }
+    }
+    lines << told.join(u" | "_s);
+    table->add_row(std::move(cells));
+}
+
+void thing_details::add_table_heading(link_table* table, const QString& heading) {
+    lines << heading;
+    table->add_heading(heading);
+}
+
+table_cell thing_details::item_cell(const int item_id) const {
+    const auto subject = data->get_catalog().of_item(item_id);
+    return subject ? table_cell::link(name_of(item_id), *subject) : table_cell::plain(name_of(item_id));
 }
 
 QString thing_details::name_of(const shown_thing& thing) const {

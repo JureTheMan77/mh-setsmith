@@ -6,10 +6,12 @@
 #define SETSMITH_REFERENCE_PANEL_H
 
 #include <memory>
+#include <optional>
 
 #include <QScrollArea>
 #include <QStringList>
 
+#include "reference/rank_filter.h"
 #include "reference/reference_subject.h"
 #include "reference_data.h"
 
@@ -21,6 +23,8 @@ class reference_panel : public QScrollArea {
 private:
     std::shared_ptr<const reference_data> data;
     thing_details* details = nullptr;
+    std::optional<user_data::reference_subject> shown;
+    user_data::rank_filter filter = user_data::rank_filter::all;
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -30,6 +34,9 @@ public:
 
     // empties the panel, may be null
     void set_data(std::shared_ptr<const reference_data> new_data);
+
+    // hides the rows of the other ranks
+    void set_filter(user_data::rank_filter new_filter);
 
     void show_subject(const user_data::reference_subject& subject, int scroll = 0);
 

@@ -27,9 +27,12 @@ private:
     std::shared_ptr<const reference_data> source;
     std::vector<list_row> rows;
     std::map<int, QString> piece_types; // by the id of the piece
+    bool of_search = false; // then a quest tells its giver too
     mutable std::map<user_data::reference_subject, QIcon> drawn;
 
     [[nodiscard]] QIcon icon_of(const user_data::reference_subject& subject) const;
+    [[nodiscard]] QString note_of(const user_data::reference_subject& subject) const;
+    void add_quests(const std::vector<const user_data::reference_entry*>& quests);
 
 public:
     static constexpr int ICON_SIZE = 16;
@@ -47,11 +50,14 @@ public:
     // empties the list, may be null
     void set_data(std::shared_ptr<const reference_data> new_source);
 
-    void show_kind(user_data::reference_kind kind, user_data::reference_order order);
+    // the quests have a heading above each section
+    void show_kind(user_data::reference_kind kind, user_data::reference_order order, user_data::rank_filter filter);
     void show_hits(const std::vector<user_data::reference_hits>& hits);
 
     // nothing for a heading
     [[nodiscard]] std::optional<user_data::reference_subject> subject_at(const QModelIndex& index) const;
+    // the first thing of the list, nothing for an empty one
+    [[nodiscard]] std::optional<user_data::reference_subject> first_subject() const;
     // invalid for what the list does not show
     [[nodiscard]] QModelIndex row_of(const user_data::reference_subject& subject) const;
 

@@ -171,7 +171,20 @@ add_library(mhfu_app STATIC
         notices/problem.h
         notices/problem_of.cpp
         notices/problem_of.h
+        reference/chance_row.h
+        reference/guide_rank.h
+        reference/item_facts.h
+        reference/material_source.h
         reference/material_use.h
+        reference/quest_giver.h
+        reference/quest_page.h
+        reference/quest_reward.h
+        reference/quest_sign.h
+        reference/quest_terms.h
+        reference/quest_texts.h
+        reference/rank_filter.h
+        reference/reference_book.cpp
+        reference/reference_book.h
         reference/reference_catalog.cpp
         reference/reference_catalog.h
         reference/reference_entry.h
@@ -180,6 +193,9 @@ add_library(mhfu_app STATIC
         reference/reference_hits.h
         reference/reference_place.h
         reference/reference_subject.h
+        reference/reward_kind.h
+        reference/source_way.h
+        reference/supply_row.h
         save_game/aes128.cpp
         save_game/aes128.h
         save_game/box_entry.h

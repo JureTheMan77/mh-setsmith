@@ -134,6 +134,7 @@
 #include "owned_page.h"
 #include "weapon_section.h"
 #include "owned_state.h"
+#include "link_table.h"
 #include "reference_list_model.h"
 #include "reference_link.h"
 #include "reference_opener.h"
@@ -734,9 +735,18 @@ namespace gui_test {
         qFatal("no link to %s", qPrintable(name));
     }
 
+    inline std::filesystem::path game_file() {
+        return to_path(qEnvironmentVariable("SETSMITH_DB"));
+    }
+
+    // what reference_page reads on its own
+    inline user_data::reference_book reference_book_of_game() {
+        return user_data::reference_book::load(game_file());
+    }
+
     inline void open_reference_page(reference_page& page) {
         page.resize(1000, 700);
-        page.set_game(reference()->game, reference()->icons);
+        page.set_game(reference()->game, reference()->icons, game_file());
         page.show();
         QVERIFY(QTest::qWaitForWindowExposed(&page));
     }

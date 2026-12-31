@@ -1,10 +1,11 @@
 //
-// The Reference tab: everything the game data tells of a material, decoration, piece or weapon, with links from one to the other
+// The Reference tab: everything the game data tells of a material, decoration, piece, weapon or quest, with links from one to the other
 //
 
 #ifndef SETSMITH_REFERENCE_PAGE_H
 #define SETSMITH_REFERENCE_PAGE_H
 
+#include <filesystem>
 #include <memory>
 #include <optional>
 
@@ -38,6 +39,7 @@ private:
     bool centre_later = false;
     std::shared_ptr<const user_data::loaded_game> game;
     std::shared_ptr<const game_icons> icons;
+    std::filesystem::path file; // the game was read from it
     // made when the page is first needed
     std::shared_ptr<const reference_data> data;
     user_data::reference_history history;
@@ -45,6 +47,7 @@ private:
     QToolButton* back = nullptr;
     QToolButton* forward = nullptr;
     QLineEdit* find = nullptr;
+    QComboBox* ranks = nullptr;
     QTabBar* kinds = nullptr;
     QComboBox* order = nullptr;
     QListView* list = nullptr;
@@ -58,6 +61,8 @@ private:
     void need_data();
     [[nodiscard]] std::optional<user_data::reference_subject> subject_of(const shown_thing& thing);
     [[nodiscard]] user_data::reference_kind chosen_kind() const;
+    [[nodiscard]] user_data::rank_filter chosen_rank() const;
+    void change_rank();
     // the rows of the chosen tab in the chosen order
     void fill_rows();
     // the whole list of the chosen tab, its first one unless one of the kind is shown
@@ -75,8 +80,8 @@ protected:
 public:
     explicit reference_page(QWidget* parent = nullptr);
 
-    // disabled without a game, another one empties the history
-    void set_game(std::shared_ptr<const user_data::loaded_game> new_game, std::shared_ptr<const game_icons> new_icons);
+    // disabled without a game, another one empties the history; the rest is read from the file when the page is first needed
+    void set_game(std::shared_ptr<const user_data::loaded_game> new_game, std::shared_ptr<const game_icons> new_icons, const std::filesystem::path& new_file);
 
     // whether open has something to show
     [[nodiscard]] bool knows(const shown_thing& thing);

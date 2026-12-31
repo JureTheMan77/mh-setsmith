@@ -467,7 +467,7 @@ void main_window::show_state(const bool reload) {
         fighter.clear();
         icons = game_icons::none();
         owned->set_game(nullptr, icons);
-        reference->set_game(nullptr, icons);
+        reference->set_game(nullptr, icons, {});
         tips->set_game(nullptr, icons);
         form->set_game(nullptr, icons, owned_list);
         set_saved_game();
@@ -521,7 +521,7 @@ void main_window::show_state(const bool reload) {
     form->set_skill_icons(drawn_skills);
     extra_page->set_skill_icons(drawn_skills);
     owned->set_game(game, icons);
-    reference->set_game(game, icons);
+    reference->set_game(game, icons, files.get_game_data());
     results->set_icons(icons);
     extra_page->set_icons(icons);
     leave_out->set_game(game, icons);

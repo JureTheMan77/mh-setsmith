@@ -6,6 +6,7 @@
 #define SETSMITH_THING_DETAILS_H
 
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include <QStringList>
@@ -15,7 +16,9 @@
 #include "reference/reference_subject.h"
 #include "reference_data.h"
 #include "shown_gear.h"
+#include "table_cell.h"
 
+class link_table;
 class QBoxLayout;
 class QGridLayout;
 class QVBoxLayout;
@@ -52,6 +55,17 @@ protected:
     void add_heading(QBoxLayout* to, const QString& text);
     // a new grid at the end of the layout, the column takes the room that is left
     [[nodiscard]] QGridLayout* add_grid(QBoxLayout* to, int wide_column);
+
+    // names and values, a row without a value is left out
+    void add_facts(QBoxLayout* to, const std::vector<std::pair<QString, QString>>& facts);
+
+    // a table without rows, its links open here
+    [[nodiscard]] link_table* new_table(int columns);
+    // the row goes into the text too
+    void add_table_row(link_table* table, std::vector<table_cell> cells);
+    void add_table_heading(link_table* table, const QString& heading);
+    // a link for an item the reference has, otherwise its name
+    [[nodiscard]] table_cell item_cell(int item_id) const;
 
     // icon and name; plain text for what the reference does not have
     [[nodiscard]] QWidget* link(const shown_thing& thing);

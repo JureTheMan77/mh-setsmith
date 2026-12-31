@@ -1,0 +1,65 @@
+#include "link_table_model.h"
+
+#include <stdexcept>
+#include <utility>
+
+#include "reference_thing.h"
+
+link_table_model::link_table_model(std::shared_ptr<const reference_data> source, const int columns, QObject* parent)
+    : QAbstractTableModel(parent), source(std::move(source)), columns(columns) {
+}
+
+void link_table_model::add_row(std::vector<table_cell> cells) {
+    if (static_cast<int>(cells.size()) != columns) {
+        throw std::invalid_argument("a row with another number of cells");
+    }
+    beginInsertRows({}, rowCount(), rowCount());
+    rows.push_back(std::move(cells));
+    endInsertRows();
+}
+
+void link_table_model::add_heading(const QString& text) {
+    beginInsertRows({}, rowCount(), rowCount());
+    rows.push_back({table_cell::plain(text)});
+    endInsertRows();
+}
+
+bool link_table_model::is_heading(const int row) const {
+    return rows.at(static_cast<std::size_t>(row)).size() == 1;
+}
+
+const table_cell* link_table_model::cell_at(const QModelIndex& index) const {
+    if (!index.isValid()) {
+        return nullptr;
+    }
+    const table_row& row = rows.at(static_cast<std::size_t>(index.row()));
+    return index.column() < static_cast<int>(row.size()) ? &row.at(static_cast<std::size_t>(index.column())) : nullptr;
+}
+
+const thing_look& link_table_model::look_at(const user_data::reference_subject& subject) const {
+    const auto kept = looks.find(subject);
+    return kept != looks.end() ? kept->second : looks.emplace(subject, look_of(*source, subject)).first->second;
+}
+
+int link_table_model::rowCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : static_cast<int>(rows.size());
+}
+
+int link_table_model::columnCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : columns;
+}
+
+QVariant link_table_model::data(const QModelIndex& index, const int role) const {
+    const table_cell* cell = cell_at(index);
+    if (cell == nullptr) {
+        return {};
+    }
+    if (role == Qt::DisplayRole) {
+        return cell->get_text();
+    }
+    if (role == GEAR_ROLE && cell->get_subject()) {
+        const std::optional<shown_thing> thing = thing_of(*cell->get_subject());
+        return thing ? QVariant::fromValue(*thing) : QVariant();
+    }
+    return {};
+}

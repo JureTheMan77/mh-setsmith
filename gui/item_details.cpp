@@ -1,11 +1,16 @@
 #include "item_details.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 #include <QGridLayout>
 #include <QVBoxLayout>
 
+#include "cost_text.h"
+#include "link_table.h"
+#include "rank_words.h"
+#include "source_words.h"
 #include "way_words.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -23,12 +28,58 @@ namespace {
     }
 }
 
-item_details::item_details(std::shared_ptr<const reference_data> data_arg, const int item, QWidget* parent)
+item_details::item_details(std::shared_ptr<const reference_data> data_arg, const int item, const user_data::rank_filter filter, QWidget* parent)
     : thing_details(data_arg, {user_data::reference_kind::material, item}, QString::fromStdString(data_arg->get_game().get_descriptions().of_item(item)), parent) {
+    const user_data::item_facts& facts = get_data().get_book().facts_of(item);
+    rows()->addSpacing(PART_GAP);
+    add_facts(rows(), {
+        {qtTrId("item.rarity"), QString::number(facts.get_rarity())},
+        {qtTrId("item.carry"), QString::number(facts.get_carry())},
+        {qtTrId("item.sells-for"), money_text(static_cast<std::uint64_t>(facts.get_sell_price()))},
+    });
+    add_sources(item, filter);
     add_combinations(item);
     add_draws(rows(), get_data().get_game().get_weapons().draws_from(item), true);
     add_uses(item);
     rows()->addStretch(1);
+}
+
+void item_details::add_sources(const int item, const user_data::rank_filter filter) {
+    const std::vector<user_data::material_source>& all = get_data().get_book().sources_of(item);
+    std::vector<const user_data::material_source*> shown;
+    for (const user_data::material_source& one : all) {
+        if (user_data::shows(filter, one.get_rank())) {
+            shown.push_back(&one);
+        }
+    }
+    const bool is_combined = !get_data().get_game().get_combinations().making(item).empty();
+    if (all.empty() && is_combined) {
+        return;
+    }
+    const QString heading = shown.empty() ? qtTrId("source.heading") : qtTrId("reference.hits").arg(qtTrId("source.heading")).arg(shown.size());
+    add_heading(rows(), heading);
+    add_text_line(heading);
+    if (shown.empty()) {
+        const QString none = all.empty() ? qtTrId("source.none") : qtTrId("reference.none-in-rank");
+        rows()->addWidget(quiet(none));
+        add_text_line(none);
+        return;
+    }
+    link_table* table = new_table(5);
+    std::optional<user_data::source_way> way;
+    for (const user_data::material_source* one : shown) {
+        if (way != one->get_way()) {
+            way = one->get_way();
+            const auto count = std::ranges::count(shown, *way, &user_data::material_source::get_way);
+            add_table_heading(table, qtTrId("reference.hits").arg(source_words::way_name(*way)).arg(count));
+        }
+        const user_data::quest_page& quest = get_data().get_book().quest(one->get_from().get_id());
+        const QString note = one->get_way() == user_data::source_way::reward ? source_words::reward_note(quest.get_rewards().at(static_cast<std::size_t>(one->get_detail()))) : QString();
+        add_table_row(table, {table_cell::link(QString::fromStdString(quest.get_texts().get_name()), one->get_from()), table_cell::quiet(rank_words::place(quest.get_sign())), table_cell::quiet(note),
+                              table_cell::number(source_words::amount(one->get_amount())), table_cell::number(one->get_chance() ? source_words::chance(*one->get_chance()) : QString())});
+    }
+    table->finish();
+    rows()->addWidget(table);
 }
 
 void item_details::add_combinations(const int item) {

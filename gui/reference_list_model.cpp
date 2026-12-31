@@ -1,8 +1,10 @@
 #include "reference_list_model.h"
 
 #include <algorithm>
+#include <ranges>
 #include <utility>
 
+#include "rank_words.h"
 #include "reference_thing.h"
 #include "thing_look.h"
 
@@ -30,6 +32,7 @@ QString reference_list_model::kind_name(const reference_kind kind) {
         case reference_kind::decoration: return qtTrId("owned.decorations");
         case reference_kind::armor: return qtTrId("owned.armor");
         case reference_kind::weapon: return qtTrId("owned.weapons");
+        case reference_kind::quest: return qtTrId("reference.quests");
     }
     return {};
 }
@@ -48,18 +51,31 @@ void reference_list_model::set_data(std::shared_ptr<const reference_data> new_so
     endResetModel();
 }
 
-void reference_list_model::show_kind(const reference_kind kind, const user_data::reference_order order) {
+void reference_list_model::show_kind(const reference_kind kind, const user_data::reference_order order, const user_data::rank_filter filter) {
     beginResetModel();
     rows.clear();
-    if (source != nullptr) {
-        rows.append_range(source->get_catalog().entries_by(kind, order));
+    of_search = false;
+    if (source != nullptr && kind == reference_kind::quest) {
+        add_quests(source->get_catalog().entries_by(kind, user_data::reference_order::game, filter));
+    }
+    else if (source != nullptr) {
+        rows.append_range(source->get_catalog().entries_by(kind, order, filter));
     }
     endResetModel();
+}
+
+void reference_list_model::add_quests(const std::vector<const reference_entry*>& quests) {
+    const auto section_of = [this](const reference_entry* entry) { return source->get_book().quest(entry->get_subject().get_id()).get_sign().get_section(); };
+    for (const auto section : quests | std::views::chunk_by([&](const reference_entry* one, const reference_entry* next) { return section_of(one) == section_of(next); })) {
+        rows.emplace_back(qtTrId("reference.hits").arg(rank_words::section_name(section_of(section.front()))).arg(std::ranges::distance(section)));
+        rows.append_range(section);
+    }
 }
 
 void reference_list_model::show_hits(const std::vector<user_data::reference_hits>& hits) {
     beginResetModel();
     rows.clear();
+    of_search = true;
     for (const user_data::reference_hits& kind : hits) {
         rows.emplace_back(qtTrId("reference.hits").arg(kind_name(kind.get_kind())).arg(kind.get_entries().size()));
         rows.insert(rows.end(), kind.get_entries().begin(), kind.get_entries().end());
@@ -73,6 +89,11 @@ std::optional<reference_subject> reference_list_model::subject_at(const QModelIn
     }
     const auto* entry = std::get_if<const reference_entry*>(&rows[static_cast<std::size_t>(index.row())]);
     return entry != nullptr ? std::optional((*entry)->get_subject()) : std::nullopt;
+}
+
+std::optional<reference_subject> reference_list_model::first_subject() const {
+    const auto found = std::ranges::find_if(rows, [](const list_row& row) { return std::holds_alternative<const reference_entry*>(row); });
+    return found != rows.end() ? std::optional(std::get<const reference_entry*>(*found)->get_subject()) : std::nullopt;
 }
 
 QModelIndex reference_list_model::row_of(const reference_subject& subject) const {
@@ -99,9 +120,12 @@ QVariant reference_list_model::data(const QModelIndex& index, const int role) co
     switch (role) {
         case Qt::DisplayRole: return QString::fromStdString(entry.get_name());
         case Qt::DecorationRole: return icon_of(entry.get_subject());
-        case GEAR_ROLE: return QVariant::fromValue(thing_of(entry.get_subject()));
+        case GEAR_ROLE: {
+            const std::optional<shown_thing> thing = thing_of(entry.get_subject());
+            return thing ? QVariant::fromValue(*thing) : QVariant();
+        }
         case heading_role: return false;
-        case note_role: return entry.get_subject().get_kind() == reference_kind::armor ? piece_types.at(entry.get_subject().get_id()) : QString();
+        case note_role: return note_of(entry.get_subject());
         default: return {};
     }
 }
@@ -110,11 +134,22 @@ Qt::ItemFlags reference_list_model::flags(const QModelIndex& index) const {
     return subject_at(index) ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::NoItemFlags;
 }
 
+QString reference_list_model::note_of(const reference_subject& subject) const {
+    switch (subject.get_kind()) {
+        case reference_kind::armor: return piece_types.at(subject.get_id());
+        case reference_kind::quest: {
+            const user_data::quest_sign& sign = source->get_book().quest(subject.get_id()).get_sign();
+            return of_search ? rank_words::place(sign) : rank_words::stars(sign);
+        }
+        default: return {};
+    }
+}
+
 QIcon reference_list_model::icon_of(const reference_subject& subject) const {
     if (const auto kept = drawn.find(subject); kept != drawn.end()) {
         return kept->second;
     }
-    const thing_look look(source->get_game(), source->get_icons(), thing_of(subject));
+    const thing_look look = look_of(*source, subject);
     QIcon icon;
     for (const qreal ratio : {1.0, 2.0}) {
         icon.addPixmap(look.draw(ICON_SIZE, ratio));

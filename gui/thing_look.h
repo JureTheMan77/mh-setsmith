@@ -25,6 +25,9 @@ public:
     // icons may not be null, the thing has to be in the game data
     thing_look(const user_data::loaded_game& game, const std::shared_ptr<const game_icons>& icons, const shown_thing& thing);
 
+    thing_look(QString name, std::function<QPixmap(int size, qreal ratio)> icon) : name(std::move(name)), icon(std::move(icon)) {
+    }
+
     [[nodiscard]] const QString& get_name() const {
         return name;
     }

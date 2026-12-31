@@ -24,6 +24,7 @@ namespace game {
         std::vector<trenya_item> trenya;
         std::vector<farm_item> farm;
         std::vector<veggie_trade> veggie_trades;
+        std::vector<veggie_spot> veggie_spots;
         chance_list veggie_gifts;
         std::vector<gift> gifts;
         kitchen cooks;

@@ -96,6 +96,11 @@ public:
     // a step in the history, a search stays while it has the thing; nothing happens for what the page does not know
     void open(const shown_thing& thing);
     void open(const user_data::reference_subject& subject);
+
+private:
+    // a zone shows where the sought item or monster is
+    void open(const user_data::reference_subject& subject, const std::optional<user_data::reference_subject>& sought);
+    void open_link(const user_data::reference_subject& subject);
 };
 
 #endif //SETSMITH_REFERENCE_PAGE_H

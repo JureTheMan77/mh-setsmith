@@ -32,13 +32,14 @@ void reference_panel::set_filter(const user_data::rank_filter new_filter) {
     }
     if (shown) {
         const user_data::reference_subject subject = *shown;
-        show_subject(subject, new_filter, scroll());
+        show_subject(subject, new_filter, scroll(), std::optional(sought));
     }
     filter = new_filter;
 }
 
-void reference_panel::show_subject(const user_data::reference_subject& subject, const user_data::rank_filter new_filter, const int scroll) {
+void reference_panel::show_subject(const user_data::reference_subject& subject, const user_data::rank_filter new_filter, const int scroll, const std::optional<user_data::reference_subject>& new_sought) {
     filter = new_filter;
+    sought = new_sought;
     if (data == nullptr) {
         return;
     }
@@ -53,7 +54,7 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
         details = new quest_details(data, subject.get_id(), nullptr);
     }
     else if (!thing && subject.get_kind() == user_data::reference_kind::zone) {
-        auto* zone = new zone_details(data, subject.get_id(), filter, layers, nullptr);
+        auto* zone = new zone_details(data, subject.get_id(), filter, layers, sought, nullptr);
         connect(zone, &zone_details::layer_switched, this, [this](const map_layer layer, const bool on) {
             if (on) {
                 layers.insert(layer);

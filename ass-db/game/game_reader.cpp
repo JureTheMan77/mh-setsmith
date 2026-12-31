@@ -642,6 +642,7 @@ namespace {
                        game::read_trenya(lobby, sub, items),
                        game::read_farm(sub, progress, items),
                        game::read_veggie_trades(task, items),
+                       game::read_veggie_spots(eboot, sub, out.maps),
                        game::read_veggie_gifts(task, items),
                        game::read_gifts(lobby, progress, items),
                        game::read_kitchen(sub, names, village.strings(village_words_section), village.strings(village_guides_section))};

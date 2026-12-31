@@ -5,6 +5,8 @@
 #ifndef SETSMITH_ZONE_DETAILS_H
 #define SETSMITH_ZONE_DETAILS_H
 
+#include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -25,6 +27,7 @@ private:
     const user_data::zone_page& zone; // of the data, which lives as long
     user_data::rank_filter filter;
     std::vector<user_data::guide_rank> ranks; // the shown ones that have something to gather
+    std::optional<user_data::reference_subject> sought; // the item or the monster whose link led here
     std::optional<column_pair> top; // the map beside the monsters
     std::optional<column_pair> veggie_elder; // his trades beside his gifts
     zone_map* map = nullptr;
@@ -36,10 +39,21 @@ private:
     link_table* gathering = nullptr;
 
     [[nodiscard]] std::vector<map_mark> marks() const;
+    // the item that is looked for, nothing for a monster
+    [[nodiscard]] std::optional<int> sought_item() const;
+    // what the point gives in every rank, those with the same list together
+    [[nodiscard]] shown_sheet sheet_of(const user_data::gather_point& point, int tool) const;
+    // what he takes for the item and how often he gives it then, 0 for a gift without a trade
+    [[nodiscard]] std::map<int, int> trades_for(int item) const;
+    // their places in the list, by the areas as they are numbered
+    [[nodiscard]] std::vector<std::size_t> sought_of(const std::vector<map_mark>& all) const;
+    void add_sought_head();
+    // the numbers on the map with their areas and chances
+    void add_sought_table(const std::vector<map_mark>& found);
     // what the secret area takes of the picture, empty for a zone without one
     [[nodiscard]] QRectF secret_place() const;
     [[nodiscard]] std::vector<const user_data::zone_creature*> shown_creatures(bool large) const;
-    void add_map(const std::set<map_layer>& layers);
+    void add_map(std::set<map_layer> layers);
     void add_creatures(bool large);
     void add_gathering_part();
     void fill_gathering(std::optional<int> area);
@@ -49,7 +63,7 @@ private:
     void tell_point(int point_id);
 
 public:
-    zone_details(std::shared_ptr<const reference_data> data, int zone, user_data::rank_filter filter, const std::set<map_layer>& layers, QWidget* parent);
+    zone_details(std::shared_ptr<const reference_data> data, int zone, user_data::rank_filter filter, const std::set<map_layer>& layers, const std::optional<user_data::reference_subject>& sought, QWidget* parent);
 
     void fit(int width) override;
 

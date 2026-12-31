@@ -22,6 +22,7 @@
 #include "shop_row.h"
 #include "trenya_row.h"
 #include "unlock_rule.h"
+#include "veggie_spot.h"
 #include "veggie_trade.h"
 #include "vendor.h"
 
@@ -37,6 +38,7 @@ namespace user_data {
         std::map<farm_place, std::vector<std::vector<farm_row>>> farm; // by stage
         std::map<farm_place, unlock_rule> farm_openings;
         std::map<int, std::vector<veggie_trade>> veggie_trades; // by zone
+        std::map<int, std::vector<veggie_spot>> veggie_spots; // by zone
         std::vector<chance_row> veggie_gifts;
         std::vector<kitchen_table> kitchen; // by the number of cooks less one
         std::vector<felyne_skill_row> skills;
@@ -90,6 +92,11 @@ namespace user_data {
 
         [[nodiscard]] const std::map<int, std::vector<veggie_trade>>& get_veggie_trades() const {
             return veggie_trades;
+        }
+
+        // by zone, two in one area, he is in one of them
+        [[nodiscard]] const std::map<int, std::vector<veggie_spot>>& get_veggie_spots() const {
+            return veggie_spots;
         }
 
         // to a hunter with nothing to trade

@@ -1,13 +1,14 @@
 #include "zone_map.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
+#include <map>
+#include <ranges>
 #include <utility>
 
-#include <QHelpEvent>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QToolTip>
 
 #include "card_colours.h"
 #include "spread.h"
@@ -22,10 +23,8 @@ namespace {
     constexpr int SECRET_ROOM = 14; // around the icons in it
     constexpr int CORNER = 6;
     constexpr int EDGE = 1; // of the ground around an icon
-
-    int icon_size(const map_layer layer) {
-        return layer == map_layer::gathering ? POINT_ICON : CREATURE_ICON;
-    }
+    constexpr double PALE = 0.3; // beside the sought ones
+    constexpr int BADGE = 13;
 }
 
 zone_map::zone_map(const user_data::zone_picture& picture_arg, std::vector<map_mark> marks_arg, std::set<map_layer> layers_arg, QWidget* parent)
@@ -52,25 +51,52 @@ void zone_map::fit(const int width) {
     }
 }
 
+std::optional<int> zone_map::number_of(const std::size_t mark) const {
+    const auto found = std::ranges::find(sought, mark);
+    return found != sought.end() ? std::optional(static_cast<int>(found - sought.begin()) + 1) : std::nullopt;
+}
+
+int zone_map::icon_size(const std::size_t mark) const {
+    const bool of_monster = marks[mark].layer == map_layer::large_monsters || marks[mark].layer == map_layer::small_monsters;
+    return of_monster || number_of(mark) ? CREATURE_ICON : POINT_ICON;
+}
+
 void zone_map::place_marks() {
     placed.clear();
-    std::vector<QRectF> wanted;
     for (std::size_t number = 0; number < marks.size(); number++) {
-        const map_mark& one = marks[number];
-        if (!layers.contains(one.layer)) {
-            continue;
+        if (layers.contains(marks[number].layer)) {
+            placed.push_back({number, {}});
         }
-        const double size = icon_size(one.layer) + 2 * EDGE;
-        const QPointF centre = one.spot * zoom;
+    }
+    // the first ones stay where they are when others crowd them
+    std::ranges::stable_sort(placed, {}, [this](const placed_mark& one) { return number_of(one.number).value_or(INT_MAX); });
+    std::vector<QRectF> wanted;
+    for (const placed_mark& one : placed) {
+        const double size = icon_size(one.number) + 2 * EDGE;
         // whole pixels keep the icons sharp
-        wanted.emplace_back(QPointF((centre - QPointF(size / 2, size / 2)).toPoint()), QSizeF(size, size));
-        placed.push_back({number, {}});
+        wanted.emplace_back(QPointF((marks[one.number].spot * zoom - QPointF(size / 2, size / 2)).toPoint()), QSizeF(size, size));
     }
     const std::vector<QRectF> places = spread(std::move(wanted), QRectF(QPointF(), QSizeF(sizeHint())));
     for (std::size_t number = 0; number < placed.size(); number++) {
         placed[number].place = places[number];
     }
     update();
+}
+
+void zone_map::seek(std::vector<std::size_t> wanted) {
+    sought = std::move(wanted);
+    place_marks();
+}
+
+std::vector<QRectF> zone_map::sought_places() const {
+    std::map<int, QRectF> out;
+    for (const placed_mark& one : placed) {
+        if (const std::optional<int> number = number_of(one.number)) {
+            out.emplace(*number, one.place);
+        }
+    }
+    const auto places = out | std::views::values;
+    return {places.begin(), places.end()};
 }
 
 void zone_map::frame_secret(const QRectF& place) {
@@ -99,18 +125,39 @@ const zone_map::placed_mark* zone_map::mark_at(const QPointF& at) const {
     return found != placed.end() ? &*found : nullptr;
 }
 
-bool zone_map::event(QEvent* event) {
-    if (event->type() == QEvent::ToolTip) {
-        const auto* help = static_cast<QHelpEvent*>(event);
-        if (const placed_mark* under = mark_at(help->pos())) {
-            QToolTip::showText(help->globalPos(), marks[under->number].tip, this, under->place.toRect());
-        }
-        else {
-            QToolTip::hideText();
-        }
-        return true;
-    }
-    return QWidget::event(event);
+std::optional<std::pair<shown_sheet, QRect>> zone_map::sheet_at(const QPoint& at) const {
+    const placed_mark* under = mark_at(at);
+    return under != nullptr ? std::optional(std::pair(marks[under->number].told, under->place.toAlignedRect())) : std::nullopt;
+}
+
+void zone_map::draw_mark(QPainter& painter, const placed_mark& one) const {
+    const map_mark& mark = marks[one.number];
+    const std::optional<int> number = number_of(one.number);
+    const QColor text = palette().color(QPalette::WindowText);
+    QColor ground = palette().color(QPalette::Base);
+    ground.setAlphaF(0.85F);
+    const bool is_chosen = mark.layer == map_layer::gathering && mark.id == chosen;
+    painter.setBrush(ground);
+    painter.setPen(is_chosen || number ? QPen(highlight_colour(palette()), 2) : QPen(blended(ground, text, 0.4)));
+    painter.drawRoundedRect(one.place.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+    painter.drawPixmap(one.place.topLeft() + QPointF(EDGE, EDGE), mark.look.draw(icon_size(one.number), devicePixelRatioF()));
+}
+
+void zone_map::draw_number(QPainter& painter, const placed_mark& one, const int number) const {
+    // in the corner, inside of the map
+    const QString words = QString::number(number);
+    QFont small = font();
+    small.setPixelSize(BADGE - 3);
+    small.setBold(true);
+    const double width = std::max(BADGE, QFontMetrics(small).horizontalAdvance(words) + 6);
+    const QRectF place(std::min(one.place.right() - width / 2, this->width() - width), std::max(0.0, one.place.top() - BADGE / 2.0), width, BADGE);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(palette().color(QPalette::Highlight));
+    painter.drawRoundedRect(place, BADGE / 2.0, BADGE / 2.0);
+    painter.setPen(palette().color(QPalette::HighlightedText));
+    painter.setFont(small);
+    painter.drawText(place, Qt::AlignCenter, words);
+    painter.setFont(font());
 }
 
 void zone_map::paintEvent(QPaintEvent*) {
@@ -133,16 +180,16 @@ void zone_map::paintEvent(QPaintEvent*) {
         const QSizeF size(fontMetrics().horizontalAdvance(words) + 8, fontMetrics().height());
         name_place = QRectF(QPointF(std::min(place.left(), width() - size.width()), place.top() > size.height() ? place.top() - size.height() : place.bottom()), size);
     }
-    const QColor text = palette().color(QPalette::WindowText);
-    QColor ground = palette().color(QPalette::Base);
-    ground.setAlphaF(0.85F);
+    // the sought ones are first and drawn over the others
+    for (const placed_mark& one : placed | std::views::reverse) {
+        painter.setOpacity(sought.empty() || number_of(one.number) ? 1 : PALE);
+        draw_mark(painter, one);
+    }
+    painter.setOpacity(1);
     for (const placed_mark& one : placed) {
-        const map_mark& mark = marks[one.number];
-        const bool is_chosen = mark.layer == map_layer::gathering && mark.id == chosen;
-        painter.setBrush(ground);
-        painter.setPen(is_chosen ? QPen(highlight_colour(palette()), 2) : QPen(blended(ground, text, 0.4)));
-        painter.drawRoundedRect(one.place.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
-        painter.drawPixmap(one.place.topLeft() + QPointF(EDGE, EDGE), mark.look.draw(icon_size(mark.layer), devicePixelRatioF()));
+        if (const std::optional<int> number = number_of(one.number)) {
+            draw_number(painter, one, *number);
+        }
     }
     // over the icons that crowd it
     if (!name_place.isEmpty()) {
@@ -155,7 +202,8 @@ void zone_map::paintEvent(QPaintEvent*) {
 }
 
 void zone_map::mouseMoveEvent(QMouseEvent* event) {
-    setCursor(mark_at(event->position()) != nullptr ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    const placed_mark* under = mark_at(event->position());
+    setCursor(under != nullptr && marks[under->number].layer != map_layer::veggie_elder ? Qt::PointingHandCursor : Qt::ArrowCursor);
 }
 
 void zone_map::mousePressEvent(QMouseEvent* event) {
@@ -173,7 +221,7 @@ void zone_map::mouseReleaseEvent(QMouseEvent* event) {
     if (layer == map_layer::gathering) {
         Q_EMIT point_clicked(id);
     }
-    else {
+    else if (layer != map_layer::veggie_elder) {
         Q_EMIT creature_clicked(id);
     }
 }

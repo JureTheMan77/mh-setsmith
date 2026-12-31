@@ -1,6 +1,7 @@
 #include "reference_page.h"
 
 #include <algorithm>
+#include <array>
 #include <exception>
 #include <functional>
 #include <utility>
@@ -146,7 +147,7 @@ reference_page::reference_page(QWidget* parent) : QWidget(parent) {
             open_groups.erase(index.data(reference_list_model::group_role).toString());
         }
     });
-    connect(panel, &reference_panel::link_clicked, this, qOverload<const reference_subject&>(&reference_page::open));
+    connect(panel, &reference_panel::link_clicked, this, &reference_page::open_link);
     setEnabled(false);
 }
 
@@ -353,7 +354,7 @@ void reference_page::show_place(const reference_place& place) {
         }
     }
     select_shown();
-    panel->show_subject(subject, chosen_rank(), place.get_scroll());
+    panel->show_subject(subject, chosen_rank(), place.get_scroll(), place.get_sought());
     back->setEnabled(history.can_go_back());
     forward->setEnabled(history.can_go_forward());
 }
@@ -375,12 +376,23 @@ void reference_page::open(const shown_thing& thing) {
     }
 }
 
+void reference_page::open_link(const reference_subject& subject) {
+    using user_data::reference_kind;
+    constexpr std::array ON_MAPS{reference_kind::material, reference_kind::decoration, reference_kind::large_monster, reference_kind::small_monster};
+    const bool seeks = subject.get_kind() == reference_kind::zone && shown && std::ranges::contains(ON_MAPS, shown->get_kind());
+    open(subject, seeks ? shown : std::nullopt);
+}
+
 void reference_page::open(const reference_subject& subject) {
+    open(subject, std::nullopt);
+}
+
+void reference_page::open(const reference_subject& subject, const std::optional<reference_subject>& sought) {
     need_data();
     if (data == nullptr || !data->get_catalog().knows(subject)) {
         return;
     }
     history.keep_scroll(panel->scroll());
-    history.visit(subject);
-    show_place(reference_place(subject));
+    history.visit(subject, sought);
+    show_place(reference_place(subject, 0, sought));
 }

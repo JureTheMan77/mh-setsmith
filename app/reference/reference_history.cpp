@@ -1,19 +1,19 @@
 #include "reference_history.h"
 
-void user_data::reference_history::visit(const reference_subject& subject) {
+void user_data::reference_history::visit(const reference_subject& subject, const std::optional<reference_subject>& sought) {
     if (!places.empty()) {
-        if (places[current].get_subject() == subject) {
+        if (places[current].get_subject() == subject && places[current].get_sought() == sought) {
             return;
         }
         current++;
         places.erase(places.begin() + static_cast<std::ptrdiff_t>(current), places.end());
     }
-    places.emplace_back(subject);
+    places.emplace_back(subject, 0, sought);
 }
 
 void user_data::reference_history::keep_scroll(const int scroll) {
     if (!places.empty()) {
-        places[current] = reference_place(places[current].get_subject(), scroll);
+        places[current] = reference_place(places[current].get_subject(), scroll, places[current].get_sought());
     }
 }
 

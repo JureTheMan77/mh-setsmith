@@ -27,8 +27,9 @@ private:
     std::shared_ptr<const reference_data> data;
     thing_details* details = nullptr;
     std::optional<user_data::reference_subject> shown;
+    std::optional<user_data::reference_subject> sought; // on the map
     user_data::rank_filter filter = user_data::rank_filter::all;
-    std::set<map_layer> layers{map_layer::gathering}; // of every map until the program ends
+    std::set<map_layer> layers{map_layer::gathering, map_layer::veggie_elder}; // of every map until the program ends
     vendor_choices choices;
 
 protected:
@@ -43,7 +44,8 @@ public:
     // hides the rows of the other ranks
     void set_filter(user_data::rank_filter new_filter);
 
-    void show_subject(const user_data::reference_subject& subject, user_data::rank_filter new_filter, int scroll = 0);
+    // a zone shows where the sought item or monster is
+    void show_subject(const user_data::reference_subject& subject, user_data::rank_filter new_filter, int scroll = 0, const std::optional<user_data::reference_subject>& new_sought = std::nullopt);
 
     // how far down it is read
     [[nodiscard]] int scroll() const;

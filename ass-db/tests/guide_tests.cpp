@@ -886,6 +886,15 @@ namespace {
             check(std::ranges::contains(game.tables.maps, map, &game::map_sheet::number), std::format("the zone {} of a Veggie Elder", map));
         }
         check_same<std::size_t>(sellers.veggie_gifts.size(), 17, "gifts of the Veggie Elder");
+        // two places in one area of each zone with a list, by day and night the same
+        std::map<int, std::vector<int>> areas;
+        std::map<int, std::vector<game::picture_spot>> spots;
+        for (const game::veggie_spot& one : sellers.veggie_spots) {
+            areas[one.map].push_back(one.area);
+            spots[one.map].push_back(one.spot);
+        }
+        check(areas == std::map<int, std::vector<int>>{{2, {7, 7}}, {3, {8, 8}}, {4, {0, 0}}, {6, {0, 0}}, {11, {1, 1}}, {16, {7, 7}}, {17, {8, 8}}, {18, {0, 0}}, {20, {0, 0}}, {21, {1, 1}}, {26, {5, 5}}, {28, {1, 1}}}, "areas of the Veggie Elder");
+        check(spots.at(2) == spots.at(16) && spots.at(2).front() != spots.at(2).back() && std::abs(spots.at(2).front().x - 40.1) < 0.1 && std::abs(spots.at(2).front().y - 116.7) < 0.1, "places of the Veggie Elder");
     }
 
     void kitchen_as_the_code_has_it(const world& game) {

@@ -124,6 +124,7 @@ sourced_details::source_line sourced_details::vendor_line_of(const int item, con
     std::optional<std::pair<double, double>> range;
     const auto widen = [&range](const double least, const double most) { range = range ? std::pair(std::min(range->first, least), std::max(range->second, most)) : std::pair(least, most); };
     const auto line = [&](const QString& place, const QString& note = {}) { return source_line{name, {{table_cell::quiet(place), table_cell::quiet(note)}}, range ? vendor_words::chance(range->first, range->second) : QString()}; };
+    const auto where_elder_is = [&] { return table_cell::quiet(zone_words::area_name(book.zone(from.get_id()), vendors.get_veggie_spots().at(from.get_id()).front().get_area())); };
     switch (source.get_way()) {
         case source_way::shop:
         case source_way::points: {
@@ -175,6 +176,7 @@ sourced_details::source_line sourced_details::vendor_line_of(const int item, con
             }
             source_line out = line({});
             if (const auto subject = get_data().get_catalog().of_item(given.front()); given.size() == 1 && subject) {
+                out.notes.front().where = where_elder_is();
                 out.notes.front().when = table_cell::link(qtTrId("vendor.for").arg(name_of(given.front())), *subject);
                 return out;
             }
@@ -183,8 +185,10 @@ sourced_details::source_line sourced_details::vendor_line_of(const int item, con
                 names << name_of(one);
             }
             out.notes.front().when = table_cell::quiet(qtTrId("vendor.for-items", static_cast<int>(given.size())).arg(given.size())).with_tip(names.join(u'\n'));
+            out.notes.front().where = where_elder_is();
             return out;
         }
+        case source_way::veggie_gift: return {name, {{table_cell::quiet({}), where_elder_is()}}, source_words::chance(source.get_chance().value())};
         default: break;
     }
     return {name, {{table_cell::quiet({}), table_cell::quiet({})}}, source.get_chance() ? source_words::chance(*source.get_chance()) : QString()};

@@ -149,6 +149,10 @@ void user_data::vendor_book::load_veggie_elder(const common::sqlite_database& da
     while (trades.step()) {
         veggie_trades[trades.column_int(0)].emplace_back(trades.column_int(1), trades.column_int(2), trades.column_int(3));
     }
+    common::sqlite_statement places = database.prepare("SELECT MAP_ID, AREA, PICTURE_X, PICTURE_Y FROM VEGGIE_SPOT ORDER BY MAP_ID, POSITION");
+    while (places.step()) {
+        veggie_spots[places.column_int(0)].emplace_back(places.column_int(1), picture_spot(places.column_double(2), places.column_double(3)));
+    }
     common::sqlite_statement given = database.prepare("SELECT ITEM_ID, CHANCE FROM VEGGIE_GIFT ORDER BY POSITION");
     while (given.step()) {
         veggie_gifts.emplace_back(given.column_int(0), 1, given.column_int(1));

@@ -23,6 +23,8 @@
 #include "monster_tile.h"
 #include "owned_state.h"
 #include "rank_words.h"
+#include "zone_details.h"
+#include "zone_words.h"
 #include "extra_sets_panel.h"
 #include "extra_sets_queue.h"
 #include "goal_name_row.h"
@@ -8893,6 +8895,10 @@ private Q_SLOTS:
         open_zone(page, "Frst&Hills(Day)");
         const auto layer = [&page](const int which) { return child<QCheckBox>(page, QString("zone_layer_%1").arg(which).toUtf8().constData()); };
         QVERIFY(layer(0)->isChecked() && !layer(1)->isChecked() && !layer(2)->isChecked());
+        // the points and the two places of the Veggie Elder
+        QVERIFY(layer(3)->isChecked());
+        QCOMPARE(child<zone_map>(page, "zone_map")->shown_marks(), 50U);
+        layer(3)->click();
         QCOMPARE(child<zone_map>(page, "zone_map")->shown_marks(), 48U);
         layer(1)->click();
         const std::size_t both = child<zone_map>(page, "zone_map")->shown_marks();
@@ -9317,7 +9323,152 @@ private Q_SLOTS:
         const user_data::veggie_trade& trade = book.get_vendors().get_veggie_trades().at(zone_called("Frst&Hills(Day)")).front();
         page.open(shown_thing(trade.get_first_id()));
         const QStringList lines = child<reference_panel>(page, "reference_panel")->text_lines();
-        QVERIFY2(!lines.filter(QRegularExpression("^Veggie Elder trades \\(\\d+\\)$")).isEmpty() && !lines.filter(QRegularExpression("^Frst&Hills\\(Day\\) \\| for .* \\| ×1 \\| [\\d–]+%$")).isEmpty(), qPrintable(lines.join(" / ")));
+        QVERIFY2(!lines.filter(QRegularExpression("^Veggie Elder trades \\(\\d+\\)$")).isEmpty() && !lines.filter(QRegularExpression("^Frst&Hills\\(Day\\) \\| for .* \\| Area 7 \\| ×1 \\| [\\d–]+%$")).isEmpty(), qPrintable(lines.join(" / ")));
+    }
+
+    // the link of a zone from an item leads to the points that give it, with the chances the points have
+    void zone_shows_where_the_item_is() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_book book = reference_book_of_game();
+        const int id = zone_called("Frst&Hills(Day)");
+        const user_data::zone_page& zone = book.zone(id);
+        const int item = zone.get_points().front().get_lists().begin()->second.front().get_item_id();
+        const user_data::reference_subject wanted(user_data::reference_kind::material, item);
+        page.open(wanted);
+        Q_EMIT child<reference_panel>(page, "reference_panel")->link_clicked({user_data::reference_kind::zone, id});
+        settle();
+        std::size_t giving = 0;
+        for (const user_data::gather_point& point : zone.get_points()) {
+            giving += std::ranges::any_of(point.get_lists() | std::views::keys, [&](const user_data::guide_rank rank) { return point.chance_of(item, rank) > 0; }) ? 1 : 0;
+        }
+        const auto* map = child<zone_map>(page, "zone_map");
+        const auto* places = child<link_table>(page, "sought_places");
+        QVERIFY(giving > 0 && giving < zone.get_points().size());
+        QVERIFY(map->sought_places().size() >= giving);
+        std::size_t rows = 0;
+        for (int row = 1; row < places->model()->rowCount(); row++) {
+            const QString number = places->model()->index(row, 0).data().toString();
+            if (number.contains("or")) {
+                continue;
+            }
+            rows++;
+            QCOMPARE(number.toULong(), rows);
+            // the number stands on the point the row tells of
+            const QRectF at = map->sought_places().at(rows - 1);
+            const auto point = std::ranges::find_if(zone.get_points(), [&](const user_data::gather_point& one) { return map->place_of(map_layer::gathering, one.get_id()) == at; });
+            QVERIFY(point != zone.get_points().end());
+            QCOMPARE(places->model()->index(row, 1).data().toString(), zone_words::area_name(zone, point->get_area()) + ", " + zone_words::way_name(point->get_way()));
+            for (int column = 2; column < places->model()->columnCount(); column++) {
+                int chance = 0;
+                for (const auto& [rank, rows_of_rank] : point->get_lists()) {
+                    if (rank_words::short_name(rank) == places->model()->index(0, column).data().toString()) {
+                        chance = point->chance_of(item, rank);
+                    }
+                }
+                QCOMPARE(places->model()->index(row, column).data().toString(), chance > 0 ? QString("%1%").arg(chance) : QString());
+            }
+        }
+        QCOMPARE(rows, giving);
+        // the whole zone is a step of its own, back leads to the item in the zone and then to the item
+        child<QToolButton>(page, "whole_zone")->click();
+        drop_old_panels();
+        QVERIFY(page.findChild<link_table*>("sought_places") == nullptr && child<zone_map>(page, "zone_map")->sought_places().empty());
+        child<QToolButton>(page, "reference_back")->click();
+        drop_old_panels();
+        QVERIFY(page.findChild<link_table*>("sought_places") != nullptr && !child<zone_map>(page, "zone_map")->sought_places().empty());
+        child<QToolButton>(page, "reference_back")->click();
+        drop_old_panels();
+        QVERIFY(page.findChild<zone_map*>("zone_map") == nullptr);
+        // from the list it is the whole zone
+        open_zone(page, "Frst&Hills(Day)");
+        QVERIFY(page.findChild<link_table*>("sought_places") == nullptr);
+    }
+
+    // every link of a zone in the sources leads to something on the map, the layer that was off is shown for it
+    void every_source_in_a_zone_is_on_its_map() {
+        reference_page page;
+        open_reference_page(page);
+        open_zone(page, "Frst&Hills(Day)");
+        child<QCheckBox>(page, "zone_layer_0")->click();
+        child<QCheckBox>(page, "zone_layer_3")->click();
+        const user_data::reference_book book = reference_book_of_game();
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        std::set<std::pair<int, int>> links;
+        for (const auto& [item, source] : all_sources(book)) {
+            if (source.get_from().get_kind() == user_data::reference_kind::zone) {
+                links.emplace(source.get_from().get_id(), item);
+            }
+        }
+        QVERIFY(links.size() > 1000);
+        for (const auto& [zone, item] : links) {
+            const std::optional<user_data::reference_subject> subject = data->get_catalog().of_item(item);
+            QVERIFY(subject);
+            const zone_details details(data, zone, user_data::rank_filter::all, {}, subject, nullptr);
+            const auto* map = details.findChild<zone_map*>("zone_map");
+            QVERIFY2(!map->sought_places().empty() && map->sought_places().size() == map->shown_marks() - static_cast<std::size_t>(std::ranges::count_if(book.zone(zone).get_points(), [&](const user_data::gather_point& point) {
+                return map->place_of(map_layer::gathering, point.get_id()) && std::ranges::none_of(point.get_lists() | std::views::keys, [&](const user_data::guide_rank rank) { return point.chance_of(item, rank) > 0; });
+            })), qPrintable(item_name(item) + ' ' + QString::number(zone)));
+            QVERIFY(details.findChild<link_table*>("sought_places")->model()->rowCount() > 0);
+        }
+        // the choice of the layers is left as it was
+        open_zone(page, "Desert(Day)");
+        QVERIFY(!child<QCheckBox>(page, "zone_layer_0")->isChecked() && !child<QCheckBox>(page, "zone_layer_3")->isChecked());
+    }
+
+    void zone_shows_where_the_monster_is() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_book book = reference_book_of_game();
+        page.open(book.subject_of_creature(11));
+        Q_EMIT child<reference_panel>(page, "reference_panel")->link_clicked({user_data::reference_kind::zone, zone_called("Frst&Hills(Day)")});
+        settle();
+        const auto* map = child<zone_map>(page, "zone_map");
+        QVERIFY(!map->sought_places().empty() && child<QCheckBox>(page, "zone_layer_1")->isChecked());
+        const auto* places = child<link_table>(page, "sought_places");
+        QCOMPARE(static_cast<std::size_t>(places->model()->rowCount()), map->sought_places().size());
+        QVERIFY(places->model()->index(0, 1).data().toString().startsWith("Area "));
+    }
+
+    void map_tells_the_veggie_elder() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_book book = reference_book_of_game();
+        const int id = zone_called("Frst&Hills(Day)");
+        const user_data::veggie_trade& trade = book.get_vendors().get_veggie_trades().at(id).front();
+        page.open(shown_thing(trade.get_first_id()));
+        Q_EMIT child<reference_panel>(page, "reference_panel")->link_clicked({user_data::reference_kind::zone, id});
+        settle();
+        const auto* map = child<zone_map>(page, "zone_map");
+        const std::optional<QRectF> place = map->place_of(map_layer::veggie_elder, 0);
+        QVERIFY(place && map->place_of(map_layer::veggie_elder, 1));
+        const auto told = map->sheet_at(place->center().toPoint());
+        QVERIFY(told);
+        QCOMPARE(told->first.get_heads().front().get_words(), QString("Veggie Elder"));
+        QCOMPARE(told->first.get_parts().front().get_lines().front().get_words(), QString("Area 7"));
+        const auto* places = child<link_table>(page, "sought_places");
+        QCOMPARE(places->model()->index(places->model()->rowCount() - 1, 1).data().toString(), QString("Area 7, Veggie Elder"));
+        QVERIFY(cells_of(*child<link_table>(page, "sought_trades")).contains(item_name(trade.get_given_id())));
+    }
+
+    // he is where the game puts him, what crowds him moves aside
+    void veggie_elder_stands_in_his_place() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(1400, 900);
+        const user_data::reference_book book = reference_book_of_game();
+        for (const auto& [id, places] : book.get_vendors().get_veggie_spots()) {
+            page.open(user_data::reference_subject(user_data::reference_kind::zone, id));
+            settle();
+            const auto* map = child<zone_map>(page, "zone_map");
+            const double zoom = map->width() / static_cast<double>(book.zone(id).get_picture().get_width());
+            for (int number = 0; number < 2; number++) {
+                const user_data::picture_spot& spot = places.at(static_cast<std::size_t>(number)).get_spot();
+                const QPointF away = map->place_of(map_layer::veggie_elder, number)->center() - QPointF(spot.get_x(), spot.get_y()) * zoom;
+                // the two are near each other, the second one makes room for the first
+                QVERIFY2(std::hypot(away.x(), away.y()) <= (number == 0 ? 2 : 20), book.zone(id).get_name().c_str());
+            }
+        }
     }
 
     // the game has no drawing of the secret area, its frame holds the points of it and no other place

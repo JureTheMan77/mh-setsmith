@@ -4975,6 +4975,19 @@ namespace {
         CHECK(history.can_go_forward());
     }
 
+    void history_keeps_what_was_looked_for() {
+        const reference_subject ore(reference_kind::material, 1);
+        const reference_subject zone(reference_kind::zone, 2);
+        user_data::reference_history history;
+        history.visit(ore);
+        history.visit(zone, ore);
+        history.keep_scroll(30);
+        // the whole zone is another place
+        history.visit(zone);
+        CHECK(history.back() == reference_place(zone, 30, ore) && history.back() == reference_place(ore));
+        CHECK(history.forward() == reference_place(zone, 30, ore) && history.forward() == reference_place(zone));
+    }
+
     std::set<std::string> names_of(const std::vector<const user_data::reference_entry*>& entries) {
         std::set<std::string> names;
         std::ranges::transform(entries, std::inserter(names, names.end()), &user_data::reference_entry::get_name);
@@ -5283,7 +5296,7 @@ namespace {
         CHECK(stages.size() == 6 && !stages.at(0) && stages.at(1)->is_any() && stages.at(1)->get_quests() == (std::vector<int>{10509, 1218}) && stages.at(5)->get_quests() == std::vector<int>{3233});
         CHECK(&vendors.farm_gives(farm_place::bugs, 4) == &vendors.farm_gives(farm_place::bugs, 5) && &vendors.farm_gives(farm_place::mine, 4) != &vendors.farm_gives(farm_place::mine, 5));
         CHECK(vendors.farm_gives(farm_place::mine, 0).size() == 19 && vendors.farm_gives(farm_place::mine, 5).size() == 34 && vendors.farm_gives(farm_place::net, 5).size() == 19);
-        CHECK(vendors.get_veggie_trades().size() == 12 && vendors.get_veggie_gifts().size() == 17 && vendors.get_skills().size() == 49 && vendors.get_gifts().size() == 55);
+        CHECK(vendors.get_veggie_trades().size() == 12 && vendors.get_veggie_spots().size() == 12 && vendors.get_veggie_spots().at(2).size() == 2 && vendors.get_veggie_spots().at(2).front().get_area() == 7 && vendors.get_veggie_gifts().size() == 17 && vendors.get_skills().size() == 49 && vendors.get_gifts().size() == 55);
         const auto dark = [&](const int row) { return vendors.farm_gives(farm_place::cave, 0).at(static_cast<std::size_t>(row)); };
         CHECK(vendors.farm_opened_by(farm_place::cave)->get_quests() == std::vector<int>{10401} && !vendors.farm_opened_by(farm_place::mine) && &vendors.farm_gives(farm_place::cave, 0) == &vendors.farm_gives(farm_place::cave, 5));
         CHECK(dark(0).get_item_id() == *game.find_item("Dark Piece") && dark(0).get_least() == 60 && dark(1).get_most() == 40);
@@ -5703,6 +5716,7 @@ int main(const int argc, char** argv) {
     RUN(history_goes_back_and_forward);
     RUN(history_keeps_the_scroll);
     RUN(history_ignores_the_same_subject);
+    RUN(history_keeps_what_was_looked_for);
     RUN(rank_filter_shows_the_first_quests_as_low);
     RUN(weakest_elements_of_a_tie);
     RUN(no_weakness_without_elements);

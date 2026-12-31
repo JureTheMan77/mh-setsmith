@@ -469,11 +469,16 @@ namespace {
         for (const game::veggie_trade& one : sellers.veggie_trades) {
             trades.rows.push_back({value::number(one.map), place_in(trades), value::number(one.given), value::number(one.first), value::number(one.second)});
         }
+        model::table spots = {"VEGGIE_SPOT", {"MAP_ID", "POSITION", "AREA", "PICTURE_X", "PICTURE_Y"}, {}};
+        for (const game::veggie_spot& one : sellers.veggie_spots) {
+            spots.rows.push_back({value::number(one.map), place_in(spots), value::number(one.area), value::real(one.spot.x), value::real(one.spot.y)});
+        }
         model::table gifts = {"VEGGIE_GIFT", {"POSITION", "ITEM_ID", "CHANCE"}, {}};
         for (const game::chance_item& one : sellers.veggie_gifts) {
             gifts.rows.push_back({place_in(gifts), value::number(one.item_index), value::number(one.chance)});
         }
         out.push_back(std::move(trades));
+        out.push_back(std::move(spots));
         out.push_back(std::move(gifts));
     }
 

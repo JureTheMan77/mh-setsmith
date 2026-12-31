@@ -227,6 +227,7 @@ add_library(mhfu_app STATIC
         reference/supply_row.h
         reference/trenya_row.h
         reference/unlock_rule.h
+        reference/veggie_spot.h
         reference/veggie_trade.h
         reference/vendor.h
         reference/vendor_book.cpp

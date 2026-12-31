@@ -1078,6 +1078,29 @@ private Q_SLOTS:
             page.open(shown_thing(*reference()->game->find_item("Farcaster")));
             settle();
             QVERIFY(save(page, "offer-sources"));
+            for (const int width : {552, 1400}) {
+                page.resize(width, 1000);
+                for (const auto& [item, name] : {std::pair<std::string, QString>("Machalite Ore", "ore"), {"Honey", "honey"}, {"Dragonite Ore", "dragonite"}}) {
+                    for (const std::string zone : {"SnwyMntains(Day)", "Frst&Hills(Day)"}) {
+                        page.open(shown_thing(*reference()->game->find_item(item)));
+                        Q_EMIT child<reference_panel>(page, "reference_panel")->link_clicked({user_data::reference_kind::zone, zone_called(zone)});
+                        settle();
+                        QVERIFY(save(page, QString("sought-%1-%2-%3").arg(name).arg(zone_called(zone)).arg(width)));
+                    }
+                }
+                page.open(reference_book_of_game().subject_of_creature(11));
+                Q_EMIT child<reference_panel>(page, "reference_panel")->link_clicked({user_data::reference_kind::zone, zone_called("Frst&Hills(Day)")});
+                settle();
+                QVERIFY(save(page, QString("sought-rathalos-%1").arg(width)));
+            }
+            {
+                page.open(shown_thing(*reference()->game->find_item("Honey")));
+                Q_EMIT child<reference_panel>(page, "reference_panel")->link_clicked({user_data::reference_kind::zone, zone_called("Frst&Hills(Day)")});
+                settle();
+                auto* map = child<zone_map>(page, "zone_map");
+                QVERIFY(save_tip(*map, map->sought_places().front().center().toPoint(), "point"));
+                QVERIFY(save_tip(*map, map->place_of(map_layer::veggie_elder, 0)->center().toPoint(), "elder"));
+            }
             page.resize(1400, 1400);
             for (const auto& [id, zone] : reference_book_of_game().get_zones()) {
                 page.open(user_data::reference_subject(user_data::reference_kind::zone, id));

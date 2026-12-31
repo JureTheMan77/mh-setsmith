@@ -51,6 +51,17 @@ namespace user_data {
         [[nodiscard]] const std::map<guide_rank, std::vector<chance_row>>& get_lists() const {
             return lists;
         }
+
+        // in percent, 0 for a point that does not give it in the rank
+        [[nodiscard]] int chance_of(const int item, const guide_rank rank) const {
+            int out = 0;
+            if (const auto list = lists.find(rank); list != lists.end()) {
+                for (const chance_row& row : list->second) {
+                    out += row.get_item_id() == item ? row.get_chance() : 0;
+                }
+            }
+            return out;
+        }
     };
 } // user_data
 

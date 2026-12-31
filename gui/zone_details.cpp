@@ -10,12 +10,14 @@
 #include <QCheckBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QStringList>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include "flow_layout.h"
 #include "link_table.h"
 #include "rank_words.h"
+#include "ratio_label.h"
 #include "reference_thing.h"
 #include "source_words.h"
 #include "zone_map.h"
@@ -28,6 +30,10 @@ namespace {
     using user_data::guide_rank;
 
     constexpr std::array RANKS{guide_rank::first, guide_rank::low, guide_rank::high, guide_rank::g, guide_rank::treasure, guide_rank::training};
+
+    // the item whose icon the elder has
+    const std::string ELDER_ITEM = "VeggieElderTcket";
+    constexpr int SOUGHT_ICON = 24;
 
     // the item that stands for the way
     const std::string& tool_of(const gather_way way) {
@@ -42,13 +48,14 @@ namespace {
             case map_layer::gathering: return qtTrId("zone.gathering");
             case map_layer::large_monsters: return qtTrId("reference.large-monsters");
             case map_layer::small_monsters: return qtTrId("reference.small-monsters");
+            case map_layer::veggie_elder: return qtTrId("zone.veggie-elder");
         }
         return {};
     }
 }
 
-zone_details::zone_details(std::shared_ptr<const reference_data> data_arg, const int zone_id, const user_data::rank_filter filter, const std::set<map_layer>& layers, QWidget* parent)
-    : thing_details(data_arg, {user_data::reference_kind::zone, zone_id}, {}, parent), zone_id(zone_id), zone(get_data().get_book().zone(zone_id)), filter(filter) {
+zone_details::zone_details(std::shared_ptr<const reference_data> data_arg, const int zone_id, const user_data::rank_filter filter, const std::set<map_layer>& layers, const std::optional<user_data::reference_subject>& sought_arg, QWidget* parent)
+    : thing_details(data_arg, {user_data::reference_kind::zone, zone_id}, {}, parent), zone_id(zone_id), zone(get_data().get_book().zone(zone_id)), filter(filter), sought(sought_arg) {
     for (const guide_rank rank : RANKS) {
         const std::vector<user_data::gather_share> shares = zone.shares_in(rank);
         // the first quests of the guild mostly give what the low rank does
@@ -82,13 +89,23 @@ std::vector<const user_data::zone_creature*> zone_details::shown_creatures(const
 
 std::vector<map_mark> zone_details::marks() const {
     std::vector<map_mark> out;
+    // first, the points near him move aside
+    const auto& elders = get_data().get_book().get_vendors().get_veggie_spots();
+    if (const auto places = elders.find(zone_id); places != elders.end()) {
+        const int ticket = get_data().get_game().find_item(ELDER_ITEM).value_or(0);
+        const sheet_part where({}, {sheet_line(std::nullopt, zone_words::area_name(zone, places->second.front().get_area())), sheet_line(std::nullopt, qtTrId("zone.one-of-places"))});
+        for (int number = 0; const user_data::veggie_spot& one : places->second) {
+            out.push_back({map_layer::veggie_elder, number++, one.get_area(), {one.get_spot().get_x(), one.get_spot().get_y()}, thing_look(get_data().get_game(), get_data().get_icons(), ticket),
+                           shown_sheet({sheet_line(ticket, qtTrId("zone.veggie-elder"))}, {where})});
+        }
+    }
     for (const user_data::gather_point& point : zone.get_points()) {
         const bool shown = std::ranges::any_of(point.get_lists() | std::views::keys, [this](const guide_rank rank) { return user_data::shows(filter, rank); });
         if (!shown) {
             continue;
         }
         const int tool = get_data().get_game().find_item(tool_of(point.get_way())).value_or(0);
-        out.push_back({map_layer::gathering, point.get_id(), {point.get_spot().get_x(), point.get_spot().get_y()}, thing_look(get_data().get_game(), get_data().get_icons(), tool), zone_words::way_name(point.get_way())});
+        out.push_back({map_layer::gathering, point.get_id(), point.get_area(), {point.get_spot().get_x(), point.get_spot().get_y()}, thing_look(get_data().get_game(), get_data().get_icons(), tool), sheet_of(point, tool)});
     }
     const QRectF frame(0, 0, zone.get_picture().get_width(), zone.get_picture().get_height());
     for (const bool large : {true, false}) {
@@ -101,7 +118,8 @@ std::vector<map_mark> zone_details::marks() const {
                 continue;
             }
             const thing_look look = look_of(get_data(), get_data().get_book().subject_of_creature(one->get_creature_id()));
-            out.push_back({large ? map_layer::large_monsters : map_layer::small_monsters, one->get_creature_id(), {spot.get_x(), spot.get_y()}, look, look.get_name()});
+            out.push_back({large ? map_layer::large_monsters : map_layer::small_monsters, one->get_creature_id(), one->get_area(), {spot.get_x(), spot.get_y()}, look,
+                           shown_sheet({sheet_line(std::nullopt, look.get_name())}, {sheet_part({}, {sheet_line(std::nullopt, zone_words::area_name(zone, one->get_area()))})})});
         }
     }
     return out;
@@ -124,11 +142,185 @@ QRectF zone_details::secret_place() const {
     return out;
 }
 
-void zone_details::add_map(const std::set<map_layer>& layers) {
+std::optional<int> zone_details::sought_item() const {
+    const std::optional<shown_thing> thing = sought ? thing_of(*sought) : std::nullopt;
+    const int* item = thing ? std::get_if<int>(&*thing) : nullptr;
+    return item != nullptr ? std::optional(*item) : std::nullopt;
+}
+
+shown_sheet zone_details::sheet_of(const user_data::gather_point& point, const int tool) const {
+    std::vector<sheet_part> parts;
+    std::vector<guide_rank> told;
+    for (const guide_rank rank : ranks) {
+        const auto list = point.get_lists().find(rank);
+        if (list == point.get_lists().end() || std::ranges::contains(told, rank)) {
+            continue;
+        }
+        QStringList names;
+        for (const guide_rank other : ranks) {
+            if (const auto same = point.get_lists().find(other); same != point.get_lists().end() && same->second == list->second) {
+                names << rank_words::rank_name(other);
+                told.push_back(other);
+            }
+        }
+        std::vector<sheet_line> lines;
+        for (const user_data::chance_row& row : list->second) {
+            const int item = row.get_item_id();
+            lines.emplace_back(item, QString::fromStdString(get_data().get_game().get_item_names().at(item)), source_words::chance(row.get_chance()), item == sought_item() ? sheet_tone::good : sheet_tone::plain);
+        }
+        parts.emplace_back(names.join(u", "_s), std::move(lines));
+    }
+    return {{sheet_line(tool, zone_words::area_name(zone, point.get_area()) + u", "_s + zone_words::way_name(point.get_way()))}, std::move(parts)};
+}
+
+std::map<int, int> zone_details::trades_for(const int item) const {
+    using user_data::vendor_book;
+    const vendor_book& vendors = get_data().get_book().get_vendors();
+    std::map<int, int> out;
+    const auto trades = vendors.get_veggie_trades().find(zone_id);
+    if (trades == vendors.get_veggie_trades().end()) {
+        return out;
+    }
+    for (const user_data::veggie_trade& trade : trades->second) {
+        const int chance = (trade.get_first_id() == item ? 100 - vendor_book::SECOND_CHANCE : 0) + (trade.get_second_id() == item ? vendor_book::SECOND_CHANCE : 0);
+        if (chance > 0) {
+            // his list has everything he takes once
+            out.emplace(trade.get_given_id(), chance);
+        }
+    }
+    for (const user_data::chance_row& gift : vendors.get_veggie_gifts()) {
+        if (gift.get_item_id() == item) {
+            out[0] += gift.get_chance();
+        }
+    }
+    return out;
+}
+
+std::vector<std::size_t> zone_details::sought_of(const std::vector<map_mark>& all) const {
+    std::vector<std::size_t> out;
+    if (!sought) {
+        return out;
+    }
+    const std::optional<int> item = sought_item();
+    const bool of_elder = item && !trades_for(*item).empty();
+    for (std::size_t number = 0; number < all.size(); number++) {
+        const map_mark& mark = all[number];
+        bool found = false;
+        if (mark.layer == map_layer::gathering) {
+            found = item && std::ranges::any_of(ranks, [&](const guide_rank rank) { return zone.point(mark.id).chance_of(*item, rank) > 0; });
+        }
+        else if (mark.layer == map_layer::veggie_elder) {
+            found = of_elder;
+        }
+        else {
+            found = !item && get_data().get_book().subject_of_creature(mark.id) == *sought;
+        }
+        if (found) {
+            out.push_back(number);
+        }
+    }
+    // the elder after the points, the secret area after the others
+    std::ranges::stable_sort(out, {}, [&](const std::size_t number) { return std::pair(all[number].layer == map_layer::veggie_elder, zone.label_of(all[number].area).value_or(INT_MAX)); });
+    return out;
+}
+
+void zone_details::add_sought_head() {
+    const thing_look look = look_of(get_data(), *sought);
+    auto* head = new QHBoxLayout();
+    head->setSpacing(GAP);
+    add_heading(head, look.get_name());
+    if (look.has_icon()) {
+        head->insertWidget(0, new ratio_label([look](const qreal ratio) { return look.draw(SOUGHT_ICON, ratio); }, SOUGHT_ICON, this));
+    }
+    add_text_line(look.get_name());
+    auto* whole = new QToolButton(this);
+    whole->setObjectName("whole_zone");
+    whole->setText(qtTrId("zone.whole-zone"));
+    connect(whole, &QToolButton::clicked, this, [this] { Q_EMIT link_clicked({user_data::reference_kind::zone, zone_id}); });
+    head->addSpacing(PART_GAP);
+    head->addWidget(whole);
+    head->addStretch(1);
+    top->get_left()->addLayout(head);
+    top->get_left()->addSpacing(GAP);
+}
+
+void zone_details::add_sought_table(const std::vector<map_mark>& found) {
+    top->get_left()->addSpacing(GAP);
+    if (found.empty()) {
+        top->get_left()->addWidget(quiet(qtTrId("reference.none-in-rank")));
+        add_text_line(qtTrId("reference.none-in-rank"));
+        return;
+    }
+    const std::optional<int> item = sought_item();
+    const auto chance_at = [&](const map_mark& mark, const guide_rank rank) { return item && mark.layer == map_layer::gathering ? zone.point(mark.id).chance_of(*item, rank) : 0; };
+    std::vector<guide_rank> shown;
+    std::ranges::copy_if(ranks, std::back_inserter(shown), [&](const guide_rank rank) { return std::ranges::any_of(found, [&](const map_mark& mark) { return chance_at(mark, rank) > 0; }); });
+    link_table* table = new_table(2 + static_cast<int>(shown.size()));
+    table->setObjectName("sought_places");
+    table->set_giving({{1, link_table::LEAST_NAME}});
+    if (!shown.empty()) {
+        std::vector head{table_cell::quiet({}), table_cell::quiet({})};
+        for (const guide_rank rank : shown) {
+            head.push_back(table_cell::head(rank_words::short_name(rank)));
+        }
+        add_table_row(table, std::move(head));
+    }
+    for (std::size_t number = 0; number < found.size(); number++) {
+        const map_mark& mark = found[number];
+        QString place = zone_words::area_name(zone, mark.area);
+        QString numbers = QString::number(number + 1);
+        if (mark.layer == map_layer::gathering) {
+            place += u", "_s + zone_words::way_name(zone.point(mark.id).get_way());
+        }
+        else if (mark.layer == map_layer::veggie_elder) {
+            // he is in one of his places, they come last
+            place += u", "_s + qtTrId("zone.veggie-elder");
+            numbers = qtTrId("zone.either").arg(number + 1).arg(found.size());
+            number = found.size();
+        }
+        std::vector row{table_cell::number(numbers), table_cell::quiet(place)};
+        for (const guide_rank rank : shown) {
+            const int chance = chance_at(mark, rank);
+            row.push_back(table_cell::number(chance > 0 ? source_words::chance(chance) : QString()));
+        }
+        add_table_row(table, std::move(row));
+    }
+    table->finish();
+    top->get_left()->addWidget(table);
+    const std::map<int, int> trades = item ? trades_for(*item) : std::map<int, int>();
+    if (trades.empty()) {
+        return;
+    }
+    link_table* traded = new_table(2);
+    traded->setObjectName("sought_trades");
+    add_table_heading(traded, qtTrId("zone.veggie-elder"));
+    for (const auto& [given, chance] : trades) {
+        add_table_row(traded, {given == 0 ? table_cell::quiet(qtTrId("zone.no-trade")) : item_cell(given), table_cell::number(source_words::chance(chance))});
+    }
+    traded->finish();
+    top->get_left()->addSpacing(PART_GAP);
+    top->get_left()->addWidget(traded);
+}
+
+void zone_details::add_map(std::set<map_layer> layers) {
     std::vector<map_mark> all = marks();
+    std::vector<std::size_t> wanted = sought_of(all);
+    if (sought && !sought_item() && wanted.empty()) {
+        // it comes from outside of the picture
+        sought.reset();
+    }
+    std::vector<map_mark> found;
+    for (const std::size_t number : wanted) {
+        found.push_back(all[number]);
+        // for this page only
+        layers.insert(all[number].layer);
+    }
+    if (sought) {
+        add_sought_head();
+    }
     auto* boxes = new flow_layout(PART_GAP);
     std::vector<QCheckBox*> switches;
-    for (const map_layer layer : {map_layer::gathering, map_layer::large_monsters, map_layer::small_monsters}) {
+    for (const map_layer layer : {map_layer::gathering, map_layer::large_monsters, map_layer::small_monsters, map_layer::veggie_elder}) {
         auto* box = new QCheckBox(layer_name(layer), this);
         box->setObjectName(QString("zone_layer_%1").arg(static_cast<int>(layer)));
         box->setChecked(layers.contains(layer));
@@ -141,7 +333,11 @@ void zone_details::add_map(const std::set<map_layer>& layers) {
     map = new zone_map(zone.get_picture(), std::move(all), layers, this);
     map->frame_secret(secret_place());
     map->setObjectName("zone_map");
+    map->seek(std::move(wanted));
     top->get_left()->addWidget(map);
+    if (sought) {
+        add_sought_table(found);
+    }
     point_place = new QVBoxLayout();
     top->get_left()->addLayout(point_place);
     top->get_left()->addStretch(1);
@@ -352,7 +548,7 @@ void zone_details::add_veggie_elder() {
     link_table* traded = new_table(4);
     traded->setObjectName("veggie_trades");
     traded->set_giving({{3, link_table::LEAST_NAME}, {2, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
-    add_table_heading(traded, qtTrId("zone.veggie-trades"));
+    add_table_heading(traded, qtTrId("zone.veggie-trades").arg(zone_words::area_name(zone, vendors.get_veggie_spots().at(zone_id).front().get_area())));
     add_table_row(traded, {table_cell::quiet(qtTrId("zone.veggie-give")), table_cell::quiet({}), table_cell::quiet(qtTrId("zone.veggie-get").arg(source_words::chance(100 - vendor_book::SECOND_CHANCE))),
                            table_cell::quiet(qtTrId("zone.veggie-or").arg(source_words::chance(vendor_book::SECOND_CHANCE)))});
     for (const user_data::veggie_trade& trade : trades->second) {

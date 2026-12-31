@@ -1,9 +1,11 @@
 //
-// Something seen in the reference and how far down it was read.
+// Something seen in the reference, how far down it was read and what was looked for in it.
 //
 
 #ifndef MHFU_APP_REFERENCE_PLACE_H
 #define MHFU_APP_REFERENCE_PLACE_H
+
+#include <optional>
 
 #include "reference_subject.h"
 
@@ -13,10 +15,11 @@ namespace user_data {
         //// these fields cannot be changed
         reference_subject subject;
         int scroll;
+        std::optional<reference_subject> sought;
         ////
 
     public:
-        explicit reference_place(const reference_subject& subject, const int scroll = 0) : subject(subject), scroll(scroll) {
+        explicit reference_place(const reference_subject& subject, const int scroll = 0, const std::optional<reference_subject>& sought = std::nullopt) : subject(subject), scroll(scroll), sought(sought) {
         }
 
         [[nodiscard]] const reference_subject& get_subject() const {
@@ -25,6 +28,11 @@ namespace user_data {
 
         [[nodiscard]] int get_scroll() const {
             return scroll;
+        }
+
+        // the item or the monster whose link led to a zone
+        [[nodiscard]] const std::optional<reference_subject>& get_sought() const {
+            return sought;
         }
 
         [[nodiscard]] bool operator==(const reference_place&) const = default;

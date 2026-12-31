@@ -533,7 +533,12 @@ Supported version: 1.4.0</translation></message>
 <message id="zone.all-areas"><translation>All Areas</translation></message>
 <message id="zone.different-in"><translation>Different In</translation></message>
 <message id="zone.different-here"><translation>Different Here</translation></message>
-<message id="zone.veggie-trades"><translation>Veggie Elder Trades</translation></message>
+<message id="zone.veggie-trades"><translation>Veggie Elder Trades: %1</translation></message>
+<message id="zone.veggie-elder"><translation>Veggie Elder</translation></message>
+<message id="zone.one-of-places"><translation>In one of two places</translation></message>
+<message id="zone.either"><translation>%1 or %2</translation></message>
+<message id="zone.no-trade"><translation>Without a trade</translation></message>
+<message id="zone.whole-zone"><translation>Whole Zone</translation></message>
 <message id="zone.veggie-give"><translation>You give</translation></message>
 <message id="zone.veggie-get"><translation>You get, %1</translation></message>
 <message id="zone.veggie-or"><translation>or, %1</translation></message>

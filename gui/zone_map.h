@@ -7,6 +7,7 @@
 
 #include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include <QImage>
@@ -14,8 +15,9 @@
 
 #include "map_mark.h"
 #include "reference/zone_picture.h"
+#include "sheet_source.h"
 
-class zone_map : public QWidget {
+class zone_map : public QWidget, public sheet_source {
     Q_OBJECT
 
 private:
@@ -29,14 +31,20 @@ private:
     std::set<map_layer> layers;
     std::vector<placed_mark> placed; // of the layers that are shown
     std::optional<int> chosen; // the point
+    std::vector<std::size_t> sought; // of marks, in the order of their numbers
     QRectF secret; // on the picture of the game
     double zoom = MOST_ZOOM; // whole pixels keep the picture sharp
 
     void place_marks();
+    // from 1, nothing for one that is not sought
+    [[nodiscard]] std::optional<int> number_of(std::size_t mark) const;
+    [[nodiscard]] int icon_size(std::size_t mark) const;
+    void draw_mark(QPainter& painter, const placed_mark& one) const;
+    // over every icon
+    void draw_number(QPainter& painter, const placed_mark& one, int number) const;
     [[nodiscard]] const placed_mark* mark_at(const QPointF& at) const;
 
 protected:
-    bool event(QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
@@ -58,6 +66,14 @@ public:
 
     // the frame around a point, nothing takes it away
     void choose(std::optional<int> point_id);
+
+    // the marks with these places in the list get numbers from 1 and the others pale, all are alike again without any
+    void seek(std::vector<std::size_t> wanted);
+
+    // of the marks that are sought and shown, by their numbers
+    [[nodiscard]] std::vector<QRectF> sought_places() const;
+
+    [[nodiscard]] std::optional<std::pair<shown_sheet, QRect>> sheet_at(const QPoint& at) const override;
 
     // as large as the width allows
     void fit(int width);

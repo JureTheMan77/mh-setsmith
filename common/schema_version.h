@@ -7,7 +7,7 @@
 
 namespace common {
     // raise it together with the PRAGMA user_version line of ass-db/db/schema.sql whenever the searcher needs the new structure
-    constexpr int SCHEMA_VERSION = 23;
+    constexpr int SCHEMA_VERSION = 24;
 }
 
 #endif //MHFU_COMMON_SCHEMA_VERSION_H

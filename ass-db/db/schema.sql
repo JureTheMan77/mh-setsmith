@@ -35,8 +35,8 @@
 -- version 19 MONSTER_ATTACK.MIGHT, MONSTER_RANK.ATTACK and MONSTER_RAGE.ATTACK, version 20 MONSTER_FIGHT,
 -- version 21 BOX_ORDER of the gear and what the reference tells of quests, monsters, zones and vendors.
 -- version 22 QUEST_TARGET, VEGGIE_SPOT and the offers of the travelling merchant.
--- version 23 CREATURE.TYPE.
-PRAGMA user_version = 23;
+-- version 23 CREATURE.TYPE, version 24 QUESTS.CLEAR_BIT.
+PRAGMA user_version = 24;
 
 
 -- Armor piece types.
@@ -494,6 +494,7 @@ CREATE TABLE IF NOT EXISTS QUESTS
     FRAMES INTEGER NOT NULL,              -- Until it is lost, 30 a second.
     REQUIREMENT TEXT,                     -- What the game asks of the hunter.
     TYPE TEXT    NOT NULL,                -- slaying, gathering, hunting, special, treasure or epic.
+    CLEAR_BIT INTEGER,                    -- Of the save, set once the hunter cleared it. The game notes no event and no challenge.
     PRIMARY KEY (ID),
     CONSTRAINT XFK_QUESTS_MAP__MAP FOREIGN KEY (MAP_ID) REFERENCES MAP (ID)
 );

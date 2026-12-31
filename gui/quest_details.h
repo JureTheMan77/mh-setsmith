@@ -7,6 +7,7 @@
 
 #include <memory>
 #include <optional>
+#include <set>
 
 #include "column_pair.h"
 #include "thing_details.h"
@@ -23,7 +24,8 @@ private:
     void add_supplies(const user_data::quest_page& quest);
 
 public:
-    quest_details(std::shared_ptr<const reference_data> data, int quest, QWidget* parent);
+    // cleared has the bits of the save, without any the page does not tell
+    quest_details(std::shared_ptr<const reference_data> data, int quest, const std::set<int>& cleared, QWidget* parent);
 
     // the box stands beside the rewards while there is room
     void fit(int width) override;

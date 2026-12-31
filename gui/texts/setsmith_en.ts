@@ -465,6 +465,9 @@ Supported version: 1.4.0</translation></message>
 <message id="quest.guild-g"><translation>Guild G Rank</translation></message>
 <message id="quest.event"><translation>Event</translation></message>
 <message id="quest.challenge"><translation>Challenge</translation></message>
+<message id="quest.cleared"><translation>Cleared</translation></message>
+<message id="quest.yes"><translation>Yes</translation></message>
+<message id="quest.no"><translation>No</translation></message>
 <message id="quest.given-by"><translation>Given by</translation></message>
 <message id="quest.rank"><translation>Rank</translation></message>
 <message id="quest.type"><translation>Type</translation></message>

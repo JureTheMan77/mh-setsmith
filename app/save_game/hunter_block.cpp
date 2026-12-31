@@ -23,6 +23,9 @@ namespace {
     // one bit per item the hunter has ever had, two of them each add a page of 100 to both boxes
     constexpr std::size_t obtained_bits = 0x6AC54;
     constexpr unsigned most_items = 0x800;
+    // one bit per quest, in the order of the table at 0x08999158 of EBOOT.BIN
+    constexpr std::size_t cleared_bits = 0x4428;
+    constexpr unsigned quest_bits = 504;
     constexpr std::array<unsigned, 2> page_items = {0x33D, 0x33E};
 
     unsigned u8(const std::string& block, const std::size_t at) {
@@ -54,11 +57,11 @@ namespace {
         return out;
     }
 
-    std::set<int> obtained_of(const std::string& block) {
+    std::set<int> bits_of(const std::string& block, const std::size_t at, const unsigned first, const unsigned end) {
         std::set<int> out;
-        for (unsigned item = 1; item < most_items; item++) {
-            if (((u8(block, obtained_bits + (item >> 3)) >> (item & 7)) & 1) != 0) {
-                out.insert(static_cast<int>(item));
+        for (unsigned bit = first; bit < end; bit++) {
+            if (((u8(block, at + (bit >> 3)) >> (bit & 7)) & 1) != 0) {
+                out.insert(static_cast<int>(bit));
             }
         }
         return out;
@@ -111,12 +114,12 @@ std::vector<save_game::hunter_block> save_game::hunters_of(const unlocked_save& 
     std::vector<hunter_block> out;
     for (std::size_t slot = 0; slot < block_offsets.size(); slot++) {
         const std::string block = data.substr(block_offsets.at(slot), block_size);
-        std::set<int> obtained = obtained_of(block);
+        std::set<int> obtained = bits_of(block, obtained_bits, 1, most_items);
         const std::size_t capacity = capacity_of(obtained);
         const int money = static_cast<int>(u16(block, money_at) | u16(block, money_at + 2) << 16);
         out.emplace_back(static_cast<int>(slot), name_of(block), money, items_at(block, item_box_at, capacity), items_at(block, pouch_at, pouch_entries),
                          equipment_of(block, capacity), u8(block, sex_at) == 0 ? search_logic::hunter_sex::male : search_logic::hunter_sex::female,
-                         std::move(obtained), static_cast<int>(u16(block, level_at)));
+                         std::move(obtained), static_cast<int>(u16(block, level_at)), bits_of(block, cleared_bits, 0, quest_bits));
     }
     return out;
 }

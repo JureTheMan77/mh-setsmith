@@ -299,10 +299,13 @@ namespace {
     constexpr char user_schema_12_sql[] = {
 #embed "../user_schema_12.sql"
     };
+    constexpr char user_schema_13_sql[] = {
+#embed "../user_schema_13.sql"
+    };
 
     // gives an empty user file the structure of an older version
     void write_version(common::sqlite_database& database, const int version) {
-        const std::array<std::string, 12> steps = {
+        const std::array<std::string, 13> steps = {
             std::string(user_schema_sql, sizeof user_schema_sql),
             std::string(user_schema_2_sql, sizeof user_schema_2_sql),
             std::string(user_schema_3_sql, sizeof user_schema_3_sql),
@@ -315,6 +318,7 @@ namespace {
             std::string(user_schema_10_sql, sizeof user_schema_10_sql),
             std::string(user_schema_11_sql, sizeof user_schema_11_sql),
             std::string(user_schema_12_sql, sizeof user_schema_12_sql),
+            std::string(user_schema_13_sql, sizeof user_schema_13_sql),
         };
         for (int step = 0; step < version; step++) {
             database.execute(steps.at(step));
@@ -1005,7 +1009,7 @@ namespace {
             (void) user_data::user_file::open(directory / "new.sqlite3");
         }
         CHECK(count_rows(directory / "new.sqlite3", "SELECT user_version + 0 * ? FROM pragma_user_version", 0) == user_data::user_file::VERSION);
-        CHECK(user_data::user_file::VERSION == 13);
+        CHECK(user_data::user_file::VERSION == 14);
         // opening again keeps what is there
         {
             user_data::saved_searches again = user_data::saved_searches::open(directory / "new.sqlite3");
@@ -1298,6 +1302,18 @@ namespace {
         CHECK(owned_rows.load_save_source().has_value());
     }
 
+    // the progress of a version 13 file stays, the cleared quests are not known until the next reading
+    void file_of_version_13_has_no_cleared_quests() {
+        const std::filesystem::path file = fresh_directory("upgrade-13") / "user-data.sqlite3";
+        {
+            common::sqlite_database database = common::sqlite_database::create_new(file);
+            write_version(database, 13);
+            database.execute("INSERT INTO OWNED_HUNTER (ID, MONEY, SEX, LEVEL) VALUES (1, 1026, 1, 7)");
+        }
+        const user_data::owned_list owned = user_data::owned_records::open(file).load_owned();
+        CHECK(owned.get_progress().has_value() && owned.get_progress()->get_level() == 7 && owned.get_progress()->get_cleared().empty());
+    }
+
     // the money of a version 7 file stays, the sex is not known until the next reading
     void version_7_file_upgrades_to_8() {
         const std::filesystem::path file = fresh_directory("upgrade-7") / "user-data.sqlite3";
@@ -1545,6 +1561,9 @@ namespace {
             for (const std::string& name : owned.get_progress()->get_obtained()) {
                 out.push_back("obtained " + name);
             }
+            for (const int bit : owned.get_progress()->get_cleared()) {
+                out.push_back("cleared " + std::to_string(bit));
+            }
         }
         return out;
     }
@@ -1559,7 +1578,7 @@ namespace {
                  {true, "Valkyrie Fire", data_structures::bowgun_state()}},
                 242842,
                 search_logic::hunter_sex::female,
-                user_data::hunter_progress({"Iron Ore", "Machalite Ore", "Rathalos Plate"}, 5)};
+                user_data::hunter_progress({"Iron Ore", "Machalite Ore", "Rathalos Plate"}, 5, {0, 287, 503})};
     }
 
     void progress_is_kept_with_the_owned_list() {
@@ -1661,7 +1680,7 @@ namespace {
         CHECK(owned_lines(second.load_owned()) ==
               (std::vector<std::string>{"material Earth Crystal 3", "material Machalite Ore 12", "armor 2 Bone Mail 4", "weapon 0 Iron Katana",
                                         "weapon 1 Shooter's Barrel stage 2 1 3 4", "weapon 1 Valkyrie Fire stage 1 0", "money 242842",
-                                                                        "level 5", "obtained Iron Ore", "obtained Machalite Ore", "obtained Rathalos Plate"}));
+                                                                        "level 5", "obtained Iron Ore", "obtained Machalite Ore", "obtained Rathalos Plate", "cleared 0", "cleared 287", "cleared 503"}));
     }
 
     // the window shows only the best sets while a weak cut finds them by the billion
@@ -4494,13 +4513,19 @@ namespace {
             save.obtained(1, static_cast<unsigned>(item));
         }
         save.u16(1, 0x4B8, 4);
+        // the last quest has the highest bit of the last byte
+        save.u8(0, 0x4428, 1);
+        save.u8(0, 0x4428 + 35, 0x80);
+        save.u8(0, 0x4428 + 62, 0x80);
         const std::vector<save_game::hunter_block> hunters = save_game::hunters_of(save.save());
         CHECK(hunters.at(1).has_obtained(first) && hunters.at(1).has_obtained(no_material) && !hunters.at(0).has_obtained(first));
         CHECK(hunters.at(1).get_level() == 4 && hunters.at(0).get_level() == 0);
         std::vector<std::string> names = {*game.item_name(first), *game.item_name(last)};
         std::ranges::sort(names);
         CHECK(save_game::owned_from(hunters.at(1), game).get_progress() == user_data::hunter_progress(names, 4));
-        CHECK(save_game::owned_from(hunters.at(0), game).get_progress() == user_data::hunter_progress({}, 0));
+        CHECK(save_game::owned_from(hunters.at(0), game).get_progress() == user_data::hunter_progress({}, 0, {0, 287, 503}));
+        CHECK(hunters.at(0).get_cleared() == std::set<int>({0, 287, 503}) && hunters.at(1).get_cleared().empty());
+        CHECK(save_game::owned_from(hunters.at(0), game).get_progress()->get_cleared() == hunters.at(0).get_cleared());
         // no level is above the last quest, the other hunters of such a save can still be read
         save.u16(1, 0x4B8, 15);
         const std::vector<save_game::hunter_block> broken = save_game::hunters_of(save.save());
@@ -5756,6 +5781,7 @@ int main(const int argc, char** argv) {
     RUN(version_6_file_upgrades_to_7);
     RUN(version_7_file_upgrades_to_8);
     RUN(file_of_version_8_has_no_progress);
+    RUN(file_of_version_13_has_no_cleared_quests);
     RUN(file_of_version_9_has_no_monster);
     RUN(chosen_monster_is_kept);
     RUN(file_of_version_10_keeps_its_monster);

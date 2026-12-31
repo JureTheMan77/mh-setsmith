@@ -90,6 +90,9 @@ public:
     // disabled without a game, another one empties the history; the rest is read from the file when the page is first needed
     void set_game(std::shared_ptr<const user_data::loaded_game> new_game, std::shared_ptr<const game_icons> new_icons, const std::filesystem::path& new_file);
 
+    // the bits of the quests the hunter of the save cleared, empty without a save
+    void set_cleared(const std::set<int>& bits);
+
     // whether open has something to show
     [[nodiscard]] bool knows(const shown_thing& thing);
 

@@ -1,6 +1,7 @@
 #include "game_data.h"
 #include "combination_reader.h"
 #include "description_reader.h"
+#include "clear_bits.h"
 #include "event_quests.h"
 #include "fight_sources.h"
 #include "hunter_moves.h"
@@ -772,6 +773,10 @@ game::data game::read_tables(const iso::iso_image& image) {
     const quest_words words = read_quest_words(eboot, sub, archive, out);
     read_quest_sheets(image, eboot, words, out.quests);
     out.event_quests = read_event_quests(eboot, subfile, words);
+    const std::map<int, int> clear_bits = read_clear_bits(eboot);
+    for (quest& one : out.quests) {
+        one.clear_bit = clear_bits.at(one.id);
+    }
     for (monster& one : out.monsters) {
         one.ranks = ranks_of(task, quests, one.kind);
     }

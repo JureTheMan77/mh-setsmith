@@ -22,12 +22,13 @@ namespace {
     }
 }
 
-quest_details::quest_details(std::shared_ptr<const reference_data> data_arg, const int quest, QWidget* parent)
+quest_details::quest_details(std::shared_ptr<const reference_data> data_arg, const int quest, const std::set<int>& cleared, QWidget* parent)
     : thing_details(data_arg, {user_data::reference_kind::quest, quest}, in_one_line(data_arg->get_book().quest(quest).get_texts().get_description()), parent) {
     const user_data::quest_page& page = get_data().get_book().quest(quest);
     const user_data::quest_terms& terms = page.get_terms();
     rows()->addSpacing(PART_GAP);
     add_facts(rows(), {
+        {qtTrId("quest.cleared"), cleared.empty() || !page.get_clear_bit() ? QString() : cleared.contains(*page.get_clear_bit()) ? qtTrId("quest.yes") : qtTrId("quest.no")},
         {qtTrId("quest.given-by"), rank_words::place(page.get_sign())},
         // where the first quests of the guild stand is above, those of the village are of the same rank
         {qtTrId("quest.rank"), page.get_sign().get_rank() == user_data::guide_rank::first ? qtTrId("rank.low") : rank_words::rank_name(page.get_sign().get_rank())},

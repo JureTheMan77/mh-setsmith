@@ -61,6 +61,16 @@ void reference_list_model::set_data(std::shared_ptr<const reference_data> new_so
     endResetModel();
 }
 
+void reference_list_model::set_cleared(std::set<int> bits) {
+    cleared = std::move(bits);
+    for (int number = 0; folds && number < rowCount(); number++) {
+        const QModelIndex group = index(number, 0);
+        if (const int count = rowCount(group); count > 0) {
+            Q_EMIT dataChanged(index(0, 0, group), index(count - 1, 0, group), {cleared_role});
+        }
+    }
+}
+
 void reference_list_model::show_kind(const reference_kind kind, const user_data::reference_order order, const user_data::rank_filter filter) {
     beginResetModel();
     groups.clear();
@@ -168,6 +178,10 @@ QVariant reference_list_model::data(const QModelIndex& index, const int role) co
         case note_role: return note_of(entry.get_subject());
         case weakness_role: return weakness_of(entry.get_subject());
         case targets_role: return targets_of(entry.get_subject());
+        case cleared_role: {
+            const std::optional<int> bit = entry.get_subject().get_kind() == reference_kind::quest ? source->get_book().quest(entry.get_subject().get_id()).get_clear_bit() : std::nullopt;
+            return bit && cleared.contains(*bit);
+        }
         case tall_role: return entry.get_subject().get_kind() == reference_kind::quest;
         default: return {};
     }

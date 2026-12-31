@@ -324,6 +324,10 @@ void main_window::build_search_page() {
     right_tabs->addTab(owned, qtTrId("tab.owned"));
     reference = new reference_page(right_tabs);
     reference->setObjectName("reference_page");
+    connect(owned_list, &owned_state::changed, reference, [this] {
+        const std::optional<user_data::hunter_progress>& progress = owned_list->get().get_progress();
+        reference->set_cleared(progress ? progress->get_cleared() : std::set<int>());
+    });
     right_tabs->addTab(reference, qtTrId("tab.reference"));
     const auto* opener = new reference_opener(this, reference, [this](const shown_thing& thing) { return reference->knows(thing); });
     connect(opener, &reference_opener::requested, this, [this](const shown_thing& thing) {

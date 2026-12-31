@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include <QAbstractItemModel>
@@ -31,6 +32,7 @@ private:
     std::vector<entry_group> groups; // only one without a name when nothing folds
     bool folds = false;
     std::map<int, QString> piece_types; // by the id of the piece
+    std::set<int> cleared; // the bits of the quests in the save
     bool of_search = false; // then a quest tells its giver too
     mutable std::map<user_data::reference_subject, QIcon> drawn;
     mutable std::map<user_data::weapon_attribute, QIcon> elements;
@@ -53,6 +55,7 @@ public:
         note_role, // on the right of the row, may be empty
         weakness_role, // the icons of the elements a monster is weak to, there instead of a note
         targets_role, // the target_marks of a quest, empty for one that wants no monster
+        cleared_role, // whether the hunter cleared the quest
         tall_role // whether the row has a second line for the icons and the note
     };
 
@@ -63,6 +66,9 @@ public:
 
     // empties the list, may be null
     void set_data(std::shared_ptr<const reference_data> new_source);
+
+    // by user_data::quest_page::get_clear_bit
+    void set_cleared(std::set<int> bits);
 
     // the quests are in a group for each section
     void show_kind(user_data::reference_kind kind, user_data::reference_order order, user_data::rank_filter filter);

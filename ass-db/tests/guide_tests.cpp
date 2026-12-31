@@ -444,6 +444,18 @@ namespace {
         }
     }
 
+    // 10104, 10302, 10501 and 3233 are proven in the game, without their bit CLEAR!! is gone
+    void every_quest_of_the_disc_can_be_cleared(const world& game) {
+        const auto bit_of = [&](const int id) { return std::ranges::find(game.tables.quests, id, &game::quest::id)->clear_bit; };
+        check(bit_of(10104) == 287 && bit_of(10302) == 321 && bit_of(10501) == 360 && bit_of(3233) == 264, "the bits of the known quests");
+        std::map<int, int> owners;
+        for (const game::quest& one : game.tables.quests) {
+            // some are in two lists of the game
+            check(one.clear_bit && owners.emplace(*one.clear_bit, one.id).first->second == one.id, std::format("quest {} has a bit of its own", one.id));
+        }
+        check(std::ranges::none_of(game.tables.event_quests, [](const game::quest& one) { return one.clear_bit.has_value(); }), "the game does not note the events");
+    }
+
     void every_creature_is_read(const world& game) {
         std::set<int> large;
         std::set<int> small;
@@ -951,7 +963,7 @@ int main(const int arguments, const char* const* const values) {
         {"chances_must_add_up", chances_must_add_up}, {"item_fields", item_fields}, {"every_quest_is_read", every_quest_is_read}, {"every_reward_has_its_condition", every_reward_has_its_condition},
         {"every_quest_has_its_giver", every_quest_has_its_giver}, {"a_quest_as_the_game_shows_it", a_quest_as_the_game_shows_it}, {"event_quests_are_read", event_quests_are_read},
         {"missing_event_quests_are_told", missing_event_quests_are_told}, {"a_broken_quest_names_itself", a_broken_quest_names_itself},
-        {"rathalos_tail_as_the_game_has_it", rathalos_tail_as_the_game_has_it}, {"the_monsters_choose_carves_too", the_monsters_choose_carves_too}, {"every_large_monster_is_carved", every_large_monster_is_carved}, {"no_filler_is_a_source", no_filler_is_a_source}, {"monsters_break", monsters_break}, {"every_gift_has_a_giver_and_a_reason", every_gift_has_a_giver_and_a_reason}, {"every_quest_has_its_type", every_quest_has_its_type}, {"every_quest_has_its_targets", every_quest_has_its_targets}, {"the_granny_has_her_offers", the_granny_has_her_offers}, {"every_creature_is_read", every_creature_is_read},
+        {"rathalos_tail_as_the_game_has_it", rathalos_tail_as_the_game_has_it}, {"the_monsters_choose_carves_too", the_monsters_choose_carves_too}, {"every_large_monster_is_carved", every_large_monster_is_carved}, {"no_filler_is_a_source", no_filler_is_a_source}, {"monsters_break", monsters_break}, {"every_gift_has_a_giver_and_a_reason", every_gift_has_a_giver_and_a_reason}, {"every_quest_has_its_type", every_quest_has_its_type}, {"every_quest_has_its_targets", every_quest_has_its_targets}, {"the_granny_has_her_offers", the_granny_has_her_offers}, {"every_quest_of_the_disc_can_be_cleared", every_quest_of_the_disc_can_be_cleared}, {"every_creature_is_read", every_creature_is_read},
         {"every_quest_places_its_creatures", every_quest_places_its_creatures}, {"every_quest_gathers_as_its_file", every_quest_gathers_as_its_file},
         {"every_zone_is_read", every_zone_is_read}, {"treasure_hunts_have_their_own_lists", treasure_hunts_have_their_own_lists}, {"points_lie_on_the_picture", points_lie_on_the_picture},
         {"shops_grow", shops_grow}, {"trenya_chances_add_up", trenya_chances_add_up}, {"farm_chances_add_up", farm_chances_add_up}, {"veggie_lists_are_read", veggie_lists_are_read},

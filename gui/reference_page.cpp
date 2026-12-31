@@ -179,6 +179,11 @@ void reference_page::set_game(std::shared_ptr<const user_data::loaded_game> new_
     }
 }
 
+void reference_page::set_cleared(const std::set<int>& bits) {
+    rows->set_cleared(bits);
+    panel->set_cleared(bits);
+}
+
 void reference_page::showEvent(QShowEvent* event) {
     if (game != nullptr && !shown) {
         need_data();

@@ -98,6 +98,7 @@ namespace game {
         std::vector<quest_creature> creatures = {};
         std::vector<quest_target> targets = {}; // nothing when only items or the time count
         std::vector<quest_point> points = {};
+        std::optional<int> clear_bit = {}; // of the save, nothing for the ones the game does not note
     };
 }
 

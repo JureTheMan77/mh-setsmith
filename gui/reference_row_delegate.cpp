@@ -1,6 +1,7 @@
 #include "reference_row_delegate.h"
 
 #include <algorithm>
+#include <array>
 
 #include <QPainter>
 
@@ -14,6 +15,7 @@ namespace {
     constexpr int ROOM_FOR_NOTES = 220;
     constexpr int MARK = 16;
     constexpr int MARK_GAP = 2;
+    constexpr int CHECK = 12; // of a cleared quest
     constexpr int TARGET_EDGE = 5; // below the icons
     constexpr int TARGET_LINE = reference_list_model::TARGET_SIZE + TARGET_EDGE;
 
@@ -35,7 +37,16 @@ namespace {
         painter->save();
         painter->setFont(option.font);
         painter->setPen(text);
-        const QRect above(rows.left(), rows.top(), rows.width(), rows.height() - TARGET_LINE);
+        QRect above(rows.left(), rows.top(), rows.width(), rows.height() - TARGET_LINE);
+        if (index.data(reference_list_model::cleared_role).toBool()) {
+            const QRectF place(above.right() + 1 - CHECK, above.center().y() - CHECK / 2.0, CHECK, CHECK);
+            painter->setRenderHint(QPainter::Antialiasing);
+            painter->setPen(QPen(selected ? text : good_colour(option.palette, surface::view), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            const std::array points = {place.topLeft() + QPointF(1, CHECK * 0.55), place.topLeft() + QPointF(CHECK * 0.4, CHECK - 2), place.topLeft() + QPointF(CHECK - 1, 2)};
+            painter->drawPolyline(points.data(), static_cast<int>(points.size()));
+            painter->setPen(text);
+            above.setWidth(above.width() - CHECK - PADDING);
+        }
         painter->drawText(above, Qt::AlignLeft | Qt::AlignVCenter, option.fontMetrics.elidedText(index.data().toString(), Qt::ElideRight, above.width()));
         painter->setPen(quiet);
         const QString note = index.data(reference_list_model::note_role).toString();

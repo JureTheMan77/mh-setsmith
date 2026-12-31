@@ -162,13 +162,14 @@ void user_data::reference_book::load_quests(const common::sqlite_database& datab
     while (other.step()) {
         changes[other.column_int(0)].emplace_back(other.column_int(1), other.column_is_null(2) ? std::vector<chance_row>() : lists.at(other.column_int(2)));
     }
-    common::sqlite_statement rows = database.prepare("SELECT ID, GIVER, RANK, STARS, NAME, GOAL, CLIENT, DESCRIPTION, FEE, REWARD, PENALTY, FRAMES, REQUIREMENT, MAP_ID, TYPE FROM QUESTS");
+    common::sqlite_statement rows = database.prepare("SELECT ID, GIVER, RANK, STARS, NAME, GOAL, CLIENT, DESCRIPTION, FEE, REWARD, PENALTY, FRAMES, REQUIREMENT, MAP_ID, TYPE, CLEAR_BIT FROM QUESTS");
     while (rows.step()) {
         const int id = rows.column_int(0);
         quests.emplace(id, quest_page(id, quest_sign(giver_named(rows.column_text(1)), rank_named(rows.column_text(2)), rows.column_int(3)), type_named(rows.column_text(14)),
                                       quest_texts(rows.column_text(4), rows.column_text(5), rows.column_text(6), rows.column_text(7)),
                                       quest_terms(rows.column_int(8), rows.column_int(9), rows.column_int(10), rows.column_int(11) / FRAMES_A_MINUTE, rows.column_is_null(12) ? "" : rows.column_text(12)),
-                                      std::move(rewards[id]), std::move(supplies[id]), std::move(met[id]), std::move(targets[id]), rows.column_int(13), std::move(changes[id])));
+                                      std::move(rewards[id]), std::move(supplies[id]), std::move(met[id]), std::move(targets[id]), rows.column_int(13), std::move(changes[id]),
+                                      rows.column_is_null(15) ? std::nullopt : std::optional(rows.column_int(15))));
     }
 }
 

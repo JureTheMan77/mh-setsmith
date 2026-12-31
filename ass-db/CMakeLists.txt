@@ -43,6 +43,7 @@ add_library(mhfu_ass_db_model STATIC
         game/map_reader.cpp
         game/combination_reader.cpp
         game/description_reader.cpp
+        game/clear_bits.cpp
         game/event_quests.cpp
         game/farm_reader.cpp
         game/felyne_shop.cpp

@@ -30,11 +30,22 @@ void reference_panel::set_filter(const user_data::rank_filter new_filter) {
     if (filter == new_filter) {
         return;
     }
+    filter = new_filter;
+    show_again();
+}
+
+void reference_panel::set_cleared(std::set<int> bits) {
+    cleared = std::move(bits);
+    if (shown && shown->get_kind() == user_data::reference_kind::quest) {
+        show_again();
+    }
+}
+
+void reference_panel::show_again() {
     if (shown) {
         const user_data::reference_subject subject = *shown;
-        show_subject(subject, new_filter, scroll(), std::optional(sought));
+        show_subject(subject, filter, scroll(), std::optional(sought));
     }
-    filter = new_filter;
 }
 
 void reference_panel::show_subject(const user_data::reference_subject& subject, const user_data::rank_filter new_filter, const int scroll, const std::optional<user_data::reference_subject>& new_sought) {
@@ -51,7 +62,7 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
     shown = subject;
     const std::optional<shown_thing> thing = thing_of(subject);
     if (!thing && subject.get_kind() == user_data::reference_kind::quest) {
-        details = new quest_details(data, subject.get_id(), nullptr);
+        details = new quest_details(data, subject.get_id(), cleared, nullptr);
     }
     else if (!thing && subject.get_kind() == user_data::reference_kind::zone) {
         auto* zone = new zone_details(data, subject.get_id(), filter, view, sought, nullptr);

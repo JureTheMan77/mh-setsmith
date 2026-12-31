@@ -29,14 +29,15 @@ namespace save_game {
         std::vector<box_entry> equipment; // the used entries
         search_logic::hunter_sex sex; // the game gives armor by it
         std::set<int> obtained; // every item the hunter has ever had
+        std::set<int> cleared; // the bits of the quests
         int level; // the progress level, grows with the quests of common/felyne_quests.h
         ////
 
     public:
         hunter_block(const int slot, std::string name, const int money, std::vector<std::pair<int, int>> item_box, std::vector<std::pair<int, int>> pouch,
-                     std::vector<box_entry> equipment, const search_logic::hunter_sex sex, std::set<int> obtained, const int level)
+                     std::vector<box_entry> equipment, const search_logic::hunter_sex sex, std::set<int> obtained, const int level, std::set<int> cleared = {})
             : slot(slot), name(std::move(name)), money(money), item_box(std::move(item_box)), pouch(std::move(pouch)), equipment(std::move(equipment)), sex(sex),
-              obtained(std::move(obtained)), level(level) {
+              obtained(std::move(obtained)), cleared(std::move(cleared)), level(level) {
         }
 
         [[nodiscard]] search_logic::hunter_sex get_sex() const {
@@ -49,6 +50,11 @@ namespace save_game {
 
         [[nodiscard]] bool has_obtained(const int item) const {
             return obtained.contains(item);
+        }
+
+        // QUESTS.CLEAR_BIT of every quest the hunter cleared
+        [[nodiscard]] const std::set<int>& get_cleared() const {
+            return cleared;
         }
 
         [[nodiscard]] int get_level() const {

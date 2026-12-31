@@ -9620,6 +9620,50 @@ private Q_SLOTS:
         QVERIFY(std::ranges::any_of(shown->sought_places(), [&](const QRectF& one) { return QRectF(shown->rect()).contains(one); }));
     }
 
+    void quests_the_hunter_cleared_are_marked() {
+        reference_page page;
+        open_reference_page(page);
+        auto* list = child<QTreeView>(page, "reference_list");
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto marked = [&](const int quest) {
+            page.open(user_data::reference_subject(user_data::reference_kind::quest, quest));
+            return list->currentIndex().data(reference_list_model::cleared_role).toBool();
+        };
+        // nothing is known without a save
+        QVERIFY(!marked(10104));
+        QVERIFY(panel->text_lines().filter("Cleared").isEmpty());
+        page.set_cleared({287, 321});
+        QVERIFY(panel->text_lines().contains("Cleared Yes"));
+        QVERIFY(marked(10104) && marked(10302) && !marked(10501));
+        QVERIFY(panel->text_lines().contains("Cleared No"));
+        // the game does not note the events
+        QVERIFY(!marked(60001));
+        QVERIFY(panel->text_lines().filter("Cleared").isEmpty());
+        // the mark takes a place of its own
+        page.open(user_data::reference_subject(user_data::reference_kind::quest, 10104));
+        const QImage with = list->grab(list->visualRect(list->currentIndex())).toImage();
+        page.set_cleared({321});
+        QVERIFY(with != list->grab(list->visualRect(list->currentIndex())).toImage());
+        QVERIFY(panel->text_lines().contains("Cleared No"));
+        page.set_cleared({});
+        QVERIFY(panel->text_lines().filter("Cleared").isEmpty());
+    }
+
+    void read_save_marks_the_cleared_quests() {
+        QTemporaryDir directory;
+        QSettings settings(directory.filePath("settings.ini"), QSettings::IniFormat);
+        const app_files files = copied_game_data(directory);
+        const auto hunter = [](std::optional<user_data::hunter_progress> progress) {
+            return user_data::owned_list({}, {}, {}, {}, 0, search_logic::hunter_sex::male, std::move(progress));
+        };
+        user_data::owned_records::open(files.get_user_data())
+            .replace_owned(user_data::save_source("/saves/MHP2NDG.BIN", 0, "New", "2026-12-31T10:00:00Z"), hunter(user_data::hunter_progress({}, 0, {287})));
+        main_window window(files, settings);
+        auto* page = child<reference_page>(window, "reference_page");
+        page->open(user_data::reference_subject(user_data::reference_kind::quest, 10104));
+        QVERIFY(child<reference_panel>(*page, "reference_panel")->text_lines().contains("Cleared Yes"));
+    }
+
     void monster_tells_its_type() {
         reference_page page;
         open_reference_page(page);

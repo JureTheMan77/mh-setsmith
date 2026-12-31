@@ -48,7 +48,7 @@ void user_data::owned_records::replace_owned(const save_source& source, const ow
 void user_data::owned_records::restore_owned(const std::optional<save_source>& source, const owned_list& owned) {
     in_transaction(database, [&] {
         database.execute("DELETE FROM SAVE_SOURCE; DELETE FROM OWNED_MATERIALS; DELETE FROM OWNED_DECORATIONS; DELETE FROM OWNED_ARMOR; DELETE FROM OWNED_WEAPONS; "
-                         "DELETE FROM OWNED_HUNTER; DELETE FROM OWNED_OBTAINED");
+                         "DELETE FROM OWNED_HUNTER; DELETE FROM OWNED_OBTAINED; DELETE FROM OWNED_CLEARED");
         // the sex and the progress come with the money of a reading, without money they are not kept
         if (owned.get_money().has_value()) {
             common::sqlite_statement hunter = database.prepare("INSERT INTO OWNED_HUNTER (ID, MONEY, SEX, LEVEL) VALUES (1, ?, ?, ?)");
@@ -70,6 +70,11 @@ void user_data::owned_records::restore_owned(const std::optional<save_source>& s
                 common::sqlite_statement obtained = database.prepare("INSERT INTO OWNED_OBTAINED (NAME) VALUES (?)");
                 obtained.bind(1, name);
                 run(std::move(obtained));
+            }
+            for (const int bit : owned.get_progress().has_value() ? owned.get_progress()->get_cleared() : std::set<int>()) {
+                common::sqlite_statement cleared = database.prepare("INSERT INTO OWNED_CLEARED (BIT) VALUES (?)");
+                cleared.bind(1, bit);
+                run(std::move(cleared));
             }
         }
         if (source.has_value()) {
@@ -134,7 +139,12 @@ user_data::owned_list user_data::owned_records::load_owned() const {
             while (names.step()) {
                 obtained.push_back(names.column_text(0));
             }
-            progress.emplace(std::move(obtained), hunter.column_int(2));
+            std::set<int> cleared;
+            common::sqlite_statement bits = database.prepare("SELECT BIT FROM OWNED_CLEARED");
+            while (bits.step()) {
+                cleared.insert(bits.column_int(0));
+            }
+            progress.emplace(std::move(obtained), hunter.column_int(2), std::move(cleared));
         }
     }
     return {std::move(materials), std::move(decorations), std::move(armor), std::move(weapons), money, sex, std::move(progress)};

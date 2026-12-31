@@ -31,6 +31,9 @@ private:
     user_data::rank_filter filter = user_data::rank_filter::all;
     zone_view view;
     vendor_choices choices;
+    std::set<int> cleared; // the bits of the quests in the save
+
+    void show_again();
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -40,6 +43,9 @@ public:
 
     // empties the panel, may be null
     void set_data(std::shared_ptr<const reference_data> new_data);
+
+    // by user_data::quest_page::get_clear_bit
+    void set_cleared(std::set<int> bits);
 
     // hides the rows of the other ranks
     void set_filter(user_data::rank_filter new_filter);

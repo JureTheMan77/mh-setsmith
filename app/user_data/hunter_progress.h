@@ -1,11 +1,12 @@
 //
-// What decides which gear the game offers a hunter, read from a save.
+// What a hunter has done, read from a save: it decides which gear the game offers.
 //
 
 #ifndef MHFU_APP_HUNTER_PROGRESS_H
 #define MHFU_APP_HUNTER_PROGRESS_H
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,10 +17,11 @@ namespace user_data {
         //// these fields cannot be changed
         std::vector<std::string> obtained;
         int level;
+        std::set<int> cleared;
         ////
 
     public:
-        hunter_progress(std::vector<std::string> obtained, const int level) : obtained(std::move(obtained)), level(level) {
+        hunter_progress(std::vector<std::string> obtained, const int level, std::set<int> cleared = {}) : obtained(std::move(obtained)), level(level), cleared(std::move(cleared)) {
             std::ranges::sort(this->obtained);
         }
 
@@ -31,6 +33,11 @@ namespace user_data {
         // 0 to common::LAST_LEVEL, see common/felyne_quests.h
         [[nodiscard]] int get_level() const {
             return level;
+        }
+
+        // QUESTS.CLEAR_BIT of the cleared quests, empty when the save was read before the program knew them
+        [[nodiscard]] const std::set<int>& get_cleared() const {
+            return cleared;
         }
 
         [[nodiscard]] bool operator==(const hunter_progress&) const = default;

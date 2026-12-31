@@ -34,7 +34,8 @@
 -- version 17 how much the speed of a shot is up to chance, version 18 how a shot falls and sways,
 -- version 19 MONSTER_ATTACK.MIGHT, MONSTER_RANK.ATTACK and MONSTER_RAGE.ATTACK, version 20 MONSTER_FIGHT,
 -- version 21 BOX_ORDER of the gear and what the reference tells of quests, monsters, zones and vendors.
-PRAGMA user_version = 21;
+-- version 22 QUEST_TARGET, VEGGIE_SPOT and the offers of the travelling merchant.
+PRAGMA user_version = 22;
 
 
 -- Armor piece types.

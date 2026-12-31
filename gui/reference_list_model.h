@@ -37,6 +37,7 @@ private:
 
     [[nodiscard]] QIcon icon_of(const user_data::reference_subject& subject) const;
     [[nodiscard]] QString note_of(const user_data::reference_subject& subject) const;
+    [[nodiscard]] QVariant targets_of(const user_data::reference_subject& subject) const;
     [[nodiscard]] QVariantList weakness_of(const user_data::reference_subject& subject) const;
     // nothing for a heading
     [[nodiscard]] const user_data::reference_entry* entry_at(const QModelIndex& index) const;
@@ -44,12 +45,15 @@ private:
 
 public:
     static constexpr int ICON_SIZE = 16;
+    static constexpr int TARGET_SIZE = 24;
 
     enum role {
         heading_role = Qt::UserRole + 1, // whether the row is a heading
         group_role, // the name of a heading without its count
         note_role, // on the right of the row, may be empty
-        weakness_role // the icons of the elements a monster is weak to, there instead of a note
+        weakness_role, // the icons of the elements a monster is weak to, there instead of a note
+        targets_role, // the target_marks of a quest, empty for one that wants no monster
+        tall_role // whether the row has a second line for the icons and the note
     };
 
     using QAbstractItemModel::QAbstractItemModel;

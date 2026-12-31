@@ -51,6 +51,8 @@ private:
     void on_choice(detail_choice* box, const std::function<void(int)>& keep, void (vendor_details::*fill)());
 
     void add_shop(user_data::vendor seller);
+    // what the granny has in which of her offers
+    void add_offers();
     void add_gifts();
     // the picture of an item with this name
     [[nodiscard]] QPixmap draw_item(const std::string& name, int size, qreal ratio) const;

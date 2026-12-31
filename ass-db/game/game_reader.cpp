@@ -637,6 +637,7 @@ namespace {
             throw std::runtime_error("The game does not name the places Trenya goes to");
         }
         out.sellers = {game::read_shops(eboot, lobby, progress),
+                       game::read_offers(eboot, lobby),
                        {places, places + game::trenya_places},
                        game::read_trenya(lobby, sub, items),
                        game::read_farm(sub, progress, items),

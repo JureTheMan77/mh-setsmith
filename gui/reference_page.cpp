@@ -235,6 +235,10 @@ bool reference_page::is_searching() const {
     return !find->text().trimmed().isEmpty();
 }
 
+void reference_page::offer_ranks() {
+    ranks->setVisible(is_searching() || (data != nullptr && data->get_catalog().has_ranks(chosen_kind())));
+}
+
 void reference_page::change_rank() {
     if (moving || data == nullptr) {
         return;
@@ -255,11 +259,14 @@ void reference_page::fill_rows() {
     order->setEnabled(true);
     // the quests have headings and one order, the monsters are by name anyway
     order->setVisible(chosen_kind() < reference_kind::quest);
+    offer_ranks();
     rows->show_kind(chosen_kind(), static_cast<reference_order>(order->currentData().toInt()), chosen_rank());
     unfold();
 }
 
 void reference_page::unfold() {
+    // only the groups have quests, whose rows are taller
+    list->setUniformRowHeights(!rows->is_grouped());
     list->setRootIsDecorated(rows->is_grouped());
     if (!rows->is_grouped()) {
         return;
@@ -302,6 +309,7 @@ void reference_page::search() {
     }
     else {
         order->setEnabled(false);
+        offer_ranks();
         rows->show_hits(data->get_catalog().find(text, chosen_rank()));
         unfold();
     }

@@ -4128,6 +4128,7 @@ namespace {
         const game::chance_list scales = {{2, 1, 60}, {3, 2, 40}};
         // the raptor of the second wave stands where the first one did
         game.quests.at(0).creatures = {{.kind = 11, .x = 5, .area = 3, .health = 1920}, {.kind = 16, .x = 1, .area = 2, .health = 42}, {.kind = 16, .x = 1, .area = 2, .health = 42}, {.kind = 16, .x = 2, .area = 2, .health = 42}};
+        game.quests.at(0).targets = {{11, 1}, {16, 8}};
         game.carves = {{11, game::guide_rank::high, game::carve_place::tail, 1, scales}, {16, game::guide_rank::first, game::carve_place::body, 2, ores}};
         game.creature_rewards = {{11, game::guide_rank::high, std::nullopt, std::nullopt, ores}, {11, game::guide_rank::high, 1, 2, scales}, {11, game::guide_rank::g, 1, 2, scales}};
         const model::database database = model::build(game);
@@ -4144,6 +4145,7 @@ namespace {
         CHECK(column_of(database, "QUEST_MONSTER", "CREATURE_ID") == (std::vector<std::string>{"11", "16", "16"}));
         CHECK(column_of(database, "QUEST_MONSTER", "POSITION") == (std::vector<std::string>{"0", "1", "2"}));
         CHECK(column_of(database, "QUEST_MONSTER", "AREA") == (std::vector<std::string>{"3", "2", "2"}) && column_of(database, "QUEST_MONSTER", "HEALTH") == (std::vector<std::string>{"1920", "42", "42"}));
+        CHECK(column_of(database, "QUEST_TARGET", "CREATURE_ID") == (std::vector<std::string>{"11", "16"}) && column_of(database, "QUEST_TARGET", "COUNT") == (std::vector<std::string>{"1", "8"}));
         CHECK(column_of(database, "CARVE", "PLACE") == (std::vector<std::string>{"'tail'", "'body'"}) && column_of(database, "CARVE", "TIMES") == (std::vector<std::string>{"1", "2"}));
         CHECK(column_of(database, "CREATURE_REWARD", "RANK") == (std::vector<std::string>{"'high'", "'high'", "'g'"}));
         CHECK(column_of(database, "CREATURE_REWARD", "POSITION") == (std::vector<std::string>{"0", "1", "0"}));

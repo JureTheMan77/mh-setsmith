@@ -4,7 +4,7 @@
 #include <utility>
 
 namespace {
-    // the picture of a zone and of a quest without a large monster is the map every hunter gets
+    // the picture of a zone and of a quest that wants no monster is the map every hunter gets
     const std::string MAP_ITEM = "Map";
 }
 
@@ -50,9 +50,8 @@ thing_look look_of(const reference_data& data, const user_data::reference_subjec
         return pictured(book.creature(subject.get_id()).get_name(), subject.get_id());
     }
     const user_data::quest_page& quest = book.quest(subject.get_id());
-    // the large ones come first
-    if (!quest.get_creatures().empty() && book.creature(quest.get_creatures().front().get_creature_id()).is_large()) {
-        return pictured(quest.get_texts().get_name(), quest.get_creatures().front().get_creature_id());
+    if (!quest.get_targets().empty()) {
+        return pictured(quest.get_texts().get_name(), quest.get_targets().front().get_creature_id());
     }
     return mapped(quest.get_texts().get_name());
 }

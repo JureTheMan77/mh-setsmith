@@ -9,7 +9,7 @@
 
 namespace user_data {
     // in the order the reference lists them
-    enum class source_way { reward, supply, carve, capture, broken_part, gather, mine, bugs, shop, points, trenya, farm, veggie_trade, veggie_gift, gift };
+    enum class source_way { reward, supply, carve, capture, broken_part, gather, mine, bugs, shop, offer, points, trenya, farm, veggie_trade, veggie_gift, gift };
 
     [[nodiscard]] constexpr source_way way_of(const gather_way way) {
         switch (way) {

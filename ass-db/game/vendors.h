@@ -19,6 +19,7 @@
 namespace game {
     struct vendors {
         std::vector<shop_item> shops;
+        std::vector<offered_item> offers;
         std::vector<std::string> trenya_places; // by trenya_item::place
         std::vector<trenya_item> trenya;
         std::vector<farm_item> farm;

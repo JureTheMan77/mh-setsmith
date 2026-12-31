@@ -18,6 +18,7 @@
 
 #include "search_session/loaded_game.h"
 #include "shown_gear.h"
+#include "shown_sheet.h"
 
 class QWidget;
 class game_icons;
@@ -30,7 +31,7 @@ class window_tips : public QObject {
 
 private:
     // text alone, the plain tooltip
-    using subject = std::variant<QString, shown_thing, shown_damage, shown_songs>;
+    using subject = std::variant<QString, shown_thing, shown_damage, shown_songs, shown_sheet>;
 
     // what the mouse rests on
     struct target {

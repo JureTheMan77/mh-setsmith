@@ -25,7 +25,7 @@ namespace {
     constexpr std::array points_stages = {2, 5, 0, 7, 10, 11, 14};
     constexpr int points_goal = 0x14; // for the 0 above
 
-    // one of them comes by chance, the first one only at times. The last two are at half the price, 0x09A7AF48
+    // 0x08856A4C draws one of them, the first one only with the downloaded extras. The last two are at half the price, 0x09A7AF48
     constexpr std::uint32_t offer_count = 5;
     constexpr std::uint32_t first_half_price = 3;
 
@@ -57,25 +57,7 @@ namespace {
         }
         for (const int item : stocks.back()) {
             const auto first = std::ranges::find_if(stocks, [item](const stock& one) { return std::ranges::contains(one, item); });
-            const int price = game::read_item_record(eboot, item).price;
-            out.push_back({seller, item, price, price, after.at(static_cast<std::size_t>(first - stocks.begin())), false});
-        }
-    }
-
-    void add_traveller(const game::loaded_module& eboot, const game::loaded_module& lobby, std::vector<game::shop_item>& out) {
-        std::vector<stock> offers;
-        stock all;
-        for (std::uint32_t number = 0; number < offer_count; number++) {
-            offers.push_back(read_stock(lobby, traveller_offers, number));
-            std::ranges::copy_if(offers.back(), std::back_inserter(all), [&](const int item) { return !std::ranges::contains(all, item); });
-        }
-        for (const int item : all) {
-            const auto has = [item](const stock& one) { return std::ranges::contains(one, item); };
-            const auto half = offers.begin() + first_half_price;
-            const int price = game::read_item_record(eboot, item).price;
-            const bool full = std::any_of(offers.begin(), half, has);
-            const bool halved = std::any_of(half, offers.end(), has);
-            out.push_back({game::shop::traveller, item, full ? price : price / 2, halved ? price / 2 : price, {}, !std::ranges::all_of(offers, has)});
+            out.push_back({seller, item, game::read_item_record(eboot, item).price, after.at(static_cast<std::size_t>(first - stocks.begin()))});
         }
     }
 }
@@ -91,7 +73,17 @@ std::vector<game::shop_item> game::read_shops(const loaded_module& eboot, const 
     std::vector<shop_item> out;
     add_growing(eboot, lobby, shop::village, village_stocks, after(village_stages), out);
     add_growing(eboot, lobby, shop::guild, guild_stocks, after(guild_stages), out);
-    add_traveller(eboot, lobby, out);
     add_growing(eboot, lobby, shop::points, points_stocks, after(points_stages), out);
+    return out;
+}
+
+std::vector<game::offered_item> game::read_offers(const loaded_module& eboot, const loaded_module& lobby) {
+    std::vector<offered_item> out;
+    for (std::uint32_t offer = 0; offer < offer_count; offer++) {
+        for (const int item : read_stock(lobby, traveller_offers, offer)) {
+            const int price = read_item_record(eboot, item).price;
+            out.push_back({static_cast<int>(offer), item, offer < first_half_price ? price : price / 2});
+        }
+    }
     return out;
 }

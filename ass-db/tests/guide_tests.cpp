@@ -498,6 +498,56 @@ namespace {
         check(giadrome != leader.creatures.end() && giadrome->area > 0, "the Giadrome of The Carnivorous Leader");
     }
 
+    // the goal of the quest names every one of them
+    void every_quest_has_its_targets(const world& game) {
+        const auto name_of = [&](const int kind) { return std::ranges::find(game.tables.creatures, kind, &game::creature::kind)->name; };
+        const auto targets_of = [&](const game::quest& quest) {
+            std::map<std::string, int> out;
+            for (const game::quest_target& one : quest.targets) {
+                out.emplace(name_of(one.kind), one.count);
+            }
+            return out;
+        };
+        // some goals leave out what tells a rare one from the usual one
+        const auto names = [](const std::string& goal, const std::string& name) {
+            std::string rest = name.substr(0, name.find(" ("));
+            while (!goal.contains(rest)) {
+                const std::size_t space = rest.find(' ');
+                if (space == std::string::npos) {
+                    return false;
+                }
+                rest.erase(0, space + 1);
+            }
+            return true;
+        };
+        std::map<std::size_t, int> counts;
+        for (const game::quest& quest : all_quests(game)) {
+            counts[quest.targets.size()]++;
+            std::map<int, int> large;
+            for (const game::quest_creature& one : quest.creatures) {
+                if (std::ranges::find(game.tables.creatures, one.kind, &game::creature::kind)->large) {
+                    large[one.kind]++;
+                }
+            }
+            std::map<int, int> asked;
+            std::string goal = quest.goal;
+            std::ranges::replace(goal, '\n', ' ');
+            for (const game::quest_target& one : quest.targets) {
+                asked.emplace(one.kind, one.count);
+                const std::string name = name_of(one.kind);
+                check(quest.type == game::quest_type::epic || names(goal, name), std::format("quest {} asks for {}: {}", quest.id, name, goal));
+                check(one.count == 1 || quest.type == game::quest_type::epic || goal.contains(std::to_string(one.count)), std::format("quest {} asks for {} {}: {}", quest.id, one.count, name, goal));
+            }
+            check(quest.type != game::quest_type::epic || asked == large, std::format("the epic hunt {} asks for all of the large ones", quest.id));
+            check(quest.type != game::quest_type::hunting || !quest.targets.empty() || goal.starts_with("Survive"), std::format("the hunt {} has a target", quest.id));
+        }
+        const std::map<int, game::quest> quests = game.quests();
+        check(targets_of(quests.at(10104)) == std::map<std::string, int>{{"Giadrome", 1}}, "the target of The Carnivorous Leader");
+        const auto named = [&](const std::string& goal) { return *std::ranges::find_if(quests, [&](const auto& one) { return one.second.goal.starts_with(goal); }); };
+        check(targets_of(named("Slay 15 Blangos").second) == std::map<std::string, int>{{"Blango", 15}}, "a Bulldrome that only walks around is no target");
+        check(!counts[0] ? false : counts[2] > 20, "quests with none and with two targets");
+    }
+
     const model::table& table_of(const std::vector<model::table>& tables, const std::string& name) {
         return *std::ranges::find(tables, name, &model::table::name);
     }
@@ -684,12 +734,6 @@ namespace {
             check_same<std::ptrdiff_t>(at_first(sold_by(game, seller)), first, "items at the start");
             check_same<std::size_t>(sold_by(game, seller).size(), static_cast<std::size_t>(all), "items at the end");
         }
-        const std::vector<game::shop_item> offered = sold_by(game, traveller);
-        check_same<std::size_t>(offered.size(), 76, "items of the traveller");
-        check(std::ranges::any_of(offered, &game::shop_item::sometimes) && !std::ranges::all_of(offered, &game::shop_item::sometimes), "the traveller has some items always");
-        for (const game::shop_item& one : offered) {
-            check(one.least_price == one.price || one.least_price == one.price / 2, "an item of the traveller at half the price");
-        }
         const auto after = [&](const std::string& name) {
             const std::vector<game::shop_item> all = sold_by(game, game::shop::points);
             return std::ranges::find(all, game.item(name), &game::shop_item::item_index)->after;
@@ -699,6 +743,36 @@ namespace {
         check(after("Suiko Jewel") == game::unlock{}, "Suiko Jewel for points");
         // the last stock of the guild asks for the key quests of G3 too
         check(std::ranges::contains(sold_by(game, guild), game::unlock{false, {3228, 3201, 3205, 3206, 3209, 3210, 3229}}, &game::shop_item::after), "the last stock of the guild");
+    }
+
+    // one of the first four after every quest, the last one only with the downloaded extras
+    void the_granny_has_her_offers(const world& game) {
+        std::map<int, std::set<int>> items;
+        std::map<int, std::set<bool>> halved;
+        for (const game::offered_item& one : game.tables.sellers.offers) {
+            items[one.offer].insert(one.item_index);
+            const int price = game.tables.item_records.at(static_cast<std::size_t>(one.item_index)).price;
+            check(one.price == price || one.price == price / 2, "the price of an item in an offer");
+            if (price > 1) {
+                halved[one.offer].insert(one.price < price);
+            }
+        }
+        std::map<int, std::size_t> sizes;
+        for (const auto& [offer, all] : items) {
+            sizes[offer] = all.size();
+        }
+        check(sizes == std::map<int, std::size_t>{{0, 53}, {1, 31}, {2, 31}, {3, 27}, {4, 27}}, "items by offer");
+        check(halved == std::map<int, std::set<bool>>{{0, {false}}, {1, {false}}, {2, {false}}, {3, {true}}, {4, {true}}}, "two offers are at half the price");
+        const auto offers_with = [&](const std::string& name) {
+            std::set<int> out;
+            for (const auto& [offer, all] : items) {
+                if (all.contains(game.item(name))) {
+                    out.insert(offer);
+                }
+            }
+            return out;
+        };
+        check(offers_with("Farcaster") == std::set<int>{0, 1, 2, 3, 4} && offers_with("Shock Trap") == std::set<int>{0}, "what is always there and what only with the extras");
     }
 
     void trenya_chances_add_up(const world& game) {
@@ -862,7 +936,7 @@ int main(const int arguments, const char* const* const values) {
         {"chances_must_add_up", chances_must_add_up}, {"item_fields", item_fields}, {"every_quest_is_read", every_quest_is_read}, {"every_reward_has_its_condition", every_reward_has_its_condition},
         {"every_quest_has_its_giver", every_quest_has_its_giver}, {"a_quest_as_the_game_shows_it", a_quest_as_the_game_shows_it}, {"event_quests_are_read", event_quests_are_read},
         {"missing_event_quests_are_told", missing_event_quests_are_told}, {"a_broken_quest_names_itself", a_broken_quest_names_itself},
-        {"rathalos_tail_as_the_game_has_it", rathalos_tail_as_the_game_has_it}, {"the_monsters_choose_carves_too", the_monsters_choose_carves_too}, {"every_large_monster_is_carved", every_large_monster_is_carved}, {"no_filler_is_a_source", no_filler_is_a_source}, {"monsters_break", monsters_break}, {"every_gift_has_a_giver_and_a_reason", every_gift_has_a_giver_and_a_reason}, {"every_quest_has_its_type", every_quest_has_its_type}, {"every_creature_is_read", every_creature_is_read},
+        {"rathalos_tail_as_the_game_has_it", rathalos_tail_as_the_game_has_it}, {"the_monsters_choose_carves_too", the_monsters_choose_carves_too}, {"every_large_monster_is_carved", every_large_monster_is_carved}, {"no_filler_is_a_source", no_filler_is_a_source}, {"monsters_break", monsters_break}, {"every_gift_has_a_giver_and_a_reason", every_gift_has_a_giver_and_a_reason}, {"every_quest_has_its_type", every_quest_has_its_type}, {"every_quest_has_its_targets", every_quest_has_its_targets}, {"the_granny_has_her_offers", the_granny_has_her_offers}, {"every_creature_is_read", every_creature_is_read},
         {"every_quest_places_its_creatures", every_quest_places_its_creatures}, {"every_quest_gathers_as_its_file", every_quest_gathers_as_its_file},
         {"every_zone_is_read", every_zone_is_read}, {"treasure_hunts_have_their_own_lists", treasure_hunts_have_their_own_lists}, {"points_lie_on_the_picture", points_lie_on_the_picture},
         {"shops_grow", shops_grow}, {"trenya_chances_add_up", trenya_chances_add_up}, {"farm_chances_add_up", farm_chances_add_up}, {"veggie_lists_are_read", veggie_lists_are_read},

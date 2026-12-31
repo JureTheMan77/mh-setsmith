@@ -544,7 +544,11 @@ Supported version: 1.4.0</translation></message>
 <message id="vendor.after-all"><translation>after all Guild %1</translation></message>
 <message id="vendor.after-quests"><translation>after %1 quests</translation></message>
 <message id="vendor.from-start"><translation>From the start</translation></message>
-<message id="vendor.sometimes"><translation>sometimes</translation></message>
+<message id="vendor.one-offer"><translation>One offer after every quest</translation></message>
+<message id="vendor.offer"><translation>Offer</translation></message>
+<message id="vendor.offer-extra"><translation>DLC</translation></message>
+<message id="vendor.offer-chance"><translation>Chance</translation></message>
+<message id="vendor.offer-chance-extra"><translation>Chance with DLC</translation></message>
 <message id="vendor.points"><translation>%1 pts</translation></message>
 <message id="vendor.for"><translation>for %1</translation></message>
 <message id="vendor.for-items" numerus="yes"><translation><numerusform>for %1 item</numerusform><numerusform>for %1 items</numerusform></translation></message>
@@ -577,6 +581,8 @@ Supported version: 1.4.0</translation></message>
 <message id="gift.by-rank"><translation>with other hunters, by HR</translation></message>
 <message id="vendor.meals"><translation>Meals</translation></message>
 <message id="vendor.ingredients"><translation>Ingredients</translation></message>
+<message id="vendor.with"><translation>With</translation></message>
+<message id="skill.mega-lucky-cat"><translation>One more item in the main reward of a quest</translation></message>
 <message id="vendor.first-cook"><translation>by the level of the first Felyne</translation></message>
 <message id="vendor.up-to-felynes"><translation>Felynes at most</translation></message>
 <message id="vendor.level"><translation>level</translation></message>
@@ -621,6 +627,7 @@ Supported version: 1.4.0</translation></message>
 <message id="source.gathering"><translation>Gathering</translation></message>
 <message id="source.mining"><translation>Mining</translation></message>
 <message id="source.bugs"><translation>Bug catching</translation></message>
+<message id="source.offers"><translation>Offers</translation></message>
 <message id="source.shops"><translation>Shops</translation></message>
 <message id="source.pokke-points"><translation>Pokke Points</translation></message>
 <message id="source.trenya"><translation>Trenya</translation></message>

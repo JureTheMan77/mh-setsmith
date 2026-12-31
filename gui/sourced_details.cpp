@@ -9,6 +9,7 @@
 #include <QLocale>
 #include <QVBoxLayout>
 
+#include "cost_text.h"
 #include "creature_words.h"
 #include "link_table.h"
 #include "rank_words.h"
@@ -127,11 +128,15 @@ sourced_details::source_line sourced_details::vendor_line_of(const int item, con
         case source_way::shop:
         case source_way::points: {
             const user_data::shop_row& row = vendors.sold_by(static_cast<user_data::vendor>(from.get_id())).at(detail);
-            const QString price = source.get_way() == source_way::points ? vendor_words::points(row.get_price()) : vendor_words::price(row);
-            if (row.is_sometimes()) {
-                return {name, {{table_cell::quiet(qtTrId("vendor.sometimes")), table_cell::quiet({})}}, price};
-            }
+            const QString price = source.get_way() == source_way::points ? vendor_words::points(row.get_price()) : money_text(static_cast<std::uint64_t>(row.get_price()));
             return {name, vendor_words::conditions(book, row.get_after()), price};
+        }
+        case source_way::offer: {
+            const user_data::offer_row& row = vendors.get_offers().at(detail);
+            // with and without the downloaded extras
+            widen(row.chance(false), row.chance(false));
+            widen(row.chance(true), row.chance(true));
+            return line(vendor_words::price(row));
         }
         case source_way::gift: {
             const user_data::gift_row& gift = vendors.get_gifts().at(detail);

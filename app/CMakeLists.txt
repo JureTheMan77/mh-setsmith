@@ -194,6 +194,7 @@ add_library(mhfu_app STATIC
         reference/ingredient_row.h
         reference/item_facts.h
         reference/kitchen_table.h
+        reference/offer_row.h
         reference/material_source.h
         reference/material_use.h
         reference/meal_effect.h
@@ -205,6 +206,7 @@ add_library(mhfu_app STATIC
         reference/quest_page.h
         reference/quest_reward.h
         reference/quest_sign.h
+        reference/quest_target.h
         reference/quest_terms.h
         reference/quest_texts.h
         reference/quest_type.h

@@ -18,6 +18,8 @@
 #include "thing_tip.h"
 #include "owned_state.h"
 #include "plain_tip.h"
+#include "sheet_source.h"
+#include "sheet_tip.h"
 #include "song_tip.h"
 
 namespace {
@@ -83,6 +85,10 @@ std::optional<window_tips::target> window_tips::target_of(const std::optional<sh
 }
 
 std::optional<window_tips::target> window_tips::target_at(QWidget* widget, const QPoint& at) const {
+    if (const auto* source = dynamic_cast<const sheet_source*>(widget)) {
+        const auto found = source->sheet_at(at);
+        return found ? std::optional(target{found->first, QString(), found->second}) : std::nullopt;
+    }
     const QWidget* first = widget;
     if (const auto* header = qobject_cast<const QHeaderView*>(widget->parentWidget()); header != nullptr && header->viewport() == widget && header->model() != nullptr) {
         const int section = header->logicalIndexAt(at);
@@ -100,6 +106,9 @@ std::optional<window_tips::target> window_tips::target_at(QWidget* widget, const
         first = view->parentWidget();
     }
     for (const QWidget* each = first; each != nullptr; each = each->isWindow() ? nullptr : each->parentWidget()) {
+        if (const std::optional<shown_sheet> sheet = sheet_shown_by(each)) {
+            return target{*sheet, QString(), widget->rect()};
+        }
         // a button inside a row of gear says what it does, so the nearest one counts
         if (const auto found = target_of(gear_shown_by(each), damage_shown_by(each), songs_shown_by(each), each->toolTip(), widget->rect())) {
             return found;
@@ -117,6 +126,9 @@ tip_window* window_tips::made_tip(const target& found, const QSize& room, QWidge
     }
     if (const auto* songs = std::get_if<shown_songs>(&found.tells)) {
         return new song_tip(*songs, game.get(), icons, parent);
+    }
+    if (const auto* sheet = std::get_if<shown_sheet>(&found.tells)) {
+        return new sheet_tip(*sheet, game, icons, parent);
     }
     if (const auto* thing = std::get_if<shown_thing>(&found.tells)) {
         static const user_data::owned_list nothing({}, {}, {}, {});

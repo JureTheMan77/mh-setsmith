@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <ranges>
 
+#include <set>
+
 #include <QLocale>
 #include <QStringList>
 
@@ -140,9 +142,15 @@ QString vendor_words::stage(const reference_book& book, const std::optional<unlo
     return out;
 }
 
-QString vendor_words::price(const user_data::shop_row& row) {
-    const QString most = money_text(static_cast<std::uint64_t>(row.get_price()));
-    return row.get_least_price() == row.get_price() ? most : QLocale().toString(row.get_least_price()) + u"–"_s + most;
+QString vendor_words::price(const user_data::offer_row& row) {
+    std::set<int> prices;
+    for (const std::optional<int>& price : row.get_prices()) {
+        if (price) {
+            prices.insert(*price);
+        }
+    }
+    const QString most = money_text(static_cast<std::uint64_t>(*prices.rbegin()));
+    return prices.size() == 1 ? most : QLocale().toString(*prices.begin()) + u"–"_s + most;
 }
 
 QString vendor_words::points(const int value) {
@@ -182,10 +190,14 @@ QString vendor_words::food_name(const food_kind kind) {
     return {};
 }
 
+QString vendor_words::effect(const meal_effect effect, const int value) {
+    return effect_text(effect).arg(card_parts::signed_number(value));
+}
+
 QString vendor_words::effects(const user_data::meal_row& meal) {
     QStringList out;
     for (const auto& [effect, value] : meal.get_effects()) {
-        out << effect_text(effect).arg(card_parts::signed_number(value));
+        out << vendor_words::effect(effect, value);
     }
     return out.join(u", "_s);
 }

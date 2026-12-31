@@ -8623,11 +8623,70 @@ private Q_SLOTS:
         };
         QCOMPARE(rows_of("Rathalos"), QStringList({"Head | 2 flinches", "Wings | 1 flinch", "Tail | 1 flinch | cut, falls off"}));
         QCOMPARE(rows_of("Rajang").back(), QString("Tail | 1 flinch | cut + ice, falls off"));
+        // the element has its icon
+        const auto marks = [&] {
+            const auto* table = panel->widget()->findChild<link_table*>("creature_breaks");
+            QStringList out;
+            for (int row = 0; row < table->model()->rowCount(); row++) {
+                if (const table_cell* cell = table->get_rows().cell_at(table->model()->index(row, 2)); cell != nullptr && !cell->get_mark().isNull()) {
+                    out << cell->get_text();
+                }
+            }
+            return out;
+        };
+        QCOMPARE(marks(), QStringList({"cut + ice, falls off"}));
+        QVERIFY(!rows_of("Chameleos").isEmpty());
+        QCOMPARE(marks().size(), 1);
+        QVERIFY(!rows_of("Rathalos").isEmpty());
+        QCOMPARE(marks(), QStringList());
         QCOMPARE(rows_of("Fatalis").front(), QString("Head | 1, 2, 3 flinches"));
         QCOMPARE(rows_of("Kushala Daora").front(), QString("Head | 2 flinches | below 60% health"));
         QCOMPARE(rows_of("Daimyo Hermitaur").back(), QString("Claws | 2 flinches | each of them"));
         QCOMPARE(rows_of("Kirin"), QStringList());
         QCOMPARE(rows_of("Velociprey"), QStringList());
+    }
+
+    // everything the hunter has to slay, in the list and above the quest
+    void quests_show_their_targets() {
+        reference_page page;
+        open_reference_page(page);
+        click_reference_tab(page, 4);
+        const user_data::reference_book book = reference_book_of_game();
+        const auto* model = child<QTreeView>(page, "reference_list")->model();
+        std::map<int, int> shown;
+        for (int group = 0; group < model->rowCount(); group++) {
+            const QModelIndex heading = model->index(group, 0);
+            QVERIFY(target_marks_in(heading.data(reference_list_model::targets_role)).empty());
+            for (int row = 0; row < model->rowCount(heading); row++) {
+                const QModelIndex index = model->index(row, 0, heading);
+                const int id = qobject_cast<const reference_list_model*>(model)->subject_at(index)->get_id();
+                const std::vector<user_data::quest_target>& targets = book.quest(id).get_targets();
+                const std::vector<target_mark> marks = target_marks_in(index.data(reference_list_model::targets_role));
+                QCOMPARE(marks.size(), targets.size());
+                for (std::size_t number = 0; number < marks.size(); number++) {
+                    QVERIFY(!marks[number].get_icon().isNull());
+                    QCOMPARE(marks[number].get_count(), targets[number].get_count());
+                }
+                shown[static_cast<int>(targets.size())]++;
+            }
+        }
+        QVERIFY(shown[0] > 50 && shown[1] > 300 && shown[2] > 20 && shown[4] > 0);
+        const auto heads_of = [&](const int quest) {
+            page.open(user_data::reference_subject(user_data::reference_kind::quest, quest));
+            drop_old_panels();
+            QStringList out;
+            for (const QWidget* one : child<reference_panel>(page, "reference_panel")->widget()->findChildren<QWidget*>("quest_target")) {
+                out << one->toolTip();
+            }
+            return out;
+        };
+        const auto quest_with = [&](const std::string& goal) { return std::ranges::find_if(book.get_quests(), [&](const auto& one) { return one.second.get_texts().get_goal().starts_with(goal); })->first; };
+        QCOMPARE(heads_of(10104), QStringList({"Giadrome"}));
+        QCOMPARE(heads_of(quest_with("Slay 15 Blangos")), QStringList({"Blango ×15"}));
+        const auto many = std::ranges::max_element(book.get_quests(), {}, [](const auto& one) { return one.second.get_targets().size(); });
+        QCOMPARE(static_cast<std::size_t>(heads_of(many->first).size()), many->second.get_targets().size());
+        // the map stands for a quest without one
+        QCOMPARE(heads_of(4001), QStringList());
     }
 
     void list_shows_the_weakness() {
@@ -9027,7 +9086,7 @@ private Q_SLOTS:
             {user_data::vendor::trenya, {"Brings up to 7 items", "Mountains", number(200) + " pts"}},
             {user_data::vendor::farm, {"After Absolute Zero (Guild G3)", "Mine", "Bugs", "Fishing Net", "Field", "Field, Yellow Seed", "Cave", "after Absolute Power | Village ★5", "Dark Piece | ×1 | 60–100%", "Dark Stone | ×1 | 0–40%", "Tru Armor Sphere | ×1 | " + QLocale().toString(5.2, 'f', 1) + "–" + QLocale().toString(7.6, 'f', 1) + "%"}},
             {user_data::vendor::kitchen, {"5 Felynes", "Price " + number(400) + "z", "Fruit + Milk | Health +50, Dragon res +5", "Goldenfish Brew | Drink | Lv 9"}},
-            {user_data::vendor::hire, {"5 Felynes at most", "1–3 level", number(500) + "z per level, free before the key quests of Guild ★5", "Skills (49)", "Mega Lucky Cat"}},
+            {user_data::vendor::hire, {"5 Felynes at most", "1–3 level", number(500) + "z per level, free before the key quests of Guild ★5", "Skills (49)", "Mega Lucky Cat | One more item in the main reward of a quest"}},
             {user_data::vendor::gifts, {"Armor Sphere | ×5 | after The Carnivorous Leader | Village ★2", "or Secret Request: Hypnocatrice | Nekoht ★7", "and Secret Request: Hypnocatrice | Nekoht ★7", "Tru Armor Sphere | ×20 | after all Guild G1–G3", "Hvy Armor Sphere | ×10 | after all Guild ★3–★8", "Alchemy Guide | ×1 | after all 18 combinations", "Hero of JumboBio | ×1 | after slaying Lunastra", "Wyverian Harp | ×1 | after " + number(10000) + " pts spent", "Pokke Village Chief", "Wyverian Artisan", "Peddling Granny", "Trenya", "Nekoht", "Felyne Kitchen", "Felyne Comrade", "Guild Manager", "VeggieElderTcket | ×2 | every " + number(20000) + "z of rewards"}},
         };
         for (const auto& [seller, lines] : expected) {
@@ -9036,8 +9095,16 @@ private Q_SLOTS:
                 QVERIFY2(panel->text_lines().contains(line), qPrintable(line + " in " + panel->text_lines().join(" / ")));
             }
         }
+        // the four offers and the one of the downloaded extras
         open_vendor(page, user_data::vendor::traveller);
-        QVERIFY(!panel->text_lines().filter(QRegularExpression("\\d–[\\d.,]+z \\| sometimes$")).isEmpty());
+        const QStringList offers = panel->text_lines();
+        QVERIFY2(offers.contains("One offer after every quest") && offers.contains("Offer | 1 | 2 | 3 | 4 | DLC"), qPrintable(offers.join(" / ")));
+        QVERIFY(offers.contains("Chance | 25% | 25% | 25% | 25%") && offers.contains("Chance with DLC | 20% | 20% | 20% | 20% | 20%"));
+        const user_data::reference_book book = reference_book_of_game();
+        const auto price_of = [&](const std::string& name) { return book.facts_of(*reference()->game->find_item(name)).get_price(); };
+        const int farcaster = price_of("Farcaster");
+        QVERIFY2(offers.contains(QString("Farcaster | %1z | %1z | %2z | %2z | %1z").arg(number(farcaster), number(farcaster / 2))), qPrintable(offers.join(" / ")));
+        QVERIFY(offers.contains(QString("Shock Trap | %1z").arg(number(price_of("Shock Trap")))));
         // the last stock waits for more quests than a line has room for
         open_vendor(page, user_data::vendor::guild_shop);
         QVERIFY(!panel->text_lines().filter(" | after 7 quests").isEmpty());
@@ -9045,6 +9112,22 @@ private Q_SLOTS:
         const qsizetype many = cells_of(*table).indexOf("after 7 quests");
         const QString tip = table->model()->index(static_cast<int>(many / 4), 2).data(Qt::ToolTipRole).toString();
         QVERIFY2(tip.split('\n').size() == 7 && tip.contains("The Floating Dragon (Guild G3)"), qPrintable(tip));
+    }
+
+    // where the rank changes nothing there is no choice of it
+    void rank_is_chosen_where_it_counts() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* ranks = child<QComboBox>(page, "reference_rank");
+        using user_data::reference_kind;
+        const std::set<reference_kind> without{reference_kind::decoration, reference_kind::armor, reference_kind::weapon, reference_kind::vendor};
+        for (const reference_kind kind : user_data::REFERENCE_KINDS) {
+            click_reference_tab(page, static_cast<int>(kind));
+            QCOMPARE(ranks->isVisibleTo(&page), !without.contains(kind));
+        }
+        // what a search finds may have ranks
+        child<QLineEdit>(page, "reference_find")->setText("a");
+        QVERIFY(ranks->isVisibleTo(&page));
     }
 
     void shop_condition_is_a_link() {
@@ -9278,22 +9361,54 @@ private Q_SLOTS:
         reference_page page;
         open_reference_page(page);
         open_vendor(page, user_data::vendor::kitchen);
-        const QString fruit_and_milk = "Health +50, Dragon res +5";
+        window_tips tips(&page);
+        tips.set_game(reference()->game, reference()->icons);
         for (const int width : {552, 1400}) {
             page.resize(width, 1000);
             settle();
-            const auto* chart = child<meal_chart>(page, "kitchen_meals");
+            auto* chart = child<meal_chart>(page, "kitchen_meals");
             QVERIFY(chart->geometry().right() < child<reference_panel>(page, "reference_panel")->viewport()->width());
-            QStringList found;
+            std::map<QString, QStringList> found;
             for (int y = 0; y < chart->height(); y += 6) {
                 for (int x = 0; x < chart->width(); x += 6) {
-                    if (const QString tip = chart->tip_at({x, y}); tip.endsWith(fruit_and_milk) && !found.contains(tip)) {
-                        found << tip;
+                    if (const auto sheet = chart->sheet_at({x, y})) {
+                        QVERIFY(sheet->second.contains(x, y));
+                        QStringList heads;
+                        for (const sheet_line& one : sheet->first.get_heads()) {
+                            QVERIFY(one.get_icon().has_value());
+                            heads << one.get_words();
+                        }
+                        if (const QString name = heads.join(" + "); !found.contains(name)) {
+                            found.emplace(name, tip_at(*chart, {x, y}));
+                            QVERIFY(shown_tip()->can_pin());
+                        }
                     }
                 }
             }
-            QCOMPARE(found, QStringList({"Fruit + Milk: " + fruit_and_milk, "Milk + Fruit: " + fruit_and_milk}));
+            const QStringList& meal = found.at("Fruit + Milk");
+            QCOMPARE(meal.first(3), QStringList({"Fruit + Milk", "Health +50", "Dragon res +5"}));
+            QCOMPARE(found.at("Milk + Fruit").first(3), QStringList({"Milk + Fruit", "Health +50", "Dragon res +5"}));
+            // what to cook it from, by the level of the first cook
+            QVERIFY2(meal.indexOf("Fruit") > 2 && meal.indexOf("Milk") > meal.indexOf("Fruit") + 1 && meal.last().contains(QRegularExpression(" \\| Lv \\d$")), qPrintable(meal.join('\n')));
+            QVERIFY2(found.at("Drink").contains("Goldenfish Brew | Lv 9"), qPrintable(found.at("Drink").join('\n')));
+            QVERIFY2(found.at("Fruit").contains("Milk | Health +50, Dragon res +5"), qPrintable(found.at("Fruit").join('\n')));
         }
+        // the cards of the ingredients and of the skills have them too
+        const auto card_tips = [&](const char* name) {
+            std::map<QString, QStringList> out;
+            for (QWidget* card : child<card_grid>(page, name)->findChildren<info_card*>()) {
+                const QStringList told = tip_over(*card);
+                out.emplace(told.value(0), told);
+            }
+            return out;
+        };
+        QVERIFY(card_tips("kitchen_ingredients").at("Fruit").contains("Milk | Health +50, Dragon res +5"));
+        open_vendor(page, user_data::vendor::hire);
+        const auto skills = card_tips("felyne_skills");
+        QVERIFY(skills.at("Felyne Gunpowder").last().contains("Barrel-Bombs"));
+        // the only one the game does not explain
+        QCOMPARE(skills.at("Mega Lucky Cat").last(), QString("One more item in the main reward of a quest"));
+        open_vendor(page, user_data::vendor::kitchen);
         // fewer cooks do less
         child<QComboBox>(page, "kitchen_cooks")->setCurrentIndex(0);
         drop_old_panels();
@@ -9465,7 +9580,8 @@ private Q_SLOTS:
             open_vendor(page, seller);
             const auto* table = panel->widget()->findChild<link_table*>();
             std::multiset<std::pair<QString, QString>> told;
-            for (int line = 0; line < table->model()->rowCount(); line++) {
+            // the offers have their numbers and chances above the items
+            for (int line = seller == vendor::traveller ? 3 : 0; line < table->model()->rowCount(); line++) {
                 // a second condition has a line without an item
                 if (const QString item = table->model()->index(line, 0).data().toString(); !item.isEmpty() && !table->get_rows().is_heading(line)) {
                     told.emplace(item, seller == vendor::gifts ? table->model()->index(line, 1).data().toString() : QString());

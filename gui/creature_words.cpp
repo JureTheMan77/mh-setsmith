@@ -15,6 +15,22 @@ namespace {
     QString with_number(const QString& words, const int number) {
         return number > 0 ? words + u" %1"_s.arg(number) : words;
     }
+
+    // nothing for a cut or an impact
+    std::optional<user_data::weapon_attribute> element_of(const user_data::hit_need need) {
+        using user_data::hit_need;
+        using user_data::weapon_attribute;
+        switch (need) {
+            case hit_need::cut:
+            case hit_need::impact: return std::nullopt;
+            case hit_need::fire: return weapon_attribute::fire;
+            case hit_need::water: return weapon_attribute::water;
+            case hit_need::thunder: return weapon_attribute::thunder;
+            case hit_need::ice: return weapon_attribute::ice;
+            case hit_need::dragon: return weapon_attribute::dragon;
+        }
+        return std::nullopt;
+    }
 }
 
 QString creature_words::part_name(const int creature_id, const user_data::creature_page& creature, const int number) {
@@ -26,20 +42,21 @@ QString creature_words::part_name(const int creature_id, const user_data::creatu
     return place < names.size() && names[place] ? part_word(*names[place]) : qtTrId("damage.part").arg(number + 1);
 }
 
+std::optional<user_data::weapon_attribute> creature_words::needed_element(const user_data::creature_break& one) {
+    for (const user_data::hit_need need : one.get_needs()) {
+        if (const auto element = element_of(need)) {
+            return element;
+        }
+    }
+    return std::nullopt;
+}
+
 QString creature_words::break_note(const user_data::creature_break& one) {
     using user_data::hit_need;
-    using user_data::weapon_attribute;
     QStringList needs;
     for (const hit_need need : one.get_needs()) {
-        switch (need) {
-            case hit_need::cut: needs << qtTrId("creature.cut"); break;
-            case hit_need::impact: needs << qtTrId("creature.impact"); break;
-            case hit_need::fire: needs << QString::fromStdString(user_data::attribute_name(weapon_attribute::fire)); break;
-            case hit_need::water: needs << QString::fromStdString(user_data::attribute_name(weapon_attribute::water)); break;
-            case hit_need::thunder: needs << QString::fromStdString(user_data::attribute_name(weapon_attribute::thunder)); break;
-            case hit_need::ice: needs << QString::fromStdString(user_data::attribute_name(weapon_attribute::ice)); break;
-            case hit_need::dragon: needs << QString::fromStdString(user_data::attribute_name(weapon_attribute::dragon)); break;
-        }
+        const auto element = element_of(need);
+        needs << (element ? QString::fromStdString(user_data::attribute_name(*element)) : need == hit_need::cut ? qtTrId("creature.cut") : qtTrId("creature.impact"));
     }
     QStringList out;
     if (!needs.isEmpty()) {

@@ -221,6 +221,14 @@ add_library(setsmith_window STATIC
         material_item.h
         meal_chart.cpp
         meal_chart.h
+        kitchen_sheets.cpp
+        kitchen_sheets.h
+        sheet_source.h
+        sheet_tip.cpp
+        sheet_tip.h
+        shown_sheet.cpp
+        shown_sheet.h
+        target_mark.h
         creature_details.cpp
         creature_details.h
         creature_words.cpp

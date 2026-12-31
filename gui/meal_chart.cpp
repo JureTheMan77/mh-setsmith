@@ -3,9 +3,7 @@
 #include <algorithm>
 #include <array>
 
-#include <QHelpEvent>
 #include <QPainter>
-#include <QToolTip>
 
 #include "card_colours.h"
 #include "card_parts.h"
@@ -28,8 +26,8 @@ namespace {
     constexpr int MOST_CELL = 84;
 }
 
-meal_chart::meal_chart(std::vector<user_data::meal_row> meals_arg, food_drawer draw_food, effect_drawer draw_effect, QWidget* parent)
-    : QWidget(parent), kept(std::move(meals_arg)), draw_food(std::move(draw_food)), draw_effect(std::move(draw_effect)) {
+meal_chart::meal_chart(std::vector<user_data::meal_row> meals_arg, food_drawer draw_food, effect_drawer draw_effect, food_teller tell_food, meal_teller tell_meal, QWidget* parent)
+    : QWidget(parent), kept(std::move(meals_arg)), draw_food(std::move(draw_food)), draw_effect(std::move(draw_effect)), tell_food(std::move(tell_food)), tell_meal(std::move(tell_meal)) {
     for (const user_data::meal_row& meal : kept) {
         meals[{meal.get_first(), meal.get_second()}] = &meal;
         meals[{meal.get_second(), meal.get_first()}] = &meal;
@@ -66,31 +64,25 @@ QRect meal_chart::cell(const int row, const int column) const {
     return {head_width + column * cell_width, HEAD_HEIGHT + row * cell_height(), cell_width - GAP, cell_height() - GAP};
 }
 
-QString meal_chart::tip_at(const QPoint& at) const {
+std::optional<std::pair<shown_sheet, QRect>> meal_chart::sheet_at(const QPoint& at) const {
     for (int row = 0; row < COUNT; row++) {
+        const food_kind food = FOODS.at(static_cast<std::size_t>(row));
+        const QRect beside(0, cell(row, 0).top(), head_width - GAP, cell(row, 0).height());
+        const QRect above(cell(0, row).left(), 0, cell(0, row).width(), HEAD_HEIGHT - GAP);
+        for (const QRect& head : {beside, above}) {
+            if (head.contains(at)) {
+                return std::pair(tell_food(food), head);
+            }
+        }
         for (int column = 0; column < COUNT; column++) {
             if (!cell(row, column).contains(at)) {
                 continue;
             }
-            const auto found = meals.find({FOODS.at(static_cast<std::size_t>(row)), FOODS.at(static_cast<std::size_t>(column))});
-            return found != meals.end() ? vendor_words::food_name(found->first.first) + u" + "_s + vendor_words::food_name(found->first.second) + u": "_s + vendor_words::effects(*found->second) : QString();
+            const auto found = meals.find({food, FOODS.at(static_cast<std::size_t>(column))});
+            return found != meals.end() ? std::optional(std::pair(tell_meal(*found->second, food), cell(row, column))) : std::nullopt;
         }
     }
-    const int column = at.x() < head_width ? -1 : (at.x() - head_width) / cell_width;
-    if (at.y() < HEAD_HEIGHT && column >= 0 && column < COUNT) {
-        return vendor_words::food_name(FOODS.at(static_cast<std::size_t>(column)));
-    }
-    const int row = at.y() < HEAD_HEIGHT ? -1 : (at.y() - HEAD_HEIGHT) / cell_height();
-    return at.x() < head_width && row >= 0 && row < COUNT ? vendor_words::food_name(FOODS.at(static_cast<std::size_t>(row))) : QString();
-}
-
-bool meal_chart::event(QEvent* event) {
-    if (event->type() == QEvent::ToolTip) {
-        const auto* help = static_cast<QHelpEvent*>(event);
-        QToolTip::showText(help->globalPos(), tip_at(help->pos()), this);
-        return true;
-    }
-    return QWidget::event(event);
+    return std::nullopt;
 }
 
 void meal_chart::paintEvent(QPaintEvent*) {

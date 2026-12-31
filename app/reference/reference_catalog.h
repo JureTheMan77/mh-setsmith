@@ -33,6 +33,7 @@ namespace user_data {
         std::map<int, int> decorations_by_item;
         std::map<int, std::vector<material_use>> uses; // by item id
         std::map<int, std::vector<int>> upgrades; // weapon id -> the weapons it becomes
+        std::set<reference_kind> ranked;
         ////
 
         // in the order of the numbers
@@ -51,6 +52,11 @@ namespace user_data {
 
         // what the filter shows, by name without regard to case
         [[nodiscard]] std::vector<const reference_entry*> entries_by(reference_kind kind, reference_order order, rank_filter filter = rank_filter::all) const;
+
+        // whether a rank filter changes the list or anything told of its entries
+        [[nodiscard]] bool has_ranks(const reference_kind kind) const {
+            return ranked.contains(kind);
+        }
 
         [[nodiscard]] bool knows(const reference_subject& subject) const;
 

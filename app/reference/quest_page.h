@@ -12,6 +12,7 @@
 #include "quest_creature.h"
 #include "quest_reward.h"
 #include "quest_sign.h"
+#include "quest_target.h"
 #include "quest_terms.h"
 #include "quest_texts.h"
 #include "quest_type.h"
@@ -29,13 +30,14 @@ namespace user_data {
         std::vector<quest_reward> rewards;
         std::vector<supply_row> supplies;
         std::vector<quest_creature> creatures;
+        std::vector<quest_target> targets;
         int zone_id;
         std::vector<gather_change> changes;
         ////
 
     public:
-        quest_page(const int id, quest_sign sign, const quest_type type, quest_texts texts, quest_terms terms, std::vector<quest_reward> rewards, std::vector<supply_row> supplies, std::vector<quest_creature> creatures, const int zone_id, std::vector<gather_change> changes)
-            : id(id), sign(std::move(sign)), type(type), texts(std::move(texts)), terms(std::move(terms)), rewards(std::move(rewards)), supplies(std::move(supplies)), creatures(std::move(creatures)), zone_id(zone_id), changes(std::move(changes)) {
+        quest_page(const int id, quest_sign sign, const quest_type type, quest_texts texts, quest_terms terms, std::vector<quest_reward> rewards, std::vector<supply_row> supplies, std::vector<quest_creature> creatures, std::vector<quest_target> targets, const int zone_id, std::vector<gather_change> changes)
+            : id(id), sign(std::move(sign)), type(type), texts(std::move(texts)), terms(std::move(terms)), rewards(std::move(rewards)), supplies(std::move(supplies)), creatures(std::move(creatures)), targets(std::move(targets)), zone_id(zone_id), changes(std::move(changes)) {
         }
 
         [[nodiscard]] int get_id() const {
@@ -70,6 +72,11 @@ namespace user_data {
         // in the order of the quest, the large ones first
         [[nodiscard]] const std::vector<quest_creature>& get_creatures() const {
             return creatures;
+        }
+
+        // what the hunter has to slay or capture, empty when only items or the time count
+        [[nodiscard]] const std::vector<quest_target>& get_targets() const {
+            return targets;
         }
 
         // MAP.ID

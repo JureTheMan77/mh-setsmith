@@ -65,6 +65,8 @@ private:
     [[nodiscard]] user_data::reference_kind chosen_kind() const;
     [[nodiscard]] user_data::rank_filter chosen_rank() const;
     [[nodiscard]] bool is_searching() const;
+    // only where a rank changes something
+    void offer_ranks();
     void change_rank();
     // the quests as the user left them, everything a search found
     void unfold();

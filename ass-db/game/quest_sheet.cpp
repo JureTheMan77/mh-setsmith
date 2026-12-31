@@ -33,6 +33,16 @@ namespace {
     constexpr std::size_t map_at = 0x1C;
     constexpr std::size_t requirement_at = 0x1D;
 
+    // two goals in the header, each with its kind, what it asks for and how many
+    constexpr std::array<std::size_t, 2> goals_at = {0x20, 0x28};
+    constexpr std::size_t goal_target_at = 4;
+    constexpr std::size_t goal_count_at = 6;
+    constexpr int no_goal = 0;
+    constexpr int bring_goal = 0x2;
+    constexpr int hunt_goal = 0x1;
+    constexpr int slay_goal = 0x201;
+    constexpr int elder_goal = 0x8004; // one elder dragon, the count is something else
+
     // where a monster stands, in its record
     constexpr std::size_t x_at = 0x20;
     constexpr std::size_t z_at = 0x28;
@@ -228,6 +238,31 @@ namespace {
         return out;
     }
 
+    std::vector<game::quest_target> targets_in(const std::string& file, const std::size_t header, const game::quest_type type) {
+        std::vector<game::quest_target> out;
+        // the header of an epic hunt has only the last of them
+        if (type == game::quest_type::epic) {
+            for (const game::placed_monster& one : game::large_monsters_in(file)) {
+                const auto same = std::ranges::find(out, one.kind, &game::quest_target::kind);
+                (same != out.end() ? *same : out.emplace_back(one.kind, 0)).count++;
+            }
+            return out;
+        }
+        for (const std::size_t goal : goals_at) {
+            const int kind = bytes::u16(file, header + goal);
+            const int target = bytes::u16(file, header + goal + goal_target_at);
+            switch (kind) {
+                case no_goal:
+                case bring_goal: break;
+                case hunt_goal:
+                case slay_goal: out.push_back({target, bytes::u16(file, header + goal + goal_count_at)}); break;
+                case elder_goal: out.push_back({target, 1}); break;
+                default: throw std::runtime_error(std::format("the kind {:#x} of a goal is unknown", kind));
+            }
+        }
+        return out;
+    }
+
     std::string text_of(const std::string& file, const std::size_t header, const text which) {
         const std::size_t table = bytes::u32(file, bytes::u32(file, header + texts_pointer));
         const std::size_t start = bytes::u32(file, table + 4 * static_cast<std::size_t>(which));
@@ -246,12 +281,13 @@ namespace {
         const auto number = [&](const std::size_t at) { return static_cast<int>(bytes::u32(file, header + at)); };
         const std::size_t requirement = bytes::u8(file, header + requirement_at);
         const game::quest_giver giver = giver_of(id);
+        const game::quest_type type = type_of(bytes::u32(file, header + flags_at));
         return {
             .id = id,
             .name = text_of(file, header, name),
             .rank = rank_of(bytes::u8(file, rank_at), giver),
             .giver = giver,
-            .type = type_of(bytes::u32(file, header + flags_at)),
+            .type = type,
             .stars = bytes::u8(file, header + stars_at),
             .map = bytes::u8(file, header + map_at),
             .goal = text_of(file, header, goal),
@@ -267,6 +303,7 @@ namespace {
             .supplies = supplies_in(file, words.item_count),
             .stage = game::stage_in(file),
             .creatures = creatures_in(file),
+            .targets = targets_in(file, header, type),
             .points = points_in(file, words.areas.at(bytes::u8(file, header + map_at)), words.item_count),
         };
     }

@@ -8,6 +8,7 @@
 #include "rank_words.h"
 #include "reference/weak_elements.h"
 #include "reference_thing.h"
+#include "target_mark.h"
 #include "thing_look.h"
 
 namespace {
@@ -166,6 +167,8 @@ QVariant reference_list_model::data(const QModelIndex& index, const int role) co
         case heading_role: return false;
         case note_role: return note_of(entry.get_subject());
         case weakness_role: return weakness_of(entry.get_subject());
+        case targets_role: return targets_of(entry.get_subject());
+        case tall_role: return entry.get_subject().get_kind() == reference_kind::quest;
         default: return {};
     }
 }
@@ -189,6 +192,17 @@ QString reference_list_model::note_of(const reference_subject& subject) const {
     }
 }
 
+QVariant reference_list_model::targets_of(const reference_subject& subject) const {
+    if (subject.get_kind() != reference_kind::quest) {
+        return {};
+    }
+    std::vector<target_mark> out;
+    for (const user_data::quest_target& target : source->get_book().quest(subject.get_id()).get_targets()) {
+        out.emplace_back(icon_of(source->get_book().subject_of_creature(target.get_creature_id())), target.get_count());
+    }
+    return QVariant::fromValue(out);
+}
+
 QVariantList reference_list_model::weakness_of(const reference_subject& subject) const {
     QVariantList out;
     if (subject.get_kind() == reference_kind::large_monster || subject.get_kind() == reference_kind::small_monster) {
@@ -209,6 +223,7 @@ QIcon reference_list_model::icon_of(const reference_subject& subject) const {
     if (look.has_icon()) {
         for (const qreal ratio : {1.0, 2.0}) {
             icon.addPixmap(look.draw(ICON_SIZE, ratio));
+            icon.addPixmap(look.draw(TARGET_SIZE, ratio));
         }
     }
     drawn.emplace(subject, icon);

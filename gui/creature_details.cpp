@@ -120,8 +120,12 @@ void creature_details::add_breaks() {
     }
     // the stages of a part are in one row, two claws may break the same way
     std::vector<std::tuple<int, QString, std::set<int>>> told;
+    std::map<QString, QIcon> marks; // of the needed element, by the note
     for (const user_data::creature_break& one : creature.get_breaks()) {
         const QString note = creature_words::break_note(one);
+        if (const auto element = creature_words::needed_element(one)) {
+            marks.emplace(note, attribute_icon(*element, *get_data().get_icons()));
+        }
         const auto same = std::ranges::find_if(told, [&](const auto& row) { return std::get<0>(row) == one.get_part() && std::get<1>(row) == note; });
         (same != told.end() ? std::get<2>(*same) : std::get<2>(told.emplace_back(one.get_part(), note, std::set<int>()))).insert(one.get_times());
     }
@@ -133,7 +137,7 @@ void creature_details::add_breaks() {
         for (const int count : times) {
             counts << number(count);
         }
-        add_table_row(table, {table_cell::plain(creature_words::part_name(id, creature, part)), table_cell::plain(qtTrId("creature.flinches", *times.rbegin()).arg(counts.join(u", "_s))), table_cell::quiet(note)});
+        add_table_row(table, {table_cell::plain(creature_words::part_name(id, creature, part)), table_cell::plain(qtTrId("creature.flinches", *times.rbegin()).arg(counts.join(u", "_s))), table_cell::quiet(note).with_mark(marks[note])});
     }
     table->finish();
     numbers->get_left()->addSpacing(PART_GAP);

@@ -18,7 +18,7 @@ namespace {
 
     vendor shop_named(const std::string& name) {
         using enum vendor;
-        return user_data::named_value(std::to_array<std::pair<std::string_view, vendor>>({{"village", village_shop}, {"guild", guild_shop}, {"traveller", traveller}, {"points", points}}), name);
+        return user_data::named_value(std::to_array<std::pair<std::string_view, vendor>>({{"village", village_shop}, {"guild", guild_shop}, {"points", points}}), name);
     }
 
     farm_place farm_place_named(const std::string& name) {
@@ -77,6 +77,7 @@ namespace {
 user_data::vendor_book::vendor_book(const common::sqlite_database& database) {
     const std::map<int, unlock_rule> rules = read_rules(database);
     load_shops(database, rules);
+    load_offers(database);
     load_trenya(database);
     load_farm(database, rules);
     load_veggie_elder(database);
@@ -84,14 +85,27 @@ user_data::vendor_book::vendor_book(const common::sqlite_database& database) {
 }
 
 void user_data::vendor_book::load_shops(const common::sqlite_database& database, const std::map<int, unlock_rule>& rules) {
-    common::sqlite_statement sold = database.prepare("SELECT SHOP, ITEM_ID, PRICE, LEAST_PRICE, UNLOCK_ID, SOMETIMES FROM SHOP_ITEM ORDER BY SHOP, POSITION");
+    common::sqlite_statement sold = database.prepare("SELECT SHOP, ITEM_ID, PRICE, UNLOCK_ID FROM SHOP_ITEM ORDER BY SHOP, POSITION");
     while (sold.step()) {
-        shops[shop_named(sold.column_text(0))].emplace_back(sold.column_int(1), sold.column_int(2), sold.column_int(3), rule_in(sold, 4, rules), sold.column_int(5) != 0);
+        shops[shop_named(sold.column_text(0))].emplace_back(sold.column_int(1), sold.column_int(2), rule_in(sold, 3, rules));
     }
     common::sqlite_statement given = database.prepare("SELECT GIVER, ITEM_ID, AMOUNT, UNLOCK_ID, DEED, DEED_NUMBER FROM GIFT ORDER BY POSITION");
     while (given.step()) {
         gifts.emplace_back(villager_named(given.column_text(0)), given.column_int(1), given.column_int(2), rule_in(given, 3, rules),
                            given.column_is_null(4) ? std::nullopt : std::optional(gift_reason(deed_named(given.column_text(4)), given.column_int(5))));
+    }
+}
+
+void user_data::vendor_book::load_offers(const common::sqlite_database& database) {
+    std::vector<std::pair<int, offer_row::prices_by_offer>> found;
+    common::sqlite_statement offered = database.prepare("SELECT OFFER, ITEM_ID, PRICE FROM TRAVELLER_ITEM ORDER BY OFFER = 0, OFFER, POSITION");
+    while (offered.step()) {
+        const int item = offered.column_int(1);
+        const auto same = std::ranges::find(found, item, &std::pair<int, offer_row::prices_by_offer>::first);
+        (same != found.end() ? *same : found.emplace_back(item, offer_row::prices_by_offer{})).second.at(static_cast<std::size_t>(offered.column_int(0))) = offered.column_int(2);
+    }
+    for (const auto& [item, prices] : found) {
+        offers.emplace_back(item, prices);
     }
 }
 

@@ -212,7 +212,14 @@ namespace {
                 }
             }
         }
-        for (model::table* const one : {&creatures, &parts, &breaks, &needs, &statuses, &placed}) {
+        model::table targets = {"QUEST_TARGET", {"QUEST_ID", "POSITION", "CREATURE_ID", "COUNT"}, {}};
+        for (const auto& [number, quest] : quests_by_id(from_game)) {
+            long long position = 0;
+            for (const game::quest_target& one : quest->targets) {
+                targets.rows.push_back({value::number(number), value::number(position++), value::number(one.kind), value::number(one.count)});
+            }
+        }
+        for (model::table* const one : {&creatures, &parts, &breaks, &needs, &statuses, &placed, &targets}) {
             out.push_back(std::move(*one));
         }
     }
@@ -335,7 +342,6 @@ namespace {
         switch (seller) {
             case game::shop::village: return "village";
             case game::shop::guild: return "guild";
-            case game::shop::traveller: return "traveller";
             case game::shop::points: return "points";
         }
         throw std::logic_error("A shop without a name");
@@ -419,9 +425,13 @@ namespace {
     }
 
     void add_shops(const game::vendors& sellers, unlocks& conditions, std::vector<model::table>& out) {
-        model::table items = {"SHOP_ITEM", {"SHOP", "POSITION", "ITEM_ID", "PRICE", "LEAST_PRICE", "UNLOCK_ID", "SOMETIMES"}, {}};
+        model::table items = {"SHOP_ITEM", {"SHOP", "POSITION", "ITEM_ID", "PRICE", "UNLOCK_ID"}, {}};
         for (const game::shop_item& one : sellers.shops) {
-            items.rows.push_back({value::text(shop_name(one.seller)), place_in(items), value::number(one.item_index), value::number(one.price), value::number(one.least_price), conditions.id_of(one.after), value::number(one.sometimes ? 1 : 0)});
+            items.rows.push_back({value::text(shop_name(one.seller)), place_in(items), value::number(one.item_index), value::number(one.price), conditions.id_of(one.after)});
+        }
+        model::table offers = {"TRAVELLER_ITEM", {"OFFER", "POSITION", "ITEM_ID", "PRICE"}, {}};
+        for (const game::offered_item& one : sellers.offers) {
+            offers.rows.push_back({value::number(one.offer), place_in(offers), value::number(one.item_index), value::number(one.price)});
         }
         model::table gifts = {"GIFT", {"POSITION", "GIVER", "ITEM_ID", "AMOUNT", "UNLOCK_ID", "DEED", "DEED_NUMBER"}, {}};
         for (const game::gift& one : sellers.gifts) {
@@ -429,6 +439,7 @@ namespace {
                                   one.reason ? value::number(one.reason->number) : value::null()});
         }
         out.push_back(std::move(items));
+        out.push_back(std::move(offers));
         out.push_back(std::move(gifts));
     }
 

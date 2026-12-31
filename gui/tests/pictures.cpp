@@ -1045,6 +1045,39 @@ private Q_SLOTS:
                 QCoreApplication::processEvents();
                 QVERIFY(save(page, QString("quest-3009-%1").arg(width)));
             }
+            window_tips tips(&page);
+            tips.set_game(reference()->game, reference()->icons);
+            const auto save_tip = [&](QWidget& over, const QPoint& at, const QString& name) {
+                return !tip_at(over, at).isEmpty() && save(*shown_tip(), "tip-" + name);
+            };
+            page.open(user_data::reference_subject(user_data::reference_kind::vendor, static_cast<int>(user_data::vendor::kitchen)));
+            settle();
+            auto* chart = child<meal_chart>(page, "kitchen_meals");
+            std::set<QString> kinds;
+            for (int y = 0; y < chart->height(); y += 6) {
+                for (int x = 0; x < chart->width(); x += 6) {
+                    const auto sheet = chart->sheet_at({x, y});
+                    if (const QString kind = sheet && sheet->first.get_heads().size() == 2 ? "meal" : "food"; sheet && kinds.insert(kind).second) {
+                        QVERIFY(save_tip(*chart, {x, y}, kind));
+                    }
+                }
+            }
+            page.open(user_data::reference_subject(user_data::reference_kind::vendor, static_cast<int>(user_data::vendor::hire)));
+            settle();
+            auto* card = child<card_grid>(page, "felyne_skills")->findChildren<info_card*>().front();
+            QVERIFY(save_tip(*card, card->rect().center(), "skill"));
+            for (const int quest : {60019, 60009}) {
+                page.open(user_data::reference_subject(user_data::reference_kind::quest, quest));
+                settle();
+                QVERIFY(save(page, QString("quest-%1").arg(quest)));
+            }
+            click_reference_tab(page, 5);
+            click_reference_row(page, "Rajang");
+            settle();
+            QVERIFY(save(page, "breaks"));
+            page.open(shown_thing(*reference()->game->find_item("Farcaster")));
+            settle();
+            QVERIFY(save(page, "offer-sources"));
             page.resize(1400, 1400);
             for (const auto& [id, zone] : reference_book_of_game().get_zones()) {
                 page.open(user_data::reference_subject(user_data::reference_kind::zone, id));

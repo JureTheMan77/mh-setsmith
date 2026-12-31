@@ -18,6 +18,7 @@
 #include "ratio_label.h"
 #include "reference_link.h"
 #include "reference_thing.h"
+#include "source_words.h"
 #include "thing_look.h"
 #include "tinted_label.h"
 #include "way_words.h"
@@ -41,7 +42,19 @@ thing_details::thing_details(std::shared_ptr<const reference_data> data_arg, con
     const thing_look look = look_of(*data, subject);
     auto* head = new QHBoxLayout();
     head->setSpacing(12);
-    if (look.has_icon()) {
+    const std::vector<user_data::quest_target> targets = subject.get_kind() == user_data::reference_kind::quest ? data->get_book().quest(subject.get_id()).get_targets() : std::vector<user_data::quest_target>{};
+    if (targets.size() > 1) {
+        // they leave no room for the name
+        auto* above = new QHBoxLayout();
+        above->setSpacing(12);
+        add_targets(above, targets);
+        above->addStretch(1);
+        body->addLayout(above);
+    }
+    else if (!targets.empty()) {
+        add_targets(head, targets);
+    }
+    else if (look.has_icon()) {
         head->addWidget(new ratio_label([look](const qreal ratio) { return look.draw(HEAD_ICON, ratio); }, HEAD_ICON, this));
     }
     QLabel* title = card_parts::text_label(look.get_name(), this);
@@ -66,6 +79,20 @@ thing_details::thing_details(std::shared_ptr<const reference_data> data_arg, con
         body->addSpacing(ROW_GAP);
         body->addWidget(told);
         lines << description;
+    }
+}
+
+void thing_details::add_targets(QBoxLayout* to, const std::vector<user_data::quest_target>& targets) {
+    for (const user_data::quest_target& target : targets) {
+        const thing_look look = look_of(*data, data->get_book().subject_of_creature(target.get_creature_id()));
+        auto* picture = new ratio_label([look](const qreal ratio) { return look.draw(HEAD_ICON, ratio); }, HEAD_ICON, this);
+        picture->setObjectName("quest_target");
+        const QString count = target.get_count() > 1 ? source_words::amount(target.get_count()) : QString();
+        picture->setToolTip(count.isEmpty() ? look.get_name() : look.get_name() + u" "_s + count);
+        to->addWidget(picture);
+        if (!count.isEmpty()) {
+            to->addWidget(quiet(count));
+        }
     }
 }
 

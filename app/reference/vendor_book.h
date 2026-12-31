@@ -18,6 +18,7 @@
 #include "felyne_skill_row.h"
 #include "gift_row.h"
 #include "kitchen_table.h"
+#include "offer_row.h"
 #include "shop_row.h"
 #include "trenya_row.h"
 #include "unlock_rule.h"
@@ -28,6 +29,7 @@ namespace user_data {
     class vendor_book {
     private:
         std::map<vendor, std::vector<shop_row>> shops;
+        std::vector<offer_row> offers;
         std::vector<gift_row> gifts;
         std::vector<std::string> trenya_places;
         std::map<std::pair<int, int>, std::vector<trenya_row>> trenya; // by place and cost
@@ -40,6 +42,7 @@ namespace user_data {
         std::vector<felyne_skill_row> skills;
 
         void load_shops(const common::sqlite_database& database, const std::map<int, unlock_rule>& rules);
+        void load_offers(const common::sqlite_database& database);
         void load_trenya(const common::sqlite_database& database);
         void load_farm(const common::sqlite_database& database, const std::map<int, unlock_rule>& rules);
         void load_veggie_elder(const common::sqlite_database& database);
@@ -55,6 +58,11 @@ namespace user_data {
 
         // in the order of the shop, empty for who is none
         [[nodiscard]] const std::vector<shop_row>& sold_by(vendor seller) const;
+
+        // of the Peddling Granny, what comes only with the extras is last
+        [[nodiscard]] const std::vector<offer_row>& get_offers() const {
+            return offers;
+        }
 
         [[nodiscard]] const std::vector<gift_row>& get_gifts() const {
             return gifts;

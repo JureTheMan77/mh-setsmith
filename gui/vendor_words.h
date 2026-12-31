@@ -14,8 +14,8 @@
 #include "reference/farm_place.h"
 #include "reference/gift_row.h"
 #include "reference/meal_row.h"
+#include "reference/offer_row.h"
 #include "reference/reference_book.h"
-#include "reference/shop_row.h"
 #include "reference/unlock_rule.h"
 
 namespace vendor_words {
@@ -30,11 +30,14 @@ namespace vendor_words {
     // the same in one line, "From the start" without a condition
     [[nodiscard]] QString stage(const user_data::reference_book& book, const std::optional<user_data::unlock_rule>& after);
 
-    // "750–1,500z"
-    [[nodiscard]] QString price(const user_data::shop_row& row);
+    // "750–1,500z", over the offers that have it
+    [[nodiscard]] QString price(const user_data::offer_row& row);
 
     // "1,500 pts"
     [[nodiscard]] QString points(int value);
+
+    // "Health +50"
+    [[nodiscard]] QString effect(user_data::meal_effect effect, int value);
 
     // "4.8%" or "0–2.4%"
     [[nodiscard]] QString chance(double least, double most);

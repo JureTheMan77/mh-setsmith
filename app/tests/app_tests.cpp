@@ -5114,6 +5114,7 @@ namespace {
         using user_data::hit_need;
         CHECK(rathalos.get_breaks() == (std::vector{creature_break(0, 2, {}, std::nullopt, false, false), creature_break(5, 1, {}, std::nullopt, false, false), creature_break(4, 1, {hit_need::cut}, std::nullopt, false, true)}));
         CHECK(book.quest(3009).get_type() == user_data::quest_type::hunting && book.quest(4001).get_type() == user_data::quest_type::treasure);
+        CHECK(book.quest(108).get_targets() == std::vector{user_data::quest_target(11, 1)} && book.quest(4001).get_targets().empty());
         const auto has_rathalos = [&](const int id) { return std::ranges::contains(book.quest(id).get_creatures(), 11, &user_data::quest_creature::get_creature_id); };
         CHECK(std::ranges::contains(rathalos.get_quests(), 108) && std::ranges::all_of(rathalos.get_quests(), has_rathalos));
         // the breaks of one part have numbers, the only one has none
@@ -5258,8 +5259,14 @@ namespace {
             const auto found = std::ranges::find(sold, *game.find_item(name), &user_data::shop_row::get_item_id);
             return found->get_after() ? found->get_after()->get_quests() : std::vector<int>();
         };
-        CHECK(vendors.sold_by(vendor::village_shop).size() == 83 && vendors.sold_by(vendor::guild_shop).size() == 79 && vendors.sold_by(vendor::traveller).size() == 76 && vendors.sold_by(vendor::points).size() == 12);
-        CHECK(vendors.sold_by(vendor::farm).empty());
+        CHECK(vendors.sold_by(vendor::village_shop).size() == 83 && vendors.sold_by(vendor::guild_shop).size() == 79 && vendors.sold_by(vendor::points).size() == 12);
+        CHECK(vendors.sold_by(vendor::farm).empty() && vendors.sold_by(vendor::traveller).empty());
+        // one of four offers after every quest, one of five with the downloaded extras
+        const auto offered = [&](const std::string& name) { return *std::ranges::find(vendors.get_offers(), *game.find_item(name), &user_data::offer_row::get_item_id); };
+        CHECK(vendors.get_offers().size() == 76 && offered("Farcaster").chance(false) == 100 && offered("Farcaster").chance(true) == 100);
+        CHECK(offered("Shock Trap").chance(false) == 0 && offered("Shock Trap").chance(true) == 20);
+        const user_data::offer_row::prices_by_offer farcaster = offered("Farcaster").get_prices();
+        CHECK(farcaster[0] == farcaster[1] && farcaster[1] == farcaster[2] && farcaster[3] == farcaster[4] && *farcaster[3] == *farcaster[2] / 2);
         CHECK(after(vendor::points, "Armor Sphere") == std::vector<int>{10104} && after(vendor::points, "Suiko Jewel").empty());
         CHECK(vendors.trenya_costs() == (std::vector<int>{200, 300, 500, 1000, 1500}) && vendors.get_trenya_places().size() == 7 && vendors.brought_from(0, 250).empty());
         for (int place = 0; place < 7; place++) {
@@ -5310,6 +5317,9 @@ namespace {
             for (std::size_t row = 0; row < sold.size(); row++) {
                 given.emplace(sold[row].get_item_id(), seller == vendor::points ? source_way::points : source_way::shop, by(seller), 0, static_cast<int>(row));
             }
+        }
+        for (std::size_t row = 0; row < vendors.get_offers().size(); row++) {
+            given.emplace(vendors.get_offers()[row].get_item_id(), source_way::offer, by(vendor::traveller), 0, static_cast<int>(row));
         }
         for (int place = 0; place < 7; place++) {
             for (const int cost : vendors.trenya_costs()) {

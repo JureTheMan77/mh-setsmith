@@ -15,6 +15,7 @@
 
 #include "data_structures/weapon_tree.h"
 #include "gather_column.h"
+#include "reference/quest_target.h"
 #include "reference/reference_subject.h"
 #include "reference_data.h"
 #include "shown_gear.h"
@@ -33,6 +34,9 @@ private:
     QVBoxLayout* body = nullptr;
     QStringList lines;
     bool text_ended = false;
+
+    // the monsters a quest wants, each with its count
+    void add_targets(QBoxLayout* to, const std::vector<user_data::quest_target>& targets);
 
 protected:
     static constexpr int GAP = 8;

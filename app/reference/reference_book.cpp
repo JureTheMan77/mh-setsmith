@@ -152,6 +152,11 @@ void user_data::reference_book::load_quests(const common::sqlite_database& datab
     while (standing.step()) {
         add_creature(met[standing.column_int(0)], standing.column_int(1), standing.column_int(2), standing.column_int(3));
     }
+    std::map<int, std::vector<quest_target>> targets;
+    common::sqlite_statement wanted = database.prepare("SELECT QUEST_ID, CREATURE_ID, COUNT FROM QUEST_TARGET ORDER BY QUEST_ID, POSITION");
+    while (wanted.step()) {
+        targets[wanted.column_int(0)].emplace_back(wanted.column_int(1), wanted.column_int(2));
+    }
     std::map<int, std::vector<gather_change>> changes;
     common::sqlite_statement other = database.prepare("SELECT QUEST_ID, POINT_ID, LIST_ID FROM QUEST_GATHER ORDER BY QUEST_ID, POINT_ID");
     while (other.step()) {
@@ -163,7 +168,7 @@ void user_data::reference_book::load_quests(const common::sqlite_database& datab
         quests.emplace(id, quest_page(id, quest_sign(giver_named(rows.column_text(1)), rank_named(rows.column_text(2)), rows.column_int(3)), type_named(rows.column_text(14)),
                                       quest_texts(rows.column_text(4), rows.column_text(5), rows.column_text(6), rows.column_text(7)),
                                       quest_terms(rows.column_int(8), rows.column_int(9), rows.column_int(10), rows.column_int(11) / FRAMES_A_MINUTE, rows.column_is_null(12) ? "" : rows.column_text(12)),
-                                      std::move(rewards[id]), std::move(supplies[id]), std::move(met[id]), rows.column_int(13), std::move(changes[id])));
+                                      std::move(rewards[id]), std::move(supplies[id]), std::move(met[id]), std::move(targets[id]), rows.column_int(13), std::move(changes[id])));
     }
 }
 
@@ -343,6 +348,9 @@ void user_data::reference_book::add_vendor_sources() {
         for (int number = 0; const shop_row& row : vendors.sold_by(seller)) {
             sources[row.get_item_id()].emplace_back(way, from(seller), std::nullopt, 0, std::nullopt, number++);
         }
+    }
+    for (int number = 0; const offer_row& row : vendors.get_offers()) {
+        sources[row.get_item_id()].emplace_back(source_way::offer, from(vendor::traveller), std::nullopt, 0, std::nullopt, number++);
     }
     std::set<std::tuple<int, int, int>> brought;
     for (int place = 0; place < static_cast<int>(vendors.get_trenya_places().size()); place++) {

@@ -618,6 +618,19 @@ CREATE TABLE IF NOT EXISTS QUEST_MONSTER
 CREATE INDEX IF NOT EXISTS XIE_QUEST_MONSTER_CREATURE ON QUEST_MONSTER (CREATURE_ID);
 
 
+-- What a quest wants slain or captured. Nothing for one that asks for items or only for the time.
+CREATE TABLE IF NOT EXISTS QUEST_TARGET
+(
+    QUEST_ID    INTEGER NOT NULL,
+    POSITION    INTEGER NOT NULL,
+    CREATURE_ID INTEGER NOT NULL,
+    COUNT       INTEGER NOT NULL,
+    PRIMARY KEY (QUEST_ID, POSITION),
+    CONSTRAINT XFK_QUEST_TARGET_QUEST__QUESTS FOREIGN KEY (QUEST_ID) REFERENCES QUESTS (ID),
+    CONSTRAINT XFK_QUEST_TARGET_CREATURE__CREATURE FOREIGN KEY (CREATURE_ID) REFERENCES CREATURE (ID)
+);
+
+
 -- What is carved from a creature or picked up behind it, only in the ranks it is met in.
 CREATE TABLE IF NOT EXISTS CARVE
 (
@@ -1150,19 +1163,29 @@ CREATE TABLE IF NOT EXISTS UNLOCK_QUEST
 
 CREATE TABLE IF NOT EXISTS SHOP_ITEM
 (
-    SHOP        TEXT    NOT NULL CHECK (SHOP IN ('village', 'guild', 'traveller', 'points')),
-    POSITION    INTEGER NOT NULL,
-    ITEM_ID     INTEGER NOT NULL,
-    PRICE       INTEGER NOT NULL, -- Zenny, Pokke Points in points.
-    LEAST_PRICE INTEGER NOT NULL, -- Lower where the traveller has offers at half the price.
-    UNLOCK_ID   INTEGER,          -- Nothing for what is there from the start.
-    SOMETIMES   INTEGER NOT NULL CHECK (SOMETIMES IN (0, 1)), -- Not in every offer of the traveller.
+    SHOP      TEXT    NOT NULL CHECK (SHOP IN ('village', 'guild', 'points')),
+    POSITION  INTEGER NOT NULL,
+    ITEM_ID   INTEGER NOT NULL,
+    PRICE     INTEGER NOT NULL, -- Zenny, Pokke Points in points.
+    UNLOCK_ID INTEGER,          -- Nothing for what is there from the start.
     PRIMARY KEY (SHOP, POSITION),
     CONSTRAINT XFK_SHOP_ITEM_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID),
     CONSTRAINT XFK_SHOP_ITEM_UNLOCK__UNLOCK FOREIGN KEY (UNLOCK_ID) REFERENCES UNLOCK (ID)
 );
 
 CREATE INDEX IF NOT EXISTS XIE_SHOP_ITEM_ITEM ON SHOP_ITEM (ITEM_ID);
+
+
+-- The Peddling Granny has another offer after every quest, 1 to 4 equally often. With the downloaded extras 0 is one of them too.
+CREATE TABLE IF NOT EXISTS TRAVELLER_ITEM
+(
+    OFFER    INTEGER NOT NULL CHECK (OFFER BETWEEN 0 AND 4),
+    POSITION INTEGER NOT NULL,
+    ITEM_ID  INTEGER NOT NULL,
+    PRICE    INTEGER NOT NULL, -- Half of the usual one in 3 and 4.
+    PRIMARY KEY (OFFER, POSITION),
+    CONSTRAINT XFK_TRAVELLER_ITEM_ITEM__ITEM FOREIGN KEY (ITEM_ID) REFERENCES ITEM (ID)
+);
 
 
 -- What the villagers give, after quests or for a deed.

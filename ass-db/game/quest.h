@@ -66,6 +66,12 @@ namespace game {
         picture_spot spot = {};
     };
 
+    // a monster the hunter has to slay or capture
+    struct quest_target {
+        int kind;
+        int count;
+    };
+
     enum class quest_type { slaying, gathering, hunting, special, treasure, epic };
 
     // a list of quests holds only the number and the name, the file of the quest the rest
@@ -90,6 +96,7 @@ namespace game {
         std::vector<supply> supplies = {};
         int stage = 0; // of the table with the strength of the monsters
         std::vector<quest_creature> creatures = {};
+        std::vector<quest_target> targets = {}; // nothing when only items or the time count
         std::vector<quest_point> points = {};
     };
 }

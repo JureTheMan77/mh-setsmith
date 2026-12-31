@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <ranges>
+#include <string_view>
 #include <utility>
 
 #include <QBoxLayout>
@@ -15,6 +16,7 @@
 #include "felyne_looks.h"
 #include "icons.h"
 #include "info_card.h"
+#include "kitchen_sheets.h"
 #include "link_table.h"
 #include "meal_chart.h"
 #include "ratio_label.h"
@@ -33,29 +35,13 @@ namespace {
     constexpr int MOST_BROUGHT = 7;
     constexpr int PRICE_OF_A_LEVEL = 500;
     constexpr int MOST_LEVEL = 3;
+    constexpr std::string_view MEGA_LUCKY_CAT = "Mega Lucky Cat"; // 0x0886F88C draws the main reward once more
 
     constexpr qreal TILE_SIZE = 1.6; // of the font
     constexpr int CARD_ICON = 24;
     constexpr int TILE = 130;
     constexpr int FOOD_CARD = 170;
     constexpr int SKILL_CARD = 280;
-
-    std::optional<user_data::weapon_attribute> element_of(const user_data::meal_effect effect) {
-        using user_data::meal_effect;
-        using user_data::weapon_attribute;
-        switch (effect) {
-            case meal_effect::fire: return weapon_attribute::fire;
-            case meal_effect::water: return weapon_attribute::water;
-            case meal_effect::thunder: return weapon_attribute::thunder;
-            case meal_effect::ice: return weapon_attribute::ice;
-            case meal_effect::dragon: return weapon_attribute::dragon;
-            case meal_effect::attack:
-            case meal_effect::defence:
-            case meal_effect::health:
-            case meal_effect::stamina: return std::nullopt;
-        }
-        return std::nullopt;
-    }
 
     table_cell nothing() {
         return table_cell::quiet({});
@@ -68,8 +54,8 @@ vendor_details::vendor_details(std::shared_ptr<const reference_data> data_arg, c
     switch (seller) {
         case vendor::village_shop:
         case vendor::guild_shop:
-        case vendor::traveller:
         case vendor::points: add_shop(seller); break;
+        case vendor::traveller: add_offers(); break;
         case vendor::trenya: add_trenya(); break;
         case vendor::farm: add_farm(); break;
         case vendor::kitchen: add_kitchen(); break;
@@ -95,14 +81,39 @@ void vendor_details::add_shop(const vendor seller) {
     link_table* table = new_table(4);
     table->set_condition(2);
     for (const user_data::shop_row& row : vendors().sold_by(seller)) {
-        const QString price = seller == vendor::points ? vendor_words::points(row.get_price()) : vendor_words::price(row);
-        const std::vector cells{item_cell(row.get_item_id()), table_cell::number(price)};
-        if (row.is_sometimes()) {
-            add_table_row(table, {cells.front(), cells.back(), table_cell::quiet(qtTrId("vendor.sometimes")), nothing()});
+        const QString price = seller == vendor::points ? vendor_words::points(row.get_price()) : money_text(static_cast<std::uint64_t>(row.get_price()));
+        add_conditional_row(table, {item_cell(row.get_item_id()), table_cell::number(price)}, vendor_words::conditions(get_data().get_book(), row.get_after()));
+    }
+    table->finish();
+    rows()->addWidget(table);
+}
+
+void vendor_details::add_offers() {
+    using user_data::offer_row;
+    const QString when = qtTrId("vendor.one-offer");
+    rows()->addWidget(quiet(when));
+    add_text_line(when);
+    rows()->addSpacing(GAP);
+    link_table* table = new_table(1 + offer_row::OFFERS);
+    table->setObjectName("offers");
+    table->set_gap(link_table::SMALL_GAP);
+    // the offer with the extras is the first in the game
+    const auto add = [&](std::vector<table_cell> cells, const std::function<table_cell(std::size_t offer)>& tell) {
+        for (std::size_t column = 1; column <= offer_row::OFFERS; column++) {
+            cells.push_back(tell(column % offer_row::OFFERS));
         }
-        else {
-            add_conditional_row(table, cells, vendor_words::conditions(get_data().get_book(), row.get_after()));
-        }
+        add_table_row(table, std::move(cells));
+    };
+    add({table_cell::quiet(qtTrId("vendor.offer"))}, [](const std::size_t offer) { return table_cell::head(offer == 0 ? qtTrId("vendor.offer-extra") : QString::number(offer)); });
+    for (const bool with_extras : {false, true}) {
+        add({table_cell::quiet(with_extras ? qtTrId("vendor.offer-chance-extra") : qtTrId("vendor.offer-chance"))},
+            [with_extras](const std::size_t offer) { return offer == 0 && !with_extras ? nothing() : table_cell::number(QString::number(offer_row::chance_of_offer(with_extras)) + u"%"_s); });
+    }
+    for (const offer_row& row : vendors().get_offers()) {
+        add({item_cell(row.get_item_id())}, [&row](const std::size_t offer) {
+            const std::optional<int>& price = row.get_prices().at(offer);
+            return price ? table_cell::number(money_text(static_cast<std::uint64_t>(*price))) : nothing();
+        });
     }
     table->finish();
     rows()->addWidget(table);
@@ -294,9 +305,12 @@ void vendor_details::fill_kitchen() {
     chart = new meal_chart(
         cooked.get_meals(), [this](const user_data::food_kind kind, const int size, const qreal ratio) { return draw_item(felyne_looks::item_of(kind), size, ratio); },
         [this](const user_data::meal_effect effect, const int size, const qreal ratio) {
-            const std::optional<user_data::weapon_attribute> element = element_of(effect);
-            return element ? attribute_icon(*element, *get_data().get_icons()).pixmap({size, size}, ratio) : draw_item(felyne_looks::item_of(effect), size, ratio);
+            const sheet_icon icon = kitchen_sheets::icon_of(get_data().get_game(), effect);
+            const auto* element = std::get_if<user_data::weapon_attribute>(&icon);
+            return element != nullptr ? attribute_icon(*element, *get_data().get_icons()).pixmap({size, size}, ratio) : draw_item(felyne_looks::item_of(effect), size, ratio);
         },
+        [this, &cooked](const user_data::food_kind food) { return kitchen_sheets::of_food(get_data().get_game(), cooked, food); },
+        [this, &cooked](const user_data::meal_row& meal, const user_data::food_kind first) { return kitchen_sheets::of_meal(get_data().get_game(), cooked, meal, first); },
         this);
     chart->setObjectName("kitchen_meals");
     chosen_rows->addWidget(chart);
@@ -318,6 +332,7 @@ void vendor_details::add_ingredients(const user_data::kitchen_table& cooked) {
     grid->setObjectName("kitchen_ingredients");
     for (const auto& [kind, of_kind] : by_kind) {
         info_card* card = new_card(grid);
+        show_sheet(card, kitchen_sheets::of_food(get_data().get_game(), cooked, kind));
         auto* head = new QHBoxLayout();
         head->addWidget(item_icon(felyne_looks::item_of(kind), CARD_ICON));
         add_card_title(head, vendor_words::food_name(kind));
@@ -367,8 +382,10 @@ void vendor_details::add_hire() {
         for (const user_data::felyne_skill_row& skill : skills) {
             names << QString::fromStdString(skill.get_name());
         }
-        const QString description = QString::fromStdString(skills.front().get_description());
+        // the guides of the game leave one out
+        const QString description = skills.front().get_name() == MEGA_LUCKY_CAT ? qtTrId("skill.mega-lucky-cat") : QString::fromStdString(skills.front().get_description());
         info_card* card = new_card(cards);
+        show_sheet(card, kitchen_sheets::of_skill(get_data().get_game(), felyne_looks::item_of(skills.front().get_name()), names.join(u", "_s), description));
         auto* head = new QHBoxLayout();
         head->addWidget(item_icon(felyne_looks::item_of(skills.front().get_name()), CARD_ICON));
         add_card_title(head, names.join(u", "_s));

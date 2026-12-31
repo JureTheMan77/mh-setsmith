@@ -17,7 +17,7 @@ namespace {
 link_table::link_table(std::shared_ptr<const reference_data> data, const int columns, QWidget* parent)
     : QTableView(parent), rows(new link_table_model(std::move(data), columns, this)), widths(static_cast<std::size_t>(columns), 0) {
     setModel(rows);
-    rows->set_is_cut([this](const QModelIndex& index) { return !rows->is_heading(index.row()) && width_of(*rows->cell_at(index)) > columnWidth(index.column()); });
+    rows->set_is_cut([this](const QModelIndex& index) { return !rows->is_heading(index.row()) && width_of(*rows->cell_at(index)) + shown_gap > columnWidth(index.column()); });
     setItemDelegate(new link_table_delegate(this));
     setFrameShape(QFrame::NoFrame);
     setShowGrid(false);
@@ -57,10 +57,10 @@ void link_table::finish() {
 
 int link_table::width_of(const table_cell& cell) const {
     if (cell.get_look() == table_cell::look::icon) {
-        return ICON_SIZE + gap;
+        return ICON_SIZE;
     }
     // the advance is rounded
-    return (rows->has_icon(cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell.get_text()) + 1 + gap;
+    return (rows->has_icon(cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell.get_text()) + 1;
 }
 
 void link_table::measure() {
@@ -84,7 +84,7 @@ void link_table::measure() {
         for (int column = 0; column < rows->columnCount(); column++) {
             const table_cell& cell = *rows->cell_at(rows->index(row, column));
             int& width = widths.at(static_cast<std::size_t>(column));
-            width = std::max(width, width_of(cell));
+            width = std::max(width, width_of(cell) + gap);
         }
     }
     const int all = std::accumulate(widths.begin(), widths.end(), 0);
@@ -93,15 +93,27 @@ void link_table::measure() {
     fit_columns();
 }
 
-void link_table::fit_columns() {
-    int missing = std::accumulate(widths.begin(), widths.end(), 0) - viewport()->width();
+std::pair<int, std::vector<int>> link_table::fitted(const int room) const {
     std::vector<int> shown = widths;
+    const int count = static_cast<int>(shown.size());
+    int missing = std::accumulate(shown.begin(), shown.end(), 0) - room;
+    const int closer = std::clamp((missing + count - 1) / count, 0, std::max(0, gap - LEAST_GAP));
+    for (int& width : shown) {
+        width -= closer;
+    }
+    missing -= closer * count;
     for (const auto& [column, least] : giving) {
         int& width = shown.at(static_cast<std::size_t>(column));
         const int given = std::clamp(missing, 0, std::max(0, width - least));
         width -= given;
         missing -= given;
     }
+    return {gap - closer, shown};
+}
+
+void link_table::fit_columns() {
+    const auto [new_gap, shown] = fitted(viewport()->width());
+    shown_gap = new_gap;
     for (int column = 0; column < rows->columnCount(); column++) {
         setColumnWidth(column, shown.at(static_cast<std::size_t>(column)));
     }
@@ -116,11 +128,8 @@ QSize link_table::sizeHint() const {
 }
 
 QSize link_table::minimumSizeHint() const {
-    int all = sizeHint().width();
-    for (const auto& [column, least] : giving) {
-        all -= std::max(0, widths.at(static_cast<std::size_t>(column)) - least);
-    }
-    return {all, height()};
+    const std::vector<int> least = fitted(0).second;
+    return {std::accumulate(least.begin(), least.end(), 0), height()};
 }
 
 QModelIndex link_table::link_at(const QPoint& at) const {

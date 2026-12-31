@@ -8140,9 +8140,11 @@ private Q_SLOTS:
         const user_data::reference_catalog catalog(game, reference_book_of_game());
         const auto places = [&] { return std::pair(panel->findChild<gear_stats*>()->geometry(), panel->findChildren<reference_link*>().front()->geometry()); };
         QStringList cut;
-        for (const auto kind : {user_data::reference_kind::material, user_data::reference_kind::decoration, user_data::reference_kind::armor, user_data::reference_kind::weapon}) {
+        for (const auto kind : user_data::REFERENCE_KINDS) {
+            // what every rank gathers in a zone does not fit, one rank does
+            child<QComboBox>(page, "reference_rank")->setCurrentText(kind == user_data::reference_kind::zone ? "High rank" : "All ranks");
             const auto& entries = catalog.entries(kind);
-            for (std::size_t index = 0; index < entries.size(); index += 7) {
+            for (std::size_t index = 0; index < entries.size(); index += kind < user_data::reference_kind::quest ? 7 : 3) {
                 page.open(entries[index].get_subject());
                 QCoreApplication::processEvents();
                 if (panel->horizontalScrollBar()->maximum() > 0) {
@@ -9099,9 +9101,9 @@ private Q_SLOTS:
             QVERIFY(table.columnWidth(0) >= table.fontMetrics().horizontalAdvance(name));
             // another table of the panel may be wider
             QVERIFY(table.minimumSizeHint().width() <= panel->viewport()->width());
-            // a tip only for what is cut
-            const bool whole = table.columnWidth(column) >= table.fontMetrics().horizontalAdvance(words) + 20;
-            QCOMPARE(cell.data(Qt::ToolTipRole).toString(), whole ? QString() : QString("%1 (%2)").arg(words, place));
+            // the place is gone
+            QVERIFY(table.columnWidth(column + 1) < table.fontMetrics().horizontalAdvance(place));
+            QCOMPARE(cell.data(Qt::ToolTipRole).toString(), QString("%1 (%2)").arg(words, place));
             QCOMPARE(cell.siblingAtColumn(0).data(Qt::ToolTipRole).toString(), QString());
         };
         open_vendor(page, user_data::vendor::village_shop);
@@ -9112,6 +9114,25 @@ private Q_SLOTS:
         open_vendor(page, user_data::vendor::village_shop);
         const auto* table = panel->widget()->findChild<link_table*>();
         QCOMPARE(table->model()->index(1, 2).data(Qt::ToolTipRole).toString(), QString());
+    }
+
+    void areas_give_way_before_the_zone() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(552, 700);
+        page.open(shown_thing(*reference()->game->find_item("Ice Crystal")));
+        settle();
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto* table = panel->widget()->findChild<link_table*>();
+        const auto row = cells_of(*table).indexOf("Area 4, Secret") / table->model()->columnCount();
+        const QModelIndex rank = table->model()->index(static_cast<int>(row), 1);
+        QCOMPARE(rank.data().toString(), QString("High rank"));
+        QCOMPARE(rank.data(Qt::ToolTipRole).toString(), QString("High rank (Area 4, Secret)"));
+        QVERIFY(table->columnWidth(0) > link_table::LEAST_NAME + 20);
+        page.resize(1400, 700);
+        settle();
+        QCOMPARE(rank.data(Qt::ToolTipRole).toString(), QString());
+        QCOMPARE(table->get_gap(), link_table::COLUMN_GAP);
     }
 
     void zone_tells_the_veggie_elder() {

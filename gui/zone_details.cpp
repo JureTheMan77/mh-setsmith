@@ -13,6 +13,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include "flow_layout.h"
 #include "link_table.h"
 #include "rank_words.h"
 #include "reference_thing.h"
@@ -108,8 +109,7 @@ std::vector<map_mark> zone_details::marks() const {
 
 void zone_details::add_map(const std::set<map_layer>& layers) {
     std::vector<map_mark> all = marks();
-    auto* boxes = new QHBoxLayout();
-    boxes->setSpacing(PART_GAP);
+    auto* boxes = new flow_layout(PART_GAP);
     std::vector<QCheckBox*> switches;
     for (const map_layer layer : {map_layer::gathering, map_layer::large_monsters, map_layer::small_monsters}) {
         auto* box = new QCheckBox(layer_name(layer), this);
@@ -119,7 +119,6 @@ void zone_details::add_map(const std::set<map_layer>& layers) {
         boxes->addWidget(box);
         switches.push_back(box);
     }
-    boxes->addStretch(1);
     top->get_left()->addLayout(boxes);
     top->get_left()->addSpacing(GAP);
     map = new zone_map(zone.get_picture(), std::move(all), layers, this);
@@ -334,6 +333,7 @@ void zone_details::add_veggie_elder() {
     veggie_elder.emplace(rows());
     link_table* traded = new_table(3);
     traded->setObjectName("veggie_trades");
+    traded->set_giving({{2, link_table::LEAST_NAME}, {1, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
     add_table_heading(traded, qtTrId("zone.veggie-trades"));
     add_table_row(traded, {table_cell::quiet({}), table_cell::quiet(source_words::chance(100 - vendor_book::SECOND_CHANCE)), table_cell::quiet(source_words::chance(vendor_book::SECOND_CHANCE))});
     for (const user_data::veggie_trade& trade : trades->second) {

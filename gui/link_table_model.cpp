@@ -67,11 +67,14 @@ QVariant link_table_model::data(const QModelIndex& index, const int role) const 
     if (role == Qt::ToolTipRole && !cell->get_tip().isEmpty()) {
         return cell->get_tip();
     }
-    if (role == Qt::ToolTipRole && is_cut && is_cut(index)) {
-        // a column after it may be gone
+    if (role == Qt::ToolTipRole && is_cut) {
+        // a note after it may be gone
         const QModelIndex next = index.siblingAtColumn(index.column() + 1);
         const table_cell* gone = cell_at(next);
-        return gone != nullptr && !gone->get_text().isEmpty() && gone->get_look() == table_cell::look::quiet && is_cut(next) ? cell->get_text() + QStringLiteral(" (%1)").arg(gone->get_text()) : cell->get_text();
+        if (gone != nullptr && !gone->get_text().isEmpty() && gone->get_look() == table_cell::look::quiet && is_cut(next)) {
+            return cell->get_text().isEmpty() ? gone->get_text() : cell->get_text() + QStringLiteral(" (%1)").arg(gone->get_text());
+        }
+        return is_cut(index) ? QVariant(cell->get_text()) : QVariant();
     }
     if (role == GEAR_ROLE && cell->get_subject()) {
         const std::optional<shown_thing> thing = thing_of(*cell->get_subject());

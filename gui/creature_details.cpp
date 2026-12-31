@@ -74,7 +74,8 @@ void creature_details::add_weakness() {
     row->addWidget(quiet(qtTrId("creature.weak-to")));
     QStringList told;
     for (const auto& [element, share] : user_data::elements_by_weakness(creature.get_parts())) {
-        row->addSpacing(GAP);
+        // closer together in a narrow panel
+        row->addItem(new QSpacerItem(GAP, 0, QSizePolicy::Maximum));
         auto* icon = new ratio_label([element, icons = get_data().get_icons()](const qreal ratio) { return attribute_icon(element, *icons).pixmap({ICON, ICON}, ratio); }, ICON, this);
         icon->setToolTip(element_name(element));
         row->addWidget(icon);
@@ -199,6 +200,7 @@ void creature_details::add_zones(const user_data::rank_filter filter) {
     add_heading(rows(), qtTrId("creature.found-in"));
     add_text_line(qtTrId("creature.found-in"));
     link_table* table = new_table(2);
+    table->set_giving({{1, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
     for (const auto& [zone, in_zone] : areas) {
         const user_data::zone_page& page = get_data().get_book().zone(zone);
         add_table_row(table, {table_cell::link(QString::fromStdString(page.get_name()), {user_data::reference_kind::zone, zone}), table_cell::quiet(zone_words::areas(page, in_zone))});

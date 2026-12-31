@@ -51,6 +51,7 @@ void quest_details::add_creatures(const user_data::quest_page& quest) {
     const user_data::reference_book& book = get_data().get_book();
     const user_data::zone_page& zone = book.zone(quest.get_zone_id());
     link_table* table = new_table(4);
+    table->set_giving({{1, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
     add_table_heading(table, qtTrId("zone.zone"));
     add_table_row(table, {table_cell::link(QString::fromStdString(zone.get_name()), {user_data::reference_kind::zone, quest.get_zone_id()}), table_cell::quiet({}), table_cell::quiet({}), table_cell::quiet({})});
     if (!quest.get_creatures().empty()) {

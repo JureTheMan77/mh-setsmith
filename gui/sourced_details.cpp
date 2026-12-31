@@ -59,6 +59,10 @@ void sourced_details::add_sources(const int item, const user_data::rank_filter f
             if (of_vendors) {
                 table->set_condition(1);
             }
+            else {
+                // the areas and the like, the name, the rank
+                table->set_giving({{2, 0}, {0, link_table::LEAST_NAME}, {1, link_table::LEAST_NAME}});
+            }
         }
         if (way != one->get_way()) {
             way = one->get_way();

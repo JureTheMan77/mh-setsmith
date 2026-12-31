@@ -18,12 +18,13 @@ class link_table : public QTableView {
     Q_OBJECT
 
 private:
-    static constexpr int LEAST_NAME = 70;
+    static constexpr int LEAST_GAP = 6;
 
     link_table_model* rows = nullptr;
-    std::vector<int> widths; // what every column needs
+    std::vector<int> widths; // what every column needs, with the gap after it
     QPersistentModelIndex hovered;
     int gap = COLUMN_GAP;
+    int shown_gap = COLUMN_GAP; // a narrow panel takes from the gaps first
     // the columns that give way in a narrow panel and how much of them stays, one after the other
     std::vector<std::pair<int, int>> giving{{0, LEAST_NAME}};
 
@@ -31,8 +32,10 @@ private:
     [[nodiscard]] QModelIndex link_at(const QPoint& at) const;
     void hover(const QModelIndex& index);
     void measure();
-    // with the gap after it
+    // without the gap after it
     [[nodiscard]] int width_of(const table_cell& cell) const;
+    // the gap and the columns for so much room, wider where they give no more
+    [[nodiscard]] std::pair<int, std::vector<int>> fitted(int room) const;
     void fit_columns();
 
 protected:
@@ -50,6 +53,7 @@ public:
     static constexpr int ICON_GAP = 5;
     static constexpr int COLUMN_GAP = 16; // after the text of a cell
     static constexpr int SMALL_GAP = 9; // in a table of many numbers
+    static constexpr int LEAST_NAME = 70; // of a name in a narrow panel
 
     link_table(std::shared_ptr<const reference_data> data, int columns, QWidget* parent);
 
@@ -59,13 +63,19 @@ public:
     // before finish
     void set_gap(const int new_gap) {
         gap = new_gap;
+        shown_gap = new_gap;
+    }
+
+    // before finish; the columns that give way in a narrow panel and how much of them stays, the first one first
+    void set_giving(std::vector<std::pair<int, int>> columns) {
+        giving = std::move(columns);
     }
 
     // before finish; the column with a quest and the place of the quest after it give way before the names
     void set_condition(int column);
 
     [[nodiscard]] int get_gap() const {
-        return gap;
+        return shown_gap;
     }
 
     // after the last row

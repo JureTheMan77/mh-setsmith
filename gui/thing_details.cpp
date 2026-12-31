@@ -50,6 +50,8 @@ thing_details::thing_details(std::shared_ptr<const reference_data> data_arg, con
     big.setPointSizeF(big.pointSizeF() * HEAD_SIZE);
     big.setBold(true);
     title->setFont(big);
+    // the long names of quests
+    title->setWordWrap(true);
     head->addWidget(title, 1);
     body->addLayout(head);
     lines << look.get_name();

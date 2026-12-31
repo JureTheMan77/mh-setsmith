@@ -11,6 +11,7 @@
 #include "icon_sheet.h"
 #include "loaded_module.h"
 #include "map_sheet.h"
+#include "creature_route.h"
 #include "quest.h"
 
 namespace game {
@@ -27,6 +28,9 @@ namespace game {
 
     // the spots of the points and monsters of a quest, whose areas have to be known
     void settle_spots(const loaded_module& eboot, const loaded_module& sub, const std::vector<map_sheet>& maps, quest& one);
+
+    // the same for the way of a monster
+    void settle_spots(const loaded_module& eboot, const loaded_module& sub, const std::vector<map_sheet>& maps, creature_route& one);
 }
 
 #endif //MHFU_ASS_DB_MAP_READER_H

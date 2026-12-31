@@ -51,6 +51,7 @@ add_library(mhfu_ass_db_model STATIC
         game/hit_reach.cpp
         game/hunter_moves.cpp
         game/item_record.cpp
+        game/job_runner.cpp
         game/kitchen_reader.cpp
         game/loaded_module.cpp
         game/area_ground.cpp
@@ -67,6 +68,8 @@ add_library(mhfu_ass_db_model STATIC
         game/quest_file.cpp
         game/quest_card.cpp
         game/quest_sheet.cpp
+        game/route_reader.cpp
+        game/route_summary.cpp
         game/shop_reader.cpp
         game/shot_reader.cpp
         game/skeleton_reader.cpp
@@ -113,6 +116,12 @@ target_compile_options(mhfu_guide_tests PRIVATE -Wall -Wextra)
 target_link_libraries(mhfu_guide_tests PRIVATE mhfu_ass_db_model)
 add_test(NAME mhfu_guide_tests COMMAND mhfu_guide_tests)
 set_tests_properties(mhfu_guide_tests PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(mhfu_route_tests tests/route_tests.cpp)
+target_compile_options(mhfu_route_tests PRIVATE -Wall -Wextra)
+target_link_libraries(mhfu_route_tests PRIVATE mhfu_ass_db_model)
+add_test(NAME mhfu_route_tests COMMAND mhfu_route_tests)
+set_tests_properties(mhfu_route_tests PROPERTIES SKIP_RETURN_CODE 77)
 
 # reading the game and writing the database in one call, with the schema built in, for both programs
 add_library(mhfu_import STATIC

@@ -203,13 +203,45 @@ namespace {
                 statuses.rows.push_back({id, value::text(status_name(status.kind)), value::number(status.threshold), value::number(status.growth), value::number(status.drain), value::number(status.drain_frames)});
             }
         }
-        model::table placed = {"QUEST_MONSTER", {"QUEST_ID", "POSITION", "CREATURE_ID", "AREA", "HEALTH", "PICTURE_X", "PICTURE_Y"}, {}};
+        for (model::table* const one : {&creatures, &parts, &breaks, &needs, &statuses}) {
+            out.push_back(std::move(*one));
+        }
+    }
+
+    void add_routes(const game::data& from_game, std::vector<model::table>& out) {
+        model::table routes = {"ROUTE", {"ID", "CREATURE_ID", "MAP_ID", "RETURNS", "NEST_AREA", "NEST_X", "NEST_Y"}, {}};
+        model::table steps = {"ROUTE_STEP", {"ROUTE_ID", "POSITION", "AREA"}, {}};
+        model::table areas = {"ROUTE_AREA", {"ROUTE_ID", "AREA", "SHARE", "PICTURE_X", "PICTURE_Y"}, {}};
+        model::table ways = {"ROUTE_WAY", {"ROUTE_ID", "FROM_AREA", "TO_AREA", "TIMES"}, {}};
+        for (const game::creature_route& route : from_game.routes) {
+            const value id = value::number(static_cast<long long>(routes.rows.size()) + 1);
+            routes.rows.push_back({id, value::number(route.kind), value::number(route.map), value::flag(route.returns), route.nest ? value::number(route.nest->area) : value::null(),
+                                   route.nest ? value::real(route.nest->spot.x) : value::null(), route.nest ? value::real(route.nest->spot.y) : value::null()});
+            long long position = 0;
+            for (const int area : route.round) {
+                steps.rows.push_back({id, value::number(position++), value::number(area)});
+            }
+            for (const game::route_area& one : route.areas) {
+                areas.rows.push_back({id, value::number(one.area), value::real(one.share), value::real(one.spot.x), value::real(one.spot.y)});
+            }
+            for (const game::route_way& way : route.ways) {
+                ways.rows.push_back({id, value::number(way.from), value::number(way.to), value::number(way.times)});
+            }
+        }
+        for (model::table* const one : {&routes, &steps, &areas, &ways}) {
+            out.push_back(std::move(*one));
+        }
+    }
+
+    void add_quest_monsters(const game::data& from_game, std::vector<model::table>& out) {
+        model::table placed = {"QUEST_MONSTER", {"QUEST_ID", "POSITION", "CREATURE_ID", "AREA", "HEALTH", "PICTURE_X", "PICTURE_Y", "ROUTE_ID"}, {}};
         for (const auto& [number, quest] : quests_by_id(from_game)) {
             // the small ones stand in it once for every time
             std::set<std::tuple<int, int, double, double, int>> seen;
             for (const game::quest_creature& one : quest->creatures) {
                 if (seen.emplace(one.kind, one.area, one.x, one.z, one.health).second) {
-                    placed.rows.push_back({value::number(number), value::number(static_cast<long long>(seen.size()) - 1), value::number(one.kind), value::number(one.area), value::number(one.health), value::real(one.spot.x), value::real(one.spot.y)});
+                    placed.rows.push_back({value::number(number), value::number(static_cast<long long>(seen.size()) - 1), value::number(one.kind), value::number(one.area), value::number(one.health), value::real(one.spot.x), value::real(one.spot.y),
+                                           one.route ? value::number(static_cast<long long>(*one.route) + 1) : value::null()});
                 }
             }
         }
@@ -220,9 +252,8 @@ namespace {
                 targets.rows.push_back({value::number(number), value::number(position++), value::number(one.kind), value::number(one.count)});
             }
         }
-        for (model::table* const one : {&creatures, &parts, &breaks, &needs, &statuses, &placed, &targets}) {
-            out.push_back(std::move(*one));
-        }
+        out.push_back(std::move(placed));
+        out.push_back(std::move(targets));
     }
 
     void add_maps(const game::data& from_game, std::vector<model::table>& out) {
@@ -546,6 +577,8 @@ std::vector<model::table> model::guide_tables(const game::data& from_game) {
     add_maps(from_game, rest);
     add_quests(from_game, lists, rest);
     add_creatures(from_game, rest);
+    add_routes(from_game, rest);
+    add_quest_monsters(from_game, rest);
     add_materials(from_game, lists, rest);
     add_points(from_game, lists, rest);
     add_vendors(from_game.sellers, rest);

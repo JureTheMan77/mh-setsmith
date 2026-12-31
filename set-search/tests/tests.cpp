@@ -4117,6 +4117,24 @@ namespace {
         CHECK(column_of(database, "QUEST_SUPPLY", "AMOUNT") == (std::vector<std::string>{"5", "1"}));
     }
 
+    void test_model_writes_the_ways_of_monsters() {
+        game::data game = small_game();
+        game.creatures = {{.kind = 11, .name = "Test Wyvern", .large = true, .icon = 3, .type = "Flying Wyvern", .parts = {}, .poison = {}, .statuses = {}}, {.kind = 16, .name = "Test Raptor", .large = false, .icon = 0, .type = "Bird Wyvern", .parts = {}, .poison = {}, .statuses = {}}};
+        game.quests.at(0).creatures = {{.kind = 11, .x = 5, .area = 3, .health = 1920, .route = 1}, {.kind = 16, .x = 1, .area = 2, .health = 42}};
+        game.routes = {{.kind = 11, .map = 4, .round = {8}, .areas = {{.area = 8, .share = 1}}}, {.kind = 11, .map = 4, .round = {3, 1, 2}, .returns = true, .areas = {{.area = 3, .share = 0.5, .spot = {20, 30}}, {.area = 1, .share = 0.25}, {.area = 2, .share = 0.25}}, .ways = {{3, 1, 4}, {1, 2, 3}}, .nest = game::route_nest{.area = 2, .x = 0, .z = 0, .spot = {60, 70}}}};
+        const model::database database = model::build(game);
+        CHECK(column_of(database, "QUEST_MONSTER", "ROUTE_ID") == (std::vector<std::string>{"2", "NULL"}));
+        CHECK(column_of(database, "ROUTE", "ID") == (std::vector<std::string>{"1", "2"}) && column_of(database, "ROUTE", "CREATURE_ID") == (std::vector<std::string>{"11", "11"}));
+        CHECK(column_of(database, "ROUTE", "MAP_ID") == (std::vector<std::string>{"4", "4"}) && column_of(database, "ROUTE", "RETURNS") == (std::vector<std::string>{"false", "true"}));
+        CHECK(column_of(database, "ROUTE", "NEST_AREA") == (std::vector<std::string>{"NULL", "2"}));
+        CHECK(column_of(database, "ROUTE", "NEST_X") == (std::vector<std::string>{"NULL", "60"}) && column_of(database, "ROUTE", "NEST_Y") == (std::vector<std::string>{"NULL", "70"}));
+        CHECK(column_of(database, "ROUTE_AREA", "PICTURE_X").at(1) == "20" && column_of(database, "ROUTE_AREA", "PICTURE_Y").at(1) == "30");
+        CHECK(column_of(database, "ROUTE_STEP", "ROUTE_ID") == (std::vector<std::string>{"1", "2", "2", "2"}) && column_of(database, "ROUTE_STEP", "AREA") == (std::vector<std::string>{"8", "3", "1", "2"}));
+        CHECK(column_of(database, "ROUTE_STEP", "POSITION") == (std::vector<std::string>{"0", "0", "1", "2"}));
+        CHECK(column_of(database, "ROUTE_AREA", "AREA") == (std::vector<std::string>{"8", "3", "1", "2"}) && column_of(database, "ROUTE_AREA", "SHARE").at(1) == "0.5");
+        CHECK(column_of(database, "ROUTE_WAY", "FROM_AREA") == (std::vector<std::string>{"3", "1"}) && column_of(database, "ROUTE_WAY", "TO_AREA") == (std::vector<std::string>{"1", "2"}) && column_of(database, "ROUTE_WAY", "TIMES") == (std::vector<std::string>{"4", "3"}));
+    }
+
     void test_model_writes_what_creatures_give() {
         game::data game = small_game();
         const game::monster_part hide{.cut = 50, .impact = 40, .shot = 30, .fire = 5, .water = 6, .ice = 7, .thunder = 8, .dragon = 9, .stun = 10};
@@ -5171,6 +5189,7 @@ int main() {
     RUN(test_model_writes_quests);
     RUN(test_model_writes_what_quests_give);
     RUN(test_model_writes_what_creatures_give);
+    RUN(test_model_writes_the_ways_of_monsters);
     RUN(test_model_writes_what_zones_give);
     RUN(test_model_rejects_quest_with_two_names);
     RUN(test_model_rejects_missing_felyne_quest);

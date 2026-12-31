@@ -2,28 +2,25 @@
 
 #include <algorithm>
 #include <cmath>
-#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <format>
 #include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <numeric>
 #include <optional>
 #include <ranges>
 #include <set>
 #include <stdexcept>
 #include <stop_token>
-#include <thread>
 #include <tuple>
 #include <utility>
 
 #include "attack_contacts.h"
 #include "body_reader.h"
+#include "job_runner.h"
 #include "monster_fight.h"
 
 namespace {
@@ -371,79 +368,6 @@ namespace {
         const double factors = std::accumulate(one.rage->factors.begin() + 1, one.rage->factors.end(), 0.0) / static_cast<double>(one.rage->factors.size() - 1);
         return std::ranges::any_of(one.ranks, [&](const game::monster_rank& rank) { return rank.health * factors >= one.rage->threshold; });
     }
-
-    // the threads take the jobs in turn, the caller waits and reports
-    void work_off(std::vector<job>& jobs, const game::motion_watch& watch, const std::function<void(job&, const std::stop_token&)>& work) {
-        std::mutex guard;
-        std::condition_variable changed;
-        std::size_t next = 0;
-        std::size_t done = 0;
-        std::size_t running = 0;
-        std::exception_ptr error;
-        std::stop_source stop;
-        const std::stop_callback pass_on(watch.stop, [&stop] { stop.request_stop(); });
-
-        const auto run = [&] {
-            if (watch.thread_started) {
-                watch.thread_started();
-            }
-            const std::stop_token token = stop.get_token();
-            while (true) {
-                job* mine;
-                {
-                    const std::scoped_lock lock(guard);
-                    if (next == jobs.size() || token.stop_requested()) {
-                        running--;
-                        changed.notify_all();
-                        return;
-                    }
-                    mine = &jobs.at(next++);
-                }
-                try {
-                    work(*mine, token);
-                }
-                catch (...) {
-                    const std::scoped_lock lock(guard);
-                    // the others stop because of the first one, theirs is no news
-                    if (!stop.stop_requested()) {
-                        error = std::current_exception();
-                        stop.request_stop();
-                    }
-                    continue;
-                }
-                const std::scoped_lock lock(guard);
-                done++;
-                changed.notify_all();
-            }
-        };
-
-        const std::size_t wanted = watch.threads > 0 ? watch.threads : std::max(1U, std::thread::hardware_concurrency());
-        std::vector<std::jthread> workers;
-        running = std::min(wanted, jobs.size());
-        for (std::size_t number = running; number > 0; number--) {
-            workers.emplace_back(run);
-        }
-        // also when the caller throws while it is told how far this is
-        const std::unique_ptr<std::stop_source, decltype([](std::stop_source* source) { source->request_stop(); })> at_the_end(&stop);
-        std::unique_lock lock(guard);
-        for (std::size_t reported = 0; running > 0 || reported != done; ) {
-            changed.wait(lock, [&] { return running == 0 || done != reported; });
-            if (done != reported) {
-                reported = done;
-                if (watch.progress) {
-                    lock.unlock();
-                    watch.progress(static_cast<int>(reported), static_cast<int>(jobs.size()));
-                    lock.lock();
-                }
-            }
-        }
-        if (error) {
-            std::rethrow_exception(error);
-        }
-        if (stop.stop_requested()) {
-            throw game::reading_stopped();
-        }
-    }
 }
 
 void game::read_motion(const code_modules& modules, const std::vector<monster_source>& sources, std::vector<monster>& monsters, const motion_watch& watch) {
@@ -467,7 +391,8 @@ void game::read_motion(const code_modules& modules, const std::vector<monster_so
             jobs.push_back({number, part, std::nullopt, false, 0});
         }
     }
-    work_off(jobs, watch, [&](job& mine, const std::stop_token& stop) {
+    work_off(jobs.size(), watch, [&](const std::size_t at, const std::stop_token& stop) {
+        job& mine = jobs.at(at);
         const int kind = monsters.at(mine.monster).kind;
         watcher one(modules, sources.at(mine.monster), kind, mine.number, false, mine.hunter, mine.part || mine.status, watch.seed, stop);
         if (mine.part) {

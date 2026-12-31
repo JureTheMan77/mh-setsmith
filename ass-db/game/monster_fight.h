@@ -42,6 +42,7 @@ namespace game {
         bool hard = false; // the quest makes some monsters fight in another way, all of G rank do
         const area_ground* ground = nullptr; // flat, dry and soft without it
         double distance = 200; // the hunter comes no nearer, some attacks are only for one far away
+        bool alone = false; // the hunter is in no area of the map, for walk
     };
 
     // decides in the tests whether an attack hits, with the code of the game
@@ -62,6 +63,18 @@ namespace game {
         // place, so it lands at another time and the fight goes on with other chances. Nothing else changes.
         void step();
         void step_in_full();
+        // One frame of a monster that is alone. The game keeps no ground for areas without a hunter.
+        void walk();
+        // it goes on as if it had seen a hunter, or as if there were none
+        void see_hunter(bool seen);
+        // leaves it so little health that it flees
+        void wear_out();
+        // as the game counts them over all maps
+        [[nodiscard]] int get_room() const;
+        // where it is in its area
+        [[nodiscard]] double get_x() const;
+        [[nodiscard]] double get_z() const;
+        [[nodiscard]] bool is_asleep() const;
         // Where the parts are, only after enough frames in full: the game blends every pose with the ones before.
         [[nodiscard]] bool is_settled() const;
         [[nodiscard]] monster_pose pose();
@@ -112,6 +125,7 @@ namespace game {
         friend class attack_judge;
 
         void replace_functions();
+        void send_hunter_away(int map);
         void replace_attack_memory();
         [[nodiscard]] std::vector<std::uint32_t> attacks_in(int state) const;
         [[nodiscard]] monster_attack attack_at(std::uint32_t address);
@@ -151,6 +165,7 @@ namespace game {
         int since_gap = 0; // frames in full without one between them
         bool had_gap = false;
         bool struck = false;
+        bool looks_for_hunters = true;
         bool hard;
         bool asked_for_hard = false;
         bool real_ground = false;

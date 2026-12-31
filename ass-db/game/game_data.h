@@ -33,6 +33,7 @@
 #include "item_record.h"
 #include "map_sheet.h"
 #include "creature.h"
+#include "creature_route.h"
 #include "monster.h"
 #include "motion_watch.h"
 #include "move.h"
@@ -269,6 +270,7 @@ namespace game {
         std::vector<card_picture> card_pictures; // of the quests
         std::vector<monster> monsters;
         std::vector<creature> creatures; // all of them, for the reference
+        std::vector<creature_route> routes; // of the large ones, only read_routes fills it
         std::vector<carve> carves;
         std::vector<creature_reward> creature_rewards;
         vendors sellers;
@@ -303,6 +305,9 @@ namespace game {
 
     // everything but the fights of the monsters, which take most of the time
     data read_tables(const iso::iso_image& image);
+
+    // Lets every large monster of the quests go its way for a while. Throws reading_stopped when the watch asks it to stop.
+    void read_routes(const iso::iso_image& image, data& tables, const motion_watch& watch);
 
     // throws reading_stopped when the watch asks it to stop
     data read(const iso::iso_image& image, const motion_watch& watch = {});

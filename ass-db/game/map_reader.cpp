@@ -135,3 +135,16 @@ void game::settle_spots(const loaded_module& eboot, const loaded_module& sub, co
         point.spot = spot_of(eboot, sub, *map, point.area, point.x, point.z);
     }
 }
+
+void game::settle_spots(const loaded_module& eboot, const loaded_module& sub, const std::vector<map_sheet>& maps, creature_route& one) {
+    const auto map = std::ranges::find(maps, one.map, &map_sheet::number);
+    if (map == maps.end()) {
+        throw std::runtime_error(std::format("Monster {} goes through the unknown map {}", one.kind, one.map));
+    }
+    for (route_area& area : one.areas) {
+        area.spot = spot_of(eboot, sub, *map, area.area, area.x, area.z);
+    }
+    if (one.nest) {
+        one.nest->spot = spot_of(eboot, sub, *map, one.nest->area, one.nest->x, one.nest->z);
+    }
+}

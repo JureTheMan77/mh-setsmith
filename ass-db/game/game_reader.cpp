@@ -16,6 +16,7 @@
 #include "move_reader.h"
 #include "quest_content.h"
 #include "quest_sheet.h"
+#include "route_reader.h"
 #include "shot_reader.h"
 #include "song_reader.h"
 #include "weapon_properties.h"
@@ -824,6 +825,22 @@ game::data game::read_tables(const iso::iso_image& image) {
     std::ranges::move(read_monster_icons(sheet, monster_icons), std::back_inserter(out.icons));
     out.save = read_save_cipher(binary, image.file(preload_path));
     return out;
+}
+
+void game::read_routes(const iso::iso_image& image, data& tables, const motion_watch& watch) {
+    const loaded_module eboot = loaded_module::eboot(image.file(eboot_path));
+    const loaded_module task = loaded_module::overlay(iso::data_bin::subfile(image, task_subfile), task_name, task_load_address);
+    const loaded_module sub = loaded_module::overlay(iso::data_bin::subfile(image, sub_subfile), sub_name, sub_load_address);
+    std::vector<quest*> quests;
+    for (std::vector<quest>* const list : {&tables.quests, &tables.event_quests}) {
+        for (quest& one : *list) {
+            quests.push_back(&one);
+        }
+    }
+    tables.routes = read_routes({eboot, task, sub}, [&image](const size_t number) { return iso::data_bin::subfile(image, number); }, tables.maps, tables.creatures, quests, watch);
+    for (creature_route& one : tables.routes) {
+        settle_spots(eboot, sub, tables.maps, one);
+    }
 }
 
 game::data game::read(const iso::iso_image& image, const motion_watch& watch) {

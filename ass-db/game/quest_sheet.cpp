@@ -233,7 +233,7 @@ namespace {
         placed.append_range(game::small_monsters_in(file));
         std::vector<game::quest_creature> out;
         for (const game::placed_monster& one : placed) {
-            out.push_back({.kind = one.kind, .row = one.row, .room = one.area, .x = coordinate_in(one.record, x_at), .z = coordinate_in(one.record, z_at)});
+            out.push_back({.kind = one.kind, .row = one.row, .room = one.area, .x = coordinate_in(one.record, x_at), .z = coordinate_in(one.record, z_at), .record = one.record});
         }
         return out;
     }

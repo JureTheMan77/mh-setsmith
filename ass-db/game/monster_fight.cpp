@@ -75,6 +75,10 @@ namespace {
     constexpr std::uint32_t save_area = 0x6AF0E;
     constexpr std::uint32_t save_map = 0x6AF10;
 
+    constexpr std::uint32_t map_of_programs = 0x284; // decides whether it is night
+    constexpr std::uint32_t look_for_hunters = 0x09AC4E88;
+    constexpr std::uint16_t no_room = 9999;
+
     // fields of the two managers
     constexpr std::uint32_t monster_list = 0x1220;
     constexpr std::uint32_t attack_heap = 0x5000;
@@ -190,6 +194,9 @@ namespace {
     constexpr int time_to_go_round = 150;
     constexpr int hidden = 4; // under the ground or the water
 
+    constexpr int asleep = 2;
+    constexpr int worn_out = 3; // percent of its health
+
     constexpr std::uint64_t most_steps_to_make = 200'000'000;
     constexpr std::uint64_t most_steps_of_frame = 20'000'000;
 
@@ -256,6 +263,9 @@ game::monster_fight::monster_fight(const code_modules& modules, const monster_fi
         (void)machine.call(function, {attack_manager}, most_steps_to_make);
     }
     machine.write<std::uint32_t>(manager_pointer, manager);
+    if (setup.alone) {
+        send_hunter_away(setup.place.map);
+    }
     monster = machine.call(make_monster, {manager, description}, most_steps_to_make);
     if (monster < heap || monster >= heap_end) {
         throw std::runtime_error(std::format("The game made no monster {}", setup.kind));
@@ -266,6 +276,43 @@ game::monster_fight::monster_fight(const code_modules& modules, const monster_fi
     if (real_ground && !land_hunter()) {
         throw std::runtime_error("The area has no land for the hunter");
     }
+}
+
+void game::monster_fight::send_hunter_away(const int map) {
+    machine.write<std::uint32_t>(area_programs_pointer, area_programs);
+    machine.write<std::uint32_t>(area_programs + map_of_programs, static_cast<std::uint32_t>(map));
+    machine.write<std::uint16_t>(hunter + area, no_room);
+    machine.write<std::uint16_t>(save_data + save_area, no_room);
+    see_hunter(false);
+}
+
+void game::monster_fight::see_hunter(const bool seen) {
+    looks_for_hunters = seen;
+    machine.set_hook(look_for_hunters, seen);
+}
+
+void game::monster_fight::walk() {
+    (void)machine.call(move_monster, {monster}, most_steps_of_frame);
+}
+
+void game::monster_fight::wear_out() {
+    machine.write<std::int16_t>(monster + health, static_cast<std::int16_t>(std::max(1, field<std::int16_t>(full_health) * worn_out / 100)));
+}
+
+int game::monster_fight::get_room() const {
+    return field<std::uint16_t>(area);
+}
+
+double game::monster_fight::get_x() const {
+    return field<float>(position);
+}
+
+double game::monster_fight::get_z() const {
+    return field<float>(position + 8);
+}
+
+bool game::monster_fight::is_asleep() const {
+    return field<std::uint8_t>(helplessness) == asleep;
 }
 
 void game::monster_fight::lay_ground(const area_ground& ground) {
@@ -346,12 +393,12 @@ void game::monster_fight::replace_functions() {
     machine.hook(0x08883858, gives(0)); // a sound
     machine.hook(0x088DF804, [](allegrex::machine& game) { game.reg(2) = game.reg(5) == 0 ? hunter : 0; }); // a hunter by the number
     machine.hook(0x0884FA7C, gives(1)); // a flag of the quest: its opening scene is over
-    machine.hook(0x09AD57A0, gives(1)); // may it look for hunters here
+    machine.hook(0x09AD57A0, [this](allegrex::machine& game) { game.reg(2) = looks_for_hunters ? 1 : 0; }); // may it look for hunters here
     machine.hook(0x09AD3600, [this](allegrex::machine& game) { // a flag of the quest: the monsters fight harder
         asked_for_hard |= is_fighting(); // nearly all ask before
         game.reg(2) = hard ? 1 : 0;
     });
-    machine.hook(0x09AC4E88, [](allegrex::machine& game) { game.write<std::uint8_t>(game.reg(4) + sees_hunter, 1); });
+    machine.hook(look_for_hunters, [](allegrex::machine& game) { game.write<std::uint8_t>(game.reg(4) + sees_hunter, 1); });
     machine.hook(find_ground, [](allegrex::machine& game) { // the ground: flat, dry, all one area and soft, or the monsters of the desert could not dig themselves in
         const std::uint32_t flags = game.reg(5) + ground_flags;
         game.write<std::uint32_t>(flags, (game.read<std::uint32_t>(flags) & ~kinds_of_ground) | soft_ground);

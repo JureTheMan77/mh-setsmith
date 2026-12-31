@@ -5,9 +5,12 @@
 #ifndef MHFU_ASS_DB_QUEST_H
 #define MHFU_ASS_DB_QUEST_H
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "picture_spot.h"
 
 #include "chance_list.h"
 
@@ -34,14 +37,6 @@ namespace game {
         bool operator==(const supply&) const = default;
     };
 
-    // on the picture of the map
-    struct picture_spot {
-        double x;
-        double y;
-
-        auto operator<=>(const picture_spot&) const = default;
-    };
-
     // one of the monsters of a quest, a small one can stand in it only for a time
     struct quest_creature {
         int kind = 0;
@@ -52,6 +47,8 @@ namespace game {
         int area = 0; // of the map, 0 is the camp
         int health = 0;
         picture_spot spot = {};
+        std::string record = {}; // as the game hands it over to make the monster
+        std::optional<std::size_t> route = {}; // of a large one, its place in data::routes
     };
 
     enum class gather_kind { gather, mine, bugs };

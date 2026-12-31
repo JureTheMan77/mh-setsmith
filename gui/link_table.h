@@ -23,6 +23,7 @@ private:
 
     link_table_model* rows = nullptr;
     std::vector<int> widths; // what every column needs, with the gap after it
+    std::vector<int> pictures; // what the icons of every column need, they are never cut
     QPersistentModelIndex hovered;
     std::set<user_data::reference_subject> findable; // with a sign after their names
     std::set<user_data::reference_subject> sought;
@@ -41,6 +42,8 @@ private:
     void measure();
     // without the gap after it
     [[nodiscard]] int width_of(const table_cell& cell) const;
+    // of the icons after the name, with the gaps before them
+    [[nodiscard]] int more_width(const table_cell& cell) const;
     // the gap and the columns for so much room, wider where they give no more
     [[nodiscard]] std::pair<int, std::vector<int>> fitted(int room) const;
     void fit_columns();
@@ -91,6 +94,9 @@ public:
 
     // where the sign is, empty for a cell without one
     [[nodiscard]] QRect sign_place(const QModelIndex& index) const;
+
+    // where the icons after the name are, a cut name leaves them at the end
+    [[nodiscard]] std::vector<QRect> more_places(const QModelIndex& index) const;
 
     [[nodiscard]] bool is_sought(const user_data::reference_subject& subject) const {
         return sought.contains(subject);

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <map>
 #include <numbers>
 
 #include <QPainterPath>
@@ -80,8 +81,14 @@ map_route route_drawing::on_map(const user_data::creature_route& route, const st
         out.stops.push_back({point_of(stay.get_spot()), stay.get_share()});
     }
     const auto spot_of = [&route](const int area) { return point_of(std::ranges::find(route.get_stays(), area, &user_data::route_stay::get_area)->get_spot()); };
+    // against the way it takes most often out of the same area
+    std::map<int, int> most;
     for (const user_data::route_way& way : route.get_ways()) {
-        out.arrows.push_back({spot_of(way.get_from()), spot_of(way.get_to()), way.get_times() / static_cast<double>(route.get_ways().front().get_times())});
+        int& times = most[way.get_from()];
+        times = std::max(times, way.get_times());
+    }
+    for (const user_data::route_way& way : route.get_ways()) {
+        out.arrows.push_back({spot_of(way.get_from()), spot_of(way.get_to()), way.get_times() / static_cast<double>(most.at(way.get_from()))});
     }
     if (route.get_nest()) {
         out.nest = point_of(route.get_nest()->get_spot());

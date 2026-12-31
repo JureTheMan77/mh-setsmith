@@ -560,7 +560,9 @@ Supported version: 1.4.0</translation></message>
 <message id="zone.stop-finding"><translation>Remove from Find</translation></message>
 <message id="zone.find"><translation>Find in this zone</translation></message>
 <message id="zone.on-the-map"><translation>On the Map</translation></message>
-<message id="zone.thin-arrow"><translation>Thinner arrow: less often</translation></message>
+<message id="zone.thin-arrow"><translation>Thinner arrow: a rarer way out of the area</translation></message>
+<message id="zone.next-from"><translation>From %1: %2</translation></message>
+<message id="zone.times-walked"><translation>How often in a walk of 30 minutes</translation></message>
 <message id="zone.zoom-in"><translation>Zoom in</translation></message>
 <message id="zone.zoom-wheel"><translation>Ctrl + scroll, drag to move</translation></message>
 <message id="zone.zoom-out"><translation>Zoom out</translation></message>

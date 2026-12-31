@@ -61,6 +61,13 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
                     painter->setRenderHint(QPainter::Antialiasing, false);
                     place.setRight(sign.left() - link_table::SIGN_GAP);
                 }
+                if (const std::vector<QRect> more = table->more_places(index); !more.empty()) {
+                    const std::vector<thing_look>& looks = table->get_rows().more_looks_at(*cell->get_subject());
+                    for (std::size_t number = 0; number < more.size(); number++) {
+                        painter->drawPixmap(more[number].topLeft(), looks[number].draw(link_table::ICON_SIZE, table->devicePixelRatioF()));
+                    }
+                    place.setRight(more.front().left() - link_table::ICON_GAP);
+                }
                 font.setUnderline(table->is_hovered(index));
                 if (!table->get_rows().has_icon(*cell)) {
                     break;

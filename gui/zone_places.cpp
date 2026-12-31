@@ -55,6 +55,14 @@ std::vector<guide_rank> zone_places::ranks_of(const user_data::rank_filter filte
     return out;
 }
 
+std::vector<guide_rank> zone_places::ranks_of_item(const user_data::reference_book& book, const int item, const user_data::rank_filter filter) {
+    std::vector<guide_rank> out = ranks_of(filter);
+    if (!book.is_only_lent(item)) {
+        std::erase_if(out, [](const guide_rank rank) { return rank == guide_rank::treasure || rank == guide_rank::training; });
+    }
+    return out;
+}
+
 std::vector<const user_data::zone_creature*> zone_places::creatures(const bool large) const {
     std::vector<const user_data::zone_creature*> out;
     for (const user_data::zone_creature& one : zone->get_creatures()) {
@@ -84,14 +92,12 @@ std::vector<map_mark> zone_places::marks() const {
         const int tool = data->get_game().find_item(tool_of(point.get_way())).value_or(0);
         out.push_back({map_layer::gathering, point.get_id(), point.get_area(), {point.get_spot().get_x(), point.get_spot().get_y()}, thing_look(data->get_game(), data->get_icons(), tool), sheet_of(point, tool)});
     }
-    const QRectF frame(0, 0, zone->get_picture().get_width(), zone->get_picture().get_height());
     for (const bool large : {true, false}) {
         std::set<std::pair<int, int>> seen;
         for (const user_data::zone_creature* one : creatures(large)) {
             // the ranks have it in the same place or near it
             const user_data::picture_spot& spot = one->get_spot();
-            // some come from outside of the picture
-            if (!frame.contains(QPointF(spot.get_x(), spot.get_y())) || !seen.emplace(one->get_creature_id(), one->get_area()).second) {
+            if (!is_on_picture(*one) || !seen.emplace(one->get_creature_id(), one->get_area()).second) {
                 continue;
             }
             const thing_look look = look_of(*data, data->get_book().subject_of_creature(one->get_creature_id()));
@@ -173,13 +179,50 @@ std::map<int, int> zone_places::trades_for(const int item) const {
     return out;
 }
 
+bool zone_places::is_on_picture(const user_data::zone_creature& one) const {
+    return QRectF(0, 0, zone->get_picture().get_width(), zone->get_picture().get_height()).contains(QPointF(one.get_spot().get_x(), one.get_spot().get_y()));
+}
+
+bool zone_places::gives(const user_data::zone_creature& one, const int item) const {
+    return std::ranges::contains(shown, one.get_rank()) && std::ranges::any_of(data->get_book().creature(one.get_creature_id()).get_gains(), [&](const user_data::creature_gain& gain) {
+        return gain.get_rank() == one.get_rank() && std::ranges::contains(gain.get_rows(), item, &user_data::chance_row::get_item_id);
+    });
+}
+
+std::set<int> zone_places::given_by_monsters() const {
+    std::set<std::pair<int, guide_rank>> met;
+    for (const user_data::zone_creature& one : zone->get_creatures()) {
+        if (std::ranges::contains(shown, one.get_rank()) && is_on_picture(one)) {
+            met.emplace(one.get_creature_id(), one.get_rank());
+        }
+    }
+    std::set<int> out;
+    for (const auto& [creature, rank] : met) {
+        for (const user_data::creature_gain& gain : data->get_book().creature(creature).get_gains()) {
+            if (gain.get_rank() == rank) {
+                std::ranges::copy(gain.get_rows() | std::views::transform(&user_data::chance_row::get_item_id), std::inserter(out, out.end()));
+            }
+        }
+    }
+    return out;
+}
+
+bool zone_places::has(const int item) const {
+    return std::ranges::any_of(zone->get_points(), [&](const user_data::gather_point& point) { return std::ranges::any_of(ranks, [&](const guide_rank rank) { return point.chance_of(item, rank) > 0; }); })
+        || std::ranges::any_of(zone->get_creatures(), [&](const user_data::zone_creature& one) { return is_on_picture(one) && gives(one, item); });
+}
+
 bool zone_places::is_at(const map_mark& mark, const user_data::reference_subject& subject) const {
     const std::optional<int> item = item_of(subject);
     switch (mark.layer) {
         case map_layer::gathering: return item && std::ranges::any_of(ranks, [&](const guide_rank rank) { return zone->point(mark.id).chance_of(*item, rank) > 0; });
         case map_layer::veggie_elder: return item && !trades_for(*item).empty();
         case map_layer::large_monsters:
-        case map_layer::small_monsters: return !item && data->get_book().subject_of_creature(mark.id) == subject;
+        case map_layer::small_monsters:
+            if (!item) {
+                return data->get_book().subject_of_creature(mark.id) == subject;
+            }
+            return std::ranges::any_of(zone->get_creatures(), [&](const user_data::zone_creature& one) { return one.get_creature_id() == mark.id && one.get_area() == mark.area && gives(one, *item); });
     }
     return false;
 }

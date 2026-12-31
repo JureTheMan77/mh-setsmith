@@ -15,7 +15,7 @@ namespace {
 }
 
 link_table::link_table(std::shared_ptr<const reference_data> data, const int columns, QWidget* parent)
-    : QTableView(parent), rows(new link_table_model(std::move(data), columns, this)), widths(static_cast<std::size_t>(columns), 0) {
+    : QTableView(parent), rows(new link_table_model(std::move(data), columns, this)), widths(static_cast<std::size_t>(columns), 0), pictures(widths.size(), 0) {
     setModel(rows);
     rows->set_is_cut([this](const QModelIndex& index) { return !rows->is_heading(index.row()) && width_of(*rows->cell_at(index)) + shown_gap > columnWidth(index.column()); });
     setItemDelegate(new link_table_delegate(this));
@@ -61,11 +61,31 @@ int link_table::width_of(const table_cell& cell) const {
     }
     const bool with_sign = cell.get_subject() && findable.contains(*cell.get_subject());
     // the advance is rounded
-    return (with_sign ? SIGN_GAP + SIGN_SIZE : 0) + (rows->has_icon(cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell.get_text()) + 1;
+    return (with_sign ? SIGN_GAP + SIGN_SIZE : 0) + (rows->has_icon(cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell.get_text()) + 1 + more_width(cell);
+}
+
+int link_table::more_width(const table_cell& cell) const {
+    return cell.get_subject() ? static_cast<int>(rows->more_looks_at(*cell.get_subject()).size()) * (ICON_GAP + ICON_SIZE) : 0;
+}
+
+std::vector<QRect> link_table::more_places(const QModelIndex& index) const {
+    const table_cell* cell = rows->cell_at(index);
+    std::vector<QRect> out;
+    if (cell == nullptr || !cell->get_subject()) {
+        return out;
+    }
+    const QRect place = visualRect(index);
+    int left = place.left() + std::min(width_of(*cell), place.width() - shown_gap) - more_width(*cell) + ICON_GAP;
+    for (std::size_t number = 0; number < rows->more_looks_at(*cell->get_subject()).size(); number++) {
+        out.emplace_back(left, place.top() + (place.height() - ICON_SIZE) / 2, ICON_SIZE, ICON_SIZE);
+        left += ICON_SIZE + ICON_GAP;
+    }
+    return out;
 }
 
 void link_table::measure() {
     std::ranges::fill(widths, 0);
+    std::ranges::fill(pictures, 0);
     const QFontMetrics heading(heading_font());
     const int line = std::max(ICON_SIZE, fontMetrics().height()) + ROW_GAP;
     verticalHeader()->setDefaultSectionSize(line);
@@ -86,6 +106,10 @@ void link_table::measure() {
             const table_cell& cell = *rows->cell_at(rows->index(row, column));
             int& width = widths.at(static_cast<std::size_t>(column));
             width = std::max(width, width_of(cell) + gap);
+            if (const int more = more_width(cell); more > 0) {
+                int& icons = pictures.at(static_cast<std::size_t>(column));
+                icons = std::max(icons, ICON_SIZE + more + LEAST_GAP);
+            }
         }
     }
     const int all = std::accumulate(widths.begin(), widths.end(), 0);
@@ -105,7 +129,7 @@ std::pair<int, std::vector<int>> link_table::fitted(const int room) const {
     missing -= closer * count;
     for (const auto& [column, least] : giving) {
         int& width = shown.at(static_cast<std::size_t>(column));
-        const int given = std::clamp(missing, 0, std::max(0, width - least));
+        const int given = std::clamp(missing, 0, std::max(0, width - std::max(least, pictures.at(static_cast<std::size_t>(column)))));
         width -= given;
         missing -= given;
     }
@@ -139,7 +163,7 @@ QModelIndex link_table::link_at(const QPoint& at) const {
     if (cell == nullptr || !cell->get_subject() || sign_at(at).isValid()) {
         return {};
     }
-    const int width = (rows->has_icon(*cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell->get_text());
+    const int width = (rows->has_icon(*cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell->get_text()) + more_width(*cell);
     return at.x() <= visualRect(index).left() + width ? index : QModelIndex();
 }
 

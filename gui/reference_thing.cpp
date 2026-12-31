@@ -1,5 +1,6 @@
 #include "reference_thing.h"
 
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -54,4 +55,18 @@ thing_look look_of(const reference_data& data, const user_data::reference_subjec
         return pictured(quest.get_texts().get_name(), quest.get_targets().front().get_creature_id());
     }
     return mapped(quest.get_texts().get_name());
+}
+
+std::vector<thing_look> more_targets_of(const reference_data& data, const user_data::reference_subject& subject) {
+    std::vector<thing_look> out;
+    if (subject.get_kind() != user_data::reference_kind::quest) {
+        return out;
+    }
+    std::set<int> seen;
+    for (const user_data::quest_target& target : data.get_book().quest(subject.get_id()).get_targets()) {
+        if (seen.insert(target.get_creature_id()).second && seen.size() > 1) {
+            out.push_back(look_of(data, data.get_book().subject_of_creature(target.get_creature_id())));
+        }
+    }
+    return out;
 }

@@ -1,6 +1,8 @@
 #include "item_details.h"
 
 #include <algorithm>
+#include <iterator>
+#include <ranges>
 #include <utility>
 
 #include <QGridLayout>
@@ -45,13 +47,18 @@ item_details::item_details(std::shared_ptr<const reference_data> data_arg, const
 
 void item_details::add_map(const int item, const user_data::rank_filter filter) {
     std::vector<int> zones;
-    for (const user_data::material_source& one : get_data().get_book().sources_of(item)) {
-        const user_data::reference_subject& from = one.get_from();
-        if (from.get_kind() == user_data::reference_kind::zone && user_data::shows(filter, one.get_rank()) && !std::ranges::contains(zones, from.get_id())) {
-            zones.push_back(from.get_id());
+    std::vector<int> only_traded; // with the Veggie Elder, after the others
+    const std::vector<user_data::guide_rank> ranks = zone_places::ranks_of_item(get_data().get_book(), item, filter);
+    for (const int zone : get_data().get_book().get_zones() | std::views::keys) {
+        const zone_places places(share_data(), zone, ranks, {});
+        if (places.has(item)) {
+            zones.push_back(zone);
+        }
+        else if (!places.trades_for(item).empty()) {
+            only_traded.push_back(zone);
         }
     }
-    std::ranges::sort(zones);
+    std::ranges::copy(only_traded, std::back_inserter(zones));
     add_zone_choice(zones, {user_data::reference_kind::material, item}, filter);
 }
 

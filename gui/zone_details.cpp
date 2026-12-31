@@ -156,6 +156,7 @@ std::map<QString, user_data::reference_subject> zone_details::names_to_find(cons
         std::ranges::for_each(trades->second, add_item, &user_data::veggie_trade::get_second_id);
         std::ranges::for_each(vendors.get_veggie_gifts(), add_item, &user_data::chance_row::get_item_id);
     }
+    std::ranges::for_each(places.given_by_monsters(), add_item);
     for (const map_mark& mark : all) {
         if (mark.layer == map_layer::large_monsters || mark.layer == map_layer::small_monsters) {
             named.emplace(mark.look.get_name(), get_data().get_book().subject_of_creature(mark.id));

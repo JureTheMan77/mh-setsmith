@@ -139,7 +139,8 @@ void mapped_details::show_zone(const int zone, const user_data::reference_subjec
     auto* column = new QVBoxLayout(chosen_zone);
     column->setContentsMargins({});
     column->setSpacing(ROW_GAP);
-    const zone_places places(share_data(), zone, zone_places::ranks_of(filter), {subject});
+    const std::optional<int> item = zone_places::item_of(subject);
+    const zone_places places(share_data(), zone, item ? zone_places::ranks_of_item(get_data().get_book(), *item, filter) : zone_places::ranks_of(filter), {subject});
     const std::vector<map_mark> all = places.marks();
     std::vector<map_mark> found;
     std::ranges::transform(places.places_of(all, {subject}), std::back_inserter(found), [&all](const std::size_t number) { return all[number]; });
@@ -246,6 +247,9 @@ link_table* mapped_details::routes_table(const user_data::zone_page& zone, const
         const auto& nest = route->get_nest();
         const table_cell sleeps = table_cell::plain(nest ? zone_words::area_name(zone, nest->get_area()) : QString());
         add_table_row(table, {name, table_cell::plain(zone_words::route(zone, *route)).with_mark(route_drawing::sign(number, devicePixelRatioF())), nest ? sleeps.with_mark(asleep) : sleeps});
+        for (const QString& line : zone_words::choices(zone, *route)) {
+            add_table_row(table, {table_cell::quiet({}), table_cell::quiet(line).with_tip(line + u'\n' + qtTrId("zone.times-walked")), table_cell::quiet({})});
+        }
     }
     table->finish();
     return table;
@@ -298,6 +302,9 @@ void mapped_details::add_sought_table(QBoxLayout* to, const zone_places& places,
                 place += u", "_s + qtTrId("zone.veggie-elder");
                 numbers = qtTrId("zone.either").arg(number + 1).arg(found.size());
                 number = found.size();
+            }
+            else if (zone_places::item_of(one)) {
+                place += u", "_s + mark.look.get_name();
             }
             std::vector row{table_cell::number(numbers), table_cell::quiet(place)};
             for (const guide_rank rank : shown) {

@@ -13,7 +13,7 @@ class item_details : public sourced_details {
     Q_OBJECT
 
 private:
-    // where it is gathered
+    // where it is gathered and who gives it
     void add_map(int item, user_data::rank_filter filter);
     void add_combinations(int item);
     void add_uses(int item);

@@ -30,6 +30,7 @@ private:
     std::vector<table_row> rows;
     std::function<bool(const QModelIndex& index)> is_cut;
     mutable std::map<user_data::reference_subject, thing_look> looks;
+    mutable std::map<user_data::reference_subject, std::vector<thing_look>> more_looks;
     QPersistentModelIndex told_sign; // the cell whose sign is under the mouse
     QString sign_tip;
 
@@ -60,6 +61,8 @@ public:
     // nothing for a cell a heading covers
     [[nodiscard]] const table_cell* cell_at(const QModelIndex& index) const;
     [[nodiscard]] const thing_look& look_at(const user_data::reference_subject& subject) const;
+    // the icons after the name of a quest that wants several monsters
+    [[nodiscard]] const std::vector<thing_look>& more_looks_at(const user_data::reference_subject& subject) const;
     // in front of the text
     [[nodiscard]] bool has_icon(const table_cell& cell) const;
 

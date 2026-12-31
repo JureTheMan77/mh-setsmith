@@ -22,6 +22,8 @@ namespace zone_words {
     // "8 › 6 › Secret"
     [[nodiscard]] QString route(const user_data::zone_page& zone, const user_data::creature_route& route);
 
+    // a line for every area the monster leaves in several ways, how often it took each, the most often one first
+    [[nodiscard]] QStringList choices(const user_data::zone_page& zone, const user_data::creature_route& route);
     [[nodiscard]] QString way_name(user_data::gather_way way);
 
     // "20%" or "8–60%"

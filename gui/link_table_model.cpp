@@ -41,6 +41,11 @@ const thing_look& link_table_model::look_at(const user_data::reference_subject& 
     return kept != looks.end() ? kept->second : looks.emplace(subject, look_of(*source, subject)).first->second;
 }
 
+const std::vector<thing_look>& link_table_model::more_looks_at(const user_data::reference_subject& subject) const {
+    const auto kept = more_looks.find(subject);
+    return kept != more_looks.end() ? kept->second : more_looks.emplace(subject, more_targets_of(*source, subject)).first->second;
+}
+
 bool link_table_model::has_icon(const table_cell& cell) const {
     return cell.get_subject() ? look_at(*cell.get_subject()).has_icon() : !cell.get_mark().isNull();
 }

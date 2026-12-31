@@ -5184,6 +5184,28 @@ namespace {
             }
         }
         CHECK(training_changes == 1);
+        const common::sqlite_database database = common::sqlite_database::open_read_only(file);
+        const auto stands_at = [](const std::optional<user_data::picture_spot>& spot, const common::sqlite_statement& row, const int column) {
+            return row.column_is_null(column) ? !spot : spot && spot->get_x() == row.column_double(column) && spot->get_y() == row.column_double(column + 1);
+        };
+        std::size_t apart = 0;
+        common::sqlite_statement points = database.prepare("SELECT MAP_ID, ID, X, Y FROM GATHER_POINT");
+        while (points.step()) {
+            CHECK(stands_at(book.zone(points.column_int(0)).point(points.column_int(1)).get_spot(), points, 2));
+            apart += !points.column_is_null(2) && points.column_double(2) != points.column_double(3) ? 1 : 0;
+        }
+        CHECK(apart > 500);
+        // a monster stands where one of its quests has it
+        std::set<std::tuple<int, int, int, double, double>> places;
+        common::sqlite_statement standing = database.prepare("SELECT Q.MAP_ID, M.CREATURE_ID, M.AREA, M.PICTURE_X, M.PICTURE_Y FROM QUEST_MONSTER M JOIN QUESTS Q ON Q.ID = M.QUEST_ID WHERE M.PICTURE_X IS NOT NULL");
+        while (standing.step()) {
+            places.emplace(standing.column_int(0), standing.column_int(1), standing.column_int(2), standing.column_double(3), standing.column_double(4));
+        }
+        for (const auto& [id, zone] : book.get_zones()) {
+            for (const user_data::zone_creature& one : zone.get_creatures()) {
+                CHECK(!one.get_spot() || places.contains({id, one.get_creature_id(), one.get_area(), one.get_spot()->get_x(), one.get_spot()->get_y()}));
+            }
+        }
     }
 
     // every share of a zone is a source of its item and the other way round

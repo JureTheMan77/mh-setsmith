@@ -5,6 +5,7 @@
 #include <iostream>
 #include <utility>
 
+#include <QAbstractItemView>
 #include <QCompleter>
 
 #include "test_support.h"
@@ -9500,13 +9501,47 @@ private Q_SLOTS:
         child<QToolButton>(page, "reference_back")->click();
         drop_old_panels();
         QCOMPARE(child<zone_map>(page, "zone_map")->sought_places().size(), std::size_t{7});
-        // one chosen in the list
-        auto* names = child<QLineEdit>(page, "zone_find")->completer();
-        names->setCompletionPrefix("HvnlyTigrex");
-        Q_EMIT names->activated(names->completionModel()->index(0, 0));
+    }
+
+    // the press writes the name into the field, the row has to be there still when the button is let go
+    void a_click_in_the_list_marks_at_once() {
+        reference_page page;
+        open_reference_page(page);
+        page.show();
+        page.activateWindow();
+        open_zone(page, "SnwyMntains(Day)");
+        auto* find = child<QLineEdit>(page, "zone_find");
+        find->setFocus();
+        QTest::keyClicks(find, "tigrex");
+        QAbstractItemView* list = find->completer()->popup();
+        QTRY_VERIFY(list->isVisible());
+        const QModelIndexList rows = list->model()->match(list->model()->index(0, 0), Qt::DisplayRole, "Tigrex", 1, Qt::MatchExactly);
+        QVERIFY(!rows.isEmpty() && rows.front().row() > 0);
+        const QPoint at = list->visualRect(rows.front()).center();
+        QTest::mousePress(list->viewport(), Qt::LeftButton, {}, at);
+        QTest::mouseRelease(list->viewport(), Qt::LeftButton, {}, at);
         settle();
         drop_old_panels();
-        QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("HvnlyTigrexScale"));
+        QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("Tigrex"));
+        QVERIFY(!child<zone_map>(page, "zone_map")->sought_places().empty());
+    }
+
+    void zoom_is_just_above_the_map() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(1185, 1000);
+        page.show();
+        open_zone(page, "SnwyMntains(Day)");
+        const auto place = [&](const char* name) {
+            const auto* widget = child<QWidget>(page, name);
+            return QRect(widget->mapTo(&page, QPoint()), widget->size());
+        };
+        const QRect map = place("zone_map");
+        for (const char* name : {"zoom_out", "zoom_in", "zoom_told"}) {
+            QVERIFY2(place(name).bottom() < map.top() && map.top() - place(name).bottom() <= 16, name);
+        }
+        QVERIFY(place("zoom_out").top() > place("zone_layer_0").bottom());
+        QCOMPARE(child<QLabel>(page, "zoom_told")->text(), QString("Ctrl + scroll"));
     }
 
     void map_can_be_brought_nearer() {

@@ -541,6 +541,7 @@ Supported version: 1.4.0</translation></message>
 <message id="zone.no-trade"><translation>Without a trade</translation></message>
 <message id="zone.find"><translation>Find in this zone</translation></message>
 <message id="zone.zoom-in"><translation>Zoom in</translation></message>
+<message id="zone.zoom-wheel"><translation>Ctrl + scroll</translation></message>
 <message id="zone.zoom-out"><translation>Zoom out</translation></message>
 <message id="zone.starts-in"><translation>Starts in: %1</translation></message>
 <message id="zone.whole-zone"><translation>Whole Zone</translation></message>

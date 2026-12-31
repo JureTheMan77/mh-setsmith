@@ -372,7 +372,7 @@ void zone_details::seek(const QModelIndex& index) {
     }
 }
 
-void zone_details::add_tools(const std::vector<map_mark>& all) {
+void zone_details::add_finder(const std::vector<map_mark>& all) {
     auto* row = new QHBoxLayout();
     row->setSpacing(GAP);
     auto* find = new QLineEdit(this);
@@ -397,10 +397,20 @@ void zone_details::add_tools(const std::vector<map_mark>& all) {
     QWidget* nothing = quiet(qtTrId("reference.nothing"));
     nothing->setObjectName("zone_find_nothing");
     nothing->hide();
+    // the list filters itself, a second time here would move the row away under a click
     connect(find, &QLineEdit::textChanged, this, [names, nothing](const QString& words) {
-        names->setCompletionPrefix(words.trimmed());
-        nothing->setVisible(!words.trimmed().isEmpty() && names->completionCount() == 0);
+        const QAbstractItemModel& all_names = *names->model();
+        nothing->setVisible(!words.trimmed().isEmpty() && all_names.match(all_names.index(0, 0), Qt::DisplayRole, words.trimmed(), 1, Qt::MatchContains).isEmpty());
     });
+    row->addWidget(nothing);
+    row->addStretch(1);
+    top->get_left()->addLayout(row);
+    top->get_left()->addSpacing(GAP);
+}
+
+void zone_details::add_zoom() {
+    auto* row = new QHBoxLayout();
+    row->setSpacing(GAP);
     const auto step = [&](const char* name, const char* icon, const QString& sign, const QString& tip, const bool near) {
         auto* button = new QToolButton(this);
         button->setObjectName(name);
@@ -415,7 +425,9 @@ void zone_details::add_tools(const std::vector<map_mark>& all) {
     };
     farther = step("zoom_out", "zoom-out", u"−"_s, qtTrId("zone.zoom-out"), false);
     nearer = step("zoom_in", "zoom-in", u"+"_s, qtTrId("zone.zoom-in"), true);
-    row->addWidget(nothing);
+    QWidget* told = quiet(qtTrId("zone.zoom-wheel"));
+    told->setObjectName("zoom_told");
+    row->addWidget(told);
     row->addStretch(1);
     top->get_left()->addLayout(row);
     top->get_left()->addSpacing(GAP);
@@ -434,7 +446,7 @@ void zone_details::add_map(zone_view view) {
         // for this page only
         view.layers.insert(all[number].layer);
     }
-    add_tools(all);
+    add_finder(all);
     if (sought) {
         add_sought_head();
     }
@@ -450,6 +462,7 @@ void zone_details::add_map(zone_view view) {
     }
     top->get_left()->addLayout(boxes);
     top->get_left()->addSpacing(GAP);
+    add_zoom();
     map = new zone_map(zone.get_picture(), std::move(all), view, this);
     map->frame_secret(secret_place());
     map->setObjectName("zone_map");

@@ -62,7 +62,8 @@ private:
     [[nodiscard]] std::vector<const user_data::zone_creature*> shown_creatures(bool large) const;
     void add_map(zone_view view);
     // everything with a place on the map can be looked for
-    void add_tools(const std::vector<map_mark>& all);
+    void add_finder(const std::vector<map_mark>& all);
+    void add_zoom();
     [[nodiscard]] QStandardItemModel* findable(const std::vector<map_mark>& all, QObject* parent) const;
     void seek(const QModelIndex& index);
     void add_creatures(bool large);

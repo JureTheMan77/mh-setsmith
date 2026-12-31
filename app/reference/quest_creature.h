@@ -7,6 +7,7 @@
 
 #include <set>
 #include <utility>
+#include <vector>
 
 namespace user_data {
     class quest_creature {
@@ -16,11 +17,12 @@ namespace user_data {
         int health;
         int count;
         std::set<int> areas; // of the map, 0 is the camp; not always the numbers on the map
+        std::vector<int> routes;
         ////
 
     public:
-        quest_creature(const int creature_id, const int health, const int count, std::set<int> areas)
-            : creature_id(creature_id), health(health), count(count), areas(std::move(areas)) {
+        quest_creature(const int creature_id, const int health, const int count, std::set<int> areas, std::vector<int> routes)
+            : creature_id(creature_id), health(health), count(count), areas(std::move(areas)), routes(std::move(routes)) {
         }
 
         [[nodiscard]] int get_creature_id() const {
@@ -37,6 +39,11 @@ namespace user_data {
 
         [[nodiscard]] const std::set<int>& get_areas() const {
             return areas;
+        }
+
+        // for reference_book::route, empty for a small one and in a zone with one area
+        [[nodiscard]] const std::vector<int>& get_routes() const {
+            return routes;
         }
     };
 } // user_data

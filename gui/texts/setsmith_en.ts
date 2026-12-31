@@ -531,6 +531,10 @@ Supported version: 1.4.0</translation></message>
 <message id="creature.below-health"><translation>below %1% health</translation></message>
 <message id="creature.each-of-them"><translation>each of them</translation></message>
 <message id="creature.falls-off"><translation>falls off</translation></message>
+<message id="creature.starts-in"><translation>Starts in</translation></message>
+<message id="creature.route"><translation>Route</translation></message>
+<message id="creature.routes"><translation>Routes</translation></message>
+<message id="creature.sleeps-in"><translation>Sleeps in</translation></message>
 <message id="creature.found-in"><translation>Found In</translation></message>
 <message id="zone.zone"><translation>Zone</translation></message>
 <message id="zone.camp"><translation>Camp</translation></message>
@@ -555,7 +559,7 @@ Supported version: 1.4.0</translation></message>
 <message id="zone.stop-finding"><translation>Remove from Find</translation></message>
 <message id="zone.find"><translation>Find in this zone</translation></message>
 <message id="zone.zoom-in"><translation>Zoom in</translation></message>
-<message id="zone.zoom-wheel"><translation>Ctrl + scroll</translation></message>
+<message id="zone.zoom-wheel"><translation>Ctrl + scroll, drag to move</translation></message>
 <message id="zone.zoom-out"><translation>Zoom out</translation></message>
 <message id="zone.starts-in"><translation>Starts in: %1</translation></message>
 <message id="zone.whole-zone"><translation>Whole Zone</translation></message>

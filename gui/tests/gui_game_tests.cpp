@@ -26,6 +26,7 @@
 #include "monster_tile.h"
 #include "owned_state.h"
 #include "rank_words.h"
+#include "creature_details.h"
 #include "creature_words.h"
 #include "quest_card.h"
 #include "quest_details.h"
@@ -9497,6 +9498,131 @@ private Q_SLOTS:
         QVERIFY(places->model()->index(0, 1).data().toString().startsWith("Area "));
     }
 
+    void zone_shows_the_way_of_the_monster() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        const int id = zone_called("SnwyMntains(Day)");
+        const user_data::reference_subject khezu = data->get_book().subject_of_creature(15);
+        const user_data::reference_subject ore(user_data::reference_kind::material, *reference()->game->find_item("Iron Ore"));
+        const auto routes = data->get_book().routes_of(15, id, user_data::rank_filter::all);
+        const zone_details details(data, id, user_data::rank_filter::all, {}, {ore, khezu}, nullptr);
+        const std::vector<map_route>& drawn = details.findChild<zone_map*>("zone_map")->get_routes();
+        QCOMPARE(drawn.size(), routes.size());
+        QVERIFY(drawn.front().nest.has_value() && drawn.front().arrows.size() == routes.front()->get_ways().size() && drawn.front().arrows.front().weight == 1);
+        const QStringList cells = cells_of(*details.findChild<link_table*>("sought_routes"));
+        QVERIFY(cells.contains("Khezu") && cells.contains("Area 3") && cells.contains(zone_words::route(data->get_book().zone(id), *routes.front())));
+        const zone_details without(data, id, user_data::rank_filter::all, {}, {ore}, nullptr);
+        QVERIFY(without.findChild<zone_map*>("zone_map")->get_routes().empty() && without.findChild<link_table*>("sought_routes") == nullptr);
+    }
+
+    void quest_shows_the_ways_of_its_monsters() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        const user_data::reference_book& book = data->get_book();
+        int with = 0;
+        for (const auto& [id, quest] : book.get_quests()) {
+            const auto routes = std::ranges::fold_left(quest.get_creatures() | std::views::transform([](const user_data::quest_creature& one) { return one.get_routes().size(); }), std::size_t{0}, std::plus());
+            const quest_details details(data, id, {}, nullptr);
+            const auto* map = details.findChild<zone_map*>("quest_map");
+            QCOMPARE(map != nullptr, routes > 0);
+            if (map != nullptr) {
+                with++;
+                QCOMPARE(map->get_routes().size(), routes);
+                QCOMPARE(static_cast<std::size_t>(details.findChild<link_table*>("quest_routes")->model()->rowCount()), routes + 2);
+            }
+        }
+        QVERIFY(with > 200);
+    }
+
+    // 2234 has three large monsters, two of them sleep in the same area
+    void routes_can_be_hidden() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        const quest_details details(data, 2234, {}, nullptr);
+        auto* map = details.findChild<zone_map*>("quest_map");
+        const auto boxes = details.findChildren<QCheckBox*>("route_switch");
+        QCOMPARE(boxes.size(), 3);
+        QCOMPARE(map->nest_places().size(), std::size_t{2});
+        const QImage all = map->grab().toImage();
+        for (QCheckBox* const box : boxes) {
+            QVERIFY(box->isChecked() && !box->icon().isNull());
+            box->click();
+        }
+        QVERIFY(map->nest_places().empty());
+        QVERIFY(map->grab().toImage() != all);
+        for (QCheckBox* const box : boxes) {
+            box->click();
+        }
+        QCOMPARE(map->grab().toImage(), all);
+        // the zone has them for what is looked for
+        const user_data::reference_subject khezu = data->get_book().subject_of_creature(15);
+        const zone_details zone(data, zone_called("SnwyMntains(Day)"), user_data::rank_filter::all, {}, {khezu}, nullptr);
+        QVERIFY(!zone.findChildren<QCheckBox*>("route_switch").empty());
+        const zone_details without(data, zone_called("SnwyMntains(Day)"), user_data::rank_filter::all, {}, {}, nullptr);
+        QVERIFY(without.findChildren<QCheckBox*>("route_switch").empty());
+    }
+
+    void map_of_a_quest_zooms_and_moves() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        quest_details details(data, 2234, {}, nullptr);
+        details.resize(900, 1500);
+        details.fit(900);
+        details.show();
+        auto* map = details.findChild<zone_map*>("quest_map");
+        const QSize size = map->size();
+        const double zoom = map->get_zoom();
+        details.findChild<QToolButton*>("zoom_in")->click();
+        QCOMPARE(map->get_zoom(), zoom + 1);
+        // the page stays as it is, the rest is there to be pulled into view
+        QCOMPARE(map->size(), size);
+        const QRectF before = map->nest_places().front();
+        const QPoint middle = map->rect().center();
+        QTest::mousePress(map, Qt::LeftButton, {}, middle);
+        QTest::mouseMove(map, middle + QPoint(30, 20));
+        QTest::mouseRelease(map, Qt::LeftButton, {}, middle + QPoint(30, 20));
+        QCOMPARE(map->nest_places().front(), before.translated(30, 20));
+        for (int step = 0; step < zone_map::MOST_ZOOM; step++) {
+            details.findChild<QToolButton*>("zoom_in")->click();
+        }
+        QVERIFY(!details.findChild<QToolButton*>("zoom_in")->isEnabled() && details.findChild<QToolButton*>("zoom_out")->isEnabled());
+    }
+
+    // the sign that a monster sleeps there covers no monster and no other sign
+    void every_nest_is_seen() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        int seen = 0;
+        for (const int id : data->get_book().get_quests() | std::views::keys) {
+            const quest_details details(data, id, {}, nullptr);
+            const auto* map = details.findChild<zone_map*>("quest_map");
+            if (map == nullptr) {
+                continue;
+            }
+            const std::vector<QRectF> nests = map->nest_places();
+            for (std::size_t first = 0; first < nests.size(); first++) {
+                for (const user_data::quest_creature& one : data->get_book().quest(id).get_creatures()) {
+                    const std::optional<QRectF> mark = map->place_of(map_layer::large_monsters, one.get_creature_id());
+                    QVERIFY2(!mark || !mark->intersects(nests[first]), qPrintable(QString::number(id)));
+                }
+                for (std::size_t second = first + 1; second < nests.size(); second++) {
+                    QVERIFY2(!nests[first].intersects(nests[second]), qPrintable(QString::number(id)));
+                }
+                seen++;
+            }
+        }
+        QVERIFY(seen > 100);
+    }
+
+    void monster_tells_its_way_through_every_zone() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        const user_data::reference_book& book = data->get_book();
+        const creature_details khezu(data, 15, user_data::rank_filter::all, nullptr);
+        const QStringList cells = cells_of(*khezu.findChild<link_table*>("creature_zones"));
+        const user_data::zone_page& zone = book.zone(zone_called("SnwyMntains(Day)"));
+        const auto place = cells.indexOf("SnwyMntains(Day)");
+        QCOMPARE(cells.at(place + 2), zone_words::route(zone, *book.routes_of(15, zone_called("SnwyMntains(Day)"), user_data::rank_filter::all).front()));
+        QCOMPARE(cells.at(place + 3), QString("Area 3"));
+        QCOMPARE(cells.count("SnwyMntains(Day)"), 1);
+        const creature_details small(data, 16, user_data::rank_filter::all, nullptr);
+        QCOMPARE(small.findChild<link_table*>("creature_zones")->model()->columnCount(), 2);
+    }
+
     void map_tells_the_veggie_elder() {
         reference_page page;
         open_reference_page(page);
@@ -9712,7 +9838,7 @@ private Q_SLOTS:
             QVERIFY2(place(name).bottom() < map.top() && map.top() - place(name).bottom() <= 16, name);
         }
         QVERIFY(place("zoom_out").top() > place("zone_layer_0").bottom());
-        QCOMPARE(child<QLabel>(page, "zoom_told")->text(), QString("Ctrl + scroll"));
+        QCOMPARE(child<QLabel>(page, "zoom_told")->text(), QString("Ctrl + scroll, drag to move"));
     }
 
     void map_can_be_brought_nearer() {

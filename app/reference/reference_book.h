@@ -13,9 +13,11 @@
 
 #include "common/sqlite_database.h"
 #include "creature_page.h"
+#include "creature_route.h"
 #include "item_facts.h"
 #include "material_source.h"
 #include "quest_page.h"
+#include "rank_filter.h"
 #include "vendor_book.h"
 #include "zone_page.h"
 
@@ -24,6 +26,7 @@ namespace user_data {
     private:
         std::map<int, quest_page> quests;
         std::map<int, creature_page> creatures;
+        std::map<int, creature_route> routes; // by ROUTE.ID
         std::map<int, item_facts> facts;
         std::map<int, zone_page> zones; // by MAP.ID
         std::map<std::string, game_picture> card_pictures; // by CARD_PICTURE.NAME
@@ -36,6 +39,7 @@ namespace user_data {
         void load_items(const common::sqlite_database& database);
         void load_quests(const common::sqlite_database& database);
         void load_creatures(const common::sqlite_database& database);
+        void load_routes(const common::sqlite_database& database);
         void load_zones(const common::sqlite_database& database);
         void load_card_pictures(const common::sqlite_database& database);
         void add_quest_sources();
@@ -80,7 +84,11 @@ namespace user_data {
         [[nodiscard]] const quest_page& quest(int id) const;
         [[nodiscard]] const creature_page& creature(int id) const;
         [[nodiscard]] const zone_page& zone(int id) const;
+        [[nodiscard]] const creature_route& route(int id) const;
         [[nodiscard]] const item_facts& facts_of(int item_id) const;
+
+        // how the monster goes through the zone in the quests of these ranks, the way of the most quests first; those that look alike once
+        [[nodiscard]] std::vector<const creature_route*> routes_of(int creature_id, int zone_id, rank_filter filter) const;
 
         // no source, but the monsters and the zones of a treasure hunt or of the training have it
         [[nodiscard]] bool is_only_lent(int item_id) const;

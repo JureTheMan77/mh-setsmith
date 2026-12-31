@@ -37,8 +37,6 @@ private:
     std::optional<column_pair> top; // the map beside the monsters
     std::optional<column_pair> veggie_elder; // his trades beside his gifts
     zone_map* map = nullptr;
-    QToolButton* nearer = nullptr;
-    QToolButton* farther = nullptr;
     int width = 0; // of the panel
     bool leaving = false; // for other sought things
     bool typed = false; // the last one came from the field
@@ -65,12 +63,13 @@ private:
     void add_sought_table(const std::vector<map_mark>& found);
     // what he takes for them
     void add_sought_trades();
+    // how the sought large monsters go through the zone
+    [[nodiscard]] std::vector<shown_route> sought_routes() const;
     // what the secret area takes of the picture, empty for a zone without one
     [[nodiscard]] QRectF secret_place() const;
     [[nodiscard]] std::vector<const user_data::zone_creature*> shown_creatures(bool large) const;
     void add_map(zone_view view);
     void add_finder(const std::map<QString, user_data::reference_subject>& names);
-    void add_zoom();
     // everything with a place on the map can be looked for
     [[nodiscard]] std::map<QString, user_data::reference_subject> names_to_find(const std::vector<map_mark>& all) const;
     // one more

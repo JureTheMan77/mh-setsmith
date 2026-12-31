@@ -15,13 +15,16 @@
 
 #include "data_structures/weapon_tree.h"
 #include "gather_column.h"
+#include "reference/creature_route.h"
 #include "reference/quest_target.h"
 #include "reference/reference_subject.h"
+#include "reference/zone_page.h"
 #include "reference_data.h"
 #include "shown_gear.h"
 #include "table_cell.h"
 
 class link_table;
+class zone_map;
 class QBoxLayout;
 class QGridLayout;
 class QVBoxLayout;
@@ -57,6 +60,11 @@ protected:
         return body;
     }
 
+    struct shown_route {
+        int creature_id;
+        const user_data::creature_route* route; // of the data
+    };
+
     void add_text_line(const QString& line);
     // what a click changes later is not in the text
     void end_text();
@@ -75,6 +83,11 @@ protected:
     void add_table_heading(link_table* table, const QString& heading);
     // a row for an item of an area with its chances in every column, under the names of the areas; of one area only when it is given
     void add_gathering(link_table* table, const user_data::zone_page& zone, const std::vector<gather_column>& columns, std::optional<int> area = std::nullopt);
+    // the ways of monsters through a zone, a row for each in the colour it has on the map
+    [[nodiscard]] link_table* routes_table(const user_data::zone_page& zone, const std::vector<shown_route>& routes);
+    // the same on the map, with a switch for each; nothing without any
+    void add_drawn_routes(QBoxLayout* to, zone_map* map, const std::vector<shown_route>& routes);
+    void add_map_controls(QBoxLayout* to, zone_map* map);
     // a link for an item the reference has, otherwise its name
     [[nodiscard]] table_cell item_cell(int item_id) const;
 

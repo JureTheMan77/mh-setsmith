@@ -95,15 +95,19 @@ namespace {
         return out;
     }
 
-    void add_creature(std::vector<quest_creature>& met, const int id, const int health, const int area) {
+    void add_creature(std::vector<quest_creature>& met, const int id, const int health, const int area, const std::optional<int> route) {
         const auto same = std::ranges::find_if(met, [&](const quest_creature& one) { return one.get_creature_id() == id && one.get_health() == health; });
         if (same == met.end()) {
-            met.emplace_back(id, health, 1, std::set<int>{area});
+            met.emplace_back(id, health, 1, std::set<int>{area}, route ? std::vector<int>{*route} : std::vector<int>());
             return;
         }
         std::set<int> areas = same->get_areas();
         areas.insert(area);
-        *same = quest_creature(id, health, same->get_count() + 1, std::move(areas));
+        std::vector<int> routes = same->get_routes();
+        if (route && !std::ranges::contains(routes, *route)) {
+            routes.push_back(*route);
+        }
+        *same = quest_creature(id, health, same->get_count() + 1, std::move(areas), std::move(routes));
     }
 
     // the box has a stack for every hunter
@@ -127,6 +131,7 @@ user_data::reference_book user_data::reference_book::load(const std::filesystem:
     out.load_items(database);
     out.load_quests(database);
     out.load_creatures(database);
+    out.load_routes(database);
     out.load_zones(database);
     out.load_card_pictures(database);
     out.vendors = vendor_book(database);
@@ -158,9 +163,9 @@ void user_data::reference_book::load_quests(const common::sqlite_database& datab
         add_supply(supplies[box.column_int(0)], supply_row(box.column_int(1), box.column_int(2)));
     }
     std::map<int, std::vector<quest_creature>> met;
-    common::sqlite_statement standing = database.prepare("SELECT M.QUEST_ID, M.CREATURE_ID, M.HEALTH, M.AREA FROM QUEST_MONSTER M JOIN CREATURE C ON C.ID = M.CREATURE_ID ORDER BY M.QUEST_ID, C.LARGE DESC, M.POSITION");
+    common::sqlite_statement standing = database.prepare("SELECT M.QUEST_ID, M.CREATURE_ID, M.HEALTH, M.AREA, M.ROUTE_ID FROM QUEST_MONSTER M JOIN CREATURE C ON C.ID = M.CREATURE_ID ORDER BY M.QUEST_ID, C.LARGE DESC, M.POSITION");
     while (standing.step()) {
-        add_creature(met[standing.column_int(0)], standing.column_int(1), standing.column_int(2), standing.column_int(3));
+        add_creature(met[standing.column_int(0)], standing.column_int(1), standing.column_int(2), standing.column_int(3), standing.column_is_null(4) ? std::nullopt : std::optional(standing.column_int(4)));
     }
     std::map<int, std::vector<quest_target>> targets;
     common::sqlite_statement wanted = database.prepare("SELECT QUEST_ID, CREATURE_ID, COUNT FROM QUEST_TARGET ORDER BY QUEST_ID, POSITION");
@@ -242,6 +247,30 @@ void user_data::reference_book::load_creatures(const common::sqlite_database& da
         }
         std::ranges::stable_sort(met_in[id], {}, [this](const int quest) { return std::pair(quests.at(quest).get_sign().get_section(), quests.at(quest).get_sign().get_stars()); });
         creatures.emplace(id, creature_page(rows.column_text(1), rows.column_text(4), rows.column_int(2), rows.column_int(3) != 0, std::move(parts[id]), std::move(breaks[id]), std::move(statuses[id]), std::move(gains[id]), std::move(ranges), std::move(met_in[id])));
+    }
+}
+
+void user_data::reference_book::load_routes(const common::sqlite_database& database) {
+    std::map<int, std::vector<int>> rounds;
+    common::sqlite_statement steps = database.prepare("SELECT ROUTE_ID, AREA FROM ROUTE_STEP ORDER BY ROUTE_ID, POSITION");
+    while (steps.step()) {
+        rounds[steps.column_int(0)].push_back(steps.column_int(1));
+    }
+    std::map<int, std::vector<route_stay>> stays;
+    common::sqlite_statement areas = database.prepare("SELECT ROUTE_ID, AREA, SHARE, PICTURE_X, PICTURE_Y FROM ROUTE_AREA ORDER BY ROUTE_ID, SHARE DESC, AREA");
+    while (areas.step()) {
+        stays[areas.column_int(0)].emplace_back(areas.column_int(1), areas.column_double(2), spot_in(areas, 3));
+    }
+    std::map<int, std::vector<route_way>> ways;
+    common::sqlite_statement moves = database.prepare("SELECT ROUTE_ID, FROM_AREA, TO_AREA, TIMES FROM ROUTE_WAY ORDER BY ROUTE_ID, TIMES DESC, FROM_AREA, TO_AREA");
+    while (moves.step()) {
+        ways[moves.column_int(0)].emplace_back(moves.column_int(1), moves.column_int(2), moves.column_int(3));
+    }
+    common::sqlite_statement rows = database.prepare("SELECT ID, RETURNS, NEST_AREA, NEST_X, NEST_Y FROM ROUTE");
+    while (rows.step()) {
+        const int id = rows.column_int(0);
+        routes.emplace(id, creature_route(std::move(rounds[id]), rows.column_int(1) != 0, std::move(stays[id]), std::move(ways[id]),
+                                          rows.column_is_null(2) ? std::nullopt : std::optional(route_nest(rows.column_int(2), spot_in(rows, 3)))));
     }
 }
 
@@ -432,6 +461,32 @@ const user_data::quest_page& user_data::reference_book::quest(const int id) cons
 
 const user_data::zone_page& user_data::reference_book::zone(const int id) const {
     return zones.at(id);
+}
+
+const user_data::creature_route& user_data::reference_book::route(const int id) const {
+    return routes.at(id);
+}
+
+std::vector<const user_data::creature_route*> user_data::reference_book::routes_of(const int creature_id, const int zone_id, const rank_filter filter) const {
+    std::vector<std::pair<const creature_route*, int>> counted;
+    for (const int number : zone(zone_id).get_quests()) {
+        const quest_page& page = quest(number);
+        if (!shows(filter, page.get_sign().get_rank())) {
+            continue;
+        }
+        for (const quest_creature& one : page.get_creatures()) {
+            if (one.get_creature_id() != creature_id) {
+                continue;
+            }
+            for (const int id : one.get_routes()) {
+                const creature_route& way = route(id);
+                const auto same = std::ranges::find_if(counted, [&way](const auto& other) { return other.first->looks_like(way); });
+                (same != counted.end() ? *same : counted.emplace_back(&way, 0)).second++;
+            }
+        }
+    }
+    std::ranges::stable_sort(counted, std::ranges::greater{}, &std::pair<const creature_route*, int>::second);
+    return counted | std::views::keys | std::ranges::to<std::vector>();
 }
 
 const user_data::item_facts& user_data::reference_book::facts_of(const int item_id) const {

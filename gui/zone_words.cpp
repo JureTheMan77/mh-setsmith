@@ -39,6 +39,15 @@ QString zone_words::areas(const user_data::zone_page& zone, const std::set<int>&
     return out.join(u", "_s);
 }
 
+QString zone_words::route(const user_data::zone_page& zone, const user_data::creature_route& route) {
+    QStringList out;
+    for (const int area : route.get_round()) {
+        const std::optional<int> label = zone.label_of(area);
+        out << (!label ? qtTrId("zone.secret") : *label == 0 ? qtTrId("zone.camp") : QString::number(*label));
+    }
+    return out.join(u" › "_s);
+}
+
 QString zone_words::way_name(const user_data::gather_way way) {
     switch (way) {
         case user_data::gather_way::gather: return qtTrId("zone.gather");

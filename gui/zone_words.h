@@ -9,6 +9,7 @@
 
 #include <QString>
 
+#include "reference/creature_route.h"
 #include "reference/zone_page.h"
 
 namespace zone_words {
@@ -17,6 +18,9 @@ namespace zone_words {
 
     // "Camp, Areas 1, 3, Secret"
     [[nodiscard]] QString areas(const user_data::zone_page& zone, const std::set<int>& all);
+
+    // "8 › 6 › Secret"
+    [[nodiscard]] QString route(const user_data::zone_page& zone, const user_data::creature_route& route);
 
     [[nodiscard]] QString way_name(user_data::gather_way way);
 

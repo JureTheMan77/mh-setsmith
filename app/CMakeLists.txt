@@ -176,6 +176,7 @@ add_library(mhfu_app STATIC
         reference/creature_gain.h
         reference/creature_page.h
         reference/creature_part.h
+        reference/creature_route.h
         reference/creature_status.h
         reference/farm_place.h
         reference/farm_row.h
@@ -222,6 +223,9 @@ add_library(mhfu_app STATIC
         reference/reference_place.h
         reference/reference_subject.h
         reference/reward_kind.h
+        reference/route_nest.h
+        reference/route_stay.h
+        reference/route_way.h
         reference/shop_row.h
         reference/source_way.h
         reference/supply_row.h

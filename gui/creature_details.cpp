@@ -231,11 +231,32 @@ void creature_details::add_zones(const user_data::rank_filter filter) {
     }
     add_heading(rows(), qtTrId("creature.found-in"));
     add_text_line(qtTrId("creature.found-in"));
-    link_table* table = new_table(2);
-    table->set_giving({{1, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
+    link_table* table = new_table(creature.is_large() ? 4 : 2);
+    table->setObjectName("creature_zones");
+    if (creature.is_large()) {
+        table->set_giving({{2, link_table::LEAST_NAME}, {1, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
+        add_table_row(table, {table_cell::quiet({}), table_cell::quiet(qtTrId("creature.starts-in")), table_cell::quiet(qtTrId("creature.route")), table_cell::quiet(qtTrId("creature.sleeps-in"))});
+    }
+    else {
+        table->set_giving({{1, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
+    }
+    const user_data::reference_book& book = get_data().get_book();
     for (const auto& [zone, in_zone] : areas) {
-        const user_data::zone_page& page = get_data().get_book().zone(zone);
-        add_table_row(table, {table_cell::link(QString::fromStdString(page.get_name()), {user_data::reference_kind::zone, zone}), table_cell::quiet(zone_words::areas(page, in_zone))});
+        const user_data::zone_page& page = book.zone(zone);
+        std::vector row{table_cell::link(QString::fromStdString(page.get_name()), {user_data::reference_kind::zone, zone}), table_cell::quiet(zone_words::areas(page, in_zone))};
+        if (creature.is_large()) {
+            row.resize(4, table_cell::quiet({}));
+            for (const user_data::creature_route* const route : book.routes_of(id, zone, filter)) {
+                row[2] = table_cell::plain(zone_words::route(page, *route));
+                row[3] = table_cell::plain(route->get_nest() ? zone_words::area_name(page, route->get_nest()->get_area()) : QString());
+                add_table_row(table, std::exchange(row, std::vector(4, table_cell::quiet({}))));
+            }
+            // another way through the same zone took it
+            if (row.front().get_text().isEmpty()) {
+                continue;
+            }
+        }
+        add_table_row(table, std::move(row));
     }
     table->finish();
     rows()->addWidget(table);

@@ -5443,6 +5443,51 @@ namespace {
         CHECK(quests_found(user_data::rank_filter::g) < quests_found(user_data::rank_filter::all));
     }
 
+    // a large monster of a quest has the way it goes through the zone, except where there is only one area
+    void quests_know_the_ways_of_their_monsters(const std::filesystem::path& file) {
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        int routes = 0;
+        for (const auto& [id, quest] : book.get_quests()) {
+            const user_data::zone_page& zone = book.zone(quest.get_zone_id());
+            for (const user_data::quest_creature& one : quest.get_creatures()) {
+                CHECK(book.creature(one.get_creature_id()).is_large() || one.get_routes().empty());
+                for (const int number : one.get_routes()) {
+                    const user_data::creature_route& route = book.route(number);
+                    routes++;
+                    CHECK(!route.get_round().empty() && !route.get_stays().empty());
+                    const std::vector<int>& round = route.get_round();
+                    CHECK(std::ranges::all_of(round, [&](const int area) { return std::ranges::contains(route.get_stays(), area, &user_data::route_stay::get_area); }));
+                    CHECK(route.is_round() || round.size() == route.get_ways().size() + 1);
+                    CHECK(std::ranges::is_sorted(route.get_stays(), std::ranges::greater{}, &user_data::route_stay::get_share));
+                    CHECK(std::ranges::is_sorted(route.get_ways(), std::ranges::greater{}, &user_data::route_way::get_times));
+                    CHECK(!zone.get_picture().get_pixels().empty());
+                }
+            }
+        }
+        CHECK(routes > 500);
+    }
+
+    void routes_of_a_zone_are_told_once(const std::filesystem::path& file) {
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        constexpr int khezu = 15;
+        constexpr int snowy_mountains = 11;
+        const std::vector<const user_data::creature_route*> routes = book.routes_of(khezu, snowy_mountains, user_data::rank_filter::all);
+        CHECK(!routes.empty() && routes.front()->get_nest().has_value() && book.zone(snowy_mountains).label_of(routes.front()->get_nest()->get_area()) == 3);
+        CHECK(book.routes_of(khezu, snowy_mountains, user_data::rank_filter::g).size() <= routes.size());
+        constexpr int velociprey = 16;
+        CHECK(book.routes_of(velociprey, snowy_mountains, user_data::rank_filter::all).empty());
+        for (const int zone : book.get_zones() | std::views::keys) {
+            for (const int creature : book.get_creatures() | std::views::keys) {
+                const std::vector<const user_data::creature_route*> all = book.routes_of(creature, zone, user_data::rank_filter::all);
+                for (std::size_t first = 0; first < all.size(); first++) {
+                    for (std::size_t second = first + 1; second < all.size(); second++) {
+                        CHECK(!all[first]->looks_like(*all[second]));
+                    }
+                }
+            }
+        }
+    }
+
     void catalog_has_everything(const std::filesystem::path& file) {
         const user_data::loaded_game game = user_data::loaded_game::load(file);
         const user_data::reference_catalog catalog(game, user_data::reference_book::load(file));
@@ -5700,6 +5745,8 @@ int game_part() {
         RUN_CHOSEN(no_damage_without_fights, database);
         RUN_CHOSEN(vendors_are_read, database);
         RUN_CHOSEN(sources_and_vendors_agree, database);
+        RUN_CHOSEN(quests_know_the_ways_of_their_monsters, database);
+        RUN_CHOSEN(routes_of_a_zone_are_told_once, database);
         RUN_CHOSEN(catalog_has_everything, database);
         RUN_CHOSEN(sources_and_rewards_agree, database);
         RUN_CHOSEN(sources_and_carves_agree, database);

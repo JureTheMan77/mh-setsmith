@@ -13,6 +13,7 @@
 #include <QWheelEvent>
 
 #include "card_colours.h"
+#include "route_drawing.h"
 #include "spread.h"
 
 namespace {
@@ -25,6 +26,7 @@ namespace {
     constexpr int SECRET_ROOM = 14; // around the icons in it
     constexpr int CORNER = 6;
     constexpr int EDGE = 1; // of the ground around an icon
+    constexpr int NEST_EDGE = 3;
     constexpr double PALE = 0.3; // beside the sought ones
     constexpr int BADGE = 13;
     // from here on the icons are as large as the game has them
@@ -82,6 +84,7 @@ void zone_map::apply_zoom(const double new_zoom, const QPointF& kept) {
     setFixedSize(sizeHint());
     if (other) {
         place_marks();
+        Q_EMIT zoom_changed();
     }
     move_to(on_picture * zoom - kept);
 }
@@ -138,7 +141,49 @@ void zone_map::place_marks() {
     for (std::size_t number = 0; number < placed.size(); number++) {
         placed[number].place = places[number];
     }
+    place_nests();
     update();
+}
+
+int zone_map::nest_size() const {
+    return zoom >= NEAR_ZOOM ? LARGE_POINT_ICON : POINT_ICON;
+}
+
+void zone_map::place_nests() {
+    std::vector<QRectF> wanted;
+    for (const placed_mark& one : placed) {
+        if (number_of(one.number) || marks[one.number].layer == map_layer::large_monsters) {
+            wanted.push_back(one.place);
+        }
+    }
+    nests.clear();
+    const std::size_t monsters = wanted.size();
+    const double size = nest_size() + 2 * NEST_EDGE;
+    for (std::size_t number = 0; number < routes.size(); number++) {
+        if (routes[number].nest && !hidden_routes.contains(number)) {
+            nests.emplace_back(number, QRectF());
+            wanted.emplace_back(QPointF((*routes[number].nest * zoom - QPointF(size / 2, size / 2)).toPoint()), QSizeF(size, size));
+        }
+    }
+    const std::vector<QRectF> places = spread(std::move(wanted), QRectF(QPointF(), full_size()));
+    for (std::size_t number = 0; number < nests.size(); number++) {
+        nests[number].second = places[monsters + number];
+    }
+}
+
+void zone_map::show_route(const std::size_t number, const bool shown) {
+    if (shown ? hidden_routes.erase(number) > 0 : hidden_routes.insert(number).second) {
+        place_nests();
+        update();
+    }
+}
+
+std::vector<QRectF> zone_map::nest_places() const {
+    std::vector<QRectF> out;
+    for (const QRectF& one : nests | std::views::values) {
+        out.push_back(one.translated(-offset));
+    }
+    return out;
 }
 
 void zone_map::seek(std::vector<std::size_t> wanted) {
@@ -159,6 +204,14 @@ std::vector<QRectF> zone_map::sought_places() const {
 
 void zone_map::frame_secret(const QRectF& place) {
     secret = place;
+    update();
+}
+
+void zone_map::show_routes(std::vector<map_route> new_routes, const QIcon& nest_icon) {
+    routes = std::move(new_routes);
+    hidden_routes.clear();
+    nest = nest_icon;
+    place_nests();
     update();
 }
 
@@ -241,12 +294,20 @@ void zone_map::paintEvent(QPaintEvent*) {
         const QSizeF size(fontMetrics().horizontalAdvance(words) + 8, fontMetrics().height());
         name_place = QRectF(QPointF(std::min(place.left(), full_size().width() - size.width()), place.top() > size.height() ? place.top() - size.height() : place.bottom()), size);
     }
+    for (std::size_t number = 0; number < routes.size(); number++) {
+        if (!hidden_routes.contains(number)) {
+            route_drawing::draw(painter, routes[number], zoom);
+        }
+    }
     // the sought ones are first and drawn over the others
     for (const placed_mark& one : placed | std::views::reverse) {
         painter.setOpacity(sought.empty() || number_of(one.number) ? 1 : PALE);
         draw_mark(painter, one);
     }
     painter.setOpacity(1);
+    for (const auto& [number, place] : nests) {
+        route_drawing::draw_nest(painter, place, routes[number].colour, nest.pixmap(QSize(nest_size(), nest_size()), devicePixelRatioF()));
+    }
     for (const placed_mark& one : placed) {
         if (const std::optional<int> number = number_of(one.number)) {
             draw_number(painter, one, *number);

@@ -253,6 +253,7 @@ add_library(setsmith_window STATIC
         link_table_model.h
         gather_column.h
         map_mark.h
+        map_route.h
         spread.cpp
         spread.h
         zone_details.cpp
@@ -285,6 +286,8 @@ add_library(setsmith_window STATIC
         reference_row_delegate.h
         reference_thing.cpp
         reference_thing.h
+        route_drawing.cpp
+        route_drawing.h
         source_words.cpp
         source_words.h
         sourced_details.cpp

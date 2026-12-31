@@ -327,6 +327,19 @@ void zone_details::add_sought_table(const std::vector<map_mark>& found) {
     add_sought_trades();
 }
 
+std::vector<thing_details::shown_route> zone_details::sought_routes() const {
+    std::vector<shown_route> out;
+    const user_data::reference_book& book = get_data().get_book();
+    for (const user_data::reference_subject& one : sought) {
+        if (one.get_kind() == user_data::reference_kind::large_monster) {
+            for (const user_data::creature_route* const route : book.routes_of(one.get_id(), zone_id, filter)) {
+                out.push_back({one.get_id(), route});
+            }
+        }
+    }
+    return out;
+}
+
 void zone_details::add_sought_trades() {
     link_table* traded = finding_table(2);
     traded->setObjectName("sought_trades");
@@ -476,31 +489,6 @@ void zone_details::add_finder(const std::map<QString, user_data::reference_subje
     top->get_left()->addSpacing(GAP);
 }
 
-void zone_details::add_zoom() {
-    auto* row = new QHBoxLayout();
-    row->setSpacing(GAP);
-    const auto step = [&](const char* name, const char* icon, const QString& sign, const QString& tip, const bool near) {
-        auto* button = new QToolButton(this);
-        button->setObjectName(name);
-        button->setIcon(QIcon::fromTheme(icon));
-        if (button->icon().isNull()) {
-            button->setText(sign);
-        }
-        button->setToolTip(tip);
-        connect(button, &QToolButton::clicked, this, [this, near] { map->step_zoom(near, QRectF(map->rect()).center()); });
-        row->addWidget(button);
-        return button;
-    };
-    farther = step("zoom_out", "zoom-out", u"−"_s, qtTrId("zone.zoom-out"), false);
-    nearer = step("zoom_in", "zoom-in", u"+"_s, qtTrId("zone.zoom-in"), true);
-    QWidget* told = quiet(qtTrId("zone.zoom-wheel"));
-    told->setObjectName("zoom_told");
-    row->addWidget(told);
-    row->addStretch(1);
-    top->get_left()->addLayout(row);
-    top->get_left()->addSpacing(GAP);
-}
-
 void zone_details::add_map(zone_view view) {
     std::vector<map_mark> all = marks();
     const std::map<QString, user_data::reference_subject> names = names_to_find(all);
@@ -530,14 +518,22 @@ void zone_details::add_map(zone_view view) {
     }
     top->get_left()->addLayout(boxes);
     top->get_left()->addSpacing(GAP);
-    add_zoom();
     map = new zone_map(zone.get_picture(), std::move(all), view, this);
+    add_map_controls(top->get_left(), map);
     map->frame_secret(secret_place());
     map->setObjectName("zone_map");
     map->seek(std::move(wanted));
+    const std::vector<shown_route> routes = sought_routes();
+    add_drawn_routes(top->get_left(), map, routes);
     top->get_left()->addWidget(map);
     if (!sought.empty()) {
         add_sought_table(found);
+    }
+    if (!routes.empty()) {
+        link_table* table = routes_table(zone, routes);
+        table->setObjectName("sought_routes");
+        top->get_left()->addSpacing(PART_GAP);
+        top->get_left()->addWidget(table);
     }
     point_place = new QVBoxLayout();
     top->get_left()->addLayout(point_place);
@@ -780,8 +776,6 @@ void zone_details::fit(const int new_width) {
     const QMargins edges = rows()->contentsMargins();
     const int room = width - edges.left() - edges.right();
     map->fit(room);
-    nearer->setEnabled(map->can_step(true));
-    farther->setEnabled(map->can_step(false));
     column_pair::fit({&*top, 1}, room);
     if (veggie_elder) {
         column_pair::fit({&*veggie_elder, 1}, room);

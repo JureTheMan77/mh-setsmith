@@ -10,10 +10,12 @@
 #include <utility>
 #include <vector>
 
+#include <QIcon>
 #include <QImage>
 #include <QWidget>
 
 #include "map_mark.h"
+#include "map_route.h"
 #include "reference/game_picture.h"
 #include "sheet_source.h"
 #include "zone_view.h"
@@ -29,6 +31,10 @@ private:
 
     QImage picture;
     std::vector<map_mark> marks;
+    std::vector<map_route> routes;
+    std::set<std::size_t> hidden_routes;
+    QIcon nest;
+    std::vector<std::pair<std::size_t, QRectF>> nests; // by the number of the route
     std::set<map_layer> layers;
     std::vector<placed_mark> placed; // of the layers that are shown
     std::optional<int> chosen; // the point
@@ -50,6 +56,9 @@ private:
     void apply_zoom(double new_zoom, const QPointF& kept);
     void move_to(const QPointF& new_offset);
     void place_marks();
+    // beside the monsters
+    void place_nests();
+    [[nodiscard]] int nest_size() const;
     // from 1, nothing for one that is not sought
     [[nodiscard]] std::optional<int> number_of(std::size_t mark) const;
     [[nodiscard]] int icon_size(std::size_t mark) const;
@@ -78,6 +87,19 @@ public:
     [[nodiscard]] const QRectF& get_secret() const {
         return secret;
     }
+
+    // under the icons; the icon marks where one of the monsters sleeps
+    void show_routes(std::vector<map_route> new_routes, const QIcon& nest_icon);
+
+    // by its place in the list
+    void show_route(std::size_t number, bool shown);
+
+    [[nodiscard]] const std::vector<map_route>& get_routes() const {
+        return routes;
+    }
+
+    // where the signs of the nests are
+    [[nodiscard]] std::vector<QRectF> nest_places() const;
 
     void show_layer(map_layer which, bool shown);
 
@@ -117,6 +139,8 @@ Q_SIGNALS:
     void point_clicked(int point_id);
     void creature_clicked(int creature_id);
     void zoom_chosen(int zoom);
+    // also when the room is another
+    void zoom_changed();
 };
 
 #endif //SETSMITH_ZONE_MAP_H

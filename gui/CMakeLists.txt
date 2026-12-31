@@ -266,6 +266,8 @@ add_library(setsmith_window STATIC
         reference_thing.h
         source_words.cpp
         source_words.h
+        sourced_details.cpp
+        sourced_details.h
         table_cell.h
         weapon_family.cpp
         weapon_family.h

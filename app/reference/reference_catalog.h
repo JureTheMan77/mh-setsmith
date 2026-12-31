@@ -56,6 +56,8 @@ namespace user_data {
 
         // the decoration for an item that is one, nothing for an unknown item
         [[nodiscard]] std::optional<reference_subject> of_item(int item_id) const;
+        // the item a decoration or a material is, nothing for the other kinds
+        [[nodiscard]] std::optional<int> item_of(const reference_subject& subject) const;
         [[nodiscard]] std::optional<reference_subject> of_gear(const gear_ref& gear) const;
 
         // what the filter shows, anywhere in the name without regard to case, a kind without a hit is left out; everything for a blank text

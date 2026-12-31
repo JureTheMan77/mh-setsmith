@@ -1027,6 +1027,9 @@ private Q_SLOTS:
             page.open(shown_thing(*reference()->game->find_item("Armor Sphere")));
             QCoreApplication::processEvents();
             QVERIFY(save(page, "vendor-sources"));
+            page.open(shown_thing(*reference()->game->find_item("Paralysis Jewel")));
+            QCoreApplication::processEvents();
+            QVERIFY(save(page, "decoration-sources"));
             page.resize(552, 1100);
             page.open(shown_thing(*reference()->game->find_item("Armor Stone")));
             QCoreApplication::processEvents();

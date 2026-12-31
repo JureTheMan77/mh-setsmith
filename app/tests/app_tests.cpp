@@ -5417,6 +5417,8 @@ namespace {
         CHECK(catalog.of_item(*game.find_item("Guts Jewel")) == reference_subject(reference_kind::decoration, jewel->get_id()));
         const int ore = *game.find_item("Iron Ore");
         CHECK(catalog.of_item(ore) == reference_subject(reference_kind::material, ore));
+        CHECK(catalog.item_of({reference_kind::decoration, jewel->get_id()}) == game.find_item("Guts Jewel") && catalog.item_of({reference_kind::material, ore}) == ore);
+        CHECK(!catalog.item_of({reference_kind::armor, 1}).has_value() && !catalog.item_of({reference_kind::decoration, -1}).has_value());
         CHECK(!catalog.of_item(*game.find_item("Dummy")).has_value() && !catalog.of_item(-1).has_value());
         const int blade = game.get_weapons().find("Buster Blade")->get_id();
         CHECK(catalog.of_gear({user_data::gear_kind::weapon, blade}) == reference_subject(reference_kind::weapon, blade));

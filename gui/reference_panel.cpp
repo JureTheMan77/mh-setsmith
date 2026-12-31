@@ -81,7 +81,7 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
         details = new item_details(data, *item, filter, nullptr);
     }
     else {
-        details = new gear_details(data, subject, std::get<user_data::gear_ref>(*thing), nullptr);
+        details = new gear_details(data, subject, std::get<user_data::gear_ref>(*thing), filter, nullptr);
     }
     connect(details, &thing_details::link_clicked, this, &reference_panel::link_clicked);
     details->fit(viewport()->width());

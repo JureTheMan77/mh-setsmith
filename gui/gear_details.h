@@ -10,11 +10,11 @@
 
 #include "search_session/gear_ref.h"
 #include "search_session/smithy_recipe.h"
-#include "thing_details.h"
+#include "sourced_details.h"
 
 class gear_stats;
 
-class gear_details : public thing_details {
+class gear_details : public sourced_details {
     Q_OBJECT
 
 private:
@@ -31,7 +31,7 @@ private:
     void add_family(int weapon);
 
 public:
-    gear_details(std::shared_ptr<const reference_data> data, const user_data::reference_subject& subject, const user_data::gear_ref& gear, QWidget* parent);
+    gear_details(std::shared_ptr<const reference_data> data, const user_data::reference_subject& subject, const user_data::gear_ref& gear, user_data::rank_filter filter, QWidget* parent);
 
     void fit(int width) override;
 };

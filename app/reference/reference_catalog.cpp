@@ -188,6 +188,14 @@ std::optional<user_data::reference_subject> user_data::reference_catalog::of_ite
     return knows(subject) ? std::optional(subject) : std::nullopt;
 }
 
+std::optional<int> user_data::reference_catalog::item_of(const reference_subject& subject) const {
+    if (subject.get_kind() == reference_kind::material) {
+        return subject.get_id();
+    }
+    const auto item = std::ranges::find(decorations_by_item, subject.get_id(), &std::pair<const int, int>::second);
+    return subject.get_kind() == reference_kind::decoration && item != decorations_by_item.end() ? std::optional(item->first) : std::nullopt;
+}
+
 std::optional<user_data::reference_subject> user_data::reference_catalog::of_gear(const gear_ref& gear) const {
     const auto kind = [&gear] {
         switch (gear.get_kind()) {

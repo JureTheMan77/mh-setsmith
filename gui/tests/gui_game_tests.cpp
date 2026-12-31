@@ -22,6 +22,7 @@
 #include "monster_state.h"
 #include "monster_tile.h"
 #include "owned_state.h"
+#include "rank_words.h"
 #include "extra_sets_panel.h"
 #include "extra_sets_queue.h"
 #include "goal_name_row.h"
@@ -117,6 +118,49 @@ class gui_game_tests : public QObject {
         }
         QCOMPARE(number, 5458);
         QVERIFY(links > 20000 / OPENING_PARTS);
+    }
+
+    // the sources of every item on what gives it: item, amount, percent, both as the panel writes them
+    using given_rows = std::multiset<std::tuple<QString, QString, QString>>;
+
+    static std::vector<std::pair<int, user_data::material_source>> all_sources(const user_data::reference_book& book) {
+        std::vector<std::pair<int, user_data::material_source>> out;
+        for (const int item : reference()->game->get_item_names() | std::views::keys) {
+            for (const user_data::material_source& one : book.sources_of(item)) {
+                out.emplace_back(item, one);
+            }
+        }
+        return out;
+    }
+
+    static QString item_name(const int item) {
+        return QString::fromStdString(reference()->game->get_item_names().at(item));
+    }
+
+    static QString amount_text(const int amount) {
+        return amount > 0 ? QString("×%1").arg(amount) : QString();
+    }
+
+    // the rows of a table that begin with an item and an amount
+    static void read_given(const link_table& table, given_rows& out) {
+        for (int row = 0; row < table.model()->rowCount(); row++) {
+            const auto told = [&](const int column) { return column < table.model()->columnCount() ? table.model()->index(row, column).data().toString() : QString(); };
+            if (told(1).startsWith(u'×')) {
+                out.emplace(told(0), told(1), told(2));
+            }
+        }
+    }
+
+    static given_rows given_on(const reference_panel& panel) {
+        given_rows out;
+        for (const link_table* table : panel.widget()->findChildren<link_table*>()) {
+            read_given(*table, out);
+        }
+        return out;
+    }
+
+    static void drop_old_panels() {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 
     // Qt Test takes a function whose name ends in _data for the data of another one and never runs it
@@ -7810,6 +7854,21 @@ private Q_SLOTS:
         click_reference_row(page, "Guts Jewel");
         QCOMPARE(reference_choice(page), QString("Guts Jewel"));
         QCOMPARE(find->text(), QString("guts jewel"));
+        // as many as the names have it, in the order of the tabs
+        find->setText("rathalos");
+        const user_data::reference_catalog catalog(*reference()->game, reference_book_of_game());
+        const QStringList kinds{"Materials", "Decorations", "Armor", "Weapons", "Quests", "Large Monsters", "Small Monsters", "Zones", "Vendors"};
+        QStringList headings;
+        for (const user_data::reference_kind kind : user_data::REFERENCE_KINDS) {
+            const auto count = std::ranges::count_if(catalog.entries(kind), [](const user_data::reference_entry& entry) { return QString::fromStdString(entry.get_name()).contains("rathalos", Qt::CaseInsensitive); });
+            if (count > 0) {
+                headings << QString("%1 (%2)").arg(kinds.at(static_cast<int>(kind))).arg(count);
+            }
+        }
+        QCOMPARE(reference_rows(page).filter(QRegularExpression("^(" + kinds.join('|') + ") \\(\\d+\\)$")), headings);
+        QVERIFY2(headings == QStringList({"Materials (18)", "Armor (55)", "Weapons (4)", "Quests (7)", "Large Monsters (3)"}), qPrintable(headings.join(", ")));
+        find->setText("trenya");
+        QCOMPARE(reference_rows(page), QStringList({"Vendors (1)", "Trenya"}));
         find->setText("xyzzy");
         QCOMPARE(empty_title(page, "reference_nothing"), QString("Nothing found"));
         QVERIFY(!list->isVisible());
@@ -8985,6 +9044,258 @@ private Q_SLOTS:
         page.open(shown_thing(trade.get_first_id()));
         const QStringList lines = child<reference_panel>(page, "reference_panel")->text_lines();
         QVERIFY2(!lines.filter(QRegularExpression("^Veggie Elder trades \\(\\d+\\)$")).isEmpty() && !lines.filter(QRegularExpression("^Frst&Hills\\(Day\\) \\| for .* \\| ×1 \\| [\\d–]+%$")).isEmpty(), qPrintable(lines.join(" / ")));
+    }
+
+    // the panel of every item that comes from somewhere has a link to each of its sources and no other
+    void every_source_is_on_its_item() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_book book = reference_book_of_game();
+        const user_data::reference_catalog catalog(*reference()->game, book);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        std::map<int, std::multiset<user_data::reference_subject>> expected;
+        for (const auto& [item, source] : all_sources(book)) {
+            expected[item].insert(source.get_from());
+        }
+        int decorations = 0;
+        for (const auto& [item, from] : expected) {
+            const std::optional<user_data::reference_subject> subject = catalog.of_item(item);
+            if (!subject) {
+                continue;
+            }
+            decorations += subject->get_kind() == user_data::reference_kind::decoration;
+            page.open(*subject);
+            std::multiset<user_data::reference_subject> told;
+            for (const link_table* table : panel->widget()->findChildren<link_table*>()) {
+                for (int row = 0; row < table->model()->rowCount(); row++) {
+                    if (const table_cell* cell = table->get_rows().cell_at(table->model()->index(row, 0)); cell->get_subject()) {
+                        told.insert(*cell->get_subject());
+                    }
+                }
+            }
+            QVERIFY2(told == from, qPrintable(QString("%1: %2 of %3").arg(item_name(item)).arg(told.size()).arg(from.size())));
+            drop_old_panels();
+        }
+        QVERIFY(expected.size() > 800);
+        QVERIFY(decorations > 40);
+    }
+
+    // both ways: what the quest gives is what the items say of it
+    void every_quest_gives_what_the_items_say() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_book book = reference_book_of_game();
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        std::map<int, given_rows> expected;
+        for (const auto& [item, source] : all_sources(book)) {
+            if (source.get_from().get_kind() == user_data::reference_kind::quest) {
+                expected[source.get_from().get_id()].emplace(item_name(item), amount_text(source.get_amount()), source.get_chance() ? QString("%1%").arg(*source.get_chance()) : QString());
+            }
+        }
+        for (const int quest : book.get_quests() | std::views::keys) {
+            page.open(user_data::reference_subject(user_data::reference_kind::quest, quest));
+            QVERIFY2(given_on(*panel) == expected[quest], qPrintable(panel->text_lines().value(0)));
+            drop_old_panels();
+        }
+        QCOMPARE(book.get_quests().size(), std::size_t{502});
+    }
+
+    void every_monster_gives_what_the_items_say() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_book book = reference_book_of_game();
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const std::vector<std::pair<int, user_data::material_source>> sources = all_sources(book);
+        int count = 0;
+        for (const user_data::rank_filter filter : {user_data::rank_filter::low, user_data::rank_filter::high, user_data::rank_filter::g}) {
+            child<QComboBox>(page, "reference_rank")->setCurrentIndex(static_cast<int>(filter));
+            std::map<int, given_rows> expected;
+            for (const auto& [item, source] : sources) {
+                if (source.get_way() >= user_data::source_way::carve && source.get_way() <= user_data::source_way::broken_part && user_data::shows(filter, source.get_rank())) {
+                    expected[source.get_from().get_id()].emplace(item_name(item), amount_text(source.get_amount()), QString("%1%").arg(source.get_chance().value()));
+                    count++;
+                }
+            }
+            for (const int creature : book.get_creatures() | std::views::keys) {
+                page.open(book.subject_of_creature(creature));
+                QVERIFY2(given_on(*panel) == expected[creature], qPrintable(panel->text_lines().value(0) + ' ' + QString::number(static_cast<int>(filter))));
+                drop_old_panels();
+            }
+        }
+        // as many as the sources have in all
+        QCOMPARE(count, 2897);
+    }
+
+    // the columns of the ranks hold what the items say, the elder has his own tables
+    void every_zone_gives_what_the_items_say() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_book book = reference_book_of_game();
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        using user_data::guide_rank;
+        using user_data::source_way;
+        using row = std::tuple<QString, QString, QString>; // item, way, rank
+        std::map<int, std::set<row>> gathered;
+        std::map<int, std::set<QString>> traded;
+        std::map<int, std::set<QString>> gifts;
+        const std::map<source_way, QString> ways{{source_way::gather, "Gather"}, {source_way::mine, "Mine"}, {source_way::bugs, "Bugs"}};
+        for (const auto& [item, source] : all_sources(book)) {
+            const int zone = source.get_from().get_id();
+            if (ways.contains(source.get_way())) {
+                gathered[zone].emplace(item_name(item), ways.at(source.get_way()), rank_words::short_name(*source.get_rank()));
+            }
+            else if (source.get_way() == source_way::veggie_trade) {
+                traded[zone].insert(item_name(item));
+            }
+            else if (source.get_way() == source_way::veggie_gift) {
+                gifts[zone].insert(item_name(item));
+            }
+        }
+        const QString first = rank_words::short_name(guide_rank::first);
+        const QString low = rank_words::short_name(guide_rank::low);
+        const QStringList kept{first, low, rank_words::short_name(guide_rank::high), rank_words::short_name(guide_rank::g)};
+        for (const int zone : book.get_zones() | std::views::keys) {
+            page.open(user_data::reference_subject(user_data::reference_kind::zone, zone));
+            const QByteArray name = panel->text_lines().value(0).toUtf8();
+            std::set<row> told;
+            if (const auto* table = panel->widget()->findChild<link_table*>("gathering")) {
+                for (int line = 1; line < table->model()->rowCount(); line++) {
+                    for (int column = 2; column < table->model()->columnCount(); column++) {
+                        const QString rank = table->model()->index(0, column).data().toString();
+                        if (kept.contains(rank) && !table->get_rows().is_heading(line) && !table->model()->index(line, column).data().toString().isEmpty()) {
+                            told.emplace(table->model()->index(line, 0).data().toString(), table->model()->index(line, 1).data().toString(), rank);
+                        }
+                    }
+                }
+            }
+            QVERIFY2(std::ranges::includes(told, gathered[zone]), name);
+            for (const auto& [item, way, rank] : told) {
+                // the items leave out the first quests where they give the same
+                QVERIFY2(gathered[zone].contains({item, way, rank}) || (rank == first && gathered[zone].contains({item, way, low})), name + ' ' + item.toUtf8());
+            }
+            const auto column_of = [&](const char* table_name, const std::vector<int>& columns, const int from) {
+                std::set<QString> out;
+                if (const auto* table = panel->widget()->findChild<link_table*>(table_name)) {
+                    for (int line = from; line < table->model()->rowCount(); line++) {
+                        for (const int column : columns) {
+                            out.insert(table->model()->index(line, column).data().toString());
+                        }
+                    }
+                }
+                return out;
+            };
+            QVERIFY2(column_of("veggie_trades", {1, 2}, 2) == traded[zone], name);
+            QVERIFY2(column_of("veggie_gifts", {0}, 1) == gifts[zone], name);
+            drop_old_panels();
+        }
+        QVERIFY(gathered.size() > 20);
+        QCOMPARE(traded.size() - static_cast<std::size_t>(std::ranges::count_if(traded, [](const auto& one) { return one.second.empty(); })), std::size_t{12});
+    }
+
+    void every_vendor_gives_what_the_items_say() {
+        reference_page page;
+        open_reference_page(page);
+        const user_data::reference_book book = reference_book_of_game();
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        using user_data::vendor;
+        std::map<vendor, std::multiset<std::pair<QString, QString>>> expected; // item and amount
+        for (const auto& [item, source] : all_sources(book)) {
+            if (source.get_from().get_kind() == user_data::reference_kind::vendor) {
+                expected[static_cast<vendor>(source.get_from().get_id())].emplace(item_name(item), amount_text(source.get_amount()));
+            }
+        }
+        QCOMPARE(expected.size(), std::size_t{7}); // the kitchen and the Felynes give no items
+        for (const vendor seller : {vendor::village_shop, vendor::guild_shop, vendor::traveller, vendor::points, vendor::gifts}) {
+            open_vendor(page, seller);
+            const auto* table = panel->widget()->findChild<link_table*>();
+            std::multiset<std::pair<QString, QString>> told;
+            for (int line = 0; line < table->model()->rowCount(); line++) {
+                // a second condition has a line without an item
+                if (const QString item = table->model()->index(line, 0).data().toString(); !item.isEmpty()) {
+                    told.emplace(item, seller == vendor::gifts ? table->model()->index(line, 1).data().toString() : QString());
+                }
+            }
+            QVERIFY2(told == expected[seller], qPrintable(panel->text_lines().value(0)));
+        }
+        open_vendor(page, vendor::farm);
+        std::multiset<std::pair<QString, QString>> farm;
+        for (const auto& [item, amount, chance] : given_on(*panel)) {
+            farm.emplace(item, amount);
+        }
+        QVERIFY(farm == expected[vendor::farm]);
+        open_vendor(page, vendor::trenya);
+        std::multiset<std::pair<QString, QString>> brought;
+        for (int place = 0; place < child<QComboBox>(page, "trenya_place")->count(); place++) {
+            child<QComboBox>(page, "trenya_place")->setCurrentIndex(place);
+            std::set<std::pair<QString, QString>> here;
+            for (int cost = 0; cost < child<QComboBox>(page, "trenya_cost")->count(); cost++) {
+                child<QComboBox>(page, "trenya_cost")->setCurrentIndex(cost);
+                drop_old_panels();
+                for (const auto& [item, amount, chance] : given_on(*panel)) {
+                    here.emplace(item, amount);
+                }
+            }
+            brought.insert(here.begin(), here.end());
+        }
+        QVERIFY(brought == expected[vendor::trenya]);
+    }
+
+    // a material, its monster, a quest of it, the zone of that and a material from there; back through all of them where they stood
+    void history_crosses_the_kinds() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(900, 500);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto* back = child<QToolButton>(page, "reference_back");
+        const auto* kinds = child<QTabBar>(page, "reference_kinds");
+        const user_data::reference_book book = reference_book_of_game();
+        const auto& [quest_id, quest] = *std::ranges::find_if(book.get_quests(), [](const auto& one) { return one.second.get_texts().get_name() == "The Carnivorous Leader"; });
+        const int monster = quest.get_creatures().front().get_creature_id();
+        const int item = book.creature(monster).get_gains().front().get_rows().front().get_item_id();
+        const int found = book.zone(quest.get_zone_id()).shares_in(user_data::guide_rank::low).front().get_item_id();
+        page.open(shown_thing(item));
+        settle();
+        // clicks the first link to it in the tables
+        const auto follow = [&](const user_data::reference_subject& to) {
+            for (link_table* table : panel->widget()->findChildren<link_table*>()) {
+                for (int row = 0; row < table->model()->rowCount(); row++) {
+                    for (int column = 0; column < table->model()->columnCount(); column++) {
+                        const QModelIndex index = table->model()->index(row, column);
+                        const table_cell* cell = table->get_rows().cell_at(index);
+                        if (cell != nullptr && cell->get_subject() == to) {
+                            const QPoint place = table->visualRect(index).topLeft() + QPoint(30, 8);
+                            panel->verticalScrollBar()->setValue(table->viewport()->mapTo(panel->widget(), place).y() - 100);
+                            const int stood = panel->verticalScrollBar()->value();
+                            QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, place);
+                            settle();
+                            return stood;
+                        }
+                    }
+                }
+            }
+            return -1;
+        };
+        using user_data::reference_kind;
+        const std::vector<user_data::reference_subject> way{book.subject_of_creature(monster), {reference_kind::quest, quest_id}, {reference_kind::zone, quest.get_zone_id()}, {reference_kind::material, found}};
+        std::vector<std::tuple<int, QString, int>> left;
+        for (const user_data::reference_subject& next : way) {
+            const int kind = kinds->currentIndex();
+            const QString name = panel->text_lines().value(0);
+            left.emplace_back(kind, name, follow(next));
+            QVERIFY2(std::get<2>(left.back()) >= 0, qPrintable(name));
+            QCOMPARE(kinds->currentIndex(), static_cast<int>(next.get_kind()));
+        }
+        QCOMPARE(panel->text_lines().value(0), item_name(found));
+        QVERIFY(std::ranges::any_of(left, [](const auto& one) { return std::get<2>(one) > 0; }));
+        for (const auto& [kind, name, stood] : left | std::views::reverse) {
+            QVERIFY(back->isEnabled());
+            child<QToolButton>(page, "reference_back")->click();
+            settle();
+            QCOMPARE(kinds->currentIndex(), kind);
+            QCOMPARE(panel->text_lines().value(0), name);
+            QCOMPARE(panel->verticalScrollBar()->value(), stood);
+        }
+        QCOMPARE(panel->text_lines().value(0), item_name(item));
     }
 
     // minutes in one go, side by side as neighbours they fall into other parts of ctest

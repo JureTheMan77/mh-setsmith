@@ -22,8 +22,8 @@ namespace {
     constexpr int BETWEEN = 40;
 }
 
-gear_details::gear_details(std::shared_ptr<const reference_data> data_arg, const user_data::reference_subject& subject, const gear_ref& gear, QWidget* parent)
-    : thing_details(data_arg, subject, QString::fromStdString(data_arg->get_game().get_descriptions().of(gear)), parent) {
+gear_details::gear_details(std::shared_ptr<const reference_data> data_arg, const user_data::reference_subject& subject, const gear_ref& gear, const user_data::rank_filter filter, QWidget* parent)
+    : sourced_details(data_arg, subject, QString::fromStdString(data_arg->get_game().get_descriptions().of(gear)), parent) {
     rows()->addSpacing(PART_GAP);
     both = new QBoxLayout(QBoxLayout::LeftToRight);
     both->setSpacing(BETWEEN);
@@ -50,6 +50,10 @@ gear_details::gear_details(std::shared_ptr<const reference_data> data_arg, const
     ways->addStretch(1);
     if (gear.get_kind() == gear_kind::weapon) {
         add_family(gear.get_id());
+    }
+    // most decorations are only made
+    if (const std::optional<int> item = get_data().get_catalog().item_of(subject); item && !get_data().get_book().sources_of(*item).empty()) {
+        add_sources(*item, filter);
     }
     rows()->addStretch(1);
 }

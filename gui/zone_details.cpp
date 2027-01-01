@@ -276,7 +276,7 @@ void zone_details::add_map(zone_view view) {
     take_map(map);
     map->seek(std::move(wanted));
     const std::vector<shown_route> routes = sought_routes();
-    add_drawn_routes(top->get_left(), map, routes);
+    add_drawn_routes(top->get_left(), map, zone, routes);
     top->get_left()->addWidget(map);
     if (!sought.empty()) {
         top->get_left()->addSpacing(GAP);

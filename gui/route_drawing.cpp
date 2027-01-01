@@ -36,8 +36,8 @@ QColor route_drawing::colour_of(const std::size_t number) {
     return COLOURS.at(number % COLOURS.size());
 }
 
-map_route route_drawing::on_map(const user_data::creature_route& route, const std::size_t number) {
-    map_route out{colour_of(number), {}, {}, {}};
+map_route route_drawing::on_map(const user_data::creature_route& route, const int creature_id, const std::set<int>& starts, const std::size_t number) {
+    map_route out{creature_id, starts, colour_of(number), {}, {}, {}};
     for (const user_data::route_stay& stay : route.get_stays()) {
         out.stops.push_back({point_of(stay.get_spot()), stay.get_share()});
     }
@@ -86,7 +86,7 @@ void route_drawing::draw(QPainter& painter, const map_route& route, const double
     }
 }
 
-std::vector<arrow_label> route_drawing::labels(const std::vector<const map_route*>& routes, const std::vector<QRectF>& icons, const double zoom, const QFont& font) {
+std::vector<arrow_label> route_drawing::labels(const std::vector<const map_route*>& routes, const std::vector<QRectF>& icons, const std::vector<QRectF>& signs, const double zoom, const QFont& font) {
     std::vector<route_arrow> arrows;
     std::vector<QSizeF> sizes;
     std::vector<arrow_label> all;
@@ -100,10 +100,13 @@ std::vector<arrow_label> route_drawing::labels(const std::vector<const map_route
             }
         }
     }
-    const std::vector<QRectF> places = route_arrow::label_places(arrows, sizes, icons);
+    std::vector<QRectF> fixed = icons;
+    fixed.append_range(signs);
+    const std::vector<QRectF> places = route_arrow::label_places(arrows, sizes, fixed);
     std::vector<arrow_label> out;
     for (std::size_t number = 0; number < all.size(); number++) {
-        if (std::ranges::none_of(out, [&](const arrow_label& other) { return other.place.intersects(places[number]); })) {
+        const auto covers = [&](const QRectF& other) { return other.intersects(places[number]); };
+        if (std::ranges::none_of(out, covers, &arrow_label::place) && std::ranges::none_of(signs, covers)) {
             all[number].place = places[number];
             out.push_back(std::move(all[number]));
         }

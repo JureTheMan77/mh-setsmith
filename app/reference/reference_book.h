@@ -14,6 +14,7 @@
 #include "common/sqlite_database.h"
 #include "creature_page.h"
 #include "creature_route.h"
+#include "zone_route.h"
 #include "item_facts.h"
 #include "material_source.h"
 #include "quest_page.h"
@@ -93,10 +94,8 @@ namespace user_data {
         // Reads the ways of the monsters that were simulated since, returns whose they are. What was given out before stays valid.
         std::set<int> read_new_routes(const std::filesystem::path& file);
 
-        // how the monster goes through the zone in the quests of these ranks, the way of the most quests first; those that look alike once
-        [[nodiscard]] std::vector<const creature_route*> routes_of(int creature_id, int zone_id, rank_filter filter) const;
-        // it is not simulated yet
-        [[nodiscard]] bool misses_routes(int creature_id, int zone_id, rank_filter filter) const;
+        // how the monster goes through the zone in the quests of these ranks, the way of the most quests first; those that look alike once, those not simulated yet together at the end
+        [[nodiscard]] std::vector<zone_route> routes_of(int creature_id, int zone_id, rank_filter filter) const;
 
         // no source, but the monsters and the zones of a treasure hunt or of the training have it
         [[nodiscard]] bool is_only_lent(int item_id) const;

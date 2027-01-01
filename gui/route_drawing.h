@@ -6,6 +6,7 @@
 #define SETSMITH_ROUTE_DRAWING_H
 
 #include <cstddef>
+#include <set>
 #include <vector>
 
 #include <QIcon>
@@ -18,8 +19,8 @@
 namespace route_drawing {
     [[nodiscard]] QColor colour_of(std::size_t number);
 
-    // the colour is that of its number among those on the map
-    [[nodiscard]] map_route on_map(const user_data::creature_route& route, std::size_t number);
+    // the colour is that of its number among those on the map, the monster is in the areas when the quest begins
+    [[nodiscard]] map_route on_map(const user_data::creature_route& route, int creature_id, const std::set<int>& starts, std::size_t number);
 
     // stands for the colour in front of a text
     [[nodiscard]] QIcon sign(std::size_t number, qreal ratio);
@@ -27,8 +28,8 @@ namespace route_drawing {
     // the picture is larger by the zoom
     void draw(QPainter& painter, const map_route& route, double zoom);
 
-    // the chances in the middle of the arrows, beside the icons where that is possible; none for the only way out of an area and where it would cover another one
-    [[nodiscard]] std::vector<arrow_label> labels(const std::vector<const map_route*>& routes, const std::vector<QRectF>& icons, double zoom, const QFont& font);
+    // The chances in the middle of the arrows, beside the icons where that is possible. None for the only way out of an area and where it would cover another one or a sign.
+    [[nodiscard]] std::vector<arrow_label> labels(const std::vector<const map_route*>& routes, const std::vector<QRectF>& icons, const std::vector<QRectF>& signs, double zoom, const QFont& font);
 
     // a frame in the colour of the monster around the icon, which tells that it sleeps there
     void draw_nest(QPainter& painter, const QRectF& place, const QColor& colour, const QPixmap& icon);

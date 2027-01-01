@@ -203,6 +203,7 @@ add_library(mhfu_app STATIC
         reference/named_value.h
         reference/picture_spot.h
         reference/quest_creature.h
+        reference/quest_route.h
         reference/quest_giver.h
         reference/quest_page.h
         reference/quest_reward.h
@@ -226,6 +227,7 @@ add_library(mhfu_app STATIC
         reference/route_nest.h
         reference/route_stay.h
         reference/route_way.h
+        reference/zone_route.h
         reference/shop_row.h
         reference/source_way.h
         reference/supply_row.h

@@ -11,6 +11,7 @@
 
 #include "map_mark.h"
 #include "reference/creature_route.h"
+#include "reference/zone_route.h"
 #include "reference/rank_filter.h"
 #include "thing_details.h"
 #include "zone_places.h"
@@ -34,7 +35,7 @@ protected:
 
     struct shown_route {
         int creature_id;
-        const user_data::creature_route* route; // of the data, nullptr when the monster is not simulated yet
+        user_data::zone_route way;
     };
 
     mapped_details(std::shared_ptr<const reference_data> data, const user_data::reference_subject& subject, const QString& description, QWidget* parent, const zone_view& view = {});
@@ -52,10 +53,12 @@ protected:
     void take_map(zone_map* new_map);
     void add_layer_switches(QBoxLayout* to, zone_map* of, const std::set<map_layer>& shown);
     void add_map_controls(QBoxLayout* to, zone_map* of);
-    // the ways of a large monster in the quests of these ranks, with an empty one when some are not simulated yet
+    // the ways of a large monster in the quests of these ranks, one without a route when some are not simulated yet
     [[nodiscard]] std::vector<shown_route> routes_of(int creature, int zone, user_data::rank_filter filter) const;
+    // the monsters, with the areas where they begin and then the ranks when it needs them to tell two apart
+    [[nodiscard]] QStringList route_names(const user_data::zone_page& zone, const std::vector<shown_route>& routes) const;
     // the ways of monsters on the map, with a switch for each; nothing without any
-    void add_drawn_routes(QBoxLayout* to, zone_map* of, const std::vector<shown_route>& routes);
+    void add_drawn_routes(QBoxLayout* to, zone_map* of, const user_data::zone_page& zone, const std::vector<shown_route>& routes);
     // its areas and ways in the colour with this number, the tip tells them in words
     [[nodiscard]] static table_cell route_cell(const user_data::zone_page& zone, const user_data::creature_route& route, std::size_t number);
     // a row for each in the colour it has on the map

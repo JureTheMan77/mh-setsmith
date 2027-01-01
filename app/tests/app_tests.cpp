@@ -5451,7 +5451,7 @@ namespace {
             const user_data::zone_page& zone = book.zone(quest.get_zone_id());
             for (const user_data::quest_creature& one : quest.get_creatures()) {
                 CHECK(book.creature(one.get_creature_id()).is_large() || one.get_routes().empty());
-                for (const int number : one.get_routes()) {
+                for (const int number : one.get_routes() | std::views::transform(&user_data::quest_route::get_id)) {
                     CHECK(book.route(number) != nullptr);
                     const user_data::creature_route& route = *book.route(number);
                     routes++;
@@ -5486,40 +5486,73 @@ namespace {
         constexpr auto all = user_data::rank_filter::all;
         user_data::reference_book book = user_data::reference_book::load(file);
         const user_data::reference_book whole = user_data::reference_book::load(database);
-        CHECK(book.routes_of(khezu, snowy_mountains, all).empty() && book.misses_routes(khezu, snowy_mountains, all));
-        CHECK(!whole.misses_routes(khezu, snowy_mountains, all));
+        // one for all that is not known yet, where it starts is
+        const auto missing = book.routes_of(khezu, snowy_mountains, all);
+        CHECK(missing.size() == 1 && missing.front().get_route() == nullptr && !missing.front().get_areas().empty());
+        CHECK(std::ranges::all_of(whole.routes_of(khezu, snowy_mountains, all), &user_data::zone_route::get_route));
         CHECK(book.read_new_routes(file).empty());
         test_support::finish_fights_of("Khezu", database, file);
         CHECK(book.read_new_routes(file) == std::set{khezu});
-        CHECK(!book.misses_routes(khezu, snowy_mountains, all));
         const auto routes = book.routes_of(khezu, snowy_mountains, all);
         const auto expected = whole.routes_of(khezu, snowy_mountains, all);
-        CHECK(!routes.empty() && std::ranges::equal(routes, expected, [](const auto* one, const auto* other) { return one->looks_like(*other); }));
+        CHECK(!routes.empty() && std::ranges::equal(routes, expected, [](const user_data::zone_route& one, const user_data::zone_route& other) { return one.get_route()->looks_like(*other.get_route()) && one.get_areas() == other.get_areas(); }));
         // what was read before stays where it is
         test_support::finish_fights_of("Rajang", database, file);
         CHECK(book.read_new_routes(file) == (std::set{rajang, other_rajang}));
-        CHECK(book.routes_of(khezu, snowy_mountains, all) == routes);
+        CHECK(std::ranges::equal(book.routes_of(khezu, snowy_mountains, all), routes, {}, &user_data::zone_route::get_route, &user_data::zone_route::get_route));
         constexpr int velociprey = 16;
-        CHECK(!book.misses_routes(velociprey, snowy_mountains, all));
+        CHECK(book.routes_of(velociprey, snowy_mountains, all).empty());
     }
 
     void routes_of_a_zone_are_told_once(const std::filesystem::path& file) {
         const user_data::reference_book book = user_data::reference_book::load(file);
         constexpr int khezu = 15;
         constexpr int snowy_mountains = 11;
-        const std::vector<const user_data::creature_route*> routes = book.routes_of(khezu, snowy_mountains, user_data::rank_filter::all);
-        CHECK(!routes.empty() && routes.front()->get_nest().has_value() && book.zone(snowy_mountains).label_of(routes.front()->get_nest()->get_area()) == 3);
+        const std::vector<user_data::zone_route> routes = book.routes_of(khezu, snowy_mountains, user_data::rank_filter::all);
+        CHECK(!routes.empty() && routes.front().get_route()->get_nest().has_value() && book.zone(snowy_mountains).label_of(routes.front().get_route()->get_nest()->get_area()) == 3);
         CHECK(book.routes_of(khezu, snowy_mountains, user_data::rank_filter::g).size() <= routes.size());
         constexpr int velociprey = 16;
         CHECK(book.routes_of(velociprey, snowy_mountains, user_data::rank_filter::all).empty());
         for (const int zone : book.get_zones() | std::views::keys) {
             for (const int creature : book.get_creatures() | std::views::keys) {
-                const std::vector<const user_data::creature_route*> all = book.routes_of(creature, zone, user_data::rank_filter::all);
+                const std::vector<user_data::zone_route> all = book.routes_of(creature, zone, user_data::rank_filter::all);
                 for (std::size_t first = 0; first < all.size(); first++) {
                     for (std::size_t second = first + 1; second < all.size(); second++) {
-                        CHECK(!all[first]->looks_like(*all[second]));
+                        CHECK(!all[first].get_route()->looks_like(*all[second].get_route()));
                     }
                 }
+            }
+        }
+    }
+
+    // Azure Rathalos begins in area 5 or in area 4 of the same zone, each has its own way
+    void routes_tell_where_they_start(const std::filesystem::path& file) {
+        const user_data::reference_book book = user_data::reference_book::load(file);
+        constexpr int azure_rathalos = 49;
+        constexpr int forest_by_day = 2;
+        const user_data::zone_page& zone = book.zone(forest_by_day);
+        std::map<int, std::set<user_data::guide_rank>> told;
+        for (const user_data::zone_route& one : book.routes_of(azure_rathalos, forest_by_day, user_data::rank_filter::all)) {
+            CHECK(one.get_areas().size() == 1);
+            told[zone.label_of(*one.get_areas().begin()).value()] = one.get_ranks();
+        }
+        CHECK(told == (std::map<int, std::set<user_data::guide_rank>>{{4, {user_data::guide_rank::high}}, {5, {user_data::guide_rank::low, user_data::guide_rank::high, user_data::guide_rank::g}}}));
+        // the ways of a zone have every place of the monster
+        for (const int id : book.get_zones() | std::views::keys) {
+            for (const auto& [creature, page] : book.get_creatures()) {
+                const std::vector<user_data::zone_route> routes = book.routes_of(creature, id, user_data::rank_filter::all);
+                if (routes.empty()) {
+                    continue;
+                }
+                std::set<std::pair<int, user_data::guide_rank>> places;
+                for (const user_data::zone_route& one : routes) {
+                    for (const int area : one.get_areas()) {
+                        for (const user_data::guide_rank rank : one.get_ranks()) {
+                            places.emplace(area, rank);
+                        }
+                    }
+                }
+                CHECK(std::ranges::all_of(book.zone(id).get_creatures(), [&](const user_data::zone_creature& one) { return one.get_creature_id() != creature || places.contains({one.get_area(), user_data::usual_rank(one.get_rank())}); }));
             }
         }
     }
@@ -5784,6 +5817,7 @@ int game_part() {
         RUN_CHOSEN(quests_know_the_ways_of_their_monsters, database);
         RUN_CHOSEN(routes_come_with_the_fights, database);
         RUN_CHOSEN(routes_of_a_zone_are_told_once, database);
+        RUN_CHOSEN(routes_tell_where_they_start, database);
         RUN_CHOSEN(catalog_has_everything, database);
         RUN_CHOSEN(sources_and_rewards_agree, database);
         RUN_CHOSEN(sources_and_carves_agree, database);

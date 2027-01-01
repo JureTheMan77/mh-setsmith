@@ -25,6 +25,7 @@ namespace {
     using user_data::guide_rank;
     using user_data::hit_need;
     using user_data::quest_creature;
+    using user_data::quest_route;
     using user_data::quest_giver;
     using user_data::quest_type;
     using user_data::reward_kind;
@@ -98,14 +99,22 @@ namespace {
     void add_creature(std::vector<quest_creature>& met, const int id, const int health, const int area, const std::optional<int> route) {
         const auto same = std::ranges::find_if(met, [&](const quest_creature& one) { return one.get_creature_id() == id && one.get_health() == health; });
         if (same == met.end()) {
-            met.emplace_back(id, health, 1, std::set<int>{area}, route ? std::vector<int>{*route} : std::vector<int>());
+            met.emplace_back(id, health, 1, std::set<int>{area}, route ? std::vector{quest_route(*route, {area})} : std::vector<quest_route>());
             return;
         }
         std::set<int> areas = same->get_areas();
         areas.insert(area);
-        std::vector<int> routes = same->get_routes();
-        if (route && !std::ranges::contains(routes, *route)) {
-            routes.push_back(*route);
+        std::vector<quest_route> routes = same->get_routes();
+        if (route) {
+            const auto taken = std::ranges::find(routes, *route, &quest_route::get_id);
+            std::set<int> starts = taken != routes.end() ? taken->get_areas() : std::set<int>();
+            starts.insert(area);
+            if (taken != routes.end()) {
+                *taken = quest_route(*route, std::move(starts));
+            }
+            else {
+                routes.emplace_back(*route, std::move(starts));
+            }
         }
         *same = quest_creature(id, health, same->get_count() + 1, std::move(areas), std::move(routes));
     }
@@ -481,38 +490,36 @@ const user_data::creature_route* user_data::reference_book::route(const int id) 
     return found != routes.end() ? &found->second : nullptr;
 }
 
-std::vector<const user_data::creature_route*> user_data::reference_book::routes_of(const int creature_id, const int zone_id, const rank_filter filter) const {
-    std::vector<std::pair<const creature_route*, int>> counted;
+std::vector<user_data::zone_route> user_data::reference_book::routes_of(const int creature_id, const int zone_id, const rank_filter filter) const {
+    struct found_route {
+        const creature_route* route;
+        std::set<int> areas;
+        std::set<guide_rank> ranks;
+        int quests = 0;
+    };
+    std::vector<found_route> found;
     for (const int number : zone(zone_id).get_quests()) {
         const quest_page& page = quest(number);
-        if (!shows(filter, page.get_sign().get_rank())) {
+        const guide_rank rank = page.get_sign().get_rank();
+        if (!shows(filter, rank)) {
             continue;
         }
         for (const quest_creature& one : page.get_creatures()) {
             if (one.get_creature_id() != creature_id) {
                 continue;
             }
-            for (const int id : one.get_routes()) {
-                const creature_route* const way = route(id);
-                if (way == nullptr) {
-                    continue;
-                }
-                const auto same = std::ranges::find_if(counted, [way](const auto& other) { return other.first->looks_like(*way); });
-                (same != counted.end() ? *same : counted.emplace_back(way, 0)).second++;
+            for (const quest_route& taken : one.get_routes()) {
+                const creature_route* const way = route(taken.get_id());
+                const auto same = std::ranges::find_if(found, [way](const found_route& other) { return way == nullptr || other.route == nullptr ? way == other.route : other.route->looks_like(*way); });
+                found_route& counted = same != found.end() ? *same : found.emplace_back(way);
+                counted.areas.insert_range(taken.get_areas());
+                counted.ranks.insert(usual_rank(rank));
+                counted.quests++;
             }
         }
     }
-    std::ranges::stable_sort(counted, std::ranges::greater{}, &std::pair<const creature_route*, int>::second);
-    return counted | std::views::keys | std::ranges::to<std::vector>();
-}
-
-bool user_data::reference_book::misses_routes(const int creature_id, const int zone_id, const rank_filter filter) const {
-    return std::ranges::any_of(zone(zone_id).get_quests(), [&](const int number) {
-        const quest_page& page = quest(number);
-        return shows(filter, page.get_sign().get_rank()) && std::ranges::any_of(page.get_creatures(), [&](const quest_creature& one) {
-            return one.get_creature_id() == creature_id && std::ranges::any_of(one.get_routes(), [this](const int id) { return route(id) == nullptr; });
-        });
-    });
+    std::ranges::stable_sort(found, std::ranges::greater{}, [](const found_route& one) { return std::pair(one.route != nullptr, one.quests); });
+    return found | std::views::transform([](const found_route& one) { return zone_route(one.route, one.areas, one.ranks); }) | std::ranges::to<std::vector>();
 }
 
 const user_data::item_facts& user_data::reference_book::facts_of(const int item_id) const {

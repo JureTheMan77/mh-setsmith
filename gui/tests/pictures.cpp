@@ -1020,7 +1020,7 @@ private Q_SLOTS:
             }
             // the ways of the monsters
             const user_data::reference_book book = reference_book_of_game();
-            for (const auto& [zone, monsters] : {std::pair<QString, std::vector<int>>("SnwyMntains(Day)", {15}), {"Frst&Hills(Day)", {11, 1}}, {"Desert(Day)", {75}}, {"Jungle(Night)", {1}}, {"Tower 2", {}}}) {
+            for (const auto& [zone, monsters] : {std::pair<QString, std::vector<int>>("SnwyMntains(Day)", {15}), {"Frst&Hills(Day)", {11, 49, 1}}, {"Desert(Day)", {75}}, {"Jungle(Night)", {1}}, {"Tower 2", {}}}) {
                 page.resize(1100, 1100);
                 for (const int monster : monsters) {
                     page.open(book.subject_of_creature(monster));
@@ -1032,9 +1032,11 @@ private Q_SLOTS:
             }
             for (const int width : {552, 1100}) {
                 page.resize(width, 4400);
-                page.open(book.subject_of_creature(1));
-                QCoreApplication::processEvents();
-                QVERIFY(save(page, QString("route-monster-%1").arg(width)));
+                for (const int monster : {1, 49}) {
+                    page.open(book.subject_of_creature(monster));
+                    QCoreApplication::processEvents();
+                    QVERIFY(save(page, QString("route-monster-%1-%2").arg(monster).arg(width)));
+                }
             }
             page.resize(1100, 1500);
             for (const auto& [id, quest] : book.get_quests()) {

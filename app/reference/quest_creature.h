@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "quest_route.h"
+
 namespace user_data {
     class quest_creature {
     private:
@@ -17,11 +19,11 @@ namespace user_data {
         int health;
         int count;
         std::set<int> areas; // of the map, 0 is the camp; not always the numbers on the map
-        std::vector<int> routes;
+        std::vector<quest_route> routes;
         ////
 
     public:
-        quest_creature(const int creature_id, const int health, const int count, std::set<int> areas, std::vector<int> routes)
+        quest_creature(const int creature_id, const int health, const int count, std::set<int> areas, std::vector<quest_route> routes)
             : creature_id(creature_id), health(health), count(count), areas(std::move(areas)), routes(std::move(routes)) {
         }
 
@@ -41,8 +43,8 @@ namespace user_data {
             return areas;
         }
 
-        // for reference_book::route, empty for a small one and in a zone with one area
-        [[nodiscard]] const std::vector<int>& get_routes() const {
+        // empty for a small one and in a zone with one area
+        [[nodiscard]] const std::vector<quest_route>& get_routes() const {
             return routes;
         }
     };

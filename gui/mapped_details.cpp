@@ -93,10 +93,7 @@ void mapped_details::add_layer_switches(QBoxLayout* to, zone_map* of, const std:
 std::vector<mapped_details::shown_route> mapped_details::routes_of(const int creature, const int zone, const user_data::rank_filter filter) const {
     const user_data::reference_book& book = get_data().get_book();
     std::vector<shown_route> out;
-    std::ranges::transform(book.routes_of(creature, zone, filter), std::back_inserter(out), [creature](const user_data::creature_route* const route) { return shown_route{creature, route}; });
-    if (book.misses_routes(creature, zone, filter)) {
-        out.push_back({creature, nullptr});
-    }
+    std::ranges::transform(book.routes_of(creature, zone, filter), std::back_inserter(out), [creature](const user_data::zone_route& way) { return shown_route{creature, way}; });
     return out;
 }
 
@@ -152,7 +149,7 @@ void mapped_details::show_zone(const int zone, const user_data::reference_subjec
     add_map_controls(column, shown);
     if (subject.get_kind() == reference_kind::large_monster) {
         const std::vector<shown_route> routes = routes_of(subject.get_id(), zone, filter);
-        add_drawn_routes(column, shown, routes);
+        add_drawn_routes(column, shown, places.get_zone(), routes);
         column->addWidget(shown);
         if (!routes.empty()) {
             column->addSpacing(ROW_GAP);
@@ -200,21 +197,43 @@ void mapped_details::add_map_controls(QBoxLayout* to, zone_map* of) {
     to->addSpacing(GAP);
 }
 
-void mapped_details::add_drawn_routes(QBoxLayout* to, zone_map* of, const std::vector<shown_route>& routes) {
-    if (std::ranges::all_of(routes, [](const shown_route& one) { return one.route == nullptr; })) {
+QStringList mapped_details::route_names(const user_data::zone_page& zone, const std::vector<shown_route>& routes) const {
+    QStringList out;
+    for (const shown_route& one : routes) {
+        const auto of_same = [&one](const shown_route& other) { return other.creature_id == one.creature_id; };
+        const QString name = QString::fromStdString(get_data().get_book().creature(one.creature_id).get_name());
+        if (std::ranges::count_if(routes, of_same) == 1) {
+            out << name;
+            continue;
+        }
+        const QString from = qtTrId("creature.route-from").arg(name, zone_words::areas(zone, one.way.get_areas()));
+        if (std::ranges::count_if(routes, [&](const shown_route& other) { return of_same(other) && other.way.get_areas() == one.way.get_areas(); }) == 1) {
+            out << from;
+            continue;
+        }
+        QStringList ranks;
+        std::ranges::transform(one.way.get_ranks(), std::back_inserter(ranks), rank_words::short_name);
+        out << from + u" ("_s + ranks.join(u", "_s) + u")"_s;
+    }
+    return out;
+}
+
+void mapped_details::add_drawn_routes(QBoxLayout* to, zone_map* of, const user_data::zone_page& zone, const std::vector<shown_route>& routes) {
+    if (std::ranges::all_of(routes, [](const shown_route& one) { return one.way.get_route() == nullptr; })) {
         return;
     }
+    const QStringList names = route_names(zone, routes);
     auto* switches = new flow_layout(PART_GAP);
     std::vector<map_route> drawn;
     for (std::size_t number = 0; number < routes.size(); number++) {
-        const auto& [creature, route] = routes[number];
-        if (route == nullptr) {
+        const auto& [creature, way] = routes[number];
+        if (way.get_route() == nullptr) {
             continue;
         }
         const std::size_t place = drawn.size();
         // the others keep their colours when it is simulated
-        drawn.push_back(route_drawing::on_map(*route, number));
-        auto* box = new QCheckBox(QString::fromStdString(get_data().get_book().creature(creature).get_name()), this);
+        drawn.push_back(route_drawing::on_map(*way.get_route(), creature, way.get_areas(), number));
+        auto* box = new QCheckBox(names.at(static_cast<qsizetype>(number)), this);
         box->setObjectName("route_switch");
         box->setIcon(route_drawing::sign(number, devicePixelRatioF()));
         box->setChecked(true);
@@ -232,21 +251,23 @@ table_cell mapped_details::route_cell(const user_data::zone_page& zone, const us
 }
 
 link_table* mapped_details::routes_table(const user_data::zone_page& zone, const std::vector<shown_route>& routes) {
-    link_table* table = new_table(3);
-    table->set_giving({{1, route_graph::LEAST_WIDTH}, {0, link_table::LEAST_NAME}});
+    link_table* table = new_table(4);
+    table->set_giving({{2, route_graph::LEAST_WIDTH}, {1, 0}, {0, link_table::LEAST_NAME}});
     add_table_heading(table, qtTrId("creature.routes"));
-    add_table_row(table, {table_cell::quiet({}), table_cell::quiet(qtTrId("creature.route")), table_cell::quiet(qtTrId("creature.sleeps-in"))});
+    add_table_row(table, {table_cell::quiet({}), table_cell::quiet(qtTrId("creature.starts-in")), table_cell::quiet(qtTrId("creature.route")), table_cell::quiet(qtTrId("creature.sleeps-in"))});
     const QIcon asleep = attribute_icon(user_data::weapon_attribute::sleep, *get_data().get_icons());
     for (std::size_t number = 0; number < routes.size(); number++) {
-        const auto& [creature, route] = routes[number];
+        const auto& [creature, way] = routes[number];
+        const user_data::creature_route* const route = way.get_route();
         const table_cell name = table_cell::link(QString::fromStdString(get_data().get_book().creature(creature).get_name()), get_data().get_book().subject_of_creature(creature));
+        const table_cell starts = table_cell::plain(zone_words::areas(zone, way.get_areas()));
         if (route == nullptr) {
-            add_table_row(table, {name, table_cell::quiet(qtTrId("creature.not-simulated")), table_cell::quiet({})});
+            add_table_row(table, {name, starts, table_cell::quiet(qtTrId("creature.not-simulated")), table_cell::quiet({})});
             continue;
         }
         const auto& nest = route->get_nest();
         const table_cell sleeps = table_cell::plain(nest ? zone_words::area_name(zone, nest->get_area()) : QString());
-        add_table_row(table, {name, route_cell(zone, *route, number), nest ? sleeps.with_mark(asleep) : sleeps});
+        add_table_row(table, {name, starts.with_mark(route_drawing::sign(number, devicePixelRatioF())), route_cell(zone, *route, number), nest ? sleeps.with_mark(asleep) : sleeps});
     }
     table->finish();
     return table;

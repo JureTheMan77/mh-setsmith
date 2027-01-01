@@ -27,6 +27,7 @@ namespace {
     constexpr int CORNER = 6;
     constexpr int EDGE = 1; // of the ground around an icon
     constexpr int NEST_EDGE = 3;
+    constexpr double START_FRAME = 2.5;
     constexpr double PALE = 0.3; // beside the sought ones
     constexpr int BADGE = 13;
     // from here on the icons are as large as the game has them
@@ -178,6 +179,29 @@ void zone_map::show_route(const std::size_t number, const bool shown) {
     }
 }
 
+std::vector<QColor> zone_map::starts_at(const std::size_t mark) const {
+    std::vector<QColor> out;
+    for (std::size_t number = 0; number < routes.size(); number++) {
+        if (!hidden_routes.contains(number) && marks[mark].layer == map_layer::large_monsters && marks[mark].id == routes[number].creature_id && routes[number].starts.contains(marks[mark].area)) {
+            out.push_back(routes[number].colour);
+        }
+    }
+    return out;
+}
+
+std::vector<std::vector<QRectF>> zone_map::start_places() const {
+    std::vector<std::vector<QRectF>> out(routes.size());
+    for (const placed_mark& one : placed) {
+        const std::vector<QColor> colours = starts_at(one.number);
+        for (std::size_t number = 0; number < routes.size(); number++) {
+            if (std::ranges::contains(colours, routes[number].colour)) {
+                out[number].push_back(one.place.translated(-offset));
+            }
+        }
+    }
+    return out;
+}
+
 std::vector<QRectF> zone_map::nest_places() const {
     std::vector<QRectF> out;
     for (const QRectF& one : nests | std::views::values) {
@@ -256,6 +280,13 @@ void zone_map::draw_mark(QPainter& painter, const placed_mark& one) const {
     painter.setBrush(ground);
     painter.setPen(is_chosen || number ? QPen(highlight_colour(palette()), 2) : QPen(blended(ground, text, 0.4)));
     painter.drawRoundedRect(one.place.adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+    // one around the other, the first one is the innermost
+    painter.setBrush(Qt::NoBrush);
+    for (double around = 0; const QColor& colour : starts_at(one.number)) {
+        painter.setPen(QPen(colour, START_FRAME));
+        painter.drawRoundedRect(one.place.adjusted(1 - around, 1 - around, around - 1, around - 1), 3, 3);
+        around += START_FRAME;
+    }
     painter.drawPixmap(one.place.topLeft() + QPointF(EDGE, EDGE), mark.look.draw(icon_size(one.number), devicePixelRatioF()));
 }
 
@@ -269,9 +300,10 @@ void zone_map::draw_number(QPainter& painter, const placed_mark& one, const int 
     const double width = std::max(height, QFontMetrics(small).horizontalAdvance(words) + 6);
     const QRectF place(std::min(one.place.right() - width / 2, full_size().width() - width), std::max(0.0, one.place.top() - height / 2.0), width, height);
     painter.setPen(Qt::NoPen);
-    painter.setBrush(palette().color(QPalette::Highlight));
+    const std::vector<QColor> starts = starts_at(one.number);
+    painter.setBrush(starts.empty() ? palette().color(QPalette::Highlight) : starts.front());
     painter.drawRoundedRect(place, height / 2.0, height / 2.0);
-    painter.setPen(palette().color(QPalette::HighlightedText));
+    painter.setPen(starts.empty() ? palette().color(QPalette::HighlightedText) : GROUND);
     painter.setFont(small);
     painter.drawText(place, Qt::AlignCenter, words);
     painter.setFont(font());
@@ -284,8 +316,12 @@ std::vector<arrow_label> zone_map::route_labels() const {
             shown.push_back(&routes[number]);
         }
     }
-    const auto icons = placed | std::views::transform(&placed_mark::place) | std::ranges::to<std::vector>();
-    return route_drawing::labels(shown, icons, zoom, font());
+    std::vector<QRectF> icons;
+    std::vector<QRectF> signs = nests | std::views::values | std::ranges::to<std::vector>();
+    for (const placed_mark& one : placed) {
+        (starts_at(one.number).empty() ? icons : signs).push_back(one.place);
+    }
+    return route_drawing::labels(shown, icons, signs, zoom, font());
 }
 
 void zone_map::paintEvent(QPaintEvent*) {

@@ -63,8 +63,10 @@ private:
     // from 1, nothing for one that is not sought
     [[nodiscard]] std::optional<int> number_of(std::size_t mark) const;
     [[nodiscard]] int icon_size(std::size_t mark) const;
+    // the colours of the shown routes that begin there
+    [[nodiscard]] std::vector<QColor> starts_at(std::size_t mark) const;
     void draw_mark(QPainter& painter, const placed_mark& one) const;
-    // over every icon
+    // over every icon, in the colour of its frame
     void draw_number(QPainter& painter, const placed_mark& one, int number) const;
     [[nodiscard]] const placed_mark* mark_at(const QPointF& at) const;
 
@@ -99,6 +101,9 @@ public:
     [[nodiscard]] const std::vector<map_route>& get_routes() const {
         return routes;
     }
+
+    // the monsters that stand where a route begins, by its place in the list; none for a hidden one
+    [[nodiscard]] std::vector<std::vector<QRectF>> start_places() const;
 
     // where the signs of the nests are
     [[nodiscard]] std::vector<QRectF> nest_places() const;

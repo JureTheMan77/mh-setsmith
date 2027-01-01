@@ -533,6 +533,7 @@ Supported version: 1.4.0</translation></message>
 <message id="creature.falls-off"><translation>falls off</translation></message>
 <message id="creature.starts-in"><translation>Starts in</translation></message>
 <message id="creature.route"><translation>Route</translation></message>
+<message id="creature.route-from"><translation>%1 from %2</translation></message>
 <message id="creature.routes"><translation>Routes</translation></message>
 <message id="creature.not-simulated"><translation>Not simulated yet</translation></message>
 <message id="creature.sleeps-in"><translation>Sleeps in</translation></message>

@@ -245,7 +245,7 @@ void creature_details::add_zones(const user_data::rank_filter filter) {
     link_table* table = new_table(creature.is_large() ? 5 : 3);
     table->setObjectName("creature_zones");
     if (creature.is_large()) {
-        table->set_giving({{3, route_graph::LEAST_WIDTH}, {2, LEAST_AREAS}, {1, 0}, {4, LEAST_AREAS}, {0, link_table::LEAST_NAME}});
+        table->set_giving({{3, link_table::LEAST_NAME}, {2, LEAST_AREAS}, {1, 0}, {4, LEAST_AREAS}, {0, link_table::LEAST_NAME}});
         add_table_row(table, {table_cell::quiet({}), table_cell::quiet(qtTrId("quest.rank")), table_cell::quiet(qtTrId("creature.starts-in")), table_cell::quiet(qtTrId("creature.route")), table_cell::quiet(qtTrId("creature.sleeps-in"))});
     }
     else {
@@ -254,25 +254,33 @@ void creature_details::add_zones(const user_data::rank_filter filter) {
     const user_data::reference_book& book = get_data().get_book();
     for (const auto& [zone, in_zone] : areas) {
         const user_data::zone_page& page = book.zone(zone);
-        QStringList told;
-        std::ranges::transform(ranks.at(zone), std::back_inserter(told), rank_words::short_name);
-        std::vector row{table_cell::link(QString::fromStdString(page.get_name()), {user_data::reference_kind::zone, zone}), table_cell::quiet(told.join(u", "_s)), table_cell::quiet(zone_words::areas(page, in_zone))};
-        if (creature.is_large()) {
-            row.resize(5, table_cell::quiet({}));
-            for (std::size_t number = 0; const user_data::creature_route* const route : book.routes_of(id, zone, filter)) {
-                row[3] = route_cell(page, *route, number++);
-                row[4] = table_cell::plain(route->get_nest() ? zone_words::area_name(page, route->get_nest()->get_area()) : QString());
-                add_table_row(table, std::exchange(row, std::vector(5, table_cell::quiet({}))));
-            }
-            if (book.misses_routes(id, zone, filter)) {
-                row[3] = table_cell::quiet(qtTrId("creature.not-simulated"));
-            }
-            // another way through the same zone took it
-            if (row.front().get_text().isEmpty()) {
-                continue;
-            }
+        const table_cell name = table_cell::link(QString::fromStdString(page.get_name()), {user_data::reference_kind::zone, zone});
+        const auto row_of = [&page](const table_cell& first, const std::set<user_data::guide_rank>& in_ranks, const std::set<int>& starts) {
+            QStringList told;
+            std::ranges::transform(in_ranks, std::back_inserter(told), rank_words::short_name);
+            return std::vector{first, table_cell::quiet(told.join(u", "_s)), table_cell::quiet(zone_words::areas(page, starts))};
+        };
+        const std::vector<user_data::zone_route> routes = book.routes_of(id, zone, filter);
+        // a small one and a zone with one area have none
+        if (routes.empty()) {
+            std::vector row = row_of(name, ranks.at(zone), in_zone);
+            row.resize(creature.is_large() ? 5 : 3, table_cell::quiet({}));
+            add_table_row(table, std::move(row));
         }
-        add_table_row(table, std::move(row));
+        for (bool first = true; const user_data::zone_route& one : routes) {
+            std::vector row = row_of(std::exchange(first, false) ? name : table_cell::quiet({}), one.get_ranks(), one.get_areas());
+            const user_data::creature_route* const route = one.get_route();
+            if (route == nullptr) {
+                row.append_range(std::vector{table_cell::quiet(qtTrId("creature.not-simulated")), table_cell::quiet({})});
+            }
+            else {
+                const auto& nest = route->get_nest();
+                const QString order = zone_words::route(page, *route);
+                row.push_back(table_cell::plain(order).with_tip((QStringList(order) + zone_words::choices(page, *route)).join(u'\n')));
+                row.push_back(table_cell::plain(nest ? zone_words::area_name(page, nest->get_area()) : QString()));
+            }
+            add_table_row(table, std::move(row));
+        }
     }
     table->finish();
     rows()->addWidget(table);

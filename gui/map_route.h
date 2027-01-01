@@ -6,6 +6,7 @@
 #define SETSMITH_MAP_ROUTE_H
 
 #include <optional>
+#include <set>
 #include <vector>
 
 #include <QColor>
@@ -25,6 +26,8 @@ struct map_route {
         double share; // of its time
     };
 
+    int creature_id;
+    std::set<int> starts; // areas
     QColor colour;
     std::vector<stop> stops;
     std::vector<arrow> arrows;

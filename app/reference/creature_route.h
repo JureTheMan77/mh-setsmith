@@ -44,7 +44,7 @@ namespace user_data {
             return stays;
         }
 
-        // the most frequent first
+        // the most likely first
         [[nodiscard]] const std::vector<route_way>& get_ways() const {
             return ways;
         }

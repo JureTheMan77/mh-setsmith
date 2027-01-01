@@ -70,24 +70,16 @@ game::creature_route game::summary_of(const std::vector<area_visit>& walk) {
         double z = 0;
     };
     std::map<int, stay> stays;
-    std::map<step, int> ways;
     for (std::size_t at = 0; at < walk.size(); at++) {
         stay& here = stays[walk[at].area];
         here.frames += walk[at].frames;
         here.x += walk[at].frames * walk[at].x;
         here.z += walk[at].frames * walk[at].z;
-        if (at > 0) {
-            ways[{walk[at - 1].area, walk[at].area}]++;
-        }
     }
     const int all = std::ranges::fold_left(stays | std::views::values | std::views::transform(&stay::frames), 0, std::plus());
     for (const auto& [area, here] : stays) {
         out.areas.push_back({.area = area, .share = static_cast<double>(here.frames) / all, .x = here.x / here.frames, .z = here.z / here.frames});
     }
-    for (const auto& [way, count] : ways) {
-        out.ways.push_back({way.first, way.second, count});
-    }
     std::ranges::stable_sort(out.areas, std::ranges::greater{}, &route_area::share);
-    std::ranges::stable_sort(out.ways, std::ranges::greater{}, &route_way::times);
     return out;
 }

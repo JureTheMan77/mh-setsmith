@@ -16,7 +16,8 @@ struct map_route {
     struct arrow {
         QPointF from;
         QPointF to;
-        double weight; // the most frequent one out of its area has 1
+        double weight; // the most likely one out of its area has 1
+        double chance; // all out of one area are 1 together
     };
 
     struct stop {

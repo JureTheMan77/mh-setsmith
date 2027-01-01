@@ -4122,7 +4122,7 @@ namespace {
         game.creatures = {{.kind = 11, .name = "Test Wyvern", .large = true, .icon = 3, .type = "Flying Wyvern", .parts = {}, .poison = {}, .statuses = {}}, {.kind = 16, .name = "Test Raptor", .large = false, .icon = 0, .type = "Bird Wyvern", .parts = {}, .poison = {}, .statuses = {}}};
         game.quests.at(0).creatures = {{.kind = 11, .x = 5, .area = 3, .health = 1920, .route = 1}, {.kind = 16, .x = 1, .area = 2, .health = 42}};
         // nobody has followed the last one
-        game.routes = {{.kind = 11, .map = 4, .round = {8}, .areas = {{.area = 8, .share = 1}}}, {.kind = 11, .map = 4, .round = {3, 1, 2}, .returns = true, .areas = {{.area = 3, .share = 0.5, .spot = {20, 30}}, {.area = 1, .share = 0.25}, {.area = 2, .share = 0.25}}, .ways = {{3, 1, 4}, {1, 2, 3}}, .nest = game::route_nest{.area = 2, .x = 0, .z = 0, .spot = {60, 70}}}, {.kind = 11, .map = 5}};
+        game.routes = {{.kind = 11, .map = 4, .round = {8}, .areas = {{.area = 8, .share = 1}}}, {.kind = 11, .map = 4, .round = {3, 1, 2}, .returns = true, .areas = {{.area = 3, .share = 0.5, .spot = {20, 30}}, {.area = 1, .share = 0.25}, {.area = 2, .share = 0.25}}, .ways = {{3, 1, 0.75}, {1, 2, 0.25}}, .nest = game::route_nest{.area = 2, .x = 0, .z = 0, .spot = {60, 70}}}, {.kind = 11, .map = 5}};
         const model::database database = model::build(game);
         CHECK(column_of(database, "QUEST_MONSTER", "ROUTE_ID") == (std::vector<std::string>{"2", "NULL"}));
         CHECK(column_of(database, "ROUTE", "ID") == (std::vector<std::string>{"1", "2", "3"}) && column_of(database, "ROUTE", "CREATURE_ID") == (std::vector<std::string>{"11", "11", "11"}));
@@ -4134,7 +4134,7 @@ namespace {
         CHECK(column_of(database, "ROUTE_STEP", "ROUTE_ID") == (std::vector<std::string>{"1", "2", "2", "2"}) && column_of(database, "ROUTE_STEP", "AREA") == (std::vector<std::string>{"8", "3", "1", "2"}));
         CHECK(column_of(database, "ROUTE_STEP", "POSITION") == (std::vector<std::string>{"0", "0", "1", "2"}));
         CHECK(column_of(database, "ROUTE_AREA", "AREA") == (std::vector<std::string>{"8", "3", "1", "2"}) && column_of(database, "ROUTE_AREA", "SHARE").at(1) == "0.5");
-        CHECK(column_of(database, "ROUTE_WAY", "FROM_AREA") == (std::vector<std::string>{"3", "1"}) && column_of(database, "ROUTE_WAY", "TO_AREA") == (std::vector<std::string>{"1", "2"}) && column_of(database, "ROUTE_WAY", "TIMES") == (std::vector<std::string>{"4", "3"}));
+        CHECK(column_of(database, "ROUTE_WAY", "FROM_AREA") == (std::vector<std::string>{"3", "1"}) && column_of(database, "ROUTE_WAY", "TO_AREA") == (std::vector<std::string>{"1", "2"}) && column_of(database, "ROUTE_WAY", "CHANCE") == (std::vector<std::string>{"0.75", "0.25"}));
     }
 
     void test_model_writes_what_creatures_give() {

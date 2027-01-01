@@ -95,8 +95,8 @@ public:
     // where the sign is, empty for a cell without one
     [[nodiscard]] QRect sign_place(const QModelIndex& index) const;
 
-    // where the icons after the name are, a cut name leaves them at the end
-    [[nodiscard]] std::vector<QRect> more_places(const QModelIndex& index) const;
+    // of a link, all in front of its name
+    [[nodiscard]] std::vector<QRect> icon_places(const QModelIndex& index) const;
 
     [[nodiscard]] bool is_sought(const user_data::reference_subject& subject) const {
         return sought.contains(subject);

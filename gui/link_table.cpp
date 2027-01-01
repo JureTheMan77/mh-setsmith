@@ -8,10 +8,12 @@
 #include <QMouseEvent>
 
 #include "link_table_delegate.h"
+#include "route_graph.h"
 
 namespace {
     constexpr int ROW_GAP = 4;
     constexpr int HEADING_GAP = 6; // above a heading
+    constexpr int LEAST_AFTER_ICONS = 40; // of a name after several icons
 }
 
 link_table::link_table(std::shared_ptr<const reference_data> data, const int columns, QWidget* parent)
@@ -59,6 +61,9 @@ int link_table::width_of(const table_cell& cell) const {
     if (cell.get_look() == table_cell::look::icon) {
         return ICON_SIZE;
     }
+    if (cell.get_graph() != nullptr) {
+        return route_graph::WIDTH;
+    }
     const bool with_sign = cell.get_subject() && findable.contains(*cell.get_subject());
     // the advance is rounded
     return (with_sign ? SIGN_GAP + SIGN_SIZE : 0) + (rows->has_icon(cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell.get_text()) + 1 + more_width(cell);
@@ -68,17 +73,15 @@ int link_table::more_width(const table_cell& cell) const {
     return cell.get_subject() ? static_cast<int>(rows->more_looks_at(*cell.get_subject()).size()) * (ICON_GAP + ICON_SIZE) : 0;
 }
 
-std::vector<QRect> link_table::more_places(const QModelIndex& index) const {
+std::vector<QRect> link_table::icon_places(const QModelIndex& index) const {
     const table_cell* cell = rows->cell_at(index);
     std::vector<QRect> out;
-    if (cell == nullptr || !cell->get_subject()) {
+    if (cell == nullptr || !cell->get_subject() || !rows->has_icon(*cell)) {
         return out;
     }
     const QRect place = visualRect(index);
-    int left = place.left() + std::min(width_of(*cell), place.width() - shown_gap) - more_width(*cell) + ICON_GAP;
-    for (std::size_t number = 0; number < rows->more_looks_at(*cell->get_subject()).size(); number++) {
-        out.emplace_back(left, place.top() + (place.height() - ICON_SIZE) / 2, ICON_SIZE, ICON_SIZE);
-        left += ICON_SIZE + ICON_GAP;
+    for (std::size_t number = 0; number <= rows->more_looks_at(*cell->get_subject()).size(); number++) {
+        out.emplace_back(place.left() + static_cast<int>(number) * (ICON_SIZE + ICON_GAP), place.top() + (place.height() - ICON_SIZE) / 2, ICON_SIZE, ICON_SIZE);
     }
     return out;
 }
@@ -93,7 +96,12 @@ void link_table::measure() {
     int widest_heading = 0;
     for (int row = 0; row < rows->rowCount(); row++) {
         const bool is_heading = rows->is_heading(row);
-        const int needed = is_heading && row > 0 ? line + HEADING_GAP : line;
+        int needed = is_heading && row > 0 ? line + HEADING_GAP : line;
+        for (int column = 0; !is_heading && column < rows->columnCount(); column++) {
+            if (const route_graph* graph = rows->cell_at(rows->index(row, column))->get_graph()) {
+                needed = std::max(needed, graph->get_height() + ROW_GAP);
+            }
+        }
         if (needed != line) {
             verticalHeader()->resizeSection(row, needed);
         }
@@ -108,7 +116,7 @@ void link_table::measure() {
             width = std::max(width, width_of(cell) + gap);
             if (const int more = more_width(cell); more > 0) {
                 int& icons = pictures.at(static_cast<std::size_t>(column));
-                icons = std::max(icons, ICON_SIZE + more + LEAST_GAP);
+                icons = std::max(icons, ICON_SIZE + more + LEAST_AFTER_ICONS);
             }
         }
     }

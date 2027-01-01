@@ -97,7 +97,7 @@ std::vector<map_mark> zone_places::marks() const {
         for (const user_data::zone_creature* one : creatures(large)) {
             // the ranks have it in the same place or near it
             const user_data::picture_spot& spot = one->get_spot();
-            if (!is_on_picture(*one) || !seen.emplace(one->get_creature_id(), one->get_area()).second) {
+            if (!is_on_picture(*zone, *one) || !seen.emplace(one->get_creature_id(), one->get_area()).second) {
                 continue;
             }
             const thing_look look = look_of(*data, data->get_book().subject_of_creature(one->get_creature_id()));
@@ -179,8 +179,8 @@ std::map<int, int> zone_places::trades_for(const int item) const {
     return out;
 }
 
-bool zone_places::is_on_picture(const user_data::zone_creature& one) const {
-    return QRectF(0, 0, zone->get_picture().get_width(), zone->get_picture().get_height()).contains(QPointF(one.get_spot().get_x(), one.get_spot().get_y()));
+bool zone_places::is_on_picture(const user_data::zone_page& zone, const user_data::zone_creature& one) {
+    return QRectF(0, 0, zone.get_picture().get_width(), zone.get_picture().get_height()).contains(QPointF(one.get_spot().get_x(), one.get_spot().get_y()));
 }
 
 bool zone_places::gives(const user_data::zone_creature& one, const int item) const {
@@ -192,7 +192,7 @@ bool zone_places::gives(const user_data::zone_creature& one, const int item) con
 std::set<int> zone_places::given_by_monsters() const {
     std::set<std::pair<int, guide_rank>> met;
     for (const user_data::zone_creature& one : zone->get_creatures()) {
-        if (std::ranges::contains(shown, one.get_rank()) && is_on_picture(one)) {
+        if (std::ranges::contains(shown, one.get_rank()) && is_on_picture(*zone, one)) {
             met.emplace(one.get_creature_id(), one.get_rank());
         }
     }
@@ -209,7 +209,24 @@ std::set<int> zone_places::given_by_monsters() const {
 
 bool zone_places::has(const int item) const {
     return std::ranges::any_of(zone->get_points(), [&](const user_data::gather_point& point) { return std::ranges::any_of(ranks, [&](const guide_rank rank) { return point.chance_of(item, rank) > 0; }); })
-        || std::ranges::any_of(zone->get_creatures(), [&](const user_data::zone_creature& one) { return is_on_picture(one) && gives(one, item); });
+        || std::ranges::any_of(zone->get_creatures(), [&](const user_data::zone_creature& one) { return is_on_picture(*zone, one) && gives(one, item); });
+}
+
+std::vector<guide_rank> zone_places::ranks_at(const map_mark& mark, const user_data::reference_subject& subject) const {
+    std::vector<guide_rank> out;
+    const std::optional<int> item = item_of(subject);
+    const bool is_monster = mark.layer == map_layer::large_monsters || mark.layer == map_layer::small_monsters;
+    if (!is_monster || (!item && data->get_book().subject_of_creature(mark.id) != subject)) {
+        return out;
+    }
+    std::set<guide_rank> stands;
+    for (const user_data::zone_creature& one : zone->get_creatures()) {
+        if (one.get_creature_id() == mark.id && one.get_area() == mark.area && std::ranges::contains(shown, one.get_rank()) && (!item || gives(one, *item))) {
+            stands.insert(user_data::usual_rank(one.get_rank()));
+        }
+    }
+    std::ranges::copy(stands, std::back_inserter(out));
+    return out;
 }
 
 bool zone_places::is_at(const map_mark& mark, const user_data::reference_subject& subject) const {
@@ -218,11 +235,7 @@ bool zone_places::is_at(const map_mark& mark, const user_data::reference_subject
         case map_layer::gathering: return item && std::ranges::any_of(ranks, [&](const guide_rank rank) { return zone->point(mark.id).chance_of(*item, rank) > 0; });
         case map_layer::veggie_elder: return item && !trades_for(*item).empty();
         case map_layer::large_monsters:
-        case map_layer::small_monsters:
-            if (!item) {
-                return data->get_book().subject_of_creature(mark.id) == subject;
-            }
-            return std::ranges::any_of(zone->get_creatures(), [&](const user_data::zone_creature& one) { return one.get_creature_id() == mark.id && one.get_area() == mark.area && gives(one, *item); });
+        case map_layer::small_monsters: return !ranks_at(mark, subject).empty();
     }
     return false;
 }

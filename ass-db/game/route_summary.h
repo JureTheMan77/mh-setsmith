@@ -17,7 +17,7 @@ namespace game {
         double z = 0;
     };
 
-    // the round, the areas and the ways of a walk, no area follows itself
+    // the round and the areas of a walk but not its ways, no area follows itself
     [[nodiscard]] creature_route summary_of(const std::vector<area_visit>& walk);
 }
 

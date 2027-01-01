@@ -6,6 +6,7 @@
 
 #include "card_colours.h"
 #include "link_table.h"
+#include "route_graph.h"
 
 namespace {
     // a magnifier, filled for what is looked for
@@ -53,6 +54,10 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
                 cell->get_mark().paint(painter, place, Qt::AlignRight | Qt::AlignVCenter);
                 painter->restore();
                 return;
+            case table_cell::look::graph:
+                cell->get_graph()->draw(*painter, QRectF(place).adjusted(0, 2, 0, -2), font);
+                painter->restore();
+                return;
             case table_cell::look::link:
                 colour = link_colour(palette);
                 if (const QRect sign = table->sign_place(index); !sign.isEmpty()) {
@@ -61,20 +66,14 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
                     painter->setRenderHint(QPainter::Antialiasing, false);
                     place.setRight(sign.left() - link_table::SIGN_GAP);
                 }
-                if (const std::vector<QRect> more = table->more_places(index); !more.empty()) {
-                    const std::vector<thing_look>& looks = table->get_rows().more_looks_at(*cell->get_subject());
-                    for (std::size_t number = 0; number < more.size(); number++) {
-                        painter->drawPixmap(more[number].topLeft(), looks[number].draw(link_table::ICON_SIZE, table->devicePixelRatioF()));
-                    }
-                    place.setRight(more.front().left() - link_table::ICON_GAP);
-                }
                 font.setUnderline(table->is_hovered(index));
-                if (!table->get_rows().has_icon(*cell)) {
-                    break;
+                for (std::size_t number = 0; const QRect& icon : table->icon_places(index)) {
+                    const link_table_model& rows = table->get_rows();
+                    const thing_look& look = number == 0 ? rows.look_at(*cell->get_subject()) : rows.more_looks_at(*cell->get_subject()).at(number - 1);
+                    painter->drawPixmap(icon.topLeft(), look.draw(link_table::ICON_SIZE, table->devicePixelRatioF()));
+                    place.setLeft(icon.right() + 1 + link_table::ICON_GAP);
+                    number++;
                 }
-                painter->drawPixmap(place.left(), place.top() + (place.height() - link_table::ICON_SIZE) / 2,
-                                    table->get_rows().look_at(*cell->get_subject()).draw(link_table::ICON_SIZE, table->devicePixelRatioF()));
-                place.setLeft(place.left() + link_table::ICON_SIZE + link_table::ICON_GAP);
                 break;
         }
         if (!cell->get_mark().isNull()) {

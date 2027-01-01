@@ -295,6 +295,18 @@ void game::monster_fight::walk() {
     (void)machine.call(move_monster, {monster}, most_steps_of_frame);
 }
 
+void game::monster_fight::watch_choices() {
+    choices.emplace(machine, [this] { return get_room(); });
+}
+
+void game::monster_fight::turn_choices(const route_chances& known) {
+    choices.value().turn(known);
+}
+
+std::optional<game::way_choice> game::monster_fight::take_choice() {
+    return choices.value().take();
+}
+
 void game::monster_fight::wear_out() {
     machine.write<std::int16_t>(monster + health, static_cast<std::int16_t>(std::max(1, field<std::int16_t>(full_health) * worn_out / 100)));
 }

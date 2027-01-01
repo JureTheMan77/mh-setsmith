@@ -5,6 +5,7 @@
 #ifndef SETSMITH_TABLE_CELL_H
 #define SETSMITH_TABLE_CELL_H
 
+#include <memory>
 #include <optional>
 #include <utility>
 
@@ -13,9 +14,11 @@
 
 #include "reference/reference_subject.h"
 
+class route_graph;
+
 class table_cell {
 public:
-    enum class look { plain, quiet, number, link, head, icon };
+    enum class look { plain, quiet, number, link, head, icon, graph };
 
 private:
     QString text;
@@ -23,6 +26,7 @@ private:
     std::optional<user_data::reference_subject> subject;
     QIcon mark;
     QString tip;
+    std::shared_ptr<const route_graph> graph;
 
     table_cell(QString text, const look shown, const std::optional<user_data::reference_subject>& subject = std::nullopt)
         : text(std::move(text)), shown(shown), subject(subject) {
@@ -57,6 +61,13 @@ public:
         return table_cell(std::move(name), look::icon).with_mark(icon);
     }
 
+    // the ways of a monster instead of the text
+    [[nodiscard]] static table_cell ways(QString text, std::shared_ptr<const route_graph> graph) {
+        table_cell out(std::move(text), look::graph);
+        out.graph = std::move(graph);
+        return out;
+    }
+
     // the same with an icon in front of the text
     [[nodiscard]] table_cell with_mark(const QIcon& icon) const {
         table_cell out = *this;
@@ -83,6 +94,11 @@ public:
     // null for a cell without one, a link has the icon of what it opens
     [[nodiscard]] const QIcon& get_mark() const {
         return mark;
+    }
+
+    // only of ways
+    [[nodiscard]] const route_graph* get_graph() const {
+        return graph.get();
     }
 
     [[nodiscard]] look get_look() const {

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <map>
 #include <ranges>
 #include <set>
@@ -18,8 +19,10 @@
 #include "rank_words.h"
 #include "ratio_label.h"
 #include "reference/weak_elements.h"
+#include "route_graph.h"
 #include "search_session/weapon_words.h"
 #include "source_words.h"
+#include "zone_places.h"
 #include "zone_words.h"
 
 using namespace Qt::Literals::StringLiterals;
@@ -31,6 +34,7 @@ namespace {
     using user_data::weapon_attribute;
 
     constexpr int ICON = 16;
+    constexpr int LEAST_AREAS = 45; // of a column, "Area 3" fits
     constexpr int FRAMES = 30; // of the game in a second
     // in the order of the weapon window
     constexpr std::array ELEMENTS{weapon_attribute::fire, weapon_attribute::water, weapon_attribute::thunder, weapon_attribute::ice, weapon_attribute::dragon};
@@ -220,10 +224,16 @@ void creature_details::add_gain(QVBoxLayout* to, const std::vector<const creatur
 
 void creature_details::add_zones(const user_data::rank_filter filter) {
     std::map<int, std::set<int>> areas;
+    std::map<int, std::set<user_data::guide_rank>> ranks;
+    std::set<int> on_map; // the zones that have it on their picture
     for (const auto& [zone, page] : get_data().get_book().get_zones()) {
         for (const user_data::zone_creature& one : page.get_creatures()) {
             if (one.get_creature_id() == id && user_data::shows(filter, one.get_rank())) {
                 areas[zone].insert(one.get_area());
+                ranks[zone].insert(user_data::usual_rank(one.get_rank()));
+                if (creature.is_large() || zone_places::is_on_picture(page, one)) {
+                    on_map.insert(zone);
+                }
             }
         }
     }
@@ -232,28 +242,30 @@ void creature_details::add_zones(const user_data::rank_filter filter) {
     }
     add_heading(rows(), qtTrId("creature.found-in"));
     add_text_line(qtTrId("creature.found-in"));
-    link_table* table = new_table(creature.is_large() ? 4 : 2);
+    link_table* table = new_table(creature.is_large() ? 5 : 3);
     table->setObjectName("creature_zones");
     if (creature.is_large()) {
-        table->set_giving({{2, link_table::LEAST_NAME}, {1, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
-        add_table_row(table, {table_cell::quiet({}), table_cell::quiet(qtTrId("creature.starts-in")), table_cell::quiet(qtTrId("creature.route")), table_cell::quiet(qtTrId("creature.sleeps-in"))});
+        table->set_giving({{3, route_graph::LEAST_WIDTH}, {2, LEAST_AREAS}, {1, 0}, {4, LEAST_AREAS}, {0, link_table::LEAST_NAME}});
+        add_table_row(table, {table_cell::quiet({}), table_cell::quiet(qtTrId("quest.rank")), table_cell::quiet(qtTrId("creature.starts-in")), table_cell::quiet(qtTrId("creature.route")), table_cell::quiet(qtTrId("creature.sleeps-in"))});
     }
     else {
-        table->set_giving({{1, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
+        table->set_giving({{2, link_table::LEAST_NAME}, {1, 0}, {0, link_table::LEAST_NAME}});
     }
     const user_data::reference_book& book = get_data().get_book();
     for (const auto& [zone, in_zone] : areas) {
         const user_data::zone_page& page = book.zone(zone);
-        std::vector row{table_cell::link(QString::fromStdString(page.get_name()), {user_data::reference_kind::zone, zone}), table_cell::quiet(zone_words::areas(page, in_zone))};
+        QStringList told;
+        std::ranges::transform(ranks.at(zone), std::back_inserter(told), rank_words::short_name);
+        std::vector row{table_cell::link(QString::fromStdString(page.get_name()), {user_data::reference_kind::zone, zone}), table_cell::quiet(told.join(u", "_s)), table_cell::quiet(zone_words::areas(page, in_zone))};
         if (creature.is_large()) {
-            row.resize(4, table_cell::quiet({}));
-            for (const user_data::creature_route* const route : book.routes_of(id, zone, filter)) {
-                row[2] = table_cell::plain(zone_words::route(page, *route));
-                row[3] = table_cell::plain(route->get_nest() ? zone_words::area_name(page, route->get_nest()->get_area()) : QString());
-                add_table_row(table, std::exchange(row, std::vector(4, table_cell::quiet({}))));
+            row.resize(5, table_cell::quiet({}));
+            for (std::size_t number = 0; const user_data::creature_route* const route : book.routes_of(id, zone, filter)) {
+                row[3] = route_cell(page, *route, number++);
+                row[4] = table_cell::plain(route->get_nest() ? zone_words::area_name(page, route->get_nest()->get_area()) : QString());
+                add_table_row(table, std::exchange(row, std::vector(5, table_cell::quiet({}))));
             }
             if (book.misses_routes(id, zone, filter)) {
-                row[2] = table_cell::quiet(qtTrId("creature.not-simulated"));
+                row[3] = table_cell::quiet(qtTrId("creature.not-simulated"));
             }
             // another way through the same zone took it
             if (row.front().get_text().isEmpty()) {
@@ -264,9 +276,7 @@ void creature_details::add_zones(const user_data::rank_filter filter) {
     }
     table->finish();
     rows()->addWidget(table);
-    if (creature.is_large()) {
-        add_zone_choice(areas | std::views::keys | std::ranges::to<std::vector>(), {user_data::reference_kind::large_monster, id}, filter);
-    }
+    add_zone_choice(on_map | std::ranges::to<std::vector>(), book.subject_of_creature(id), filter);
 }
 
 void creature_details::add_quests(const user_data::rank_filter filter) {

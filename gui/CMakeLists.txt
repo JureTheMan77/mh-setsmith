@@ -288,8 +288,12 @@ add_library(setsmith_window STATIC
         reference_row_delegate.h
         reference_thing.cpp
         reference_thing.h
+        route_arrow.cpp
+        route_arrow.h
         route_drawing.cpp
         route_drawing.h
+        route_graph.cpp
+        route_graph.h
         source_words.cpp
         source_words.h
         sourced_details.cpp

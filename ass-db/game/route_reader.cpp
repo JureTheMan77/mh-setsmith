@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <format>
+#include <iterator>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -10,6 +11,7 @@
 
 #include "job_runner.h"
 #include "monster_fight.h"
+#include "route_chances.h"
 #include "route_summary.h"
 
 namespace {
@@ -22,6 +24,7 @@ namespace {
     constexpr int longest_flight_unseen = 9000;
 
     constexpr std::uint32_t seed = 1;
+    constexpr int most_walks = 6; // to see every branch
 
     // fields of a monster in a quest, the way depends on nothing else in it
     constexpr std::size_t first_choice_at = 0x2;
@@ -59,26 +62,56 @@ namespace {
         }
     }
 
-    std::vector<game::area_visit> walk_of(const game::code_modules& modules, const walk_job& job, const std::stop_token& stop) {
+    // a turned walk goes where no other one went yet
+    std::vector<game::area_visit> walk_of(const game::code_modules& modules, const walk_job& job, const bool turned, game::route_chances& chances, const std::stop_token& stop) {
         game::monster_fight monster(modules, *job.files, job.setup);
+        monster.watch_choices();
+        if (turned) {
+            monster.turn_choices(chances);
+        }
+        chances.begin();
         std::vector<game::area_visit> out;
+        std::optional<game::way_choice> choice; // the last one in the area counts
         int room = -1;
         for (int frame = 0; frame < half_an_hour; frame++) {
             monster.walk();
+            std::optional<game::way_choice> now = monster.take_choice();
+            if (now && (room < 0 || now->area == room)) {
+                choice = std::exchange(now, std::nullopt);
+            }
             if (monster.get_room() != room) {
                 check_stop(stop);
+                const bool first = room < 0;
                 room = monster.get_room();
+                if (!first && choice) {
+                    chances.choose(*std::exchange(choice, std::nullopt));
+                }
+                chances.come_into(room);
                 out.push_back({area_of(*job.map, room, job.setup.kind), 0});
+            }
+            if (now) {
+                choice = std::move(now);
             }
             out.back().frames++;
             out.back().x += monster.get_x();
             out.back().z += monster.get_z();
         }
+        chances.end();
         for (game::area_visit& one : out) {
             one.x /= one.frames;
             one.z /= one.frames;
         }
         return out;
+    }
+
+    // what it did not come into in the time of the first walk
+    void add_rare_areas(const std::vector<game::area_visit>& all, game::creature_route& route) {
+        for (const game::route_area& one : game::summary_of(all).areas) {
+            const bool is_met = std::ranges::any_of(route.ways, [&](const game::route_way& way) { return way.from == one.area || way.to == one.area; });
+            if (is_met && !std::ranges::contains(route.areas, one.area, &game::route_area::area)) {
+                route.areas.push_back({.area = one.area, .share = 0, .x = one.x, .z = one.z});
+            }
+        }
     }
 
     std::optional<game::route_nest> nest_of(const game::code_modules& modules, const walk_job& job, const bool loses_hunter, const std::stop_token& stop) {
@@ -136,7 +169,18 @@ void game::follow_routes(const code_modules& modules, const std::vector<map_shee
     }
     work_off(jobs.size(), watch, [&](const std::size_t at, const std::stop_token& stop) {
         const walk_job& job = jobs.at(at);
-        creature_route followed = summary_of(walk_of(modules, job, stop));
+        route_chances chances;
+        std::vector<area_visit> walk = walk_of(modules, job, false, chances, stop);
+        creature_route followed = summary_of(walk);
+        for (int more = 1; more < most_walks && chances.misses_some(); more++) {
+            std::ranges::copy(walk_of(modules, job, true, chances, stop), std::back_inserter(walk));
+        }
+        followed.ways = chances.get_ways();
+        for (route_way& way : followed.ways) {
+            way.from = area_of(*job.map, way.from, job.setup.kind);
+            way.to = area_of(*job.map, way.to, job.setup.kind);
+        }
+        add_rare_areas(walk, followed);
         followed.nest = nest_of(modules, job, true, stop);
         if (!followed.nest) {
             followed.nest = nest_of(modules, job, false, stop);

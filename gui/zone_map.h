@@ -17,6 +17,7 @@
 #include "map_mark.h"
 #include "map_route.h"
 #include "reference/game_picture.h"
+#include "route_arrow.h"
 #include "sheet_source.h"
 #include "zone_view.h"
 
@@ -101,6 +102,9 @@ public:
 
     // where the signs of the nests are
     [[nodiscard]] std::vector<QRectF> nest_places() const;
+
+    // the chances on the arrows of the shown routes
+    [[nodiscard]] std::vector<arrow_label> route_labels() const;
 
     void show_layer(map_layer which, bool shown);
 

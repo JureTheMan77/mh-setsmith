@@ -18,6 +18,7 @@
 #include "monster_files.h"
 #include "monster_quests.h"
 #include "move_reader.h"
+#include "script_watch.h"
 
 namespace game {
     // above the feet of the hunter, in units of the game
@@ -65,6 +66,12 @@ namespace game {
         void step_in_full();
         // One frame of a monster that is alone. The game keeps no ground for areas without a hunter.
         void walk();
+        // from now on, for walk
+        void watch_choices();
+        // Turns the draws that decide a way to the branch that was taken least so far. The chances have to outlive it.
+        void turn_choices(const route_chances& known);
+        // the last command to leave its area since the last call
+        [[nodiscard]] std::optional<way_choice> take_choice();
         // it goes on as if it had seen a hunter, or as if there were none
         void see_hunter(bool seen);
         // leaves it so little health that it flees
@@ -150,6 +157,7 @@ namespace game {
         }
 
         allegrex::machine machine;
+        std::optional<script_watch> choices; // of walk, holds the machine
         std::vector<sphere_record> spheres;
         std::uint32_t monster = 0;
         std::uint32_t free_memory = 0;

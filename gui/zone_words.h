@@ -19,10 +19,13 @@ namespace zone_words {
     // "Camp, Areas 1, 3, Secret"
     [[nodiscard]] QString areas(const user_data::zone_page& zone, const std::set<int>& all);
 
+    // as the map of the game has it: "3", "Camp" or "Secret"
+    [[nodiscard]] QString short_name(const user_data::zone_page& zone, int area);
+
     // "8 › 6 › Secret"
     [[nodiscard]] QString route(const user_data::zone_page& zone, const user_data::creature_route& route);
 
-    // a line for every area the monster leaves in several ways, how often it took each, the most often one first
+    // a line for every area the monster leaves in several ways, how likely each is, the most likely one first
     [[nodiscard]] QStringList choices(const user_data::zone_page& zone, const user_data::creature_route& route);
     [[nodiscard]] QString way_name(user_data::gather_way way);
 

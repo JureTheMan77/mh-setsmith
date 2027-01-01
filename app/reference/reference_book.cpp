@@ -269,9 +269,9 @@ std::set<int> user_data::reference_book::load_routes(const common::sqlite_databa
         stays[areas.column_int(0)].emplace_back(areas.column_int(1), areas.column_double(2), spot_in(areas, 3));
     }
     std::map<int, std::vector<route_way>> ways;
-    common::sqlite_statement moves = database.prepare("SELECT ROUTE_ID, FROM_AREA, TO_AREA, TIMES FROM ROUTE_WAY ORDER BY ROUTE_ID, TIMES DESC, FROM_AREA, TO_AREA");
+    common::sqlite_statement moves = database.prepare("SELECT ROUTE_ID, FROM_AREA, TO_AREA, CHANCE FROM ROUTE_WAY ORDER BY ROUTE_ID, CHANCE DESC, FROM_AREA, TO_AREA");
     while (moves.step()) {
-        ways[moves.column_int(0)].emplace_back(moves.column_int(1), moves.column_int(2), moves.column_int(3));
+        ways[moves.column_int(0)].emplace_back(moves.column_int(1), moves.column_int(2), moves.column_double(3));
     }
     std::set<int> out;
     common::sqlite_statement rows = database.prepare("SELECT W.ROUTE_ID, W.RETURNS, W.NEST_AREA, W.NEST_X, W.NEST_Y, R.CREATURE_ID FROM ROUTE_WALK W JOIN ROUTE R ON R.ID = W.ROUTE_ID");

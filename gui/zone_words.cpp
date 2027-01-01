@@ -8,16 +8,14 @@
 
 #include <QStringList>
 
+#include "route_arrow.h"
 #include "source_words.h"
 
 using namespace Qt::Literals::StringLiterals;
 
-namespace {
-    // as the map of the game has it
-    QString short_name(const user_data::zone_page& zone, const int area) {
-        const std::optional<int> label = zone.label_of(area);
-        return !label ? qtTrId("zone.secret") : *label == 0 ? qtTrId("zone.camp") : QString::number(*label);
-    }
+QString zone_words::short_name(const user_data::zone_page& zone, const int area) {
+    const std::optional<int> label = zone.label_of(area);
+    return !label ? qtTrId("zone.secret") : *label == 0 ? qtTrId("zone.camp") : QString::number(*label);
 }
 
 QString zone_words::area_name(const user_data::zone_page& zone, const int area) {
@@ -69,10 +67,10 @@ QStringList zone_words::choices(const user_data::zone_page& zone, const user_dat
         if (ways.size() < 2) {
             continue;
         }
-        std::ranges::stable_sort(ways, std::ranges::greater(), &user_data::route_way::get_times);
+        std::ranges::stable_sort(ways, std::ranges::greater(), &user_data::route_way::get_chance);
         QStringList next;
         for (const user_data::route_way* way : ways) {
-            next << short_name(zone, way->get_to()) + u' ' + source_words::amount(way->get_times());
+            next << qtTrId("zone.next-area").arg(route_arrow::chance_text(way->get_chance()), short_name(zone, way->get_to()));
         }
         out << qtTrId("zone.next-from").arg(short_name(zone, from), next.join(u", "_s));
     }

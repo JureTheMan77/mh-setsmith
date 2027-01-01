@@ -56,6 +56,8 @@ protected:
     [[nodiscard]] std::vector<shown_route> routes_of(int creature, int zone, user_data::rank_filter filter) const;
     // the ways of monsters on the map, with a switch for each; nothing without any
     void add_drawn_routes(QBoxLayout* to, zone_map* of, const std::vector<shown_route>& routes);
+    // its areas and ways in the colour with this number, the tip tells them in words
+    [[nodiscard]] static table_cell route_cell(const user_data::zone_page& zone, const user_data::creature_route& route, std::size_t number);
     // a row for each in the colour it has on the map
     [[nodiscard]] link_table* routes_table(const user_data::zone_page& zone, const std::vector<shown_route>& routes);
     // the numbers on the map with their areas and chances

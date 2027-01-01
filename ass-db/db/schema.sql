@@ -36,8 +36,9 @@
 -- version 21 BOX_ORDER of the gear and what the reference tells of quests, monsters, zones and vendors.
 -- version 22 QUEST_TARGET, VEGGIE_SPOT and the offers of the travelling merchant.
 -- version 23 CREATURE.TYPE, version 24 QUESTS.CLEAR_BIT, version 25 QUESTS.MONSTERS, MAP.SIGN and CARD_PICTURE,
--- version 26 ROUTE, ROUTE_STEP, ROUTE_AREA, ROUTE_WAY and QUEST_MONSTER.ROUTE_ID, version 27 ROUTE_WALK.
-PRAGMA user_version = 27;
+-- version 26 ROUTE, ROUTE_STEP, ROUTE_AREA, ROUTE_WAY and QUEST_MONSTER.ROUTE_ID, version 27 ROUTE_WALK,
+-- version 28 ROUTE_WAY.CHANCE for TIMES.
+PRAGMA user_version = 28;
 
 
 -- Armor piece types.
@@ -659,7 +660,7 @@ CREATE TABLE IF NOT EXISTS ROUTE_AREA
 (
     ROUTE_ID  INTEGER NOT NULL,
     AREA      INTEGER NOT NULL,
-    SHARE     REAL    NOT NULL, -- Of its time.
+    SHARE     REAL    NOT NULL, -- Of its time, 0 for one it only came into in other walks.
     PICTURE_X REAL    NOT NULL, -- The middle of its stay, as in GATHER_POINT.
     PICTURE_Y REAL    NOT NULL,
     PRIMARY KEY (ROUTE_ID, AREA),
@@ -667,13 +668,13 @@ CREATE TABLE IF NOT EXISTS ROUTE_AREA
 );
 
 
--- All of its ways between two areas, also those it takes only sometimes.
+-- All of its ways between two areas, also those it takes only sometimes, from the chances in its program.
 CREATE TABLE IF NOT EXISTS ROUTE_WAY
 (
     ROUTE_ID  INTEGER NOT NULL,
     FROM_AREA INTEGER NOT NULL,
     TO_AREA   INTEGER NOT NULL,
-    TIMES     INTEGER NOT NULL,
+    CHANCE    REAL    NOT NULL, -- Those out of one area are 1 together.
     PRIMARY KEY (ROUTE_ID, FROM_AREA, TO_AREA),
     CONSTRAINT XFK_ROUTE_WAY_ROUTE__ROUTE FOREIGN KEY (ROUTE_ID) REFERENCES ROUTE (ID)
 );

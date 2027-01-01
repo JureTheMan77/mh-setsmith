@@ -5458,9 +5458,16 @@ namespace {
                     CHECK(!route.get_round().empty() && !route.get_stays().empty());
                     const std::vector<int>& round = route.get_round();
                     CHECK(std::ranges::all_of(round, [&](const int area) { return std::ranges::contains(route.get_stays(), area, &user_data::route_stay::get_area); }));
-                    CHECK(route.is_round() || round.size() == route.get_ways().size() + 1);
+                    CHECK(route.is_round() || round.size() <= route.get_ways().size() + 1);
                     CHECK(std::ranges::is_sorted(route.get_stays(), std::ranges::greater{}, &user_data::route_stay::get_share));
-                    CHECK(std::ranges::is_sorted(route.get_ways(), std::ranges::greater{}, &user_data::route_way::get_times));
+                    CHECK(std::ranges::is_sorted(route.get_ways(), std::ranges::greater{}, &user_data::route_way::get_chance));
+                    std::map<int, double> left;
+                    for (const user_data::route_way& way : route.get_ways()) {
+                        left[way.get_from()] += way.get_chance();
+                        // also an area it only comes into now and then has a place on the map
+                        CHECK(std::ranges::contains(route.get_stays(), way.get_from(), &user_data::route_stay::get_area) && std::ranges::contains(route.get_stays(), way.get_to(), &user_data::route_stay::get_area));
+                    }
+                    CHECK(std::ranges::all_of(left | std::views::values, [](const double all_ways) { return std::abs(all_ways - 1) < 1e-6; }));
                     CHECK(!zone.get_picture().get_pixels().empty());
                 }
             }

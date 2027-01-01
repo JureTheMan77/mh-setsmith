@@ -11,11 +11,11 @@ namespace user_data {
         //// these fields cannot be changed
         int from;
         int to;
-        int times;
+        double chance;
         ////
 
     public:
-        route_way(const int from, const int to, const int times) : from(from), to(to), times(times) {
+        route_way(const int from, const int to, const double chance) : from(from), to(to), chance(chance) {
         }
 
         [[nodiscard]] int get_from() const {
@@ -26,9 +26,9 @@ namespace user_data {
             return to;
         }
 
-        // how often it took this one, against the others of its route
-        [[nodiscard]] int get_times() const {
-            return times;
+        // all the ways out of the same area are 1 together
+        [[nodiscard]] double get_chance() const {
+            return chance;
         }
     };
 } // user_data

@@ -8,15 +8,19 @@
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <map>
 #include <numeric>
 #include <ranges>
 #include <set>
+#include <stdexcept>
 #include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "game/fight_sources.h"
 #include "game/game_data.h"
+#include "game/route_chances.h"
 #include "game/route_summary.h"
 #include "iso/iso_image.h"
 
@@ -71,16 +75,115 @@ namespace {
     void a_way_without_return() {
         check_round(after({1, 2, 3, 4, 5}), {1, 2, 3, 4, 5}, false, "it stays at the end");
         check_round(after({8}), {8}, false, "it never leaves");
-        check(after({8}).ways.empty(), "no way without a move");
         check_round(after({}), {}, false, "no walk");
     }
 
-    void time_and_ways_are_counted() {
+    void time_is_counted() {
         const game::creature_route route = game::summary_of({{1, 100}, {2, 50}, {1, 100}, {3, 200}, {1, 50}});
         check(route.areas == std::vector<game::route_area>{{.area = 1, .share = 0.5}, {.area = 3, .share = 0.4}, {.area = 2, .share = 0.1}}, "the longest area first");
-        check(route.ways == std::vector<game::route_way>{{1, 2, 1}, {1, 3, 1}, {2, 1, 1}, {3, 1, 1}}, "every way once");
-        const std::vector<game::route_way> ways = after({1, 2, 1, 3, 1, 3}).ways;
-        check(!ways.empty() && ways.front() == game::route_way{1, 3, 2}, "the most frequent way first");
+    }
+
+    void check_chance(const game::route_chances& chances, const int from, const int to, const double wanted, const std::string& what) {
+        const std::vector<game::route_way> ways = chances.get_ways();
+        const auto found = std::ranges::find_if(ways, [&](const game::route_way& one) { return one.from == from && one.to == to; });
+        const double chance = found != ways.end() ? found->chance : 0;
+        check(std::abs(chance - wanted) < 1e-9, std::format("{}: {} to {} is {}", what, from, to, chance));
+    }
+
+    // the choices of a walk with the areas after each
+    void go(game::route_chances& chances, const int first, const std::vector<std::pair<game::way_choice, std::vector<int>>>& walk) {
+        chances.begin();
+        chances.come_into(first);
+        for (const auto& [choice, areas] : walk) {
+            chances.choose(choice);
+            std::ranges::for_each(areas, [&](const int area) { chances.come_into(area); });
+        }
+        chances.end();
+    }
+
+    // one draw in area 1, a command without a draw leads back from 2 and 3
+    void chances_come_from_the_program() {
+        const auto out = [](const std::size_t taken) { return game::way_choice{.area = 1, .command = 50, .draws = {{.place = 40, .cases = {24, 8}, .taken = taken}}}; };
+        const auto back = [](const int area) { return game::way_choice{.area = area, .command = 60}; };
+        game::route_chances chances;
+        go(chances, 1, {{out(0), {2}}, {back(2), {1}}, {out(0), {2}}, {back(2), {1}}, {out(0), {2}}});
+        check(chances.misses_some() && chances.decides(40), "nobody took the second branch");
+        check(chances.rarest(1, 40, {24, 8}) == 1, "the second branch is next");
+        check_chance(chances, 1, 2, 1, "the only known way");
+        go(chances, 1, {{out(1), {3}}, {back(3), {1}}, {out(1), {3}}, {back(3), {1}}});
+        check(!chances.misses_some(), "both branches are known");
+        check_chance(chances, 1, 2, 0.75, "24 of 32 cases, however often it went");
+        check_chance(chances, 1, 3, 0.25, "8 of 32 cases");
+        check_chance(chances, 2, 1, 1, "no choice");
+        check_chance(chances, 3, 1, 1, "no choice, from the second walk");
+    }
+
+    // the outer draw leaves a quarter to the inner one, a path goes through an area without a choice
+    void chances_of_draws_in_draws() {
+        const game::way_choice outer{.area = 1, .command = 50, .draws = {{.place = 40, .cases = {24, 8}, .taken = 0}}};
+        const auto inner = [](const std::size_t taken) { return game::way_choice{.area = 1, .command = 51, .draws = {{.place = 40, .cases = {24, 8}, .taken = 1}, {.place = 45, .cases = {16, 16}, .taken = taken}}}; };
+        game::route_chances chances;
+        go(chances, 1, {{outer, {2, 1}}, {inner(0), {3, 1}}, {inner(1), {2, 3, 1}}, {outer, {2, 1}}, {inner(0), {3, 1}}});
+        check_chance(chances, 1, 2, 0.875, "both draws lead there");
+        check_chance(chances, 1, 3, 0.125, "only the inner one leads there");
+        check_chance(chances, 2, 1, 0.75 / 0.875, "the way depends on how it came");
+    }
+
+    // the game picks the first path when the monster appears, no draw tells its chance
+    void first_path_counts_only_where_nothing_else_is_known() {
+        game::route_chances chances;
+        chances.begin();
+        std::ranges::for_each(std::vector{9, 1, 3, 1}, [&](const int area) { chances.come_into(area); });
+        for (const std::size_t taken : {0, 1, 0, 1}) {
+            chances.choose({.area = 1, .command = 50, .draws = {{.place = 40, .cases = {16, 16}, .taken = taken}}});
+            chances.come_into(taken == 0 ? 2 : 3);
+            chances.choose({.area = taken == 0 ? 2 : 3, .command = 60});
+            chances.come_into(1);
+        }
+        chances.end();
+        check_chance(chances, 1, 2, 0.5, "16 of 32 cases");
+        check_chance(chances, 1, 3, 0.5, "the other 16");
+        check_chance(chances, 9, 1, 1, "only the first path leaves it");
+    }
+
+    // Velocidrome takes both ways out of an area in turn, its time does not end with a whole turn
+    void ways_in_turn_are_equal() {
+        game::route_chances chances;
+        chances.begin();
+        chances.come_into(3);
+        for (int step = 0; step < 9; step++) {
+            const int there = step % 4 == 0 ? 2 : 10;
+            chances.choose(step % 2 == 0 ? game::way_choice{.area = 3, .command = step % 4 == 0 ? 50U : 51U} : game::way_choice{.area = step % 4 == 1 ? 2 : 10, .command = 60});
+            chances.come_into(step % 2 == 0 ? there : 3);
+        }
+        chances.end();
+        check_chance(chances, 3, 2, 0.5, "every second time");
+        check_chance(chances, 3, 10, 0.5, "the other times");
+    }
+
+    // a branch with two ends has a draw in it that nobody watches
+    void an_unwatched_draw_is_told() {
+        const auto choice = [](const int area) { return game::way_choice{.area = area, .command = 50}; };
+        game::route_chances chances;
+        bool told = false;
+        try {
+            go(chances, 1, {{choice(1), {2}}, {choice(2), {1}}, {choice(1), {3}}, {choice(3), {1}}});
+        }
+        catch (const std::runtime_error&) {
+            told = true;
+        }
+        check(told, "the same choice leads to 2 and to 3");
+    }
+
+    void chances_without_a_return() {
+        game::route_chances chances;
+        go(chances, 1, {{{.area = 1, .command = 50}, {2}}, {{.area = 2, .command = 51}, {3}}});
+        check_chance(chances, 1, 2, 1, "the first step");
+        check_chance(chances, 2, 3, 1, "the last step");
+        check(!chances.misses_some() && chances.get_ways().size() == 2, "nothing else is known");
+        game::route_chances still;
+        go(still, 1, {});
+        check(still.get_ways().empty() && !still.misses_some(), "it never leaves");
     }
 
     void the_middle_of_its_stay_is_found() {
@@ -135,6 +238,11 @@ namespace {
                     check(route.kind == one.kind && route.map == quest.map, name + " has the route of another one");
                     check(!route.round.empty() && !route.areas.empty(), name + " is somewhere");
                     check(route.returns ? route.round.size() > 1 : route.round.size() == route.ways.size() + 1, name + " goes round or to an end");
+                    std::map<int, double> out;
+                    for (const game::route_way& way : route.ways) {
+                        out[way.from] += way.chance;
+                    }
+                    check(std::ranges::all_of(out | std::views::values, [](const double all_ways) { return std::abs(all_ways - 1) < 1e-9; }), name + " leaves every area somehow");
                     const auto known = [&](const int area) { return area >= 0 && area < areas; };
                     check(std::ranges::all_of(route.round, known) && std::ranges::all_of(route.areas | std::views::transform(&game::route_area::area), known) && (!route.nest || known(route.nest->area)), name + " stays on its map");
                     const double width = map->two_floors ? 320 : 160;
@@ -167,6 +275,18 @@ namespace {
         check(nest_of(1201, 75) == 3, "Tigrex sleeps in the cave of the Snowy Mountains");
     }
 
+    // Areas 6 and 10 are both 16 of 32 cases of a draw on its path, after area 5. The program itself draws only between two paths that are the same.
+    void draws_on_a_path_count(const game::data& game) {
+        const game::creature_route& route = route_in(game, 11007, 20);
+        const auto map = std::ranges::find(game.maps, route.map, &game::map_sheet::number);
+        const auto label = [&](const int area) { return map->areas.at(static_cast<std::size_t>(area)).label.value_or(-1); };
+        for (const int to : {6, 10}) {
+            const auto way = std::ranges::find_if(route.ways, [&](const game::route_way& one) { return label(one.from) == 5 && label(one.to) == to; });
+            const double chance = way != route.ways.end() ? way->chance : 0;
+            check(std::abs(chance - 0.5) < 1e-9, std::format("Gypceros goes from 5 to {} with {}", to, chance));
+        }
+    }
+
     // Lao-Shan Lung only goes forward
     void lao_shan_lung_does_not_return(const game::data& game) {
         const auto route = std::ranges::find(game.routes, 7, &game::creature_route::kind);
@@ -178,7 +298,13 @@ int main() {
     a_round_is_found();
     a_round_ends_with_the_walk();
     a_way_without_return();
-    time_and_ways_are_counted();
+    time_is_counted();
+    chances_come_from_the_program();
+    chances_of_draws_in_draws();
+    first_path_counts_only_where_nothing_else_is_known();
+    ways_in_turn_are_equal();
+    an_unwatched_draw_is_told();
+    chances_without_a_return();
     the_middle_of_its_stay_is_found();
     const char* const path = std::getenv("SETSMITH_ISO");
     const bool has_game = path != nullptr && std::filesystem::is_regular_file(path);
@@ -193,6 +319,7 @@ int main() {
             every_large_monster_has_a_way(game);
             khezu_goes_as_its_file_says(game);
             nests_are_where_hunters_know_them(game);
+            draws_on_a_path_count(game);
             lao_shan_lung_does_not_return(game);
         }
         catch (const std::exception& error) {

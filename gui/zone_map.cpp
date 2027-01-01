@@ -277,6 +277,17 @@ void zone_map::draw_number(QPainter& painter, const placed_mark& one, const int 
     painter.setFont(font());
 }
 
+std::vector<arrow_label> zone_map::route_labels() const {
+    std::vector<const map_route*> shown;
+    for (std::size_t number = 0; number < routes.size(); number++) {
+        if (!hidden_routes.contains(number)) {
+            shown.push_back(&routes[number]);
+        }
+    }
+    const auto icons = placed | std::views::transform(&placed_mark::place) | std::ranges::to<std::vector>();
+    return route_drawing::labels(shown, icons, zoom, font());
+}
+
 void zone_map::paintEvent(QPaintEvent*) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
@@ -312,6 +323,7 @@ void zone_map::paintEvent(QPaintEvent*) {
     for (const auto& [number, place] : nests) {
         route_drawing::draw_nest(painter, place, routes[number].colour, nest.pixmap(QSize(nest_size(), nest_size()), devicePixelRatioF()));
     }
+    route_arrow::draw_labels(painter, route_labels(), font());
     for (const placed_mark& one : placed) {
         if (const std::optional<int> number = number_of(one.number)) {
             draw_number(painter, one, *number);

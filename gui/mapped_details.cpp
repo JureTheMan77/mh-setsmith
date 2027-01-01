@@ -19,6 +19,7 @@
 #include "rank_words.h"
 #include "reference_thing.h"
 #include "route_drawing.h"
+#include "route_graph.h"
 #include "source_words.h"
 #include "zone_map.h"
 #include "zone_words.h"
@@ -220,20 +221,19 @@ void mapped_details::add_drawn_routes(QBoxLayout* to, zone_map* of, const std::v
         connect(box, &QCheckBox::toggled, of, [of, place](const bool shown) { of->show_route(place, shown); });
         switches->addWidget(box);
     }
-    const auto is_thin = [](const map_route::arrow& one) { return one.weight < 1; };
-    if (std::ranges::any_of(drawn, [&](const map_route& one) { return std::ranges::any_of(one.arrows, is_thin); })) {
-        QWidget* told = quiet(qtTrId("zone.thin-arrow"));
-        told->setObjectName("thin_arrow");
-        switches->addWidget(told);
-    }
     of->show_routes(std::move(drawn), attribute_icon(user_data::weapon_attribute::sleep, *get_data().get_icons()));
     to->addLayout(switches);
     to->addSpacing(GAP);
 }
 
+table_cell mapped_details::route_cell(const user_data::zone_page& zone, const user_data::creature_route& route, const std::size_t number) {
+    const QString order = zone_words::route(zone, route);
+    return table_cell::ways(order, std::make_shared<const route_graph>(zone, route, route_drawing::colour_of(number))).with_tip((QStringList(order) + zone_words::choices(zone, route)).join(u'\n'));
+}
+
 link_table* mapped_details::routes_table(const user_data::zone_page& zone, const std::vector<shown_route>& routes) {
     link_table* table = new_table(3);
-    table->set_giving({{1, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
+    table->set_giving({{1, route_graph::LEAST_WIDTH}, {0, link_table::LEAST_NAME}});
     add_table_heading(table, qtTrId("creature.routes"));
     add_table_row(table, {table_cell::quiet({}), table_cell::quiet(qtTrId("creature.route")), table_cell::quiet(qtTrId("creature.sleeps-in"))});
     const QIcon asleep = attribute_icon(user_data::weapon_attribute::sleep, *get_data().get_icons());
@@ -246,10 +246,7 @@ link_table* mapped_details::routes_table(const user_data::zone_page& zone, const
         }
         const auto& nest = route->get_nest();
         const table_cell sleeps = table_cell::plain(nest ? zone_words::area_name(zone, nest->get_area()) : QString());
-        add_table_row(table, {name, table_cell::plain(zone_words::route(zone, *route)).with_mark(route_drawing::sign(number, devicePixelRatioF())), nest ? sleeps.with_mark(asleep) : sleeps});
-        for (const QString& line : zone_words::choices(zone, *route)) {
-            add_table_row(table, {table_cell::quiet({}), table_cell::quiet(line).with_tip(line + u'\n' + qtTrId("zone.times-walked")), table_cell::quiet({})});
-        }
+        add_table_row(table, {name, route_cell(zone, *route, number), nest ? sleeps.with_mark(asleep) : sleeps});
     }
     table->finish();
     return table;
@@ -257,7 +254,6 @@ link_table* mapped_details::routes_table(const user_data::zone_page& zone, const
 
 void mapped_details::add_sought_table(QBoxLayout* to, const zone_places& places, const std::vector<map_mark>& found, const std::vector<user_data::reference_subject>& sought) {
     const user_data::zone_page& zone = places.get_zone();
-    const std::vector<guide_rank>& ranks = places.get_ranks();
     if (found.empty()) {
         to->addWidget(quiet(qtTrId("reference.none-in-rank")));
         add_text_line(qtTrId("reference.none-in-rank"));
@@ -267,10 +263,14 @@ void mapped_details::add_sought_table(QBoxLayout* to, const zone_places& places,
         const std::optional<int> item = zone_places::item_of(one);
         return item && mark.layer == map_layer::gathering ? zone.point(mark.id).chance_of(*item, rank) : 0;
     };
-    std::vector<guide_rank> shown;
-    std::ranges::copy_if(ranks, std::back_inserter(shown), [&](const guide_rank rank) {
-        return std::ranges::any_of(sought, [&](const user_data::reference_subject& one) { return std::ranges::any_of(found, [&](const map_mark& mark) { return chance_at(mark, one, rank) > 0; }); });
-    });
+    // a point has a chance in some ranks, a monster stands there in some
+    std::set<guide_rank> shown;
+    for (const user_data::reference_subject& one : sought) {
+        for (const map_mark& mark : found) {
+            std::ranges::copy(places.ranks_at(mark, one), std::inserter(shown, shown.end()));
+            std::ranges::copy_if(places.get_ranks(), std::inserter(shown, shown.end()), [&](const guide_rank rank) { return chance_at(mark, one, rank) > 0; });
+        }
+    }
     link_table* table = new_table(2 + static_cast<int>(shown.size()));
     table->setObjectName("sought_places");
     table->set_giving({{1, link_table::LEAST_NAME}});
@@ -307,9 +307,10 @@ void mapped_details::add_sought_table(QBoxLayout* to, const zone_places& places,
                 place += u", "_s + mark.look.get_name();
             }
             std::vector row{table_cell::number(numbers), table_cell::quiet(place)};
+            const std::vector<guide_rank> stands = places.ranks_at(mark, one);
             for (const guide_rank rank : shown) {
                 const int chance = chance_at(mark, one, rank);
-                row.push_back(table_cell::number(chance > 0 ? source_words::chance(chance) : QString()));
+                row.push_back(table_cell::number(chance > 0 ? source_words::chance(chance) : std::ranges::contains(stands, rank) ? u"✓"_s : QString()));
             }
             add_table_row(table, std::move(row));
         }

@@ -26,7 +26,7 @@ namespace game {
     struct route_way {
         int from;
         int to;
-        int times;
+        double chance; // among the ways out of the same area
 
         bool operator==(const route_way&) const = default;
     };
@@ -48,7 +48,7 @@ namespace game {
         std::vector<int> round = {}; // the areas it usually goes through, in this order
         bool returns = false; // after the last one it begins again, otherwise it stays there
         std::vector<route_area> areas = {}; // the longest first
-        std::vector<route_way> ways = {}; // the most frequent first
+        std::vector<route_way> ways = {}; // the most likely first
         std::optional<route_nest> nest = {}; // nothing when it never slept
     };
 }

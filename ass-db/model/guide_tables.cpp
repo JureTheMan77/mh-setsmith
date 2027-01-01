@@ -580,7 +580,7 @@ std::vector<model::table> model::walk_tables(const std::vector<game::creature_ro
     table walks = {"ROUTE_WALK", {"ROUTE_ID", "RETURNS", "NEST_AREA", "NEST_X", "NEST_Y"}, {}};
     table steps = {"ROUTE_STEP", {"ROUTE_ID", "POSITION", "AREA"}, {}};
     table areas = {"ROUTE_AREA", {"ROUTE_ID", "AREA", "SHARE", "PICTURE_X", "PICTURE_Y"}, {}};
-    table ways = {"ROUTE_WAY", {"ROUTE_ID", "FROM_AREA", "TO_AREA", "TIMES"}, {}};
+    table ways = {"ROUTE_WAY", {"ROUTE_ID", "FROM_AREA", "TO_AREA", "CHANCE"}, {}};
     for (std::size_t number = 0; number < routes.size(); number++) {
         const game::creature_route& route = routes[number];
         if (route.round.empty()) {
@@ -596,7 +596,7 @@ std::vector<model::table> model::walk_tables(const std::vector<game::creature_ro
             areas.rows.push_back({id, value::number(one.area), value::real(one.share), value::real(one.spot.x), value::real(one.spot.y)});
         }
         for (const game::route_way& way : route.ways) {
-            ways.rows.push_back({id, value::number(way.from), value::number(way.to), value::number(way.times)});
+            ways.rows.push_back({id, value::number(way.from), value::number(way.to), value::real(way.chance)});
         }
     }
     return {std::move(walks), std::move(steps), std::move(areas), std::move(ways)};

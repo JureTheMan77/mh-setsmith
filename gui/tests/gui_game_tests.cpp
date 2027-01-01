@@ -9176,6 +9176,102 @@ private Q_SLOTS:
         QCOMPARE(cells_of(*table), before);
     }
 
+    // without the groups the rows are one list, a column after the name tells what the headings told
+    void areas_leave_their_headings() {
+        reference_page page;
+        open_reference_page(page);
+        open_zone(page, "SnwyMntains(Day)");
+        drop_old_panels();
+        const auto* table = child<link_table>(page, "gathering");
+        const QStringList before = cells_of(*table);
+        const int height = table->height();
+        std::multiset<std::pair<QString, QString>> in_areas;
+        QString heading;
+        for (int row = 0; row < table->model()->rowCount(); row++) {
+            const QString text = table->model()->index(row, 0).data().toString();
+            if (table->get_rows().is_heading(row)) {
+                heading = text;
+            }
+            else if (!table->get_rows().is_head(row)) {
+                in_areas.emplace(text, heading);
+            }
+        }
+        auto* box = child<QCheckBox>(page, "group_rows");
+        QVERIFY(box->isChecked() && !box->isHidden());
+        box->click();
+        const int area = table->model()->columnCount() - 1;
+        QCOMPARE(table->model()->index(0, area).data().toString(), QString("Area"));
+        QCOMPARE(table->horizontalHeader()->visualIndex(area), 1);
+        const QStringList names = sections_of(*table, 0).front();
+        const QStringList areas = sections_of(*table, area).front();
+        QCOMPARE(sections_of(*table, 0).size(), 1);
+        std::multiset<std::pair<QString, QString>> told;
+        for (qsizetype row = 0; row < names.size(); row++) {
+            told.emplace(names.at(row), areas.at(row));
+        }
+        QVERIFY(told == in_areas);
+        QCOMPARE(table->height(), table->visualRect(table->model()->index(table->model()->rowCount() - 1, 0)).bottom() + 1);
+        // the whole zone by one chance
+        click_head(*table, "High");
+        const QStringList chances = sections_of(*table, 3).front();
+        for (qsizetype row = 1; row < chances.size(); row++) {
+            QVERIFY(most_of(chances.at(row - 1)) >= most_of(chances.at(row)));
+        }
+        click_head(*table, "Area");
+        QCOMPARE(sections_of(*table, area).front().front(), QString("Area 1"));
+        QCOMPARE(sections_of(*table, area).front().back(), QString("Secret"));
+        // the other zones too
+        open_zone(page, "Desert(Day)");
+        drop_old_panels();
+        QVERIFY(!child<QCheckBox>(page, "group_rows")->isChecked());
+        QVERIFY(child<link_table>(page, "gathering")->get_rows().is_flat());
+        open_zone(page, "SnwyMntains(Day)");
+        drop_old_panels();
+        table = child<link_table>(page, "gathering");
+        click_head(*table, "Area");
+        click_head(*table, "Area");
+        child<QCheckBox>(page, "group_rows")->click();
+        QCOMPARE(cells_of(*table), before);
+        QCOMPARE(table->height(), height);
+        QCOMPARE(table->columnSpan(1, 0), table->model()->columnCount());
+        QCOMPARE(table->columnSpan(2, 0), 1);
+    }
+
+    // the sources of a material in one list, the prices do not mix with the chances
+    void kinds_of_sources_leave_their_headings() {
+        reference_page page;
+        open_reference_page(page);
+        page.open(shown_thing(*reference()->game->find_item("Armor Sphere")));
+        drop_old_panels();
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        child<QCheckBox>(page, "group_rows")->click();
+        const link_table* table = table_of(*panel, table_kind::sources);
+        QCOMPARE(sections_of(*table, 0).size(), 1);
+        QCOMPARE(sections_of(*table, 5).front().front(), QString("Quest rewards"));
+        QCOMPARE(sections_of(*table, 0).front().size(), cells_of(*table).size() / 6 - 1);
+        // the column without a name belongs to the rank
+        page.open(shown_thing(*reference()->game->find_item("Iron Ore")));
+        drop_old_panels();
+        table = table_of(*panel, table_kind::sources);
+        QCOMPARE(table->head_over(table->model()->index(0, 2)).first, table->model()->index(0, 1));
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->visualRect(table->model()->index(0, 2)).center());
+        QVERIFY(table->sorted_by(table->model()->index(0, 1)));
+        // a stone with a price and chances
+        page.open(shown_thing(*reference()->game->find_item("Armor Stone")));
+        drop_old_panels();
+        table = table_of(*panel, table_kind::vendor_sources);
+        QVERIFY(table->get_rows().is_flat());
+        click_head(*table, "Price, %");
+        const QStringList last = sections_of(*table, 4).front();
+        QVERIFY(last.front().endsWith(u'z'));
+        click_head(*table, "Price, %");
+        QVERIFY(sections_of(*table, 4).front().back().endsWith(u'z'));
+        // one kind of sources has nothing to group
+        page.open(shown_thing(*reference()->game->find_item("Book of Combos 1")));
+        drop_old_panels();
+        QVERIFY(!table_of(*panel, table_kind::sources)->get_rows().can_be_flat());
+    }
+
     // the sources of a common material, first by the rank and then by the chance
     void sources_are_sorted_by_rank_and_chance() {
         reference_page page;

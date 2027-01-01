@@ -6,7 +6,11 @@
 #include <tuple>
 #include <utility>
 
+#include <QCheckBox>
+#include <QCoreApplication>
+#include <QEvent>
 #include <QGridLayout>
+#include <QSignalBlocker>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QVBoxLayout>
@@ -148,6 +152,14 @@ link_table* thing_details::new_table(const int columns) {
     return table;
 }
 
+void thing_details::order_tables(const table_kind kind) {
+    for (link_table* const table : findChildren<link_table*>()) {
+        if (table->get_kind() == kind) {
+            table->set_order(orders[kind]);
+        }
+    }
+}
+
 void thing_details::set_orders(const table_orders& new_orders) {
     orders = new_orders;
     for (link_table* const table : findChildren<link_table*>()) {
@@ -155,6 +167,27 @@ void thing_details::set_orders(const table_orders& new_orders) {
             table->set_order(orders[*table->get_kind()]);
         }
     }
+    for (const auto& [kind, box] : group_switches) {
+        const QSignalBlocker silence(box);
+        box->setChecked(orders[kind].is_grouped());
+    }
+}
+
+QCheckBox* thing_details::add_group_switch(QBoxLayout* to, const std::vector<table_kind>& kinds, const QString& text) {
+    auto* box = new QCheckBox(text, this);
+    box->setObjectName("group_rows");
+    box->setChecked(orders[kinds.front()].is_grouped());
+    connect(box, &QCheckBox::toggled, this, [this, kinds](const bool grouped) {
+        for (const table_kind kind : kinds) {
+            orders[kind].set_grouped(grouped);
+            order_tables(kind);
+        }
+        settle_page();
+        Q_EMIT orders_changed(orders);
+    });
+    group_switches.emplace_back(kinds.front(), box);
+    to->addWidget(box);
+    return box;
 }
 
 void thing_details::add_table_head(link_table* table, const table_kind kind, std::vector<table_cell> cells, const bool tells_more) {
@@ -163,13 +196,19 @@ void thing_details::add_table_head(link_table* table, const table_kind kind, std
     table->set_order(orders[kind]);
     connect(table, &link_table::order_chosen, this, [this, kind](const table_order& order) {
         orders.insert_or_assign(kind, order);
-        for (link_table* const other : findChildren<link_table*>()) {
-            if (other->get_kind() == kind) {
-                other->set_order(order);
-            }
-        }
+        order_tables(kind);
         Q_EMIT orders_changed(orders);
     });
+}
+
+void thing_details::settle_page() {
+    // on its own the panel learns the new height a round of events later
+    // the layouts in the layout of the page keep the old one until it is activated
+    layout()->activate();
+    if (parentWidget() != nullptr) {
+        QEvent request(QEvent::LayoutRequest);
+        QCoreApplication::sendEvent(parentWidget(), &request);
+    }
 }
 
 void thing_details::add_table_row(link_table* table, std::vector<table_cell> cells, const link_table_model::row_kind kind) {
@@ -177,9 +216,9 @@ void thing_details::add_table_row(link_table* table, std::vector<table_cell> cel
     table->add_row(std::move(cells), kind);
 }
 
-void thing_details::add_table_heading(link_table* table, const QString& heading) {
+void thing_details::add_table_heading(link_table* table, const QString& heading, const QString& group) {
     add_text_line(heading);
-    table->add_heading(heading);
+    table->add_heading(heading, group);
 }
 
 void thing_details::add_gathering(link_table* table, const table_kind kind, const user_data::zone_page& zone, const std::vector<gather_column>& columns, const std::optional<int> area) {

@@ -9,6 +9,7 @@
 #include <utility>
 
 #include <QAbstractItemView>
+#include <QCheckBox>
 #include <QCompleter>
 #include <QHBoxLayout>
 #include <QIcon>
@@ -333,6 +334,7 @@ void zone_details::add_gathering_part() {
     all_areas->setText(qtTrId("zone.all-areas"));
     connect(all_areas, &QToolButton::clicked, this, [this] { fill_gathering(std::nullopt); });
     head->addWidget(all_areas);
+    by_area = add_group_switch(head, {table_kind::gathering}, qtTrId("zone.group-by-area"));
     head->addStretch(1);
     rows()->addSpacing(PART_GAP);
     rows()->addLayout(head);
@@ -342,6 +344,7 @@ void zone_details::add_gathering_part() {
     if (ranks.empty()) {
         gathering_heading->setText(qtTrId("zone.gathering"));
         all_areas->hide();
+        by_area->hide();
         gathering_place->addWidget(quiet(qtTrId("reference.none-in-rank")));
         add_text_line(qtTrId("reference.none-in-rank"));
         return;
@@ -363,8 +366,10 @@ void zone_details::fill_gathering(const std::optional<int> area) {
     }
     gathering = finding_table(2 + static_cast<int>(columns.size()));
     gathering->setObjectName("gathering");
+    gathering->set_group_name(qtTrId("table.area"));
     add_gathering(gathering, table_kind::gathering, zone, columns, area);
     gathering->finish();
+    by_area->setVisible(gathering->get_rows().can_be_flat());
     gathering_place->addWidget(gathering);
     // a hidden one has no place yet
     gathering->show();

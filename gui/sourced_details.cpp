@@ -7,6 +7,8 @@
 #include <set>
 #include <utility>
 
+#include <QCheckBox>
+#include <QHBoxLayout>
 #include <QLocale>
 #include <QVBoxLayout>
 
@@ -23,6 +25,8 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace {
     using user_data::reference_subject;
+
+    constexpr int MOST_CHANCE = 100; // in one list the prices stay apart from the chances
 }
 
 void sourced_details::add_sources(const int item, const user_data::rank_filter filter) {
@@ -34,8 +38,12 @@ void sourced_details::add_sources(const int item, const user_data::rank_filter f
         }
     }
     const QString heading = shown.empty() ? qtTrId("source.heading") : qtTrId("reference.hits").arg(qtTrId("source.heading")).arg(shown.size());
-    add_heading(rows(), heading);
+    auto* head = new QHBoxLayout();
+    head->setSpacing(PART_GAP);
+    add_heading(head, heading);
     add_text_line(heading);
+    rows()->addSpacing(PART_GAP);
+    rows()->addLayout(head);
     if (shown.empty()) {
         const QString none = !all.empty() ? qtTrId("reference.none-in-rank") : get_data().get_book().is_only_lent(item) ? qtTrId("source.only-lent") : qtTrId("source.none");
         rows()->addWidget(quiet(none));
@@ -51,9 +59,11 @@ void sourced_details::add_sources(const int item, const user_data::rank_filter f
         });
     };
     link_table* table = nullptr;
+    bool can_be_flat = false;
     const auto finish = [&] {
         if (table != nullptr) {
             table->finish();
+            can_be_flat = can_be_flat || table->get_rows().can_be_flat();
             rows()->addWidget(table);
         }
     };
@@ -66,6 +76,7 @@ void sourced_details::add_sources(const int item, const user_data::rank_filter f
                 rows()->addSpacing(ROW_GAP);
             }
             table = new_table(5);
+            table->set_group_name(qtTrId("table.type"));
             const table_cell from = table_cell::left_head(qtTrId("table.from"));
             const table_cell amount = table_cell::head(qtTrId("table.amount"));
             if (of_vendors) {
@@ -83,7 +94,7 @@ void sourced_details::add_sources(const int item, const user_data::rank_filter f
         if (way != one->get_way()) {
             way = one->get_way();
             const auto count = std::ranges::count(shown, *way, &user_data::material_source::get_way);
-            add_table_heading(table, qtTrId("reference.hits").arg(source_words::way_name(*way)).arg(count));
+            add_table_heading(table, qtTrId("reference.hits").arg(source_words::way_name(*way)).arg(count), source_words::way_name(*way));
         }
         const table_cell& when = told.notes.front().when;
         const bool ranked = one->get_way() < user_data::source_way::shop && one->get_rank();
@@ -94,6 +105,10 @@ void sourced_details::add_sources(const int item, const user_data::rank_filter f
         }
     }
     finish();
+    if (can_be_flat) {
+        add_group_switch(head, {table_kind::sources, table_kind::vendor_sources}, qtTrId("source.group-by-type"));
+    }
+    head->addStretch(1);
 }
 
 sourced_details::source_line sourced_details::line_of(const int item, const user_data::material_source& source) const {
@@ -147,7 +162,7 @@ sourced_details::source_line sourced_details::vendor_line_of(const int item, con
         case source_way::points: {
             const user_data::shop_row& row = vendors.sold_by(static_cast<user_data::vendor>(from.get_id())).at(detail);
             const QString price = source.get_way() == source_way::points ? vendor_words::points(row.get_price()) : money_text(static_cast<std::uint64_t>(row.get_price()));
-            return {name, vendor_words::conditions(book, row.get_after()), table_cell::number(price, row.get_price()), true};
+            return {name, vendor_words::conditions(book, row.get_after()), table_cell::number(price, MOST_CHANCE + row.get_price()), true};
         }
         case source_way::offer: {
             const user_data::offer_row& row = vendors.get_offers().at(detail);

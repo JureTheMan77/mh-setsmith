@@ -28,6 +28,7 @@
 
 class link_table;
 class QBoxLayout;
+class QCheckBox;
 class QGridLayout;
 class QVBoxLayout;
 
@@ -40,6 +41,10 @@ private:
     QStringList lines;
     bool text_ended = false;
     table_orders orders;
+    std::vector<std::pair<table_kind, QCheckBox*>> group_switches;
+
+    // as the user wants those of this kind
+    void order_tables(table_kind kind);
 
     // the monsters a quest wants, each with its count
     void add_targets(QBoxLayout* to, const std::vector<user_data::quest_target>& targets);
@@ -88,7 +93,11 @@ protected:
     void add_sort_head(link_table* table, table_kind kind, std::vector<table_cell> cells) {
         add_table_head(table, kind, std::move(cells), false);
     }
-    void add_table_heading(link_table* table, const QString& heading);
+    void add_table_heading(link_table* table, const QString& heading, const QString& group = {});
+    // whether the tables of these kinds stand under their headings or in one list, beside their title
+    QCheckBox* add_group_switch(QBoxLayout* to, const std::vector<table_kind>& kinds, const QString& text);
+    // the page and the panel around it take the new heights before they are drawn
+    void settle_page();
     // a row for an item of an area with its chances in every column, under the names of the areas; of one area only when it is given
     void add_gathering(link_table* table, table_kind kind, const user_data::zone_page& zone, const std::vector<gather_column>& columns, std::optional<int> area = std::nullopt);
     // where a quest is given, in the order of the ranks

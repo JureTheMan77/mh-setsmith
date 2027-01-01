@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QHeaderView>
 #include <QPainter>
+#include <QStyleOptionHeader>
 
 #include "card_colours.h"
 #include "link_table.h"
@@ -53,9 +54,50 @@ namespace {
         }
         painter.restore();
     }
+
+    // both ways, for a column that could be sorted
+    void draw_both_ways(QPainter& painter, const QRect& place, const QColor& colour) {
+        constexpr double WIDE = 6;
+        constexpr double HIGH = 3.5;
+        constexpr double BETWEEN = 1;
+        const double left = place.right() - WIDE;
+        const double middle = place.center().y() + 0.5;
+        painter.save();
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(colour);
+        for (const int way : {-1, 1}) {
+            const double base = middle + way * BETWEEN;
+            painter.drawPolygon(QPolygonF({{left, base}, {left + WIDE, base}, {left + WIDE / 2, base + way * HIGH}}));
+        }
+        painter.restore();
+    }
 }
 
 link_table_delegate::link_table_delegate(link_table* table) : QStyledItemDelegate(table), table(table) {
+}
+
+void link_table_delegate::draw_ground(QPainter* painter, const QRect& place, const QModelIndex& index) const {
+    const auto [first, last] = table->head_over(index);
+    const bool is_first = table->horizontalHeader()->visualIndex(first.column()) == 0;
+    const bool is_last = table->horizontalHeader()->visualIndex(last.column()) == index.model()->columnCount() - 1;
+    QStyleOptionHeader option;
+    option.initFrom(table);
+    option.state = (option.state & ~QStyle::State_MouseOver & ~QStyle::State_HasFocus) | QStyle::State_Raised | QStyle::State_Horizontal;
+    if (table->is_hovered(first)) {
+        option.state |= QStyle::State_MouseOver;
+    }
+    option.orientation = Qt::Horizontal;
+    option.section = first.column();
+    option.position = is_first ? QStyleOptionHeader::Beginning : is_last ? QStyleOptionHeader::End : QStyleOptionHeader::Middle;
+    // the columns meet in the middle of the gap between them
+    const int half = table->get_gap() / 2;
+    option.rect = table->visualRect(first).united(table->visualRect(last)).adjusted(is_first ? 0 : -half, 0, is_last ? 0 : -half, 0);
+    // every cell draws its part, a later one would cover the name
+    painter->save();
+    painter->setClipRect(place.adjusted(index == first ? -half : 0, 0, 0, 0), Qt::IntersectClip);
+    table->style()->drawControl(QStyle::CE_HeaderSection, &option, painter, table);
+    painter->restore();
 }
 
 void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const {
@@ -75,17 +117,31 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
         place.setTop(place.bottom() - table->verticalHeader()->defaultSectionSize());
     }
     else {
+        const bool is_head = table->is_sort_head(index.row());
+        if (is_head) {
+            draw_ground(painter, place, index);
+        }
         place.setWidth(place.width() - table->get_gap());
+        if (is_head && index.column() == 0) {
+            place.setLeft(place.left() + link_table::HEAD_INSET);
+        }
         const std::optional<std::pair<int, bool>> order = cell->is_head() && table->get_rows().is_head(index.row()) ? table->sorted_by(index) : std::nullopt;
-        if (order) {
+        const bool could_be_sorted = is_head && cell->is_head() && !cell->get_text().isEmpty() && table->has_large_signs();
+        if (order || could_be_sorted) {
             const bool large = table->has_large_signs();
             const int size = large ? link_table::LARGE_ORDER_SIZE : link_table::ORDER_SIZE;
             const int wide = cell->get_look() == table_cell::look::icon ? link_table::ICON_SIZE : table->fontMetrics().horizontalAdvance(cell->get_text());
             const bool after = cell->get_look() == table_cell::look::left_head;
             // alone the arrow stands right after the name
-            const int free = large && after && !table->is_sorted_by_more() ? LONE_SHIFT : 0;
+            const int free = large && after && !(order && table->is_sorted_by_more()) ? LONE_SHIFT : 0;
             const int left = after ? place.left() + wide + link_table::ORDER_GAP - free : place.right() + 1 - wide - (large ? link_table::ORDER_GAP : link_table::TIGHT_ORDER_GAP) - size;
-            draw_order(*painter, QRect(left, place.top(), size, place.height()), colour, *order, table->is_sorted_by_more(), large);
+            const QRect sign(left, place.top(), size, place.height());
+            if (order) {
+                draw_order(*painter, sign, colour, *order, table->is_sorted_by_more(), large);
+            }
+            else {
+                draw_both_ways(*painter, sign, muted_colour(palette));
+            }
         }
         const QColor head_colour = order || table->is_hovered(index) ? colour : muted_colour(palette);
         switch (cell->get_look()) {

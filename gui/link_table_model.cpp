@@ -37,14 +37,14 @@ void link_table_model::add_row(std::vector<table_cell> cells, const row_kind kin
     }
     beginInsertRows({}, rowCount(), rowCount());
     shown.push_back(rows.size());
-    rows.push_back({std::move(cells), kind});
+    rows.push_back({std::move(cells), kind, {}});
     endInsertRows();
 }
 
-void link_table_model::add_heading(const QString& text) {
+void link_table_model::add_heading(const QString& text, const QString& group) {
     beginInsertRows({}, rowCount(), rowCount());
     shown.push_back(rows.size());
-    rows.push_back({{table_cell::plain(text)}, row_kind::heading});
+    rows.push_back({{table_cell::plain(text)}, row_kind::heading, group});
     endInsertRows();
 }
 
@@ -104,12 +104,28 @@ void link_table_model::drop_head() {
     endResetModel();
 }
 
-void link_table_model::sort(const table_order& order) {
-    if (rows.empty()) {
+void link_table_model::add_groups() {
+    const auto head = std::ranges::find(rows, row_kind::head, &table_row::kind);
+    // a heading over the head is the title
+    if (is_grouped || group_name.isEmpty() || head == rows.end() || std::ranges::count(head, rows.end(), row_kind::heading, &table_row::kind) < 2) {
         return;
     }
-    const std::vector<std::pair<std::size_t, bool>> by = columns_of(order);
-    std::iota(shown.begin(), shown.end(), std::size_t{0});
+    is_grouped = true;
+    head->cells.push_back(table_cell::left_head(group_name));
+    int number = 0;
+    QString group;
+    for (table_row& row : std::ranges::subrange(head + 1, rows.end())) {
+        if (row.kind == row_kind::heading) {
+            group = row.group;
+            number++;
+        }
+        else {
+            row.cells.push_back(row.kind == row_kind::more ? table_cell::quiet({}) : table_cell::quiet(group).with_order(number));
+        }
+    }
+}
+
+std::vector<std::size_t> link_table_model::sorted_rows(const std::vector<std::pair<std::size_t, bool>>& by, const bool without_headings) const {
     QCollator names;
     names.setCaseSensitivity(Qt::CaseInsensitive);
     const auto comes_first = [&](const std::vector<std::size_t>& one, const std::vector<std::size_t>& other) {
@@ -120,34 +136,55 @@ void link_table_model::sort(const table_order& order) {
         }
         return false;
     };
+    std::vector<std::size_t> out;
     std::vector<std::vector<std::size_t>> blocks; // a row with those that belong to it
-    const auto put = [&](const std::size_t end) {
+    const auto put = [&] {
         std::ranges::stable_sort(blocks, comes_first);
-        std::size_t at = end;
         for (const std::vector<std::size_t>& block : blocks) {
-            at -= block.size();
-        }
-        for (const std::vector<std::size_t>& block : blocks) {
-            for (const std::size_t row : block) {
-                shown[at++] = row;
-            }
+            out.insert(out.end(), block.begin(), block.end());
         }
         blocks.clear();
     };
+    std::vector<std::size_t> last;
     for (std::size_t row = 0; row < rows.size(); row++) {
-        if (rows[row].kind == row_kind::own) {
+        const row_kind kind = rows[row].kind;
+        if (kind == row_kind::own) {
             blocks.push_back({row});
         }
-        else if (rows[row].kind == row_kind::more && !blocks.empty()) {
+        else if (kind == row_kind::more && !blocks.empty()) {
             blocks.back().push_back(row);
         }
-        else {
-            put(row);
+        else if (without_headings && kind == row_kind::fixed) {
+            last.push_back(row);
+        }
+        else if (!without_headings || kind != row_kind::heading) {
+            put();
+            out.push_back(row);
         }
     }
-    put(rows.size());
+    put();
+    out.insert(out.end(), last.begin(), last.end());
+    return out;
+}
+
+bool link_table_model::sort(const table_order& order) {
+    if (rows.empty()) {
+        return false;
+    }
+    const std::vector<std::pair<std::size_t, bool>> by = columns_of(order);
+    const bool new_flat = is_grouped && !order.is_grouped();
+    std::vector<std::size_t> sorted = sorted_rows(by, new_flat);
+    if (new_flat != flat) {
+        beginResetModel();
+        flat = new_flat;
+        shown = std::move(sorted);
+        endResetModel();
+        return true;
+    }
+    shown = std::move(sorted);
     // the headings stay, so does the height of every row
-    Q_EMIT dataChanged(index(0, 0), index(rowCount() - 1, columns - 1));
+    Q_EMIT dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
+    return false;
 }
 
 const table_cell* link_table_model::cell_at(const QModelIndex& index) const {
@@ -173,11 +210,11 @@ bool link_table_model::has_icon(const table_cell& cell) const {
 }
 
 int link_table_model::rowCount(const QModelIndex& parent) const {
-    return parent.isValid() ? 0 : static_cast<int>(rows.size());
+    return parent.isValid() ? 0 : static_cast<int>(shown.size());
 }
 
 int link_table_model::columnCount(const QModelIndex& parent) const {
-    return parent.isValid() ? 0 : columns;
+    return parent.isValid() ? 0 : columns + (flat ? 1 : 0);
 }
 
 QVariant link_table_model::data(const QModelIndex& index, const int role) const {
@@ -204,7 +241,7 @@ QVariant link_table_model::data(const QModelIndex& index, const int role) const 
         // a note after it may be gone
         const QModelIndex next = index.siblingAtColumn(index.column() + 1);
         const table_cell* gone = cell_at(next);
-        if (gone != nullptr && !gone->get_text().isEmpty() && gone->get_look() == table_cell::look::quiet && is_cut(next)) {
+        if (gone != nullptr && next.column() < columns && !gone->get_text().isEmpty() && gone->get_look() == table_cell::look::quiet && is_cut(next)) {
             return cell->get_text().isEmpty() ? gone->get_text() : cell->get_text() + QStringLiteral(" (%1)").arg(gone->get_text());
         }
         return is_cut(index) ? QVariant(cell->get_text()) : QVariant();

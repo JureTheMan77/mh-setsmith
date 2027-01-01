@@ -18,6 +18,7 @@
 #include "zone_places.h"
 #include "zone_view.h"
 
+class QCheckBox;
 class QLineEdit;
 class QModelIndex;
 class QStandardItemModel;
@@ -43,6 +44,7 @@ private:
     QWidget* point_told = nullptr;
     QLabel* gathering_heading = nullptr;
     QToolButton* all_areas = nullptr;
+    QCheckBox* by_area = nullptr;
     QVBoxLayout* gathering_place = nullptr;
     link_table* gathering = nullptr;
 

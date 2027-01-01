@@ -10,8 +10,6 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QCoreApplication>
-#include <QEvent>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -87,13 +85,7 @@ void mapped_details::keep_frame(zoomed_widget* of, const std::optional<int> rout
             view.frames.chains.erase(*route);
         }
         fit(width);
-        // The panel around it has to know the new height before it draws, on its own it learns it a round of events later.
-        // The layouts in the layout of the page keep the old one until it is activated.
-        layout()->activate();
-        if (parentWidget() != nullptr) {
-            QEvent request(QEvent::LayoutRequest);
-            QCoreApplication::sendEvent(parentWidget(), &request);
-        }
+        settle_page();
         Q_EMIT frames_changed(view.frames);
     });
 }

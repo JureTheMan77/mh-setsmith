@@ -15,6 +15,9 @@ class link_table_delegate : public QStyledItemDelegate {
 private:
     const link_table* table;
 
+    // of a cell in the head of a sorted table, as the lists of the window have it
+    void draw_ground(QPainter* painter, const QRect& place, const QModelIndex& index) const;
+
 public:
     // the table owns it
     explicit link_table_delegate(link_table* table);

@@ -550,6 +550,7 @@ Supported version: 1.4.0</translation></message>
 <message id="zone.gathering"><translation>Gathering</translation></message>
 <message id="zone.gathering-in"><translation>Gathering: %1</translation></message>
 <message id="zone.whole-area"><translation>Whole Area</translation></message>
+<message id="zone.group-by-area"><translation>Group by area</translation></message>
 <message id="zone.all-areas"><translation>All Areas</translation></message>
 <message id="zone.different-in"><translation>Different In</translation></message>
 <message id="zone.different-here"><translation>Different Here</translation></message>
@@ -571,6 +572,9 @@ Supported version: 1.4.0</translation></message>
 <message id="table.amount"><translation>Qty</translation></message>
 <message id="table.chance"><translation>Chance</translation></message>
 <message id="table.price-or-chance"><translation>Price, %</translation></message>
+<message id="table.area"><translation>Area</translation></message>
+<message id="table.type"><translation>Type</translation></message>
+<message id="source.group-by-type"><translation>Group by type</translation></message>
 <message id="table.sort"><translation>Click to sort, Ctrl + click to add a column</translation></message>
 <message id="zone.find-this"><translation>Find in this zone</translation></message>
 <message id="zone.stop-finding"><translation>Remove from Find</translation></message>

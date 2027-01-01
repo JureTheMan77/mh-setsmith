@@ -49,7 +49,8 @@ private:
     // the sign under the mouse has a tip of its own
     void tell_sign(const QModelIndex& index);
     void measure();
-    // the headings over all of the columns
+    void sort_rows();
+    // the headings over all of the columns, the column of the groups after the first one
     void set_spans();
     // without the gap after it
     [[nodiscard]] int width_of(const table_cell& cell) const;
@@ -78,6 +79,7 @@ public:
     static constexpr int SIGN_GAP = 6;
     static constexpr int ORDER_SIZE = 6; // of the sign of the order at the head of a column
     static constexpr int LARGE_ORDER_SIZE = 17; // with the number beside the arrow
+    static constexpr int HEAD_INSET = 5; // of the first name on the ground of the head
     static constexpr int ORDER_GAP = 3; // after the head of names
     static constexpr int TIGHT_ORDER_GAP = 1; // before a head on the right
     static constexpr int COLUMN_GAP = 16; // after the text of a cell
@@ -89,7 +91,11 @@ public:
     void add_row(std::vector<table_cell> cells, link_table_model::row_kind row_kind = link_table_model::row_kind::own);
     // a click on a cell of it sorts the table; one that tells nothing else goes when there is nothing to sort
     void add_head(table_kind new_kind, std::vector<table_cell> cells, bool tells_more);
-    void add_heading(const QString& text);
+    void add_heading(const QString& text, const QString& group = {});
+    // before finish; without the groups a column with this head tells what the headings told
+    void set_group_name(const QString& name) {
+        rows->set_group_name(name);
+    }
 
     // before finish
     void set_gap(const int new_gap) {
@@ -152,6 +158,14 @@ public:
     [[nodiscard]] const link_table_model& get_rows() const {
         return *rows;
     }
+
+    // whether the row is the head of a table that can be sorted
+    [[nodiscard]] bool is_sort_head(const int row) const {
+        return kind && rows->is_head(row);
+    }
+
+    // the columns without a name belong to the head before them: that head and the last one of its columns
+    [[nodiscard]] std::pair<QModelIndex, QModelIndex> head_over(const QModelIndex& index) const;
 
     [[nodiscard]] bool is_hovered(const QModelIndex& index) const {
         return hovered == index;

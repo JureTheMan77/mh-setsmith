@@ -12,6 +12,8 @@
 namespace {
     constexpr int ROW_GAP = 4;
     constexpr int HEADING_GAP = 6; // above a heading
+    constexpr int HEAD_ROOM = 4; // of the head of a sorted table
+    constexpr int LEAST_GROUP = 40; // of the group of a row in a narrow panel
     constexpr int LEAST_AFTER_ICONS = 40; // of a name after several icons
 }
 
@@ -57,11 +59,29 @@ void link_table::set_order(const table_order& new_order) {
     // another row is under the mouse
     tell_sign({});
     hover({});
-    rows->sort(order);
+    sort_rows();
 }
 
-void link_table::add_heading(const QString& text) {
-    rows->add_heading(text);
+void link_table::sort_rows() {
+    QHeaderView* header = horizontalHeader();
+    const bool was_flat = rows->is_flat();
+    if (was_flat) {
+        // the columns go back before one of them is gone
+        header->moveSection(1, rows->columnCount() - 1);
+    }
+    const bool is_new = rows->sort(order);
+    if (rows->is_flat()) {
+        header->moveSection(rows->columnCount() - 1, 1);
+    }
+    if (is_new) {
+        set_spans();
+        measure();
+        updateGeometry();
+    }
+}
+
+void link_table::add_heading(const QString& text, const QString& group) {
+    rows->add_heading(text, group.isEmpty() ? text : group);
     setSpan(rows->rowCount() - 1, 0, 1, rows->columnCount());
 }
 
@@ -79,7 +99,8 @@ void link_table::finish() {
         rows->drop_head();
         set_spans();
     }
-    rows->sort(order);
+    rows->add_groups();
+    sort_rows();
     measure();
     updateGeometry();
 }
@@ -115,8 +136,9 @@ std::vector<QRect> link_table::icon_places(const QModelIndex& index) const {
 }
 
 void link_table::measure() {
-    std::ranges::fill(widths, 0);
-    std::ranges::fill(pictures, 0);
+    const auto columns = static_cast<std::size_t>(rows->columnCount());
+    widths.assign(columns, 0);
+    pictures.assign(columns, 0);
     const QFontMetrics heading(heading_font());
     const int line = std::max(ICON_SIZE, fontMetrics().height()) + ROW_GAP;
     verticalHeader()->setDefaultSectionSize(line);
@@ -124,10 +146,8 @@ void link_table::measure() {
     int widest_heading = 0;
     for (int row = 0; row < rows->rowCount(); row++) {
         const bool is_heading = rows->is_heading(row);
-        const int needed = is_heading && row > 0 ? line + HEADING_GAP : line;
-        if (needed != line) {
-            verticalHeader()->resizeSection(row, needed);
-        }
+        const int needed = is_sort_head(row) ? line + HEAD_ROOM : is_heading && row > 0 ? line + HEADING_GAP : line;
+        verticalHeader()->resizeSection(row, needed);
         height += needed;
         if (is_heading) {
             widest_heading = std::max(widest_heading, heading.horizontalAdvance(rows->index(row, 0).data().toString()) + 1);
@@ -136,14 +156,14 @@ void link_table::measure() {
         for (int column = 0; column < rows->columnCount(); column++) {
             const table_cell& cell = *rows->cell_at(rows->index(row, column));
             int& width = widths.at(static_cast<std::size_t>(column));
-            width = std::max(width, width_of(cell) + gap);
+            width = std::max(width, width_of(cell) + gap + (column == 0 && is_sort_head(row) ? HEAD_INSET : 0));
             if (const int more = more_width(cell); more > 0) {
                 int& icons = pictures.at(static_cast<std::size_t>(column));
                 icons = std::max(icons, ICON_SIZE + more + LEAST_AFTER_ICONS);
             }
         }
     }
-    std::ranges::fill(order_rooms, 0);
+    order_rooms.assign(columns, 0);
     for (int row = 0; kind && row < rows->rowCount(); row++) {
         for (int column = 0; rows->is_head(row) && column < rows->columnCount(); column++) {
             const table_cell& cell = *rows->cell_at(rows->index(row, column));
@@ -152,7 +172,7 @@ void link_table::measure() {
             }
             // before a head on the right it may stand in the gap of the column before it
             const int beside = cell.get_look() == table_cell::look::left_head ? ORDER_GAP : ORDER_GAP + LEAST_GAP - gap;
-            const int text = cell.get_look() == table_cell::look::icon ? ICON_SIZE : fontMetrics().horizontalAdvance(cell.get_text()) + 1;
+            const int text = cell.get_look() == table_cell::look::icon ? ICON_SIZE : fontMetrics().horizontalAdvance(cell.get_text()) + 1 + (column == 0 ? HEAD_INSET : 0);
             order_rooms.at(static_cast<std::size_t>(column)) = std::max(0, text + beside + LARGE_ORDER_SIZE + gap - widths.at(static_cast<std::size_t>(column)));
         }
     }
@@ -176,6 +196,10 @@ std::pair<int, std::vector<int>> link_table::fitted(const int room) const {
         const int given = std::clamp(missing, 0, std::max(0, width - std::max(least, pictures.at(static_cast<std::size_t>(column)))));
         width -= given;
         missing -= given;
+    }
+    if (rows->is_flat()) {
+        const int given = std::clamp(missing, 0, std::max(0, shown.back() - LEAST_GROUP));
+        shown.back() -= given;
     }
     return {gap - closer, shown};
 }
@@ -218,7 +242,26 @@ QModelIndex link_table::link_at(const QPoint& at) const {
 
 QModelIndex link_table::head_at(const QPoint& at) const {
     const QModelIndex index = indexAt(at);
-    return index.isValid() && rows->is_head(index.row()) && rows->cell_at(index)->is_head() && !rows->cell_at(index)->get_text().isEmpty() ? index : QModelIndex();
+    if (!index.isValid() || !rows->is_head(index.row())) {
+        return {};
+    }
+    const QModelIndex head = head_over(index).first;
+    return rows->cell_at(head)->is_head() && !rows->cell_at(head)->get_text().isEmpty() ? head : QModelIndex();
+}
+
+std::pair<QModelIndex, QModelIndex> link_table::head_over(const QModelIndex& index) const {
+    const QHeaderView* header = horizontalHeader();
+    const auto at = [&](const int place) { return index.siblingAtColumn(header->logicalIndex(place)); };
+    const auto is_named = [&](const int place) { return !rows->cell_at(at(place))->get_text().isEmpty(); };
+    int first = header->visualIndex(index.column());
+    while (first > 0 && !is_named(first)) {
+        first--;
+    }
+    int last = first;
+    while (last + 1 < rows->columnCount() && !is_named(last + 1)) {
+        last++;
+    }
+    return {at(first), at(last)};
 }
 
 QRect link_table::sign_place(const QModelIndex& index) const {
@@ -244,7 +287,8 @@ void link_table::hover(const QModelIndex& index) {
         return;
     }
     hovered = index;
-    viewport()->setCursor(index.isValid() || rows->get_told_sign().isValid() ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    // the hand is for links
+    viewport()->setCursor((index.isValid() && !rows->is_head(index.row())) || rows->get_told_sign().isValid() ? Qt::PointingHandCursor : Qt::ArrowCursor);
     viewport()->update();
 }
 
@@ -307,7 +351,10 @@ void link_table::mouseReleaseEvent(QMouseEvent* event) {
 
 void link_table::resizeEvent(QResizeEvent* event) {
     QTableView::resizeEvent(event);
-    fit_columns();
+    // in the middle of a change of the columns they are not measured yet
+    if (static_cast<int>(widths.size()) == rows->columnCount()) {
+        fit_columns();
+    }
 }
 
 void link_table::wheelEvent(QWheelEvent* event) {

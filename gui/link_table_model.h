@@ -32,9 +32,11 @@ private:
     struct table_row {
         std::vector<table_cell> cells;
         row_kind kind;
+        QString group; // of a heading, for the column of the groups
     };
 
     [[nodiscard]] const table_row& row_at(int row) const;
+    [[nodiscard]] std::vector<std::size_t> sorted_rows(const std::vector<std::pair<std::size_t, bool>>& by, bool without_headings) const;
     // the columns of the order the table has, by their number
     [[nodiscard]] std::vector<std::pair<std::size_t, bool>> columns_of(const table_order& order) const;
 
@@ -42,6 +44,9 @@ private:
     int columns;
     std::vector<table_row> rows; // as they came
     std::vector<std::size_t> shown; // the rows from the top down
+    QString group_name; // the head of the column of the groups, empty for headings that stay
+    bool is_grouped = false; // the cells have that column at their end
+    bool flat = false; // without the headings, the column tells the group
     std::function<bool(const QModelIndex& index)> is_cut;
     mutable std::map<user_data::reference_subject, thing_look> looks;
     mutable std::map<user_data::reference_subject, std::vector<thing_look>> more_looks;
@@ -54,14 +59,33 @@ public:
 
     // invalid_argument for another number of cells
     void add_row(std::vector<table_cell> cells, row_kind kind = row_kind::own);
-    void add_heading(const QString& text);
+    // the group is the heading as the column of the groups tells it
+    void add_heading(const QString& text, const QString& group);
 
     // whether two rows between the same headings could change places
     [[nodiscard]] bool has_order() const;
     void drop_head();
 
-    // the rows between two headings among themselves, empty cells last; nothing without a head
-    void sort(const table_order& order);
+    // a table that is not grouped has a column with this head in place of its headings, the last one
+    void set_group_name(const QString& name) {
+        group_name = name;
+    }
+
+    // after the last row
+    void add_groups();
+
+    // whether it has the column for that
+    [[nodiscard]] bool can_be_flat() const {
+        return is_grouped;
+    }
+
+    [[nodiscard]] bool is_flat() const {
+        return flat;
+    }
+
+    // the rows between two headings among themselves, all of them without the headings; empty cells last, nothing without a head
+    // true when the headings or the columns changed
+    bool sort(const table_order& order);
 
     // the place of a column in the order and which way it goes, for a cell of the head
     [[nodiscard]] std::optional<std::pair<int, bool>> sorted_by(const QModelIndex& index, const table_order& order) const;

@@ -129,7 +129,7 @@ void quest_details::add_map(const user_data::quest_page& quest) {
         }
     });
     const std::set<map_layer> layers = large ? std::set{map_layer::large_monsters} : std::set{map_layer::gathering, map_layer::small_monsters, map_layer::veggie_elder};
-    auto* drawn = new zone_map(zone.get_picture(), std::move(marks), {.layers = layers, .zoom = get_view().zoom}, this);
+    auto* drawn = new zone_map(zone.get_picture(), std::move(marks), {.layers = layers, .zoom = get_view().zoom, .frames = get_view().frames}, this);
     drawn->setObjectName("quest_map");
     drawn->frame_secret(places.secret_place());
     take_map(drawn);

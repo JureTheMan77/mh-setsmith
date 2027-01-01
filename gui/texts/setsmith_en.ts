@@ -566,6 +566,7 @@ Supported version: 1.4.0</translation></message>
 <message id="zone.next-area"><translation>%1 to %2</translation></message>
 <message id="zone.zoom-in"><translation>Zoom in (Ctrl + scroll)</translation></message>
 <message id="zone.zoom-out"><translation>Zoom out (Ctrl + scroll)</translation></message>
+<message id="zone.stretch"><translation>Drag to resize, double-click to reset</translation></message>
 <message id="zone.starts-in"><translation>Starts in: %1</translation></message>
 <message id="zone.whole-zone"><translation>Whole Zone</translation></message>
 <message id="zone.veggie-give"><translation>You give</translation></message>

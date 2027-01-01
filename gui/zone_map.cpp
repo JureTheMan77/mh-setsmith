@@ -37,9 +37,9 @@ namespace {
 zone_map::zone_map(const user_data::game_picture& picture_arg, std::vector<map_mark> marks_arg, const zone_view& view, QWidget* parent)
     : zoomed_widget(parent), picture(QImage(reinterpret_cast<const uchar*>(picture_arg.get_pixels().data()), picture_arg.get_width(), picture_arg.get_height(), 4 * picture_arg.get_width(), QImage::Format_RGBA8888).copy()),
       marks(std::move(marks_arg)), layers(view.layers), wanted_zoom(view.zoom) {
-    setFixedSize(sizeHint());
     place_marks();
     renew_buttons();
+    set_frame(view.frames.map);
 }
 
 QSizeF zone_map::full_size() const {
@@ -47,24 +47,29 @@ QSizeF zone_map::full_size() const {
 }
 
 QSize zone_map::sizeHint() const {
-    const QSize full = full_size().toSize();
-    return room ? QSize(std::min(full.width(), *room), std::min(full.height(), *room)) : full;
+    if (const std::optional<QSize>& chosen_one = get_chosen_frame()) {
+        return {get_room() > 0 ? std::min(get_room(), chosen_one->width()) : chosen_one->width(), chosen_one->height()};
+    }
+    const int side = get_room() > 0 ? std::min(get_room(), MOST_ROOM) : MOST_ROOM;
+    return (QSizeF(picture.size()) * fitting_zoom()).toSize().boundedTo({side, side});
 }
 
 double zone_map::fitting_zoom() const {
-    const double all = std::max(LEAST_ZOOM, room.value_or(FITTING_ZOOM * picture.width()) / static_cast<double>(std::max(1, picture.width())));
+    const auto times = [this](const QSize& frame) { return std::min(static_cast<double>(frame.width()) / std::max(1, picture.width()), static_cast<double>(frame.height()) / std::max(1, picture.height())); };
+    const int side = get_room() > 0 ? std::min(get_room(), MOST_ROOM) : MOST_ROOM;
+    const double all = std::max(LEAST_ZOOM, times(get_chosen_frame() ? sizeHint() : QSize(side, side)));
     // a picture less than twice as large takes every pixel there is
-    return all < 2 ? all : std::min(std::floor(all), static_cast<double>(FITTING_ZOOM));
+    return all < 2 ? all : std::min(std::floor(all), static_cast<double>(get_chosen_frame() ? MOST_ZOOM : FITTING_ZOOM));
 }
 
-void zone_map::fit(const int width) {
-    const bool first = !room;
+void zone_map::take_frame() {
     const QPointF middle = (QRectF(rect()).center() + get_offset()) / zoom;
-    room = std::clamp(width, 1, MOST_ROOM);
+    setFixedSize(sizeHint());
     apply_zoom(wanted_zoom > 0 ? wanted_zoom : fitting_zoom(), {});
     move_to(middle * zoom - QRectF(rect()).center());
-    if (first) {
-        // what is looked for is in the middle of a map larger than its room
+    if (!is_centred && get_room() > 0) {
+        is_centred = true;
+        // what is looked for is in the middle of a map larger than its frame
         QRectF places;
         for (const QRectF& one : sought_places()) {
             places = places.united(one);
@@ -77,7 +82,6 @@ void zone_map::apply_zoom(const double new_zoom, const QPointF& kept) {
     const QPointF on_picture = (kept + get_offset()) / zoom;
     const bool other = !qFuzzyCompare(new_zoom, zoom);
     zoom = new_zoom;
-    setFixedSize(sizeHint());
     if (other) {
         place_marks();
     }

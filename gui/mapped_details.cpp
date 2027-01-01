@@ -10,6 +10,8 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -59,13 +61,10 @@ int mapped_details::room() const {
 
 void mapped_details::fit(const int new_width) {
     width = new_width;
-    if (map != nullptr) {
-        map->fit(room());
-    }
-    for (route_chain_view* const chain : findChildren<route_chain_view*>()) {
-        chain->fit(room());
+    for (zoomed_widget* const one : findChildren<zoomed_widget*>()) {
+        one->fit(room());
         // otherwise each part of the page learns the new height one round of events after the one in it
-        for (QWidget* over = chain->parentWidget(); over != this; over = over->parentWidget()) {
+        for (QWidget* over = one->parentWidget(); over != this; over = over->parentWidget()) {
             over->layout()->activate();
             over->updateGeometry();
         }
@@ -76,8 +75,32 @@ void mapped_details::fit(const int new_width) {
     }
 }
 
+void mapped_details::keep_frame(zoomed_widget* of, const std::optional<int> route) {
+    connect(of, &zoomed_widget::frame_chosen, this, [this, route](const std::optional<QSize>& frame) {
+        if (!route) {
+            view.frames.map = frame;
+        }
+        else if (frame) {
+            view.frames.chains.insert_or_assign(*route, *frame);
+        }
+        else {
+            view.frames.chains.erase(*route);
+        }
+        fit(width);
+        // The panel around it has to know the new height before it draws, on its own it learns it a round of events later.
+        // The layouts in the layout of the page keep the old one until it is activated.
+        layout()->activate();
+        if (parentWidget() != nullptr) {
+            QEvent request(QEvent::LayoutRequest);
+            QCoreApplication::sendEvent(parentWidget(), &request);
+        }
+        Q_EMIT frames_changed(view.frames);
+    });
+}
+
 void mapped_details::take_map(zone_map* new_map) {
     map = new_map;
+    keep_frame(map, {});
     connect(map, &zone_map::zoom_chosen, this, [this](const int zoom) {
         view.zoom = zoom;
         fit(width);
@@ -155,7 +178,7 @@ void mapped_details::show_zone(const int zone, const user_data::reference_subjec
     const std::vector<map_mark> all = places.marks();
     std::vector<map_mark> found;
     std::ranges::transform(places.places_of(all, {subject}), std::back_inserter(found), [&all](const std::size_t number) { return all[number]; });
-    auto* shown = new zone_map(places.get_zone().get_picture(), found, {.layers = {map_layer::gathering, map_layer::large_monsters, map_layer::small_monsters, map_layer::veggie_elder}, .zoom = view.zoom}, this);
+    auto* shown = new zone_map(places.get_zone().get_picture(), found, {.layers = {map_layer::gathering, map_layer::large_monsters, map_layer::small_monsters, map_layer::veggie_elder}, .zoom = view.zoom, .frames = view.frames}, this);
     shown->setObjectName("place_map");
     shown->frame_secret(places.secret_place());
     take_map(shown);
@@ -287,6 +310,11 @@ QWidget* mapped_details::route_card(const user_data::zone_page& zone, const show
     add_row(facts);
     auto* chain = new route_chain_view(zone, *route, route_drawing::colour_of(number), this);
     chain->setAccessibleName((QStringList(zone_words::route(zone, *route)) + zone_words::choices(zone, *route)).join(u'\n'));
+    const int id = *shown.way.get_ids().begin();
+    if (const auto left = view.frames.chains.find(id); left != view.frames.chains.end()) {
+        chain->set_frame(left->second);
+    }
+    keep_frame(chain, id);
     parts->addWidget(chain);
     add_text_line((QStringList() << name << starts << zone_words::route(zone, *route) << sleeps).join(u'\t'));
     return card;
@@ -300,11 +328,11 @@ QWidget* mapped_details::route_cards(const user_data::zone_page& zone, const std
     rows->setSpacing(ROW_GAP);
     add_heading(rows, qtTrId("creature.routes"));
     add_text_line(qtTrId("creature.routes"));
-    auto* cards = new flow_layout(CARD_GAP);
+    // one under the other, a stretched one would push the next to another row and back
     for (std::size_t number = 0; number < routes.size(); number++) {
-        cards->addWidget(route_card(zone, routes[number], number));
+        rows->addSpacing(number > 0 ? CARD_GAP - 2 * ROW_GAP : 0);
+        rows->addWidget(route_card(zone, routes[number], number));
     }
-    rows->addLayout(cards);
     return out;
 }
 

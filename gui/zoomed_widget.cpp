@@ -50,10 +50,66 @@ namespace {
             setFixedSize(zoomed_widget::BUTTON, zoomed_widget::BUTTON);
         }
     };
+
+    class frame_grip : public QWidget {
+    private:
+        zoomed_widget* of;
+        std::optional<QPointF> pressed; // on the screen, the page may scroll under the mouse
+        QSize size_at_press;
+
+    protected:
+        void paintEvent(QPaintEvent*) override {
+            QPainter painter(this);
+            painter.setRenderHint(QPainter::Antialiasing);
+            // the picture of a zone under it has any colour
+            for (const auto& [colour, wide] : {std::pair(GROUND, 3.5), std::pair(underMouse() || pressed ? SIGN : EDGE, 1.5)}) {
+                painter.setPen(QPen(colour, wide, Qt::SolidLine, Qt::RoundCap));
+                for (const int from : {4, 9}) {
+                    painter.drawLine(QPointF(from, height() - 3), QPointF(width() - 3, from));
+                }
+            }
+        }
+
+        void mousePressEvent(QMouseEvent* event) override {
+            if (event->button() == Qt::LeftButton) {
+                pressed = event->globalPosition();
+                size_at_press = of->size();
+            }
+        }
+
+        void mouseMoveEvent(QMouseEvent* event) override {
+            if (pressed) {
+                const QPoint way = (event->globalPosition() - *pressed).toPoint();
+                of->stretch(size_at_press + QSize(way.x(), way.y()));
+            }
+        }
+
+        void mouseReleaseEvent(QMouseEvent* event) override {
+            if (event->button() == Qt::LeftButton) {
+                pressed.reset();
+                update();
+            }
+        }
+
+        void mouseDoubleClickEvent(QMouseEvent* event) override {
+            if (event->button() == Qt::LeftButton) {
+                of->stretch(std::nullopt);
+            }
+        }
+
+    public:
+        explicit frame_grip(zoomed_widget* of) : QWidget(of), of(of) {
+            setObjectName("frame_grip");
+            setToolTip(qtTrId("zone.stretch"));
+            setCursor(Qt::SizeFDiagCursor);
+            setAttribute(Qt::WA_Hover);
+            setFixedSize(zoomed_widget::GRIP, zoomed_widget::GRIP);
+        }
+    };
 }
 
 zoomed_widget::zoomed_widget(QWidget* parent)
-    : QWidget(parent), farther(new zoom_button(false, "zoom_out", qtTrId("zone.zoom-out"), this)), nearer(new zoom_button(true, "zoom_in", qtTrId("zone.zoom-in"), this)) {
+    : QWidget(parent), farther(new zoom_button(false, "zoom_out", qtTrId("zone.zoom-out"), this)), nearer(new zoom_button(true, "zoom_in", qtTrId("zone.zoom-in"), this)), grip(new frame_grip(this)) {
     setMouseTracking(true);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     const auto step = [this](const bool is_nearer) { step_zoom(is_nearer, QRectF(rect()).center()); };
@@ -69,11 +125,32 @@ void zoomed_widget::place_buttons() {
     const QRect place = buttons_place();
     nearer->move(place.topLeft());
     farther->move(place.left(), place.top() + BUTTON + BUTTON_GAP);
+    grip->move(width() - GRIP, height() - GRIP);
 }
 
 void zoomed_widget::renew_buttons() {
     farther->setEnabled(can_step(false));
     nearer->setEnabled(can_step(true));
+}
+
+void zoomed_widget::fit(const int new_room) {
+    if (new_room != room) {
+        room = new_room;
+        take_frame();
+    }
+}
+
+void zoomed_widget::set_frame(const std::optional<QSize>& frame) {
+    chosen_frame = frame;
+    take_frame();
+}
+
+void zoomed_widget::stretch(const std::optional<QSize>& wanted) {
+    const std::optional<QSize> frame = wanted ? std::optional(wanted->expandedTo(LEAST_FRAME).boundedTo({room > 0 ? room : QWIDGETSIZE_MAX, MOST_HEIGHT})) : std::nullopt;
+    if (frame != chosen_frame) {
+        set_frame(frame);
+        Q_EMIT frame_chosen(frame);
+    }
 }
 
 bool zoomed_widget::is_pulled() const {

@@ -10657,13 +10657,102 @@ private Q_SLOTS:
         QVERIFY2(moved.isEmpty(), qPrintable(u'\n' + moved.join(u'\n')));
     }
 
+    // the mouse holds the corner, the rest of the page makes room in the same round of events
+    void maps_and_chains_are_stretched() {
+        const user_data::reference_book book = reference_book_of_game();
+        const auto drag = [](QWidget* grip, const QPoint& way) {
+            const QPoint from = grip->rect().center();
+            QTest::mousePress(grip, Qt::LeftButton, {}, from);
+            const QPoint start = grip->mapToGlobal(from);
+            for (const int part : {1, 2, 3}) {
+                QTest::mouseMove(grip, grip->mapFromGlobal(start + way * part / 3));
+            }
+            QTest::mouseRelease(grip, Qt::LeftButton, {}, grip->mapFromGlobal(start + way));
+        };
+        reference_page page;
+        open_reference_page(page);
+        page.resize(1850, 900);
+        page.open(book.subject_of_creature(11));
+        settle();
+        drop_old_panels();
+        auto* map = child<zone_map>(page, "place_map");
+        QCOMPARE(map->size(), QSize(zoomed_widget::MOST_ROOM, zoomed_widget::MOST_ROOM));
+        // the zoom leaves the frame as it is
+        while (map->can_step(false)) {
+            map->step_zoom(false, {});
+            QCOMPARE(map->size(), QSize(zoomed_widget::MOST_ROOM, zoomed_widget::MOST_ROOM));
+        }
+        const auto whole = [&page] {
+            return std::ranges::all_of(page.findChildren<zoomed_widget*>(), [](const zoomed_widget* one) {
+                for (const QWidget* over = one->parentWidget(); qobject_cast<const QAbstractScrollArea*>(over->parentWidget()->parentWidget()) == nullptr; over = over->parentWidget()) {
+                    if (!over->rect().contains(QRect(one->mapTo(over, QPoint()), one->size()))) {
+                        return false;
+                    }
+                }
+                return true;
+            });
+        };
+        const auto chains = page.findChildren<route_chain_view*>("route_chain");
+        QVERIFY(chains.size() >= 2);
+        for (zoomed_widget* const one : std::vector<zoomed_widget*>{map, chains[0], chains[1]}) {
+            const QSize before = one->size();
+            const QPoint place = one->mapTo(one->window(), QPoint());
+            auto* grip = child<QWidget>(*one, "frame_grip");
+            drag(grip, {60, 90});
+            QCOMPARE(one->size(), before + QSize(60, 90));
+            QCOMPARE(grip->geometry().bottomRight(), one->rect().bottomRight());
+            QVERIFY(whole());
+            settle();
+            QCOMPARE(one->mapTo(one->window(), QPoint()), place);
+        }
+        // smaller at the end of the page, where the page scrolls back in the same round
+        auto* panel = child<reference_panel>(page, "reference_panel");
+        panel->verticalScrollBar()->setValue(panel->verticalScrollBar()->maximum());
+        const int long_page = panel->widget()->height();
+        drag(child<QWidget>(*chains[1], "frame_grip"), {-40, -60});
+        const int scrolled = panel->verticalScrollBar()->value();
+        const QPoint at_once = chains[1]->mapTo(chains[1]->window(), QPoint());
+        QCOMPARE(panel->widget()->height(), long_page - 60);
+        settle();
+        QCOMPARE(panel->verticalScrollBar()->value(), scrolled);
+        QCOMPARE(chains[1]->mapTo(chains[1]->window(), QPoint()), at_once);
+        // the whole chain grows with it
+        QVERIFY(!chains[0]->is_pulled() && chains[0]->get_zoom() == 1);
+        const QSize of_map = map->size();
+        const QSize of_chain = chains[1]->size();
+        // neither out of the page nor to nothing
+        drag(child<QWidget>(*chains[0], "frame_grip"), {5000, 9000});
+        QVERIFY(chains[0]->height() == zoomed_widget::MOST_HEIGHT && whole());
+        QVERIFY(chains[0]->mapTo(chains[0]->window(), QPoint(chains[0]->width(), 0)).x() <= page.width());
+        drag(child<QWidget>(*chains[0], "frame_grip"), {-5000, -9000});
+        QCOMPARE(chains[0]->size(), zoomed_widget::LEAST_FRAME);
+        QVERIFY(!chains[0]->is_pulled());
+        // other pages and the same one again have them as they were left
+        page.open(user_data::reference_subject(user_data::reference_kind::quest, 2234));
+        settle();
+        drop_old_panels();
+        QCOMPARE(child<zone_map>(page, "quest_map")->size(), of_map);
+        page.open(book.subject_of_creature(11));
+        settle();
+        drop_old_panels();
+        QCOMPARE(child<zone_map>(page, "place_map")->size(), of_map);
+        const auto again = page.findChildren<route_chain_view*>("route_chain");
+        QCOMPARE(again[0]->size(), zoomed_widget::LEAST_FRAME);
+        QCOMPARE(again[1]->size(), of_chain);
+        // as at first
+        QTest::mouseDClick(child<QWidget>(*again[0], "frame_grip"), Qt::LeftButton);
+        QCOMPARE(again[0]->width(), 480);
+        QTest::mouseDClick(child<QWidget>(*child<zone_map>(page, "place_map"), "frame_grip"), Qt::LeftButton);
+        QCOMPARE(child<zone_map>(page, "place_map")->size(), QSize(zoomed_widget::MOST_ROOM, zoomed_widget::MOST_ROOM));
+    }
+
     void map_can_be_brought_nearer() {
         reference_page page;
         open_reference_page(page);
         page.resize(1850, 1000);
         open_zone(page, "Frst&Hills(Day)");
-        QCOMPARE(child<zone_map>(page, "zone_map")->get_zoom(), 3.0);
-        for (int step = 0; step < 3; step++) {
+        QCOMPARE(child<zone_map>(page, "zone_map")->get_zoom(), 4.0);
+        for (int step = 0; step < 2; step++) {
             child<QToolButton>(page, "zoom_in")->click();
         }
         auto* map = child<zone_map>(page, "zone_map");

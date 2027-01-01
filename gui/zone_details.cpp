@@ -44,7 +44,7 @@ namespace {
 }
 
 zone_details::zone_details(std::shared_ptr<const reference_data> data_arg, const int zone_id, const user_data::rank_filter filter, const zone_view& view, const std::vector<user_data::reference_subject>& sought_arg, QWidget* parent)
-    : mapped_details(data_arg, {user_data::reference_kind::zone, zone_id}, {}, parent), zone_id(zone_id), zone(get_data().get_book().zone(zone_id)), filter(filter), sought(sought_arg), places(share_data(), zone_id, zone_places::ranks_of(filter), sought_arg), ranks(places.get_ranks()) {
+    : mapped_details(data_arg, {user_data::reference_kind::zone, zone_id}, {}, parent, view), zone_id(zone_id), zone(get_data().get_book().zone(zone_id)), filter(filter), sought(sought_arg), places(share_data(), zone_id, zone_places::ranks_of(filter), sought_arg), ranks(places.get_ranks()) {
     top.emplace(rows());
     top->get_left()->addSpacing(PART_GAP);
     add_map(view);

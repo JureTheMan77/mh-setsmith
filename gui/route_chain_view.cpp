@@ -33,7 +33,10 @@ namespace {
 
     constexpr std::array ZOOMS{1.0, 1.25, 1.6, 2.0, 2.5, 3.2, 4.0};
     constexpr double MOST_FIRST_SCALE = 1.5; // a short chain is not blown up
-    constexpr int FRAME = 480; // as wide as a map is at first
+    constexpr int FRAME = 480;
+    // in a frame of the user it is always whole
+    constexpr double LEAST_SCALE = 0.25;
+    constexpr double MOST_SCALE = 4;
     // the buttons for the zoom have their own room beside the chain
     constexpr int BESIDE = zoomed_widget::BUTTON + zoomed_widget::BUTTON_GAP;
     constexpr int LEAST_HEIGHT = 2 * zoomed_widget::BUTTON + 3 * zoomed_widget::BUTTON_GAP;
@@ -66,20 +69,18 @@ route_chain_view::route_chain_view(const user_data::zone_page& zone, const user_
     renew_buttons();
 }
 
-void route_chain_view::fit(const int room) {
-    if (room != widest) {
-        widest = room;
-        take_frame();
-    }
-}
-
 void route_chain_view::take_frame() {
     const QPointF middle = (QRectF(rect()).center() + get_offset()) / scale();
     laid = laid_size();
-    const int wide = widest > 0 ? std::min(widest, FRAME) : FRAME;
-    first_scale = std::clamp((wide - BESIDE) / laid.width(), 1.0, MOST_FIRST_SCALE);
+    const double across = (frame_width() - BESIDE) / laid.width();
+    first_scale = get_chosen_frame() ? std::clamp(std::min(across, get_chosen_frame()->height() / laid.height()), LEAST_SCALE, MOST_SCALE) : std::clamp(across, 1.0, MOST_FIRST_SCALE);
     setFixedSize(sizeHint());
     move_to(middle * scale() - QRectF(rect()).center());
+}
+
+int route_chain_view::frame_width() const {
+    const int wanted = get_chosen_frame() ? get_chosen_frame()->width() : FRAME;
+    return get_room() > 0 ? std::min(get_room(), wanted) : wanted;
 }
 
 QSizeF route_chain_view::stop_size(const QString& name) const {
@@ -97,7 +98,7 @@ bool route_chain_view::is_standing() const {
         down = std::max(down, one.place.y());
         wide = std::max(wide, stop_size(one.name).width());
     }
-    return widest > 0 && down < across && across * SHORTEST_ARROW * stop_size({}).height() > widest - BESIDE - 2 * EDGE - wide;
+    return get_room() > 0 && down < across && across * SHORTEST_ARROW * stop_size({}).height() > get_room() - BESIDE - 2 * EDGE - wide;
 }
 
 QPointF route_chain_view::place_of(const stop& one) const {
@@ -112,7 +113,7 @@ double route_chain_view::unit() const {
         across = std::max(across, place_of(one).x());
         wide = std::max(wide, stop_size(one.name).width());
     }
-    const double has = widest > 0 && across > 0 ? (widest - BESIDE - 2 * EDGE - wide) / across : ARROW * high;
+    const double has = get_room() > 0 && across > 0 ? (get_room() - BESIDE - 2 * EDGE - wide) / across : ARROW * high;
     return std::clamp(has, SHORTEST_ARROW * high, ARROW * high);
 }
 
@@ -155,7 +156,7 @@ QSizeF route_chain_view::full_size() const {
 }
 
 QSize route_chain_view::sizeHint() const {
-    return {widest > 0 ? std::min(widest, FRAME) : FRAME, std::clamp(static_cast<int>(std::ceil(laid.height() * first_scale)), LEAST_HEIGHT, MOST_ROOM)};
+    return {frame_width(), get_chosen_frame() ? get_chosen_frame()->height() : std::clamp(static_cast<int>(std::ceil(laid.height() * first_scale)), LEAST_HEIGHT, MOST_ROOM)};
 }
 
 double route_chain_view::get_zoom() const {

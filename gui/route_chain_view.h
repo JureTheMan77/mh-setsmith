@@ -38,7 +38,6 @@ private:
     QColor colour;
     std::vector<stop> stops;
     std::vector<turn> turns;
-    int widest = 0; // room on the page, 0 for as much as it wants
     std::size_t step = 0; // of the zoom
     QSizeF laid; // without the zoom
     double first_scale = 1; // it fills its frame with it
@@ -54,21 +53,18 @@ private:
     [[nodiscard]] std::vector<QRectF> laid_stops() const;
     [[nodiscard]] std::vector<arrow_label> laid_labels() const;
     [[nodiscard]] QSizeF laid_size() const;
-    // after every change of the room or the font, the zoom leaves the frame as it is
-    void take_frame();
     [[nodiscard]] double scale() const;
+    [[nodiscard]] int frame_width() const;
     [[nodiscard]] QRectF in_view(const QRectF& place) const;
 
 protected:
     void paintEvent(QPaintEvent* event) override;
     bool event(QEvent* event) override;
     [[nodiscard]] QSizeF full_size() const override;
+    void take_frame() override;
 
 public:
     route_chain_view(const user_data::zone_page& zone, const user_data::creature_route& route, const QColor& colour, QWidget* parent = nullptr);
-
-    // the page has so much room for it
-    void fit(int room);
 
     [[nodiscard]] bool can_step(bool nearer) const override;
     void step_zoom(bool nearer, const QPointF& kept) override;

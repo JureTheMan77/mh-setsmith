@@ -45,9 +45,9 @@ private:
     QRectF secret; // on the picture of the game
     double zoom = FITTING_ZOOM; // whole pixels keep the picture sharp
     int wanted_zoom; // 0 as large as it fits
-    std::optional<int> room; // the side it may take, nothing before the first fit
+    bool is_centred = false; // on what is looked for
 
-    // for the room, whole pixels where there are enough
+    // for the frame, whole pixels where there are enough
     [[nodiscard]] double fitting_zoom() const;
     // what is under the point stays there
     void apply_zoom(double new_zoom, const QPointF& kept);
@@ -73,9 +73,10 @@ protected:
     [[nodiscard]] QSizeF full_size() const override;
     [[nodiscard]] bool is_link(const QPointF& at) const override;
     void click_at(const QPointF& at) override;
+    void take_frame() override;
 
 public:
-    static constexpr int FITTING_ZOOM = 3; // at most, without a choice of the user
+    static constexpr int FITTING_ZOOM = 4; // at most, without a choice of the user
     static constexpr int MOST_ZOOM = 8;
 
     zone_map(const user_data::game_picture& picture, std::vector<map_mark> marks, const zone_view& view, QWidget* parent);
@@ -123,9 +124,6 @@ public:
     [[nodiscard]] std::vector<QRectF> sought_places() const;
 
     [[nodiscard]] std::optional<std::pair<shown_sheet, QRect>> sheet_at(const QPoint& at) const override;
-
-    // as large as the width allows, up to MOST_ROOM
-    void fit(int width);
 
     void step_zoom(bool nearer, const QPointF& kept) override;
     [[nodiscard]] bool can_step(bool nearer) const override;

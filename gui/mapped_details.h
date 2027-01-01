@@ -6,6 +6,7 @@
 #define SETSMITH_MAPPED_DETAILS_H
 
 #include <memory>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "zone_view.h"
 
 class zone_map;
+class zoomed_widget;
 
 class mapped_details : public thing_details {
     Q_OBJECT
@@ -28,6 +30,8 @@ private:
     QVBoxLayout* chosen_place = nullptr;
     QWidget* chosen_zone = nullptr; // the map of one of several zones
 
+    // the page makes room for it at once when the user pulls it, and is as large as before on the next one
+    void keep_frame(zoomed_widget* of, std::optional<int> route);
     void show_zone(int zone, const user_data::reference_subject& subject, user_data::rank_filter filter);
 
 protected:
@@ -74,6 +78,7 @@ public:
 Q_SIGNALS:
     void zoom_chosen(int zoom);
     void zone_chosen(int zone);
+    void frames_changed(const zone_frames& frames);
     void layer_switched(map_layer layer, bool shown);
 };
 

@@ -116,6 +116,7 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
     }
     if (const auto* mapped = qobject_cast<const mapped_details*>(details)) {
         connect(mapped, &mapped_details::zoom_chosen, this, [this](const int zoom) { view.zoom = zoom; });
+        connect(mapped, &mapped_details::frames_changed, this, [this](const zone_frames& frames) { view.frames = frames; });
         connect(mapped, &mapped_details::zone_chosen, this, [this](const int zone) { view.zone = zone; });
     }
     connect(details, &thing_details::link_clicked, this, &reference_panel::link_clicked);

@@ -1,5 +1,5 @@
 //
-// What the map of a zone and the chain of a monster share: two buttons for the zoom, the wheel, and a picture that is pulled around when it is larger than its room
+// What the map of a zone and the chain of a monster share: two buttons for the zoom, the wheel, a corner that stretches the frame, and a picture that is pulled around when it is larger than its frame
 //
 
 #ifndef SETSMITH_ZOOMED_WIDGET_H
@@ -8,6 +8,7 @@
 #include <optional>
 
 #include <QPointF>
+#include <QSize>
 #include <QSizeF>
 #include <QWidget>
 
@@ -19,6 +20,9 @@ class zoomed_widget : public QWidget {
 private:
     QToolButton* farther;
     QToolButton* nearer;
+    QWidget* grip;
+    std::optional<QSize> chosen_frame;
+    int room = 0; // of the page, 0 before the first fit
     QPointF offset; // of what is shown
     std::optional<QPointF> pressed;
     QPointF offset_at_press;
@@ -33,6 +37,18 @@ protected:
     [[nodiscard]] const QPointF& get_offset() const {
         return offset;
     }
+
+    // by the user
+    [[nodiscard]] const std::optional<QSize>& get_chosen_frame() const {
+        return chosen_frame;
+    }
+
+    [[nodiscard]] int get_room() const {
+        return room;
+    }
+
+    // it is as large as the frame asks, what is in the middle stays there
+    virtual void take_frame() = 0;
 
     // as large as it is drawn, the widget is the part that is seen
     [[nodiscard]] virtual QSizeF full_size() const = 0;
@@ -52,7 +68,10 @@ protected:
     void wheelEvent(QWheelEvent* event) override;
 
 public:
-    static constexpr int MOST_ROOM = 640; // on every page, what is nearer is pulled around in it
+    static constexpr int MOST_ROOM = 640; // on every page until the user pulls it larger
+    static constexpr int MOST_HEIGHT = 1280;
+    static constexpr QSize LEAST_FRAME{160, 120};
+    static constexpr int GRIP = 16;
     static constexpr int BUTTON = 24;
     static constexpr int BUTTON_GAP = 4; // around each
 
@@ -66,6 +85,18 @@ public:
 
     // both buttons, in the corner on the right
     [[nodiscard]] QRect buttons_place() const;
+
+    // the page has so much room for it
+    void fit(int new_room);
+
+    // as it was left on another page, nothing for as large as it fits
+    void set_frame(const std::optional<QSize>& frame);
+
+    // the user does
+    void stretch(const std::optional<QSize>& wanted);
+
+Q_SIGNALS:
+    void frame_chosen(const std::optional<QSize>& frame);
 };
 
 #endif //SETSMITH_ZOOMED_WIDGET_H

@@ -140,10 +140,8 @@ void quest_details::add_map(const user_data::quest_page& quest) {
     add_drawn_routes(rows(), drawn, zone, routes);
     rows()->addWidget(drawn);
     if (!routes.empty()) {
-        link_table* table = routes_table(zone, routes);
-        table->setObjectName("quest_routes");
         rows()->addSpacing(ROW_GAP);
-        rows()->addWidget(table);
+        rows()->addWidget(route_cards(zone, routes));
     }
 }
 

@@ -16,6 +16,7 @@
 
 namespace {
     constexpr int half_an_hour = 30 * 60 * 30;
+    constexpr int longest_walk = 4 * half_an_hour;
 
     // A hunter weakens the monster after so many frames and hits it until it flees. It sleeps once it has lost the hunter.
     constexpr int before_the_worst = 1000;
@@ -64,22 +65,31 @@ namespace {
         }
     }
 
+    struct seen_walk {
+        std::vector<game::area_visit> visits = {};
+        std::vector<game::area_visit> later = {}; // after half an hour, while the chances are not known yet
+    };
+
     // a turned walk goes where no other one went yet
-    std::vector<game::area_visit> walk_of(const game::code_modules& modules, const walk_job& job, const bool turned, game::route_chances& chances, const std::stop_token& stop) {
+    seen_walk walk_of(const game::code_modules& modules, const walk_job& job, const bool turned, game::route_chances& chances, const std::stop_token& stop) {
         game::monster_fight monster(modules, *job.files, job.setup);
         monster.watch_choices();
         if (turned) {
             monster.turn_choices(chances);
         }
         chances.begin();
-        std::vector<game::area_visit> out;
+        seen_walk out;
         std::optional<game::way_choice> choice; // the last one in the area counts
         int room = -1;
-        for (int frame = 0; frame < half_an_hour; frame++) {
+        for (int frame = 0; frame < half_an_hour || (frame < longest_walk && chances.is_open()); frame++) {
             monster.walk();
+            std::vector<game::area_visit>& visits = frame < half_an_hour ? out.visits : out.later;
             std::optional<game::way_choice> now = monster.take_choice();
             if (now && (room < 0 || now->area == room)) {
                 choice = std::exchange(now, std::nullopt);
+            }
+            if (visits.empty() && room >= 0) {
+                visits.push_back({area_of(*job.map, room, job.setup.kind), 0});
             }
             if (monster.get_room() != room) {
                 check_stop(stop);
@@ -89,19 +99,22 @@ namespace {
                     chances.choose(*std::exchange(choice, std::nullopt));
                 }
                 chances.come_into(room);
-                out.push_back({area_of(*job.map, room, job.setup.kind), 0});
+                visits.push_back({area_of(*job.map, room, job.setup.kind), 0});
             }
             if (now) {
                 choice = std::move(now);
             }
-            out.back().frames++;
-            out.back().x += monster.get_x();
-            out.back().z += monster.get_z();
+            visits.back().frames++;
+            visits.back().x += monster.get_x();
+            visits.back().z += monster.get_z();
         }
         chances.end();
-        for (game::area_visit& one : out) {
-            one.x /= one.frames;
-            one.z /= one.frames;
+        std::erase_if(out.later, [](const game::area_visit& one) { return one.frames == 0; });
+        for (std::vector<game::area_visit>* const visits : {&out.visits, &out.later}) {
+            for (game::area_visit& one : *visits) {
+                one.x /= one.frames;
+                one.z /= one.frames;
+            }
         }
         return out;
     }
@@ -180,23 +193,32 @@ void game::follow_routes(const code_modules& modules, const std::vector<map_shee
     work_off(jobs.size(), watch, [&](const std::size_t at, const std::stop_token& stop) {
         const walk_job& job = jobs.at(at);
         route_chances chances;
-        std::vector<area_visit> walk = walk_of(modules, job, false, chances, stop);
-        creature_route followed = summary_of(walk);
+        seen_walk walk = walk_of(modules, job, false, chances, stop);
+        creature_route followed = summary_of(walk.visits);
+        std::vector<area_visit> all = std::move(walk.visits);
+        all.append_range(walk.later);
         for (int more = 1; more < most_walks && chances.misses_some(); more++) {
-            std::ranges::copy(walk_of(modules, job, true, chances, stop), std::back_inserter(walk));
+            walk = walk_of(modules, job, true, chances, stop);
+            all.append_range(walk.visits);
+            all.append_range(walk.later);
         }
-        followed.ways = chances.get_ways();
-        for (route_way& way : followed.ways) {
-            way.from = area_of(*job.map, way.from, job.setup.kind);
-            way.to = area_of(*job.map, way.to, job.setup.kind);
+        followed.chain = lasting_chain(chances.get_chain());
+        for (route_stop& stop : followed.chain) {
+            stop.area = area_of(*job.map, stop.area, job.setup.kind);
         }
-        add_rare_areas(walk, followed);
+        // a round without any choice
+        if (has_end(followed.chain) && followed.returns) {
+            followed.chain = chain_of(followed.round, true);
+        }
+        followed.ways = ways_of(followed.chain);
+        add_rare_areas(all, followed);
         followed.nest = nest_of(modules, job, stop);
         creature_route& route = routes.at(numbers.at(at));
         route.round = std::move(followed.round);
         route.returns = followed.returns;
         route.areas = std::move(followed.areas);
         route.ways = std::move(followed.ways);
+        route.chain = std::move(followed.chain);
         route.nest = followed.nest;
     });
 }

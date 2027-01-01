@@ -4,12 +4,15 @@
 #include <iterator>
 #include <numeric>
 #include <optional>
+#include <ranges>
+#include <set>
 #include <utility>
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QLabel>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -17,9 +20,10 @@
 #include "icons.h"
 #include "link_table.h"
 #include "rank_words.h"
+#include "reference_link.h"
 #include "reference_thing.h"
+#include "route_chain_view.h"
 #include "route_drawing.h"
-#include "route_graph.h"
 #include "source_words.h"
 #include "zone_map.h"
 #include "zone_words.h"
@@ -30,6 +34,8 @@ namespace {
     using user_data::guide_rank;
     using user_data::reference_kind;
 
+    constexpr int CARD_GAP = 24;
+    constexpr int SMALL_ICON = 16;
     constexpr int ZONES_SHOWN = 24; // of the list, all of them
 }
 
@@ -56,6 +62,9 @@ void mapped_details::fit(const int new_width) {
     width = new_width;
     if (map != nullptr) {
         map->fit(room());
+    }
+    for (route_chain_view* const chain : findChildren<route_chain_view*>()) {
+        chain->fit(room());
     }
     if (chosen_zone != nullptr) {
         // the page keeps the old width of the map without it
@@ -153,7 +162,7 @@ void mapped_details::show_zone(const int zone, const user_data::reference_subjec
         column->addWidget(shown);
         if (!routes.empty()) {
             column->addSpacing(ROW_GAP);
-            column->addWidget(routes_table(places.get_zone(), routes));
+            column->addWidget(route_cards(places.get_zone(), routes));
         }
     }
     else {
@@ -211,6 +220,13 @@ QStringList mapped_details::route_names(const user_data::zone_page& zone, const 
             out << from;
             continue;
         }
+        // the ranks, or everywhere it goes when those are the same too
+        const bool same_ranks = std::ranges::count_if(routes, [&](const shown_route& other) { return of_same(other) && other.way.get_areas() == one.way.get_areas() && other.way.get_ranks() == one.way.get_ranks(); }) > 1;
+        if (same_ranks && one.way.get_route() != nullptr) {
+            const auto goes = one.way.get_route()->get_chain() | std::views::transform(&user_data::route_stop::get_area) | std::ranges::to<std::set>();
+            out << from + u" ("_s + zone_words::areas(zone, goes) + u")"_s;
+            continue;
+        }
         QStringList ranks;
         std::ranges::transform(one.way.get_ranks(), std::back_inserter(ranks), rank_words::short_name);
         out << from + u" ("_s + ranks.join(u", "_s) + u")"_s;
@@ -245,32 +261,75 @@ void mapped_details::add_drawn_routes(QBoxLayout* to, zone_map* of, const user_d
     to->addSpacing(GAP);
 }
 
-table_cell mapped_details::route_cell(const user_data::zone_page& zone, const user_data::creature_route& route, const std::size_t number) {
-    const QString order = zone_words::route(zone, route);
-    return table_cell::ways(order, std::make_shared<const route_graph>(zone, route, route_drawing::colour_of(number))).with_tip((QStringList(order) + zone_words::choices(zone, route)).join(u'\n'));
+QWidget* mapped_details::route_card(const user_data::zone_page& zone, const shown_route& shown, const std::size_t number) {
+    const user_data::creature_route* const route = shown.way.get_route();
+    auto* card = new QWidget(this);
+    card->setObjectName("route_card");
+    auto* parts = new QVBoxLayout(card);
+    parts->setContentsMargins(0, 0, 0, 0);
+    parts->setSpacing(ROW_GAP);
+    const auto add_row = [parts](const std::vector<QWidget*>& of) {
+        auto* row = new QHBoxLayout();
+        row->setSpacing(ROW_GAP);
+        for (QWidget* const one : of) {
+            row->addWidget(one);
+        }
+        row->addStretch(1);
+        parts->addLayout(row);
+    };
+    const auto picture = [this](const QIcon& icon) {
+        auto* label = new QLabel(this);
+        label->setPixmap(icon.pixmap(QSize(SMALL_ICON, SMALL_ICON), devicePixelRatioF()));
+        return label;
+    };
+    const user_data::reference_subject creature = get_data().get_book().subject_of_creature(shown.creature_id);
+    const QString name = QString::fromStdString(get_data().get_book().creature(shown.creature_id).get_name());
+    const QString starts = zone_words::areas(zone, shown.way.get_areas());
+    auto* monster = new reference_link(get_data(), creature, this);
+    connect(monster, &reference_link::clicked, this, &mapped_details::link_clicked);
+    std::vector<QWidget*> facts{quiet(qtTrId("creature.starts-in")), text(starts)};
+    if (route == nullptr) {
+        add_row({monster});
+        add_row(facts);
+        parts->addWidget(quiet(qtTrId("creature.not-simulated")));
+        add_text_line((QStringList() << name << starts << qtTrId("creature.not-simulated")).join(u'\t'));
+        return card;
+    }
+    // the sign has the colour on the map
+    add_row({picture(route_drawing::sign(number, devicePixelRatioF())), monster});
+    const auto& nest = route->get_nest();
+    const QString sleeps = nest ? zone_words::area_name(zone, nest->get_area()) : qtTrId("creature.never-sleeps");
+    auto* between = new QWidget(this);
+    between->setFixedWidth(GAP);
+    facts.push_back(between);
+    if (nest) {
+        facts.append_range(std::vector<QWidget*>{quiet(qtTrId("creature.sleeps-in")), picture(attribute_icon(user_data::weapon_attribute::sleep, *get_data().get_icons())), text(sleeps)});
+    }
+    else {
+        facts.push_back(quiet(sleeps));
+    }
+    add_row(facts);
+    auto* chain = new route_chain_view(zone, *route, route_drawing::colour_of(number), this);
+    chain->setAccessibleName((QStringList(zone_words::route(zone, *route)) + zone_words::choices(zone, *route)).join(u'\n'));
+    parts->addWidget(chain);
+    add_text_line((QStringList() << name << starts << zone_words::route(zone, *route) << sleeps).join(u'\t'));
+    return card;
 }
 
-link_table* mapped_details::routes_table(const user_data::zone_page& zone, const std::vector<shown_route>& routes) {
-    link_table* table = new_table(4);
-    table->set_giving({{2, route_graph::LEAST_WIDTH}, {1, 0}, {0, link_table::LEAST_NAME}});
-    add_table_heading(table, qtTrId("creature.routes"));
-    add_table_row(table, {table_cell::quiet({}), table_cell::quiet(qtTrId("creature.starts-in")), table_cell::quiet(qtTrId("creature.route")), table_cell::quiet(qtTrId("creature.sleeps-in"))});
-    const QIcon asleep = attribute_icon(user_data::weapon_attribute::sleep, *get_data().get_icons());
+QWidget* mapped_details::route_cards(const user_data::zone_page& zone, const std::vector<shown_route>& routes) {
+    auto* out = new QWidget(this);
+    out->setObjectName("route_cards");
+    auto* rows = new QVBoxLayout(out);
+    rows->setContentsMargins(0, 0, 0, 0);
+    rows->setSpacing(ROW_GAP);
+    add_heading(rows, qtTrId("creature.routes"));
+    add_text_line(qtTrId("creature.routes"));
+    auto* cards = new flow_layout(CARD_GAP);
     for (std::size_t number = 0; number < routes.size(); number++) {
-        const auto& [creature, way] = routes[number];
-        const user_data::creature_route* const route = way.get_route();
-        const table_cell name = table_cell::link(QString::fromStdString(get_data().get_book().creature(creature).get_name()), get_data().get_book().subject_of_creature(creature));
-        const table_cell starts = table_cell::plain(zone_words::areas(zone, way.get_areas()));
-        if (route == nullptr) {
-            add_table_row(table, {name, starts, table_cell::quiet(qtTrId("creature.not-simulated")), table_cell::quiet({})});
-            continue;
-        }
-        const auto& nest = route->get_nest();
-        const table_cell sleeps = table_cell::plain(nest ? zone_words::area_name(zone, nest->get_area()) : QString());
-        add_table_row(table, {name, starts.with_mark(route_drawing::sign(number, devicePixelRatioF())), route_cell(zone, *route, number), nest ? sleeps.with_mark(asleep) : sleeps});
+        cards->addWidget(route_card(zone, routes[number], number));
     }
-    table->finish();
-    return table;
+    rows->addLayout(cards);
+    return out;
 }
 
 void mapped_details::add_sought_table(QBoxLayout* to, const zone_places& places, const std::vector<map_mark>& found, const std::vector<user_data::reference_subject>& sought) {

@@ -284,10 +284,8 @@ void zone_details::add_map(zone_view view) {
         add_sought_trades();
     }
     if (!routes.empty()) {
-        link_table* table = routes_table(zone, routes);
-        table->setObjectName("sought_routes");
         top->get_left()->addSpacing(PART_GAP);
-        top->get_left()->addWidget(table);
+        top->get_left()->addWidget(route_cards(zone, routes));
     }
     point_place = new QVBoxLayout();
     top->get_left()->addLayout(point_place);

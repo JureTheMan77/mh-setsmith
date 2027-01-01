@@ -784,6 +784,17 @@ namespace {
     }
 
     // a wrong file for the import says which kind of wrong it is
+    void routes_look_alike_wherever_they_begin() {
+        using user_data::route_stop;
+        const auto route = [](std::vector<route_stop> chain) { return user_data::creature_route({}, true, {}, {}, std::move(chain), std::nullopt); };
+        const user_data::creature_route round = route({{1, {{1, 1}}}, {2, {{2, 1}}}, {3, {{0, 1}}}});
+        CHECK(round.looks_like(route({{2, {{1, 1}}}, {3, {{2, 1}}}, {1, {{0, 1}}}})));
+        CHECK(!round.looks_like(route({{2, {{2, 1}}}, {3, {{0, 1}}}, {1, {{1, 1}}}})));
+        CHECK(!round.looks_like(route({{1, {{1, 1}}}, {2, {{2, 1}}}, {4, {{0, 1}}}})));
+        const auto drawn = [&](const double chance) { return route({{1, {{1, chance}, {2, 1 - chance}}}, {2, {{0, 1}}}, {3, {{0, 1}}}}); };
+        CHECK(drawn(0.75).looks_like(drawn(0.75)) && !drawn(0.75).looks_like(drawn(0.5)) && !drawn(0.75).looks_like(round));
+    }
+
     void import_errors_have_reasons() {
         const std::filesystem::path directory = fresh_directory("iso-errors");
         int written = 0;
@@ -5469,6 +5480,18 @@ namespace {
                     }
                     CHECK(std::ranges::all_of(left | std::views::values, [](const double all_ways) { return std::abs(all_ways - 1) < 1e-6; }));
                     CHECK(!zone.get_picture().get_pixels().empty());
+                    const std::vector<user_data::route_stop>& chain = route.get_chain();
+                    CHECK(!chain.empty() && chain.size() < 30);
+                    std::set<std::pair<int, int>> turned;
+                    for (const user_data::route_stop& stop : chain) {
+                        double chance = 0;
+                        for (const user_data::route_turn& turn : stop.get_turns()) {
+                            turned.emplace(stop.get_area(), chain.at(turn.get_to()).get_area());
+                            chance += turn.get_chance();
+                        }
+                        CHECK(stop.get_turns().empty() ? !route.is_round() : std::abs(chance - 1) < 1e-6);
+                    }
+                    CHECK(turned == (route.get_ways() | std::views::transform([](const user_data::route_way& way) { return std::pair(way.get_from(), way.get_to()); }) | std::ranges::to<std::set>()));
                 }
             }
         }
@@ -5886,6 +5909,7 @@ int main(const int argc, char** argv) {
     RUN(read_file_refuses_a_huge_file);
     RUN(hunter_block_reads_entries);
     RUN(bowgun_state_from_field);
+    RUN(routes_look_alike_wherever_they_begin);
     RUN(import_errors_have_reasons);
     RUN(problem_of_an_import_does_not_ask_again);
     RUN(problem_of_maps_codes);

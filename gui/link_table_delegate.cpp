@@ -6,7 +6,6 @@
 
 #include "card_colours.h"
 #include "link_table.h"
-#include "route_graph.h"
 
 namespace {
     // a magnifier, filled for what is looked for
@@ -52,10 +51,6 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
                 break;
             case table_cell::look::icon:
                 cell->get_mark().paint(painter, place, Qt::AlignRight | Qt::AlignVCenter);
-                painter->restore();
-                return;
-            case table_cell::look::graph:
-                cell->get_graph()->draw(*painter, QRectF(place).adjusted(0, 2, 0, -2), font);
                 painter->restore();
                 return;
             case table_cell::look::link:

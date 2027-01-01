@@ -282,6 +282,16 @@ std::set<int> user_data::reference_book::load_routes(const common::sqlite_databa
     while (moves.step()) {
         ways[moves.column_int(0)].emplace_back(moves.column_int(1), moves.column_int(2), moves.column_double(3));
     }
+    std::map<std::pair<int, int>, std::vector<route_turn>> turns;
+    common::sqlite_statement turned = database.prepare("SELECT ROUTE_ID, FROM_STOP, TO_STOP, CHANCE FROM ROUTE_TURN ORDER BY ROUTE_ID, FROM_STOP, CHANCE DESC, TO_STOP");
+    while (turned.step()) {
+        turns[{turned.column_int(0), turned.column_int(1)}].emplace_back(static_cast<std::size_t>(turned.column_int(2)), turned.column_double(3));
+    }
+    std::map<int, std::vector<route_stop>> chains;
+    common::sqlite_statement stops = database.prepare("SELECT ROUTE_ID, STOP, AREA FROM ROUTE_STOP ORDER BY ROUTE_ID, STOP");
+    while (stops.step()) {
+        chains[stops.column_int(0)].emplace_back(stops.column_int(2), std::move(turns[{stops.column_int(0), stops.column_int(1)}]));
+    }
     std::set<int> out;
     common::sqlite_statement rows = database.prepare("SELECT W.ROUTE_ID, W.RETURNS, W.NEST_AREA, W.NEST_X, W.NEST_Y, R.CREATURE_ID FROM ROUTE_WALK W JOIN ROUTE R ON R.ID = W.ROUTE_ID");
     while (rows.step()) {
@@ -290,7 +300,7 @@ std::set<int> user_data::reference_book::load_routes(const common::sqlite_databa
             continue;
         }
         out.insert(rows.column_int(5));
-        routes.emplace(id, creature_route(std::move(rounds[id]), rows.column_int(1) != 0, std::move(stays[id]), std::move(ways[id]),
+        routes.emplace(id, creature_route(std::move(rounds[id]), rows.column_int(1) != 0, std::move(stays[id]), std::move(ways[id]), std::move(chains[id]),
                                           rows.column_is_null(2) ? std::nullopt : std::optional(route_nest(rows.column_int(2), spot_in(rows, 3)))));
     }
     return out;

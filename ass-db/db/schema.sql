@@ -37,8 +37,8 @@
 -- version 22 QUEST_TARGET, VEGGIE_SPOT and the offers of the travelling merchant.
 -- version 23 CREATURE.TYPE, version 24 QUESTS.CLEAR_BIT, version 25 QUESTS.MONSTERS, MAP.SIGN and CARD_PICTURE,
 -- version 26 ROUTE, ROUTE_STEP, ROUTE_AREA, ROUTE_WAY and QUEST_MONSTER.ROUTE_ID, version 27 ROUTE_WALK,
--- version 28 ROUTE_WAY.CHANCE for TIMES.
-PRAGMA user_version = 28;
+-- version 28 ROUTE_WAY.CHANCE for TIMES, version 29 ROUTE_STOP and ROUTE_TURN.
+PRAGMA user_version = 29;
 
 
 -- Armor piece types.
@@ -632,7 +632,7 @@ CREATE TABLE IF NOT EXISTS ROUTE
 
 
 -- The ways somebody has followed, half an hour of the code of the game without a hunter near. It comes with MONSTER_FIGHT, the others have no rows
--- in ROUTE_STEP, ROUTE_AREA and ROUTE_WAY.
+-- in the other tables of a route.
 CREATE TABLE IF NOT EXISTS ROUTE_WALK
 (
     ROUTE_ID  INTEGER NOT NULL,
@@ -677,6 +677,30 @@ CREATE TABLE IF NOT EXISTS ROUTE_WAY
     CHANCE    REAL    NOT NULL, -- Those out of one area are 1 together.
     PRIMARY KEY (ROUTE_ID, FROM_AREA, TO_AREA),
     CONSTRAINT XFK_ROUTE_WAY_ROUTE__ROUTE FOREIGN KEY (ROUTE_ID) REFERENCES ROUTE (ID)
+);
+
+
+-- The same ways with what they depend on: one area may be several stops, where it goes next can depend on where it came from. It begins with stop 0.
+CREATE TABLE IF NOT EXISTS ROUTE_STOP
+(
+    ROUTE_ID INTEGER NOT NULL,
+    STOP     INTEGER NOT NULL,
+    AREA     INTEGER NOT NULL,
+    PRIMARY KEY (ROUTE_ID, STOP),
+    CONSTRAINT XFK_ROUTE_STOP_ROUTE__ROUTE FOREIGN KEY (ROUTE_ID) REFERENCES ROUTE (ID)
+);
+
+
+-- None out of a stop where it stays.
+CREATE TABLE IF NOT EXISTS ROUTE_TURN
+(
+    ROUTE_ID  INTEGER NOT NULL,
+    FROM_STOP INTEGER NOT NULL,
+    TO_STOP   INTEGER NOT NULL,
+    CHANCE    REAL    NOT NULL, -- Those out of one stop are 1 together.
+    PRIMARY KEY (ROUTE_ID, FROM_STOP, TO_STOP),
+    CONSTRAINT XFK_ROUTE_TURN_FROM_STOP__ROUTE_STOP FOREIGN KEY (ROUTE_ID, FROM_STOP) REFERENCES ROUTE_STOP (ROUTE_ID, STOP),
+    CONSTRAINT XFK_ROUTE_TURN_TO_STOP__ROUTE_STOP FOREIGN KEY (ROUTE_ID, TO_STOP) REFERENCES ROUTE_STOP (ROUTE_ID, STOP)
 );
 
 

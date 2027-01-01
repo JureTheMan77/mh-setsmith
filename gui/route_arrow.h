@@ -1,5 +1,5 @@
 //
-// A bent arrow between two places, there and back do not cover each other
+// An arrow between two places, bent so that there and back do not cover each other
 //
 
 #ifndef SETSMITH_ROUTE_ARROW_H
@@ -31,8 +31,10 @@ private:
     [[nodiscard]] QRectF label_place(const QSizeF& size, const std::vector<QRectF>& others) const;
 
 public:
-    // the rooms stay free around the two places
-    route_arrow(const QPointF& from, const QPointF& to, double room_at_start, double room_at_end);
+    static constexpr double BEND = 0.18; // of the length
+
+    // the rooms stay free around the two places, a bend of 0 is a straight arrow
+    route_arrow(const QPointF& from, const QPointF& to, double room_at_start, double room_at_end, double bend = BEND);
 
     [[nodiscard]] QPointF at(double part) const;
 

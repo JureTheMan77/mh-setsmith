@@ -68,6 +68,7 @@ add_library(mhfu_ass_db_model STATIC
         game/quest_file.cpp
         game/quest_card.cpp
         game/quest_sheet.cpp
+        game/route_chain.cpp
         game/route_chances.cpp
         game/route_reader.cpp
         game/route_summary.cpp

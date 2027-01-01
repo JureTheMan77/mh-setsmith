@@ -6,6 +6,7 @@
 
 #include <QStringDecoder>
 
+#include "chain_places.h"
 #include "cost_text.h"
 #include "desktop_palette.h"
 #include "notices/limits_line.h"
@@ -3648,6 +3649,25 @@ private Q_SLOTS:
             QCOMPARE(qtTrId("results.press-search"), "Press Search to find them.");
         }
         QCOMPARE(qtTrId("results.no-sets-yet"), "No sets yet");
+    }
+
+    void stops_of_a_round_lie_in_a_ring() {
+        using user_data::route_stop;
+        std::vector<route_stop> round;
+        for (std::size_t stop = 0; stop < 6; stop++) {
+            round.emplace_back(static_cast<int>(stop), std::vector{user_data::route_turn((stop + 1) % 6, 1)});
+        }
+        const std::vector<QPointF> places = chain_places::places_of(round);
+        const QPointF middle = std::ranges::fold_left(places, QPointF(), std::plus()) / 6;
+        const auto length = [](const QPointF& way) { return std::hypot(way.x(), way.y()); };
+        for (std::size_t stop = 0; stop < 6; stop++) {
+            QVERIFY(std::abs(length(places[stop] - middle) - length(places[0] - middle)) < 0.01);
+            QVERIFY(std::abs(length(places[(stop + 1) % 6] - places[stop]) - 1) < 0.15);
+        }
+        QCOMPARE(chain_places::places_of(round), places);
+        QCOMPARE(chain_places::places_of({route_stop(8, {})}), std::vector<QPointF>{QPointF()});
+        // four stops in the order 0 2 1 3 of a square would cross
+        QCOMPARE(chain_places::crossings({{0, {{1, 1}}}, {1, {{2, 1}}}, {2, {{3, 1}}}, {3, {{0, 1}}}}, {{0, 0}, {1, 1}, {1, 0}, {0, 1}}), std::size_t{1});
     }
 
     void a_broken_file_of_texts_is_told() {

@@ -59,14 +59,15 @@ protected:
     [[nodiscard]] QStringList route_names(const user_data::zone_page& zone, const std::vector<shown_route>& routes) const;
     // the ways of monsters on the map, with a switch for each; nothing without any
     void add_drawn_routes(QBoxLayout* to, zone_map* of, const user_data::zone_page& zone, const std::vector<shown_route>& routes);
-    // its areas and ways in the colour with this number, the tip tells them in words
-    [[nodiscard]] static table_cell route_cell(const user_data::zone_page& zone, const user_data::creature_route& route, std::size_t number);
-    // a row for each in the colour it has on the map
-    [[nodiscard]] link_table* routes_table(const user_data::zone_page& zone, const std::vector<shown_route>& routes);
+    // a card for each in the colour it has on the map: where the monster begins, where it sleeps and the chain of its stops
+    [[nodiscard]] QWidget* route_cards(const user_data::zone_page& zone, const std::vector<shown_route>& routes);
     // the numbers on the map with their areas and chances
     void add_sought_table(QBoxLayout* to, const zone_places& places, const std::vector<map_mark>& found, const std::vector<user_data::reference_subject>& sought);
     // One of the zones with the places of the subject, the user chooses which. Nothing without any.
     void add_zone_choice(const std::vector<int>& zones, const user_data::reference_subject& subject, user_data::rank_filter filter);
+
+private:
+    [[nodiscard]] QWidget* route_card(const user_data::zone_page& zone, const shown_route& shown, std::size_t number);
 
 public:
     void fit(int new_width) override;

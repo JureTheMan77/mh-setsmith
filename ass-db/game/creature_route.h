@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "picture_spot.h"
+#include "route_chain.h"
+#include "route_way.h"
 
 namespace game {
     // areas are those of the map, 0 is the camp
@@ -21,14 +23,6 @@ namespace game {
         picture_spot spot = {};
 
         bool operator==(const route_area&) const = default;
-    };
-
-    struct route_way {
-        int from;
-        int to;
-        double chance; // among the ways out of the same area
-
-        bool operator==(const route_way&) const = default;
     };
 
     // where it sleeps when it has little health left
@@ -49,6 +43,7 @@ namespace game {
         bool returns = false; // after the last one it begins again, otherwise it stays there
         std::vector<route_area> areas = {}; // the longest first
         std::vector<route_way> ways = {}; // the most likely first
+        route_chain chain = {}; // the same ways, with what they depend on
         std::optional<route_nest> nest = {}; // nothing when it never goes to sleep by itself
     };
 }

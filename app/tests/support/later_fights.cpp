@@ -2,6 +2,7 @@
 
 #include <array>
 #include <format>
+#include <ranges>
 #include <string>
 #include <string_view>
 
@@ -12,7 +13,7 @@
 namespace {
     // children of nothing else, so any order does
     constexpr std::array<std::string_view, 6> tables = {"MONSTER_FIGHT", "MONSTER_BODY", "MONSTER_STATUS", "MONSTER_STANCE", "MONSTER_ATTACK", "MONSTER_BREAK"};
-    constexpr std::array<std::string_view, 4> walks = {"ROUTE_WALK", "ROUTE_STEP", "ROUTE_AREA", "ROUTE_WAY"};
+    constexpr std::array<std::string_view, 6> walks = {"ROUTE_WALK", "ROUTE_STEP", "ROUTE_AREA", "ROUTE_WAY", "ROUTE_STOP", "ROUTE_TURN"}; // a turn belongs to its stops;
 
     // the other Rajang is simulated with the first
     constexpr std::string_view of_monster = " WHERE ROUTE_ID IN (SELECT R.ID FROM ROUTE R JOIN CREATURE C ON C.ID = R.CREATURE_ID WHERE C.NAME = ?1 OR C.NAME = ?1 || ' (Child of Destruction)')";
@@ -36,7 +37,7 @@ void test_support::copy_without_fights(const std::filesystem::path& whole, const
             run_for(database, std::format("DELETE FROM {} WHERE MONSTER_ID = (SELECT ID FROM MONSTER WHERE NAME = ?)", table), monster);
         }
     }
-    for (const std::string_view table : walks) {
+    for (const std::string_view table : walks | std::views::reverse) {
         if (monsters.empty()) {
             database.execute(std::format("DELETE FROM {}", table));
         }

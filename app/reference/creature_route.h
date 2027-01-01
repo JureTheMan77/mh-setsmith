@@ -11,6 +11,7 @@
 
 #include "route_nest.h"
 #include "route_stay.h"
+#include "route_stop.h"
 #include "route_way.h"
 
 namespace user_data {
@@ -21,12 +22,13 @@ namespace user_data {
         bool returns;
         std::vector<route_stay> stays;
         std::vector<route_way> ways;
+        std::vector<route_stop> chain;
         std::optional<route_nest> nest;
         ////
 
     public:
-        creature_route(std::vector<int> round, const bool returns, std::vector<route_stay> stays, std::vector<route_way> ways, std::optional<route_nest> nest)
-            : round(std::move(round)), returns(returns), stays(std::move(stays)), ways(std::move(ways)), nest(std::move(nest)) {
+        creature_route(std::vector<int> round, const bool returns, std::vector<route_stay> stays, std::vector<route_way> ways, std::vector<route_stop> chain, std::optional<route_nest> nest)
+            : round(std::move(round)), returns(returns), stays(std::move(stays)), ways(std::move(ways)), chain(std::move(chain)), nest(std::move(nest)) {
         }
 
         // the areas it usually goes through, in this order
@@ -49,15 +51,18 @@ namespace user_data {
             return ways;
         }
 
-        // nothing when it was never seen to sleep
+        // the same ways with what they depend on, it begins with the first stop
+        [[nodiscard]] const std::vector<route_stop>& get_chain() const {
+            return chain;
+        }
+
+        // nothing when it never goes to sleep by itself
         [[nodiscard]] const std::optional<route_nest>& get_nest() const {
             return nest;
         }
 
-        // the same areas in the same order and the same place to sleep
-        [[nodiscard]] bool looks_like(const creature_route& other) const {
-            return round == other.round && returns == other.returns && nest.transform(&route_nest::get_area) == other.nest.transform(&route_nest::get_area);
-        }
+        // the same chain, wherever it begins, and the same place to sleep
+        [[nodiscard]] bool looks_like(const creature_route& other) const;
     };
 } // user_data
 

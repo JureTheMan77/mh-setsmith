@@ -16,7 +16,6 @@ namespace {
     constexpr QColor LABEL_GROUND(20, 22, 26, 225);
     constexpr QColor LABEL_TEXT(240, 240, 240);
 
-    constexpr double BEND = 0.18; // of the length
     constexpr double THIN = 1.5;
     constexpr double THICK = 4;
     constexpr double FAINT = 0.45;
@@ -29,10 +28,10 @@ namespace {
     constexpr int MOST_ROUNDS = 8; // of moving the labels
 }
 
-route_arrow::route_arrow(const QPointF& from, const QPointF& to, const double room_at_start, const double room_at_end) : from(from), to(to) {
+route_arrow::route_arrow(const QPointF& from, const QPointF& to, const double room_at_start, const double room_at_end, const double bend) : from(from), to(to) {
     const QPointF way = to - from;
     const double length = std::hypot(way.x(), way.y());
-    bent = (from + to) / 2 + QPointF(-way.y(), way.x()) * BEND;
+    bent = (from + to) / 2 + QPointF(-way.y(), way.x()) * bend;
     first = length > 0 ? room_at_start / length : 1;
     last = length > 0 ? 1 - room_at_end / length : 0;
 }

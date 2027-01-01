@@ -8,6 +8,8 @@ add_library(setsmith_window STATIC
         background_run.h
         bowgun_attachment_boxes.cpp
         bowgun_attachment_boxes.h
+        chain_places.cpp
+        chain_places.h
         checked_list.cpp
         checked_list.h
         colour_refresh.cpp
@@ -290,10 +292,10 @@ add_library(setsmith_window STATIC
         reference_thing.h
         route_arrow.cpp
         route_arrow.h
+        route_chain_view.cpp
+        route_chain_view.h
         route_drawing.cpp
         route_drawing.h
-        route_graph.cpp
-        route_graph.h
         source_words.cpp
         source_words.h
         sourced_details.cpp

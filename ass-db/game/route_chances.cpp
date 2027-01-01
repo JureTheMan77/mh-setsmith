@@ -8,10 +8,6 @@
 #include <stdexcept>
 #include <utility>
 
-namespace {
-    constexpr int long_run = 2000; // choices, an even number, where it began makes no difference then
-}
-
 void game::route_chances::begin() {
     walks++;
     open.reset();
@@ -124,33 +120,63 @@ bool game::route_chances::misses_some() const {
     return out;
 }
 
-std::vector<game::route_way> game::route_chances::get_ways() const {
-    std::map<std::pair<int, int>, double> times;
-    std::map<int, double> left;
-    const auto go = [&](const int from, const std::vector<int>& areas, const double chance) {
-        int here = from;
-        for (const int area : areas) {
-            times[{here, area}] += chance;
-            left[here] += chance;
-            here = area;
+bool game::route_chances::is_open() const {
+    return open && !nodes.at(open->from).at(open->number).end;
+}
+
+void game::route_chances::branch_out(const node& at, const double chance, const std::function<void(const branch&, double)>& tell) const {
+    const std::vector<branch>& branches = nodes.at(at);
+    const int cases = std::ranges::fold_left(branches | std::views::filter(&branch::is_known) | std::views::transform(&branch::cases), 0, std::plus());
+    for (const branch& one : branches) {
+        if (one.cases == 0 || !one.is_known()) {
+            continue;
         }
+        const double share = chance * one.cases / cases;
+        // draws in a branch belong to the same choice
+        if (one.end && one.end->areas.empty()) {
+            branch_out(one.end->next, share, tell);
+        }
+        else {
+            tell(one, share);
+        }
+    }
+}
+
+game::route_chain game::route_chances::get_chain() const {
+    route_chain out;
+    // one stop after the other, the first of them with this chance
+    const auto go = [&out](std::size_t from, double chance, const std::vector<int>& areas, const std::size_t count) {
+        for (const int area : areas | std::views::take(count)) {
+            out.at(from).turns.push_back({out.size(), std::exchange(chance, 1.0)});
+            from = out.size();
+            out.push_back({.area = area});
+        }
+        return std::pair(from, chance);
     };
-    follow(long_run, [&](const node& at, const std::vector<int>* const areas, const double chance) {
-        if (areas != nullptr) {
-            go(at.area, *areas, chance);
-        }
-    });
-    // no draw tells how likely its first path is
-    const std::map<int, double> decided = left;
-    for (std::size_t at = 1; at < first_areas.size(); at++) {
-        if (!decided.contains(first_areas[at - 1])) {
-            go(first_areas[at - 1], {first_areas[at]}, 1);
-        }
+    if (first_areas.empty()) {
+        return out;
     }
-    std::vector<route_way> out;
-    for (const auto& [way, count] : times) {
-        out.push_back({way.first, way.second, count / left.at(way.first)});
+    out.push_back({.area = first_areas.front()});
+    const std::size_t begins = go(0, 1, first_areas | std::views::drop(1) | std::ranges::to<std::vector>(), first_areas.size()).first;
+    if (!start) {
+        return shortest_chain(out);
     }
-    std::ranges::stable_sort(out, std::ranges::greater(), &route_way::chance);
-    return out;
+    std::map<node, std::size_t> known{{*start, begins}};
+    std::vector<node> open_nodes{*start};
+    for (std::size_t number = 0; number < open_nodes.size(); number++) {
+        const node at = open_nodes[number];
+        branch_out(at, 1, [&](const branch& one, const double chance) {
+            const std::vector<int>& areas = one.end ? one.end->areas : one.last;
+            const auto [from, left] = go(known.at(at), chance, areas, one.end ? areas.size() - 1 : areas.size());
+            if (one.end) {
+                const auto [found, added] = known.try_emplace(one.end->next, out.size());
+                if (added) {
+                    out.push_back({.area = areas.back()});
+                    open_nodes.push_back(one.end->next);
+                }
+                out.at(from).turns.push_back({found->second, left});
+            }
+        });
+    }
+    return shortest_chain(out);
 }

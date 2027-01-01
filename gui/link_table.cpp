@@ -8,7 +8,6 @@
 #include <QMouseEvent>
 
 #include "link_table_delegate.h"
-#include "route_graph.h"
 
 namespace {
     constexpr int ROW_GAP = 4;
@@ -61,9 +60,6 @@ int link_table::width_of(const table_cell& cell) const {
     if (cell.get_look() == table_cell::look::icon) {
         return ICON_SIZE;
     }
-    if (cell.get_graph() != nullptr) {
-        return route_graph::WIDTH;
-    }
     const bool with_sign = cell.get_subject() && findable.contains(*cell.get_subject());
     // the advance is rounded
     return (with_sign ? SIGN_GAP + SIGN_SIZE : 0) + (rows->has_icon(cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell.get_text()) + 1 + more_width(cell);
@@ -96,12 +92,7 @@ void link_table::measure() {
     int widest_heading = 0;
     for (int row = 0; row < rows->rowCount(); row++) {
         const bool is_heading = rows->is_heading(row);
-        int needed = is_heading && row > 0 ? line + HEADING_GAP : line;
-        for (int column = 0; !is_heading && column < rows->columnCount(); column++) {
-            if (const route_graph* graph = rows->cell_at(rows->index(row, column))->get_graph()) {
-                needed = std::max(needed, graph->get_height() + ROW_GAP);
-            }
-        }
+        const int needed = is_heading && row > 0 ? line + HEADING_GAP : line;
         if (needed != line) {
             verticalHeader()->resizeSection(row, needed);
         }

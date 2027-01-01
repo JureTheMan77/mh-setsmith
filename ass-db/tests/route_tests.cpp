@@ -20,6 +20,7 @@
 
 #include "game/fight_sources.h"
 #include "game/game_data.h"
+#include "game/route_chain.h"
 #include "game/route_chances.h"
 #include "game/route_summary.h"
 #include "iso/iso_image.h"
@@ -84,7 +85,7 @@ namespace {
     }
 
     void check_chance(const game::route_chances& chances, const int from, const int to, const double wanted, const std::string& what) {
-        const std::vector<game::route_way> ways = chances.get_ways();
+        const std::vector<game::route_way> ways = game::ways_of(chances.get_chain());
         const auto found = std::ranges::find_if(ways, [&](const game::route_way& one) { return one.from == from && one.to == to; });
         const double chance = found != ways.end() ? found->chance : 0;
         check(std::abs(chance - wanted) < 1e-9, std::format("{}: {} to {} is {}", what, from, to, chance));
@@ -180,10 +181,77 @@ namespace {
         go(chances, 1, {{{.area = 1, .command = 50}, {2}}, {{.area = 2, .command = 51}, {3}}});
         check_chance(chances, 1, 2, 1, "the first step");
         check_chance(chances, 2, 3, 1, "the last step");
-        check(!chances.misses_some() && chances.get_ways().size() == 2, "nothing else is known");
+        check(!chances.misses_some() && game::ways_of(chances.get_chain()).size() == 2, "nothing else is known");
         game::route_chances still;
         go(still, 1, {});
-        check(still.get_ways().empty() && !still.misses_some(), "it never leaves");
+        check(game::ways_of(still.get_chain()).empty() && !still.misses_some(), "it never leaves");
+    }
+
+    std::string told(const game::route_chain& chain) {
+        std::string out;
+        for (const game::route_stop& stop : chain) {
+            out += std::format("{}{}:", out.empty() ? "" : ", ", stop.area);
+            for (const game::route_turn& turn : stop.turns) {
+                out += std::format(" {} {:g}", turn.to, turn.chance);
+            }
+        }
+        return out;
+    }
+
+    void check_chain(const game::route_chain& chain, const std::string& wanted, const std::string& what) {
+        check(told(chain) == wanted, std::format("{}: {}", what, told(chain)));
+    }
+
+    void the_same_stops_are_one() {
+        check_chain(game::shortest_chain({{1, {{1, 0.5}, {2, 0.5}}}, {2, {{3, 1}}}, {2, {{4, 1}}}, {3, {{0, 1}}}, {3, {{0, 1}}}}), "1: 1 1, 2: 2 1, 3: 0 1", "two paths with the same areas");
+        check_chain(game::shortest_chain({{1, {{1, 1}}}, {2, {{2, 1}}}, {1, {{3, 1}}}, {2, {{0, 1}}}}), "1: 1 1, 2: 0 1", "twice the same round");
+        check_chain(game::shortest_chain({{1, {{1, 1}}}, {2, {{2, 1}}}, {1, {{3, 1}}}, {3, {{0, 1}}}}), "1: 1 1, 2: 2 1, 1: 3 1, 3: 0 1", "the same area with another way out");
+    }
+
+    // it has drawn in 1 already, but it goes through 2 either way
+    void ways_part_where_it_shows() {
+        check_chain(game::shortest_chain({{1, {{1, 0.25}, {2, 0.75}}}, {2, {{3, 1}}}, {2, {{4, 1}}}, {3, {{0, 1}}}, {4, {{0, 1}}}}), "1: 1 1, 2: 2 0.75 3 0.25, 4: 0 1, 3: 0 1", "the draw shows after area 2");
+    }
+
+    void what_it_leaves_for_good_is_left_out() {
+        const game::route_chain begins{{2, {{1, 1}}}, {1, {{2, 1}}}, {2, {{3, 1}}}, {3, {{1, 1}}}};
+        check_chain(game::lasting_chain(begins), "1: 1 1, 2: 2 1, 3: 0 1", "it begins in an area of its round");
+        check_chain(game::lasting_chain({{9, {{1, 1}}}, {1, {{2, 1}}}, {2, {{1, 1}}}}), "9: 1 1, 1: 2 1, 2: 1 1", "it never comes back to 9");
+        check_chain(game::lasting_chain({{1, {{1, 1}}}, {2, {{2, 1}}}, {3}}), "1: 1 1, 2: 2 1, 3:", "it stays in 3");
+        const game::route_chain two_rounds{{1, {{1, 0.5}, {2, 0.5}}}, {2, {{3, 1}}}, {3, {{4, 1}}}, {3, {{5, 1}}}, {2, {{6, 1}}}, {1, {{1, 1}}}, {1, {{2, 1}}}};
+        check(game::lasting_chain(two_rounds).size() == 7, "the first draw chooses one of two rounds for good");
+        check(std::ranges::all_of(game::ways_of(two_rounds), [](const game::route_way& way) { return std::abs(way.chance - 0.5) < 1e-9; }), "both rounds count");
+        check(game::has_end({{1, {{1, 1}}}, {2}}) && !game::has_end(begins), "a way with an end");
+    }
+
+    void a_round_is_a_chain() {
+        check_chain(game::chain_of({1, 2, 3}, true), "1: 1 1, 2: 2 1, 3: 0 1", "a round");
+        check_chain(game::chain_of({1, 2, 3}, false), "1: 1 1, 2: 2 1, 3:", "a way to an end");
+        check_chain(game::chain_of({8}, false), "8:", "it never leaves");
+    }
+
+    // it only comes from 2 to 1 before its first round
+    void the_first_steps_do_not_change_the_chances() {
+        const std::vector<game::route_way> ways = game::ways_of({{2, {{1, 1}}}, {1, {{2, 1}}}, {2, {{3, 1}}}, {3, {{1, 1}}}});
+        check(ways.size() == 3 && std::ranges::all_of(ways, [](const game::route_way& way) { return std::abs(way.chance - 1) < 1e-9; }), "the first step counts beside its rounds");
+    }
+
+    void the_program_gives_a_chain() {
+        const auto draw = [](const std::size_t taken) { return game::way_choice{.area = 5, .command = 50, .draws = {{.place = 40, .cases = {8, 24}, .taken = taken}}}; };
+        game::route_chances chances;
+        go(chances, 9, {{{.area = 9, .command = 49}, {5}}, {draw(0), {4, 3, 5}}, {draw(1), {4, 2, 5}}, {draw(0), {4, 3, 5}}});
+        check(!chances.is_open() && !chances.misses_some(), "all of it is known");
+        check_chain(game::lasting_chain(chances.get_chain()), "9: 1 1, 5: 2 1, 4: 3 0.75 4 0.25, 2: 1 1, 3: 1 1", "the draw in 5 shows after 4");
+        game::route_chances walking;
+        walking.begin();
+        walking.come_into(5);
+        check(!walking.is_open(), "nothing is drawn yet");
+        walking.choose(draw(0));
+        walking.come_into(4);
+        check(walking.is_open(), "nobody knows yet where the branch ends");
+        walking.come_into(5);
+        walking.choose(draw(0));
+        check(!walking.is_open(), "the same branch again");
     }
 
     void the_middle_of_its_stay_is_found() {
@@ -307,6 +375,32 @@ namespace {
         }
     }
 
+    std::vector<int> labels_of(const game::data& game, const game::creature_route& route) {
+        const auto map = std::ranges::find(game.maps, route.map, &game::map_sheet::number);
+        return route.chain | std::views::transform([&](const game::route_stop& stop) { return map->areas.at(static_cast<std::size_t>(stop.area)).label.value_or(-1); }) | std::ranges::to<std::vector>();
+    }
+
+    // its program draws one of three rounds in area 5, and the third has two more draws
+    void rathalos_goes_round_in_three_ways(const game::data& game) {
+        const game::creature_route& route = route_in(game, 108, 11);
+        const std::vector<int> labels = labels_of(game, route);
+        const auto five = std::ranges::find(labels, 5) - labels.begin();
+        check(std::ranges::count(labels, 5) == 1, "every round comes back to one stop");
+        const std::vector<game::route_turn>& turns = route.chain.at(static_cast<std::size_t>(five)).turns;
+        check(turns.size() == 2 && labels.at(turns.at(0).to) == 4 && std::abs(turns.at(0).chance - 0.75) < 1e-9 && labels.at(turns.at(1).to) == 6, "two of the rounds begin in area 4");
+    }
+
+    void every_chain_closes(const game::data& game) {
+        for (const game::creature_route& route : game.routes) {
+            const std::string name = std::format("the chain of monster {} on map {}", route.kind, route.map);
+            check(!route.chain.empty() && route.chain.size() < 30, std::format("{} has {} stops", name, route.chain.size()));
+            check(game::shortest_chain(route.chain).size() == route.chain.size(), std::format("{} cannot be shorter: {}", name, told(route.chain)));
+            check(game::has_end(route.chain) != route.returns, name + " ends where its round ends");
+            check(std::ranges::all_of(route.chain, [&](const game::route_stop& stop) { return std::ranges::contains(route.areas, stop.area, &game::route_area::area); }), name + " has a place for every stop");
+            check(game::ways_of(route.chain) == route.ways, name + " has the chances of the map");
+        }
+    }
+
     // Lao-Shan Lung only goes forward
     void lao_shan_lung_does_not_return(const game::data& game) {
         const auto route = std::ranges::find(game.routes, 7, &game::creature_route::kind);
@@ -325,6 +419,12 @@ int main() {
     ways_in_turn_are_equal();
     an_unwatched_draw_is_told();
     chances_without_a_return();
+    the_same_stops_are_one();
+    ways_part_where_it_shows();
+    what_it_leaves_for_good_is_left_out();
+    a_round_is_a_chain();
+    the_first_steps_do_not_change_the_chances();
+    the_program_gives_a_chain();
     the_middle_of_its_stay_is_found();
     const char* const path = std::getenv("SETSMITH_ISO");
     const bool has_game = path != nullptr && std::filesystem::is_regular_file(path);
@@ -343,6 +443,8 @@ int main() {
             a_quest_chooses_the_nest(game);
             draws_on_a_path_count(game);
             lao_shan_lung_does_not_return(game);
+            rathalos_goes_round_in_three_ways(game);
+            every_chain_closes(game);
         }
         catch (const std::exception& error) {
             check(false, std::string("the game threw ") + error.what());

@@ -39,7 +39,7 @@ namespace {
 
     using rows = std::vector<std::vector<std::string>>;
 
-    const std::vector<std::string> route_tables = {"ROUTE_WALK", "ROUTE_STEP", "ROUTE_AREA", "ROUTE_WAY"};
+    const std::vector<std::string> route_tables = {"ROUTE_WALK", "ROUTE_STEP", "ROUTE_AREA", "ROUTE_WAY", "ROUTE_STOP", "ROUTE_TURN"};
     const std::vector<std::string> fight_tables = {"MONSTER_BODY", "MONSTER_STATUS", "MONSTER_STANCE", "MONSTER_ATTACK", "MONSTER_BREAK", "MONSTER_FIGHT"};
 
     std::vector<std::string> texts(const common::sqlite_database& database, const std::string& sql) {

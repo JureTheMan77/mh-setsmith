@@ -33,7 +33,8 @@
 #include "quest_details.h"
 #include "zone_details.h"
 #include "route_drawing.h"
-#include "route_graph.h"
+#include "chain_places.h"
+#include "route_chain_view.h"
 #include "zone_places.h"
 #include "zone_words.h"
 #include "extra_sets_panel.h"
@@ -9065,7 +9066,7 @@ private Q_SLOTS:
         QCOMPARE(child<reference_panel>(page, "reference_panel")->text_lines().value(0), QString("Rathalos"));
         // and back over the link of the monster
         const QStringList lines = child<reference_panel>(page, "reference_panel")->text_lines();
-        QVERIFY(lines.contains("Found In") && !lines.filter(QRegularExpression("^Frst&Hills\\(Day\\) \\| Low, High, Treasure \\| Area 4 \\| 4 ›")).isEmpty());
+        QVERIFY(lines.contains("Found In") && !lines.filter(QRegularExpression("^Frst&Hills\\(Day\\) \\| Low, High, Treasure \\| Area 4 \\| Does not sleep$")).isEmpty());
     }
 
     void zone_without_points() {
@@ -9158,6 +9159,20 @@ private Q_SLOTS:
         for (int row = 0; row < table.model()->rowCount(); row++) {
             for (int column = 0; column < table.model()->columnCount(); column++) {
                 out << table.model()->index(row, column).data().toString();
+            }
+        }
+        return out;
+    }
+
+    // every card of a way: the monster and the words under it
+    static QList<QStringList> route_cards_of(const QWidget& page) {
+        QList<QStringList> out;
+        for (const QWidget* const card : page.findChildren<QWidget*>("route_card")) {
+            QStringList& words = out.emplace_back(QStringList{card->findChild<reference_link*>()->get_name()});
+            for (const QLabel* const label : card->findChildren<QLabel*>()) {
+                if (!label->text().isEmpty()) {
+                    words << label->text();
+                }
             }
         }
         return out;
@@ -9538,10 +9553,19 @@ private Q_SLOTS:
         const std::vector<map_route>& drawn = details.findChild<zone_map*>("zone_map")->get_routes();
         QCOMPARE(drawn.size(), routes.size());
         QVERIFY(drawn.front().nest.has_value() && drawn.front().arrows.size() == routes.front().get_route()->get_ways().size() && drawn.front().arrows.front().weight == 1);
-        const QStringList cells = cells_of(*details.findChild<link_table*>("sought_routes"));
-        QVERIFY(cells.contains("Khezu") && cells.contains("Area 3") && cells.contains(zone_words::route(data->get_book().zone(id), *routes.front().get_route())));
+        const QList<QStringList> cards = route_cards_of(details);
+        QCOMPARE(static_cast<std::size_t>(cards.size()), routes.size());
+        QCOMPARE(cards.front().front(), QString("Khezu"));
+        // the colour on the map and that it sleeps
+        int pictures = 0;
+        for (const QLabel* const label : details.findChild<QWidget*>("route_card")->findChildren<QLabel*>()) {
+            pictures += label->pixmap().deviceIndependentSize() == QSizeF(16, 16) ? 1 : 0;
+        }
+        QCOMPARE(pictures, 2);
+        QCOMPARE(cards.front().mid(3), (QStringList{"Sleeps in", "Area 3"}));
+        QVERIFY(details.text_lines().join(u'\n').contains(zone_words::route(data->get_book().zone(id), *routes.front().get_route())));
         const zone_details without(data, id, user_data::rank_filter::all, {}, {ore}, nullptr);
-        QVERIFY(without.findChild<zone_map*>("zone_map")->get_routes().empty() && without.findChild<link_table*>("sought_routes") == nullptr);
+        QVERIFY(without.findChild<zone_map*>("zone_map")->get_routes().empty() && without.findChild<QWidget*>("route_cards") == nullptr);
     }
 
     void quest_shows_the_ways_of_its_monsters() {
@@ -9557,12 +9581,7 @@ private Q_SLOTS:
             if (routes > 0) {
                 with++;
                 QCOMPARE(map->get_routes().size(), routes);
-                const auto* table = details.findChild<link_table*>("quest_routes");
-                QCOMPARE(static_cast<std::size_t>(table->model()->rowCount()), routes + 2);
-                for (int row = 2; row < table->model()->rowCount(); row++) {
-                    const route_graph* graph = table->get_rows().cell_at(table->model()->index(row, 2))->get_graph();
-                    QVERIFY(graph != nullptr && table->rowHeight(row) >= graph->get_height());
-                }
+                QCOMPARE(static_cast<std::size_t>(details.findChildren<route_chain_view*>().size()), routes);
             }
         }
         QVERIFY(with > 200);
@@ -9599,11 +9618,23 @@ private Q_SLOTS:
                     for (std::size_t label = 1; label < far.size(); label++) {
                         QVERIFY(std::ranges::none_of(far | std::views::take(label), [&](const arrow_label& other) { return other.place.intersects(far[label].place); }));
                     }
-                    const route_graph graph(zone, *route, Qt::red);
-                    const std::vector<arrow_label> labels = graph.labels(QRectF(0, 0, route_graph::WIDTH, graph.get_height()), qApp->font());
-                    QVERIFY(texts(labels) == wanted);
+                    route_chain_view chain(zone, *route, Qt::red);
+                    chain.resize(chain.sizeHint());
+                    std::multiset<QString> of_stops;
+                    for (const double chance : route->get_chain() | std::views::transform(&user_data::route_stop::get_turns) | std::views::join | std::views::transform(&user_data::route_turn::get_chance)) {
+                        if (const QString text = route_arrow::chance_text(chance); !text.isEmpty()) {
+                            of_stops.insert(text);
+                        }
+                    }
+                    const std::vector<arrow_label> labels = chain.labels();
+                    QVERIFY(texts(labels) == of_stops);
+                    const std::vector<QRectF> stops = chain.stop_places();
+                    QVERIFY(std::ranges::all_of(stops, [&](const QRectF& place) { return QRectF(chain.rect()).contains(place); }));
                     for (std::size_t label = 0; label < labels.size(); label++) {
-                        QVERIFY(QRectF(0, 0, route_graph::WIDTH, graph.get_height()).contains(labels[label].place));
+                        QVERIFY(QRectF(chain.rect()).contains(labels[label].place));
+                        if (std::ranges::any_of(stops, [&](const QRectF& place) { return place.adjusted(3, 3, -3, -3).intersects(labels[label].place); })) {
+                            covered << QString::number(number);
+                        }
                         for (std::size_t other = 0; other < label; other++) {
                             const QRectF both = labels[label].place.intersected(labels[other].place);
                             if (both.width() * both.height() > 0.25 * labels[label].place.width() * labels[label].place.height()) {
@@ -9644,10 +9675,9 @@ private Q_SLOTS:
         page->open(user_data::reference_subject(user_data::reference_kind::quest, 2234));
         settle();
         QCOMPARE(child<zone_map>(*page, "quest_map")->get_routes().size(), std::size_t{2});
-        const auto cells_in = [&](const char* table) { return cells_of(*child<link_table>(*page, table)); };
-        const QStringList before = cells_in("quest_routes");
-        QCOMPARE(before.at(before.lastIndexOf("Velocidrome") + 2), QString("Not simulated yet"));
-        QCOMPARE(before.count("Not simulated yet"), 1);
+        for (const QStringList& card : route_cards_of(*page)) {
+            QCOMPARE(card.contains("Not simulated yet"), card.front() == "Velocidrome");
+        }
         const QColor colour = child<zone_map>(*page, "quest_map")->get_routes().back().colour;
         auto* panel = child<reference_panel>(*page, "reference_panel");
         panel->verticalScrollBar()->setValue(200);
@@ -9655,7 +9685,7 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(child<zone_map>(*page, "quest_map")->get_routes().size() == 3, 300000);
         // the others keep their colours
         QCOMPARE(child<zone_map>(*page, "quest_map")->get_routes().back().colour, colour);
-        QVERIFY(!cells_in("quest_routes").contains("Not simulated yet"));
+        QVERIFY(std::ranges::none_of(route_cards_of(*page), [](const QStringList& card) { return card.contains("Not simulated yet"); }));
         QCOMPARE(panel->scroll(), 200);
     }
 
@@ -9669,10 +9699,10 @@ private Q_SLOTS:
         QCOMPARE(cells.at(cells.indexOf("SnwyMntains(Day)") + 3), QString("Not simulated yet"));
         const zone_details zone(data, zone_called("SnwyMntains(Day)"), user_data::rank_filter::all, {}, {data->get_book().subject_of_creature(15)}, nullptr);
         QVERIFY(zone.findChild<zone_map*>("zone_map")->get_routes().empty() && zone.findChildren<QCheckBox*>("route_switch").empty());
-        QVERIFY(cells_of(*zone.findChild<link_table*>("sought_routes")).contains("Not simulated yet"));
+        QVERIFY(route_cards_of(zone).front().contains("Not simulated yet"));
         const quest_details quest(data, 2234, {}, nullptr);
         QVERIFY(quest.findChild<zone_map*>("quest_map")->get_routes().empty());
-        QCOMPARE(cells_of(*quest.findChild<link_table*>("quest_routes")).count("Not simulated yet"), 3);
+        QCOMPARE(std::ranges::count_if(route_cards_of(quest), [](const QStringList& card) { return card.contains("Not simulated yet"); }), 3);
     }
 
     // 2234 has three large monsters, two of them sleep in the same area
@@ -9969,6 +9999,9 @@ private Q_SLOTS:
         const auto names_in = [](const QWidget& page) { return page.findChildren<QCheckBox*>("route_switch") | std::views::transform(&QCheckBox::text) | std::ranges::to<QStringList>(); };
         const zone_details azure(data, forest, user_data::rank_filter::all, {}, {book.subject_of_creature(azure_rathalos)}, nullptr);
         QCOMPARE(names_in(azure), (QStringList{"Azure Rathalos from Area 5", "Azure Rathalos from Area 4"}));
+        // two that begin in the same area and come in the same ranks: everywhere they go
+        const zone_details hypnocatrice(data, zone_called("GrtForest(Nght)"), user_data::rank_filter::all, {}, {data->get_book().subject_of_creature(82)}, nullptr);
+        QCOMPARE(names_in(hypnocatrice), (QStringList{"Hypnocatrice from Area 4 (Areas 1, 2, 4, 5, 6)", "Hypnocatrice from Area 5", "Hypnocatrice from Area 4 (Areas 1, 2, 3, 4, 5, 6, 7)"}));
         // the only one needs no more than its name
         const zone_details khezu(data, zone_called("SnwyMntains(Day)"), user_data::rank_filter::g, {}, {book.subject_of_creature(15)}, nullptr);
         QCOMPARE(names_in(khezu), QStringList("Khezu"));
@@ -9988,7 +10021,79 @@ private Q_SLOTS:
         const creature_details page(data, azure_rathalos, user_data::rank_filter::all, nullptr);
         const QStringList cells = cells_of(*page.findChild<link_table*>("creature_zones"));
         const auto place = cells.indexOf("Frst&Hills(Day)");
-        QCOMPARE(cells.mid(place, 10), (QStringList{"Frst&Hills(Day)", "Low, High, G", "Area 5", "5 › 4 › 3 › 10 › 9 › 6", "Area 5", "", "High", "Area 4", "4 › 3 › 10 › 3 › 2 › 3", ""}));
+        QCOMPARE(cells.mid(place, 8), (QStringList{"Frst&Hills(Day)", "Low, High, G", "Area 5", "Area 5", "", "High", "Area 4", "Does not sleep"}));
+    }
+
+    // the map and the chain tell the same: Rathalos goes from area 5 into 4 in three of four rounds
+    void chain_shows_where_a_monster_chooses() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        constexpr int rathalos = 11;
+        const int forest = zone_called("Frst&Hills(Day)");
+        zone_details details(data, forest, user_data::rank_filter::all, {}, {data->get_book().subject_of_creature(rathalos)}, nullptr);
+        details.resize(900, 1500);
+        details.fit(900);
+        details.show();
+        settle();
+        const auto label_of = [&](const int area) { return data->get_book().zone(forest).label_of(area).value_or(-1); };
+        const std::vector<user_data::zone_route> routes = data->get_book().routes_of(rathalos, forest, user_data::rank_filter::all);
+        const auto from_five = std::ranges::find_if(routes, [&](const user_data::zone_route& one) { return label_of(*one.get_areas().begin()) == 5; });
+        const auto* chain = details.findChildren<route_chain_view*>("route_chain").at(from_five - routes.begin());
+        const std::vector<user_data::route_stop>& stops = from_five->get_route()->get_chain();
+        const auto five = std::ranges::find(stops, 5, [&](const user_data::route_stop& one) { return label_of(one.get_area()); });
+        QCOMPARE(chain->choices_at(static_cast<std::size_t>(five - stops.begin())), QString("From 5: 75% to 4, 25% to 6"));
+        for (std::size_t stop = 0; stop < stops.size(); stop++) {
+            QCOMPARE(chain->choices_at(stop).isEmpty(), stops[stop].get_turns().size() < 2);
+        }
+        QVERIFY(chain->sizeHint().width() <= details.findChild<zone_map*>("zone_map")->width());
+        QCOMPARE(chain->size(), chain->sizeHint());
+    }
+
+    // in the narrowest window, lying or standing
+    void every_chain_fits_a_narrow_page() {
+        const user_data::reference_book book = reference_book_of_game();
+        constexpr int room = 300;
+        QStringList wide;
+        for (const auto& [id, zone] : book.get_zones()) {
+            for (const int creature : book.get_creatures() | std::views::keys) {
+                for (const user_data::zone_route& one : book.routes_of(creature, id, user_data::rank_filter::all)) {
+                    route_chain_view chain(zone, *one.get_route(), Qt::red);
+                    const QSize wanted = chain.sizeHint();
+                    chain.fit(room);
+                    if (chain.sizeHint().width() > room) {
+                        wide << QString("%1 in %2: %3").arg(creature).arg(id).arg(chain.sizeHint().width());
+                    }
+                    // and back in a wide one
+                    chain.fit(2000);
+                    QCOMPARE(chain.sizeHint(), wanted);
+                }
+            }
+        }
+        QVERIFY2(wide.isEmpty(), qPrintable(wide.join(", ")));
+    }
+
+    // few arrows go through each other, and every stop has its own place
+    void chains_are_easy_to_follow() {
+        const user_data::reference_book book = reference_book_of_game();
+        std::size_t chains = 0;
+        for (const auto& [id, zone] : book.get_zones()) {
+            for (const int creature : book.get_creatures() | std::views::keys) {
+                for (const user_data::zone_route& one : book.routes_of(creature, id, user_data::rank_filter::all)) {
+                    const std::vector<user_data::route_stop>& chain = one.get_route()->get_chain();
+                    const std::vector<QPointF> places = chain_places::places_of(chain);
+                    QCOMPARE(places.size(), chain.size());
+                    QVERIFY2(chain_places::crossings(chain, places) < 2, qPrintable(QString("%1 in %2").arg(creature).arg(id)));
+                    for (std::size_t first = 0; first < places.size(); first++) {
+                        QVERIFY(places[first].x() >= 0 && places[first].y() >= 0);
+                        for (std::size_t second = 0; second < first; second++) {
+                            const QPointF way = places[first] - places[second];
+                            QVERIFY2(std::hypot(way.x(), way.y()) > 0.85, qPrintable(QString("%1 in %2").arg(creature).arg(id)));
+                        }
+                    }
+                    chains++;
+                }
+            }
+        }
+        QVERIFY(chains > 150);
     }
 
     // where a way begins has its colour, and nothing is drawn over it
@@ -10066,13 +10171,10 @@ private Q_SLOTS:
 
     void monster_tells_its_way_through_every_zone() {
         const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
-        const user_data::reference_book& book = data->get_book();
         const creature_details khezu(data, 15, user_data::rank_filter::all, nullptr);
         const QStringList cells = cells_of(*khezu.findChild<link_table*>("creature_zones"));
-        const user_data::zone_page& zone = book.zone(zone_called("SnwyMntains(Day)"));
         const auto place = cells.indexOf("SnwyMntains(Day)");
-        QCOMPARE(cells.at(place + 3), zone_words::route(zone, *book.routes_of(15, zone_called("SnwyMntains(Day)"), user_data::rank_filter::all).front().get_route()));
-        QCOMPARE(cells.at(place + 4), QString("Area 3"));
+        QCOMPARE(cells.at(place + 3), QString("Area 3"));
         QCOMPARE(cells.count("SnwyMntains(Day)"), 1);
         const creature_details small(data, 16, user_data::rank_filter::all, nullptr);
         QCOMPARE(small.findChild<link_table*>("creature_zones")->model()->columnCount(), 3);

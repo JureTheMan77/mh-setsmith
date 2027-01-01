@@ -8,11 +8,12 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <vector>
 
-#include "creature_route.h"
+#include "route_chain.h"
 #include "walk_choices.h"
 
 namespace game {
@@ -35,8 +36,11 @@ namespace game {
         // whether it may come to a branch whose end nobody has seen
         [[nodiscard]] bool misses_some() const;
 
-        // every way between two areas, the chances of those out of one area are 1 together
-        [[nodiscard]] std::vector<route_way> get_ways() const;
+        // whether nobody has seen yet where its last branch ends
+        [[nodiscard]] bool is_open() const;
+
+        // everywhere it was and may go from there, as short as possible
+        [[nodiscard]] route_chain get_chain() const;
 
     private:
         // a draw in an area, or a command that no draw leads to
@@ -70,6 +74,8 @@ namespace game {
         };
 
         void take(const node& at, const std::vector<int>& cases, std::size_t number);
+        // tells every known branch that leaves the area with its chance
+        void branch_out(const node& at, double chance, const std::function<void(const branch&, double)>& tell) const;
         // tells every step of so many choices with its chance: where it was and the areas it went through, nullptr for a branch nobody has seen the end of
         template <class F>
         void follow(int steps, const F& tell) const;

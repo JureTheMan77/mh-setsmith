@@ -9610,7 +9610,8 @@ private Q_SLOTS:
                         continue;
                     }
                     const user_data::zone_page& zone = book.zone(quest.get_zone_id());
-                    const map_route drawn = route_drawing::on_map(*route, 0, {}, 0);
+                    const std::vector alone{route_drawing::on_map(*route, 0, {}, 0)};
+                    const map_route& drawn = alone.front();
                     std::multiset<QString> wanted;
                     for (std::size_t way = 0; way < drawn.arrows.size(); way++) {
                         QCOMPARE(drawn.arrows[way].chance, route->get_ways()[way].get_chance());
@@ -9620,9 +9621,9 @@ private Q_SLOTS:
                     }
                     const auto texts = [](const std::vector<arrow_label>& labels) { return labels | std::views::transform(&arrow_label::text) | std::ranges::to<std::multiset>(); };
                     // each has its own place, those without one appear nearer
-                    const std::vector<arrow_label> near = route_drawing::labels({&drawn}, {}, {}, zone_map::MOST_ZOOM, qApp->font());
+                    const std::vector<arrow_label> near = route_drawing::labels(route_drawing::lay(alone, {}, {}, zone_map::MOST_ZOOM), {}, {}, qApp->font());
                     QVERIFY2(texts(near) == wanted, qPrintable(QString::number(number)));
-                    const std::vector<arrow_label> far = route_drawing::labels({&drawn}, {}, {}, 1, qApp->font());
+                    const std::vector<arrow_label> far = route_drawing::labels(route_drawing::lay(alone, {}, {}, 1), {}, {}, qApp->font());
                     for (std::size_t label = 1; label < far.size(); label++) {
                         QVERIFY(std::ranges::none_of(far | std::views::take(label), [&](const arrow_label& other) { return other.place.intersects(far[label].place); }));
                     }
@@ -9704,13 +9705,56 @@ private Q_SLOTS:
         const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, user_data::reference_book::load(file));
         const creature_details monster(data, 15, user_data::rank_filter::all, nullptr);
         const QStringList cells = cells_of(*monster.findChild<link_table*>("creature_zones"));
-        QCOMPARE(cells.at(cells.indexOf("SnwyMntains(Day)") + 3), QString("Not simulated yet"));
+        // where it sleeps is known without a fight
+        QCOMPARE(cells.at(cells.indexOf("SnwyMntains(Day)") + 3), QString("Area 3"));
         const zone_details zone(data, zone_called("SnwyMntains(Day)"), user_data::rank_filter::all, {}, {data->get_book().subject_of_creature(15)}, nullptr);
         QVERIFY(zone.findChild<zone_map*>("zone_map")->get_routes().empty() && zone.findChildren<QCheckBox*>("route_switch").empty());
         QVERIFY(route_cards_of(zone).front().contains("Not simulated yet"));
         const quest_details quest(data, 2234, {}, nullptr);
         QVERIFY(quest.findChild<zone_map*>("quest_map")->get_routes().empty());
         QCOMPARE(std::ranges::count_if(route_cards_of(quest), [](const QStringList& card) { return card.contains("Not simulated yet"); }), 3);
+    }
+
+    // nothing may hide where an arrow goes
+    void heads_of_arrows_are_free() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        const user_data::reference_book& book = data->get_book();
+        std::size_t heads_seen = 0;
+        std::size_t told = 0;
+        std::size_t wanted = 0;
+        int over_signs = 0;
+        QStringList covered;
+        for (const int zone : book.get_zones() | std::views::keys) {
+            for (const auto& [id, creature] : book.get_creatures()) {
+                if (!creature.is_large() || book.routes_of(id, zone, user_data::rank_filter::all).empty()) {
+                    continue;
+                }
+                zone_details details(data, zone, user_data::rank_filter::all, {}, {book.subject_of_creature(id)}, nullptr);
+                const auto* map = details.findChild<zone_map*>("zone_map");
+                const std::vector<QPolygonF> heads = map->arrow_heads();
+                std::vector<QRectF> signs = map->nest_places();
+                signs.append_range(map->start_places() | std::views::join);
+                const std::vector<arrow_label> labels = map->route_labels();
+                heads_seen += heads.size();
+                told += map->route_labels().size();
+                for (const map_route& route : map->get_routes()) {
+                    wanted += static_cast<std::size_t>(std::ranges::count_if(route.arrows, [](const map_route::arrow& one) { return !route_arrow::chance_text(one.chance).isEmpty(); }));
+                }
+                for (std::size_t head = 0; head < heads.size(); head++) {
+                    const auto covers = [&](const QPolygonF& other) { return other.intersects(heads[head]); };
+                    over_signs += std::ranges::any_of(signs, [&](const QRectF& other) { return covers(QPolygonF(other)); }) ? 1 : 0;
+                    if (std::ranges::any_of(labels, [&](const arrow_label& other) { return covers(QPolygonF(other.place)); }) || std::ranges::any_of(heads | std::views::take(head), covers)) {
+                        covered << QString::fromStdString(creature.get_name() + " " + book.zone(zone).get_name());
+                    }
+                }
+            }
+        }
+        QVERIFY(heads_seen > 1000);
+        // the rest appears nearer
+        QVERIFY2(told > 0.94 * static_cast<double>(wanted), qPrintable(QString::number(told) + " of " + QString::number(wanted)));
+        // the heads are drawn over the icons, areas 5 and 6 of the Forest and Hills leave no room beside them
+        QVERIFY2(over_signs <= 6, qPrintable(QString::number(over_signs)));
+        QVERIFY2(covered.isEmpty(), qPrintable(QString::number(covered.size()) + " of " + QString::number(heads_seen) + ": " + covered.join(", ")));
     }
 
     // 2234 has three large monsters, two of them sleep in the same area
@@ -10030,6 +10074,60 @@ private Q_SLOTS:
         const QStringList cells = cells_of(*page.findChild<link_table*>("creature_zones"));
         const auto place = cells.indexOf("Frst&Hills(Day)");
         QCOMPARE(cells.mid(place, 8), (QStringList{"Frst&Hills(Day)", "Low, High, G", "Area 5", "Area 5", "", "High", "Area 4", "Does not sleep"}));
+    }
+
+    // the colour in front of the area is that of the route on the map
+    void tables_of_a_monster_name_its_routes() {
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        const user_data::reference_book& book = data->get_book();
+        const auto picture = [](const QIcon& icon) { return icon.pixmap(16).toImage(); };
+        const auto mark = [](const link_table& table, const QModelIndex& at) { return table.get_rows().cell_at(at)->get_mark(); };
+        std::size_t named = 0;
+        for (const auto& [id, creature] : book.get_creatures()) {
+            if (!creature.is_large()) {
+                continue;
+            }
+            const creature_details page(data, id, user_data::rank_filter::all, nullptr);
+            const auto* zones = page.findChild<link_table*>("creature_zones");
+            const auto* quests = page.findChild<link_table*>("creature_quests");
+            if (zones == nullptr) {
+                continue;
+            }
+            // what a row says about the route of each colour, by the name of the zone
+            std::map<QString, std::vector<std::pair<QImage, QString>>> in_zones;
+            QString zone;
+            for (int row = 1; row < zones->model()->rowCount(); row++) {
+                const auto cell = [&](const int column) { return zones->model()->index(row, column); };
+                zone = cell(0).data().toString().isEmpty() ? zone : cell(0).data().toString();
+                if (const QIcon icon = mark(*zones, cell(2)); !icon.isNull()) {
+                    in_zones[zone].emplace_back(picture(icon), cell(2).data().toString());
+                }
+            }
+            for (const auto& [name, rows] : in_zones) {
+                const std::vector<user_data::zone_route> routes = book.routes_of(id, zone_called(name.toUtf8().constData()), user_data::rank_filter::all);
+                QCOMPARE(rows.size(), routes.size());
+                for (std::size_t number = 0; number < rows.size(); number++) {
+                    QCOMPARE(rows[number].first, picture(route_drawing::sign(number, 1)));
+                }
+            }
+            QString of_quest;
+            QString in_zone;
+            for (int row = 1; row < quests->model()->rowCount(); row++) {
+                const auto cell = [&](const int column) { return quests->model()->index(row, column); };
+                of_quest = cell(0).data().toString().isEmpty() ? of_quest : cell(0).data().toString();
+                in_zone = cell(2).data().toString().isEmpty() ? in_zone : cell(2).data().toString();
+                QVERIFY2(zone_called(in_zone.toUtf8().constData()) > 0, qPrintable(of_quest));
+                if (const QIcon icon = mark(*quests, cell(3)); !icon.isNull()) {
+                    const auto same = std::ranges::find(in_zones.at(in_zone), picture(icon), &std::pair<QImage, QString>::first);
+                    QVERIFY(same != in_zones.at(in_zone).end());
+                    const QStringList all = same->second.section(' ', 1).split(", ");
+                    const QStringList here = cell(3).data().toString().section(' ', 1).split(", ");
+                    QVERIFY2(std::ranges::all_of(here, [&](const QString& area) { return all.contains(area); }), qPrintable(of_quest + ": " + here.join(' ') + " / " + all.join(' ')));
+                    named++;
+                }
+            }
+        }
+        QVERIFY(named > 400);
     }
 
     // the map and the chain tell the same: Rathalos goes from area 5 into 4 in three of four rounds
@@ -10393,22 +10491,87 @@ private Q_SLOTS:
         QCOMPARE(page.findChildren<QToolButton*>("sought_remove").size(), 2);
     }
 
-    void zoom_is_just_above_the_map() {
-        reference_page page;
-        open_reference_page(page);
-        page.resize(1185, 1000);
-        page.show();
-        open_zone(page, "SnwyMntains(Day)");
-        const auto place = [&](const char* name) {
-            const auto* widget = child<QWidget>(page, name);
-            return QRect(widget->mapTo(&page, QPoint()), widget->size());
-        };
-        const QRect map = place("zone_map");
-        for (const char* name : {"zoom_out", "zoom_in", "zoom_told"}) {
-            QVERIFY2(place(name).bottom() < map.top() && map.top() - place(name).bottom() <= 16, name);
+    // the map and the chain have them in the same corner, over nothing that is drawn there
+    void zoom_is_on_the_widget_itself() {
+        int seen = 0;
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        for (const int id : data->get_book().get_zones() | std::views::keys) {
+            zone_details details(data, id, user_data::rank_filter::all, {}, {}, nullptr);
+            details.resize(1100, 1500);
+            details.fit(1100);
+            details.show();
+            auto* map = details.findChild<zone_map*>("zone_map");
+            const QRect buttons = map->buttons_place();
+            QCOMPARE(buttons.right(), map->width() - zoomed_widget::BUTTON_GAP - 1);
+            for (const char* name : {"zoom_in", "zoom_out"}) {
+                const auto* button = map->findChild<QToolButton*>(name);
+                QVERIFY(button != nullptr && buttons.contains(button->geometry()));
+            }
+            for (const auto& point : data->get_book().zone(id).get_points()) {
+                const std::optional<QRectF> place = map->place_of(map_layer::gathering, point.get_id());
+                QVERIFY2(!place || !place->intersects(buttons), data->get_book().zone(id).get_name().c_str());
+                seen += place ? 1 : 0;
+            }
         }
-        QVERIFY(place("zoom_out").top() > place("zone_layer_0").bottom());
-        QCOMPARE(child<QLabel>(page, "zoom_told")->text(), QString("Ctrl + scroll, drag to move"));
+        QVERIFY(seen > 200);
+    }
+
+    void chain_zooms_and_moves() {
+        int pulled = 0;
+        const auto data = std::make_shared<const reference_data>(reference()->game, reference()->icons, reference_book_of_game());
+        quest_details details(data, 2234, {}, nullptr);
+        details.resize(900, 1500);
+        details.fit(900);
+        details.show();
+        settle();
+        const auto chains = details.findChildren<route_chain_view*>("route_chain");
+        QCOMPARE(chains.size(), 3);
+        for (route_chain_view* const chain : chains) {
+            const std::vector<QRectF> small = chain->stop_places();
+            QVERIFY(!chain->is_pulled() && std::ranges::none_of(small, [&](const QRectF& one) { return one.intersects(chain->buttons_place()); }));
+            QVERIFY(std::ranges::none_of(chain->labels(), [&](const arrow_label& one) { return one.place.intersects(chain->buttons_place()); }));
+            auto* nearer = chain->findChild<QToolButton*>("zoom_in");
+            auto* farther = chain->findChild<QToolButton*>("zoom_out");
+            QVERIFY(nearer != nullptr && nearer->isEnabled() && farther != nullptr && !farther->isEnabled());
+            while (nearer->isEnabled()) {
+                nearer->click();
+            }
+            settle();
+            QVERIFY(farther->isEnabled());
+            QVERIFY(chain->width() <= zoomed_widget::MOST_ROOM && chain->height() <= zoomed_widget::MOST_ROOM);
+            QCOMPARE(chain->stop_places().front().width(), small.front().width() * chain->get_zoom());
+            const QRectF before = chain->stop_places().front();
+            const QPoint middle = chain->rect().center();
+            // both ways, one of them has an edge
+            QPointF moved;
+            for (const QPoint& way : {QPoint(40, 30), QPoint(-40, -30)}) {
+                QTest::mousePress(chain, Qt::LeftButton, {}, middle);
+                QTest::mouseMove(chain, middle + way);
+                QTest::mouseRelease(chain, Qt::LeftButton, {}, middle + way);
+                moved = chain->stop_places().front().topLeft() - before.topLeft();
+                if (!moved.isNull()) {
+                    break;
+                }
+            }
+            QCOMPARE(!moved.isNull(), chain->is_pulled());
+            pulled += chain->is_pulled() ? 1 : 0;
+            while (farther->isEnabled()) {
+                farther->click();
+            }
+            settle();
+            QCOMPARE(chain->stop_places(), small);
+        }
+        QVERIFY(pulled > 0);
+        // the wheel scrolls the page unless Ctrl is held
+        route_chain_view* const chain = chains.front();
+        const auto turn = [chain](const Qt::KeyboardModifiers keys) {
+            QWheelEvent wheel(QPointF(20, 20), chain->mapToGlobal(QPointF(20, 20)), {}, {0, 120}, Qt::NoButton, keys, Qt::NoScrollPhase, false);
+            QCoreApplication::sendEvent(chain, &wheel);
+        };
+        turn({});
+        QCOMPARE(chain->get_zoom(), 1.0);
+        turn(Qt::ControlModifier);
+        QVERIFY(chain->get_zoom() > 1);
     }
 
     void map_can_be_brought_nearer() {

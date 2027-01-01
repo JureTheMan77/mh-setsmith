@@ -226,6 +226,7 @@ add_library(mhfu_app STATIC
         reference/reference_subject.h
         reference/reward_kind.h
         reference/route_nest.h
+        reference/route_sleep.h
         reference/route_stay.h
         reference/route_stop.h
         reference/route_turn.h

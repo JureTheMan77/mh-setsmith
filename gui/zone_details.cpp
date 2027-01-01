@@ -270,7 +270,6 @@ void zone_details::add_map(zone_view view) {
     }
     map = new zone_map(zone.get_picture(), all, view, this);
     add_layer_switches(top->get_left(), map, view.layers);
-    add_map_controls(top->get_left(), map);
     map->frame_secret(places.secret_place());
     map->setObjectName("zone_map");
     take_map(map);

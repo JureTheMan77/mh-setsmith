@@ -13,7 +13,6 @@
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
-#include <QToolButton>
 #include <QVBoxLayout>
 
 #include "flow_layout.h"
@@ -155,7 +154,6 @@ void mapped_details::show_zone(const int zone, const user_data::reference_subjec
     shown->setObjectName("place_map");
     shown->frame_secret(places.secret_place());
     take_map(shown);
-    add_map_controls(column, shown);
     if (subject.get_kind() == reference_kind::large_monster) {
         const std::vector<shown_route> routes = routes_of(subject.get_id(), zone, filter);
         add_drawn_routes(column, shown, places.get_zone(), routes);
@@ -177,33 +175,6 @@ void mapped_details::show_zone(const int zone, const user_data::reference_subjec
     connect(shown, &zone_map::point_clicked, this, [this, zone] { Q_EMIT link_clicked({reference_kind::zone, zone}); });
     chosen_place->addWidget(chosen_zone);
     chosen_zone->show();
-}
-
-void mapped_details::add_map_controls(QBoxLayout* to, zone_map* of) {
-    auto* row = new QHBoxLayout();
-    row->setSpacing(GAP);
-    const auto step = [&](const char* name, const char* icon, const QString& sign, const QString& tip, const bool nearer) {
-        auto* button = new QToolButton(this);
-        button->setObjectName(name);
-        button->setIcon(QIcon::fromTheme(icon));
-        if (button->icon().isNull()) {
-            button->setText(sign);
-        }
-        button->setToolTip(tip);
-        const auto enable = [of, button, nearer] { button->setEnabled(of->can_step(nearer)); };
-        enable();
-        connect(button, &QToolButton::clicked, of, [of, nearer] { of->step_zoom(nearer, QRectF(of->rect()).center()); });
-        connect(of, &zone_map::zoom_changed, button, enable);
-        row->addWidget(button);
-    };
-    step("zoom_out", "zoom-out", u"−"_s, qtTrId("zone.zoom-out"), false);
-    step("zoom_in", "zoom-in", u"+"_s, qtTrId("zone.zoom-in"), true);
-    QWidget* told = quiet(qtTrId("zone.zoom-wheel"));
-    told->setObjectName("zoom_told");
-    row->addWidget(told);
-    row->addStretch(1);
-    to->addLayout(row);
-    to->addSpacing(GAP);
 }
 
 QStringList mapped_details::route_names(const user_data::zone_page& zone, const std::vector<shown_route>& routes) const {
@@ -288,26 +259,26 @@ QWidget* mapped_details::route_card(const user_data::zone_page& zone, const show
     auto* monster = new reference_link(get_data(), creature, this);
     connect(monster, &reference_link::clicked, this, &mapped_details::link_clicked);
     std::vector<QWidget*> facts{quiet(qtTrId("creature.starts-in")), text(starts)};
-    if (route == nullptr) {
-        add_row({monster});
-        add_row(facts);
-        parts->addWidget(quiet(qtTrId("creature.not-simulated")));
-        add_text_line((QStringList() << name << starts << qtTrId("creature.not-simulated")).join(u'\t'));
-        return card;
-    }
-    // the sign has the colour on the map
-    add_row({picture(route_drawing::sign(number, devicePixelRatioF())), monster});
-    const auto& nest = route->get_nest();
-    const QString sleeps = nest ? zone_words::area_name(zone, nest->get_area()) : qtTrId("creature.never-sleeps");
+    const user_data::route_sleep& sleep = shown.way.get_sleep();
+    const QString sleeps = zone_words::sleeps(zone, sleep);
     auto* between = new QWidget(this);
     between->setFixedWidth(GAP);
     facts.push_back(between);
-    if (nest) {
+    if (sleep.does_sleep()) {
         facts.append_range(std::vector<QWidget*>{quiet(qtTrId("creature.sleeps-in")), picture(attribute_icon(user_data::weapon_attribute::sleep, *get_data().get_icons())), text(sleeps)});
     }
     else {
         facts.push_back(quiet(sleeps));
     }
+    if (route == nullptr) {
+        add_row({monster});
+        add_row(facts);
+        parts->addWidget(quiet(qtTrId("creature.not-simulated")));
+        add_text_line((QStringList() << name << starts << sleeps << qtTrId("creature.not-simulated")).join(u'\t'));
+        return card;
+    }
+    // the sign has the colour on the map
+    add_row({picture(route_drawing::sign(number, devicePixelRatioF())), monster});
     add_row(facts);
     auto* chain = new route_chain_view(zone, *route, route_drawing::colour_of(number), this);
     chain->setAccessibleName((QStringList(zone_words::route(zone, *route)) + zone_words::choices(zone, *route)).join(u'\n'));

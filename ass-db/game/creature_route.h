@@ -25,7 +25,7 @@ namespace game {
         bool operator==(const route_area&) const = default;
     };
 
-    // where it sleeps when it has little health left
+    // where it sleeps with little health left
     struct route_nest {
         int area;
         double x;
@@ -38,13 +38,14 @@ namespace game {
         int map = 0;
         int room = 0; // where it starts
         std::string record = {}; // of the first quest that asks for it, as in quest_creature
+        bool sleeps = false; // by itself, with little health left
+        std::optional<route_nest> nest = {}; // nothing when it sleeps wherever it is
         // from here on empty until somebody has followed it
         std::vector<int> round = {}; // the areas it usually goes through, in this order
         bool returns = false; // after the last one it begins again, otherwise it stays there
         std::vector<route_area> areas = {}; // the longest first
         std::vector<route_way> ways = {}; // the most likely first
         route_chain chain = {}; // the same ways, with what they depend on
-        std::optional<route_nest> nest = {}; // nothing when it never goes to sleep by itself
     };
 }
 

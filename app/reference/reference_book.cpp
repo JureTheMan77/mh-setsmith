@@ -140,6 +140,7 @@ user_data::reference_book user_data::reference_book::load(const std::filesystem:
     out.load_items(database);
     out.load_quests(database);
     out.load_creatures(database);
+    out.load_sleeps(database);
     out.load_routes(database);
     out.load_zones(database);
     out.load_card_pictures(database);
@@ -266,6 +267,13 @@ std::set<int> user_data::reference_book::read_new_routes(const std::filesystem::
     return load_routes(database);
 }
 
+void user_data::reference_book::load_sleeps(const common::sqlite_database& database) {
+    common::sqlite_statement rows = database.prepare("SELECT ID, SLEEPS, NEST_AREA, NEST_X, NEST_Y FROM ROUTE");
+    while (rows.step()) {
+        sleeps.emplace(rows.column_int(0), route_sleep(rows.column_int(1) != 0, rows.column_is_null(2) ? std::nullopt : std::optional(route_nest(rows.column_int(2), spot_in(rows, 3)))));
+    }
+}
+
 std::set<int> user_data::reference_book::load_routes(const common::sqlite_database& database) {
     std::map<int, std::vector<int>> rounds;
     common::sqlite_statement steps = database.prepare("SELECT ROUTE_ID, AREA FROM ROUTE_STEP ORDER BY ROUTE_ID, POSITION");
@@ -293,15 +301,14 @@ std::set<int> user_data::reference_book::load_routes(const common::sqlite_databa
         chains[stops.column_int(0)].emplace_back(stops.column_int(2), std::move(turns[{stops.column_int(0), stops.column_int(1)}]));
     }
     std::set<int> out;
-    common::sqlite_statement rows = database.prepare("SELECT W.ROUTE_ID, W.RETURNS, W.NEST_AREA, W.NEST_X, W.NEST_Y, R.CREATURE_ID FROM ROUTE_WALK W JOIN ROUTE R ON R.ID = W.ROUTE_ID");
+    common::sqlite_statement rows = database.prepare("SELECT W.ROUTE_ID, W.RETURNS, R.CREATURE_ID FROM ROUTE_WALK W JOIN ROUTE R ON R.ID = W.ROUTE_ID");
     while (rows.step()) {
         const int id = rows.column_int(0);
         if (routes.contains(id)) {
             continue;
         }
-        out.insert(rows.column_int(5));
-        routes.emplace(id, creature_route(std::move(rounds[id]), rows.column_int(1) != 0, std::move(stays[id]), std::move(ways[id]), std::move(chains[id]),
-                                          rows.column_is_null(2) ? std::nullopt : std::optional(route_nest(rows.column_int(2), spot_in(rows, 3)))));
+        out.insert(rows.column_int(2));
+        routes.emplace(id, creature_route(std::move(rounds[id]), rows.column_int(1) != 0, std::move(stays[id]), std::move(ways[id]), std::move(chains[id]), sleeps.at(id)));
     }
     return out;
 }
@@ -495,6 +502,10 @@ const user_data::zone_page& user_data::reference_book::zone(const int id) const 
     return zones.at(id);
 }
 
+const user_data::route_sleep& user_data::reference_book::sleep_of(const int route_id) const {
+    return sleeps.at(route_id);
+}
+
 const user_data::creature_route* user_data::reference_book::route(const int id) const {
     const auto found = routes.find(id);
     return found != routes.end() ? &found->second : nullptr;
@@ -503,6 +514,8 @@ const user_data::creature_route* user_data::reference_book::route(const int id) 
 std::vector<user_data::zone_route> user_data::reference_book::routes_of(const int creature_id, const int zone_id, const rank_filter filter) const {
     struct found_route {
         const creature_route* route;
+        const route_sleep* sleep;
+        std::set<int> ids;
         std::set<int> areas;
         std::set<guide_rank> ranks;
         int quests = 0;
@@ -520,8 +533,10 @@ std::vector<user_data::zone_route> user_data::reference_book::routes_of(const in
             }
             for (const quest_route& taken : one.get_routes()) {
                 const creature_route* const way = route(taken.get_id());
-                const auto same = std::ranges::find_if(found, [way](const found_route& other) { return way == nullptr || other.route == nullptr ? way == other.route : other.route->looks_like(*way); });
-                found_route& counted = same != found.end() ? *same : found.emplace_back(way);
+                const route_sleep& sleep = sleep_of(taken.get_id());
+                const auto same = std::ranges::find_if(found, [way, &sleep](const found_route& other) { return way == nullptr || other.route == nullptr ? way == other.route && other.sleep->looks_like(sleep) : other.route->looks_like(*way); });
+                found_route& counted = same != found.end() ? *same : found.emplace_back(way, &sleep);
+                counted.ids.insert(taken.get_id());
                 counted.areas.insert_range(taken.get_areas());
                 counted.ranks.insert(usual_rank(rank));
                 counted.quests++;
@@ -529,7 +544,7 @@ std::vector<user_data::zone_route> user_data::reference_book::routes_of(const in
         }
     }
     std::ranges::stable_sort(found, std::ranges::greater{}, [](const found_route& one) { return std::pair(one.route != nullptr, one.quests); });
-    return found | std::views::transform([](const found_route& one) { return zone_route(one.route, one.areas, one.ranks); }) | std::ranges::to<std::vector>();
+    return found | std::views::transform([](const found_route& one) { return zone_route(one.route, *one.sleep, one.ids, one.areas, one.ranks); }) | std::ranges::to<std::vector>();
 }
 
 const user_data::item_facts& user_data::reference_book::facts_of(const int item_id) const {

@@ -211,9 +211,10 @@ namespace {
     }
 
     void add_routes(const game::data& from_game, std::vector<model::table>& out) {
-        model::table routes = {"ROUTE", {"ID", "CREATURE_ID", "MAP_ID"}, {}};
+        model::table routes = {"ROUTE", {"ID", "CREATURE_ID", "MAP_ID", "SLEEPS", "NEST_AREA", "NEST_X", "NEST_Y"}, {}};
         for (const game::creature_route& route : from_game.routes) {
-            routes.rows.push_back({value::number(static_cast<long long>(routes.rows.size()) + 1), value::number(route.kind), value::number(route.map)});
+            routes.rows.push_back({value::number(static_cast<long long>(routes.rows.size()) + 1), value::number(route.kind), value::number(route.map), value::flag(route.sleeps),
+                                   route.nest ? value::number(route.nest->area) : value::null(), route.nest ? value::real(route.nest->spot.x) : value::null(), route.nest ? value::real(route.nest->spot.y) : value::null()});
         }
         out.push_back(std::move(routes));
         std::ranges::move(model::walk_tables(from_game.routes), std::back_inserter(out));
@@ -577,7 +578,7 @@ std::vector<model::table> model::guide_tables(const game::data& from_game) {
 }
 
 std::vector<model::table> model::walk_tables(const std::vector<game::creature_route>& routes) {
-    table walks = {"ROUTE_WALK", {"ROUTE_ID", "RETURNS", "NEST_AREA", "NEST_X", "NEST_Y"}, {}};
+    table walks = {"ROUTE_WALK", {"ROUTE_ID", "RETURNS"}, {}};
     table steps = {"ROUTE_STEP", {"ROUTE_ID", "POSITION", "AREA"}, {}};
     table areas = {"ROUTE_AREA", {"ROUTE_ID", "AREA", "SHARE", "PICTURE_X", "PICTURE_Y"}, {}};
     table ways = {"ROUTE_WAY", {"ROUTE_ID", "FROM_AREA", "TO_AREA", "CHANCE"}, {}};
@@ -589,7 +590,7 @@ std::vector<model::table> model::walk_tables(const std::vector<game::creature_ro
             continue;
         }
         const value id = value::number(static_cast<long long>(number) + 1);
-        walks.rows.push_back({id, value::flag(route.returns), route.nest ? value::number(route.nest->area) : value::null(), route.nest ? value::real(route.nest->spot.x) : value::null(), route.nest ? value::real(route.nest->spot.y) : value::null()});
+        walks.rows.push_back({id, value::flag(route.returns)});
         long long position = 0;
         for (const int area : route.round) {
             steps.rows.push_back({id, value::number(position++), value::number(area)});

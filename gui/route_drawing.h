@@ -25,11 +25,24 @@ namespace route_drawing {
     // stands for the colour in front of a text
     [[nodiscard]] QIcon sign(std::size_t number, qreal ratio);
 
-    // the picture is larger by the zoom
-    void draw(QPainter& painter, const map_route& route, double zoom);
+    struct laid_arrow {
+        const map_route* route;
+        route_arrow curve;
+        double weight;
+        QString chance; // empty for the only way out of an area
+        QPolygonF head;
+    };
 
-    // The chances in the middle of the arrows, beside the icons where that is possible. None for the only way out of an area and where it would cover another one or a sign.
-    [[nodiscard]] std::vector<arrow_label> labels(const std::vector<const map_route*>& routes, const std::vector<QRectF>& icons, const std::vector<QRectF>& signs, double zoom, const QFont& font);
+    // The arrows of all routes but the hidden ones on a picture larger by the zoom, the likely ones last. Two that go the same way are beside each other, the heads beside each other, the stops and the signs.
+    [[nodiscard]] std::vector<laid_arrow> lay(const std::vector<map_route>& routes, const std::set<std::size_t>& hidden, const std::vector<QRectF>& signs, double zoom);
+
+    // without their heads, those go over the icons
+    void draw(QPainter& painter, const std::vector<laid_arrow>& arrows);
+    void draw_stops(QPainter& painter, const map_route& route, double zoom);
+    void draw_heads(QPainter& painter, const std::vector<laid_arrow>& arrows);
+
+    // The chances in the middle of the arrows, beside the icons where that is possible. None for the only way out of an area and where it would cover another one, a head or a sign.
+    [[nodiscard]] std::vector<arrow_label> labels(const std::vector<laid_arrow>& arrows, const std::vector<QRectF>& icons, const std::vector<QRectF>& signs, const QFont& font);
 
     // a frame in the colour of the monster around the icon, which tells that it sleeps there
     void draw_nest(QPainter& painter, const QRectF& place, const QColor& colour, const QPixmap& icon);

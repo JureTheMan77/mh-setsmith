@@ -38,8 +38,8 @@
 -- version 23 CREATURE.TYPE, version 24 QUESTS.CLEAR_BIT, version 25 QUESTS.MONSTERS, MAP.SIGN and CARD_PICTURE,
 -- version 26 ROUTE, ROUTE_STEP, ROUTE_AREA, ROUTE_WAY and QUEST_MONSTER.ROUTE_ID, version 27 ROUTE_WALK,
 -- version 28 ROUTE_WAY.CHANCE for TIMES, version 29 ROUTE_STOP and ROUTE_TURN,
--- version 30 ITEM.POKKE_POINTS.
-PRAGMA user_version = 30;
+-- version 30 ITEM.POKKE_POINTS, version 31 ROUTE.SLEEPS and the nests in ROUTE.
+PRAGMA user_version = 31;
 
 
 -- Armor piece types.
@@ -627,6 +627,10 @@ CREATE TABLE IF NOT EXISTS ROUTE
     ID          INTEGER NOT NULL,
     CREATURE_ID INTEGER NOT NULL,
     MAP_ID      INTEGER NOT NULL,
+    SLEEPS      INTEGER NOT NULL, -- 1 when it goes to sleep by itself with little health left.
+    NEST_AREA   INTEGER,          -- Where it sleeps, NULL when it does so wherever it is.
+    NEST_X      REAL,             -- On the picture of the map, as in GATHER_POINT.
+    NEST_Y      REAL,
     PRIMARY KEY (ID),
     CONSTRAINT XFK_ROUTE_CREATURE__CREATURE FOREIGN KEY (CREATURE_ID) REFERENCES CREATURE (ID),
     CONSTRAINT XFK_ROUTE_MAP__MAP FOREIGN KEY (MAP_ID) REFERENCES MAP (ID)
@@ -637,11 +641,8 @@ CREATE TABLE IF NOT EXISTS ROUTE
 -- in the other tables of a route.
 CREATE TABLE IF NOT EXISTS ROUTE_WALK
 (
-    ROUTE_ID  INTEGER NOT NULL,
-    RETURNS   INTEGER NOT NULL, -- 1 when it begins again after the last step, 0 when it stays there.
-    NEST_AREA INTEGER,          -- Where it sleeps with little health left, NULL when it never does by itself.
-    NEST_X    REAL,             -- On the picture of the map, as in GATHER_POINT.
-    NEST_Y    REAL,
+    ROUTE_ID INTEGER NOT NULL,
+    RETURNS  INTEGER NOT NULL, -- 1 when it begins again after the last step, 0 when it stays there.
     PRIMARY KEY (ROUTE_ID),
     CONSTRAINT XFK_ROUTE_WALK_ROUTE__ROUTE FOREIGN KEY (ROUTE_ID) REFERENCES ROUTE (ID)
 );

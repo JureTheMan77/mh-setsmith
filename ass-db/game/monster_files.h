@@ -25,6 +25,12 @@ namespace game {
 
     [[nodiscard]] monster_files read_monster_files(const subfile_reader& files, int kind);
 
+    // only its code, nothing for a kind that has it in task
+    [[nodiscard]] std::optional<loaded_module> read_monster_overlay(const subfile_reader& files, int kind);
+
+    // the first of the kinds that fight alike
+    [[nodiscard]] int family_of(const loaded_module& eboot, int kind);
+
     // a record of the list of spheres a kind is hit in
     struct sphere_record {
         std::uint32_t address;

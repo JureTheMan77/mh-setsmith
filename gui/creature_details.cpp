@@ -19,6 +19,7 @@
 #include "rank_words.h"
 #include "ratio_label.h"
 #include "reference/weak_elements.h"
+#include "route_drawing.h"
 #include "search_session/weapon_words.h"
 #include "source_words.h"
 #include "zone_places.h"
@@ -34,6 +35,9 @@ namespace {
 
     constexpr int ICON = 16;
     constexpr int LEAST_AREAS = 45; // of a column, "Area 3" fits
+    constexpr int LEAST_ROUTE = LEAST_AREAS + link_table::ICON_SIZE + link_table::ICON_GAP; // with its colour
+    constexpr int LEAST_QUEST = 115;
+    constexpr int LEAST_ZONE = 85;
     constexpr int FRAMES = 30; // of the game in a second
     // in the order of the weapon window
     constexpr std::array ELEMENTS{weapon_attribute::fire, weapon_attribute::water, weapon_attribute::thunder, weapon_attribute::ice, weapon_attribute::dragon};
@@ -244,7 +248,7 @@ void creature_details::add_zones(const user_data::rank_filter filter) {
     link_table* table = new_table(creature.is_large() ? 4 : 3);
     table->setObjectName("creature_zones");
     if (creature.is_large()) {
-        table->set_giving({{2, LEAST_AREAS}, {1, 0}, {3, LEAST_AREAS}, {0, link_table::LEAST_NAME}});
+        table->set_giving({{2, LEAST_ROUTE}, {1, 0}, {3, LEAST_AREAS}, {0, link_table::LEAST_NAME}, {2, LEAST_AREAS}});
         add_table_row(table, {table_cell::quiet({}), table_cell::quiet(qtTrId("quest.rank")), table_cell::quiet(qtTrId("creature.starts-in")), table_cell::quiet(qtTrId("creature.sleeps-in"))});
     }
     else {
@@ -266,29 +270,22 @@ void creature_details::add_zones(const user_data::rank_filter filter) {
             row.resize(creature.is_large() ? 4 : 3, table_cell::quiet({}));
             add_table_row(table, std::move(row));
         }
-        // what its ways have in common is told once
-        struct told_way {
-            std::set<user_data::guide_rank> ranks;
-            std::set<int> starts;
-            QString sleeps;
-        };
-        std::vector<told_way> ways;
-        for (const user_data::zone_route& one : routes) {
-            const user_data::creature_route* const route = one.get_route();
-            const QString sleeps = route == nullptr ? qtTrId("creature.not-simulated") : route->get_nest() ? zone_words::area_name(page, route->get_nest()->get_area()) : qtTrId("creature.never-sleeps");
-            const auto same = std::ranges::find_if(ways, [&](const told_way& other) { return other.starts == one.get_areas() && other.sleeps == sleeps; });
-            told_way& way = same != ways.end() ? *same : ways.emplace_back(std::set<user_data::guide_rank>(), one.get_areas(), sleeps);
-            way.ranks.insert_range(one.get_ranks());
-        }
-        for (bool first = true; const told_way& one : ways) {
-            std::vector row = row_of(std::exchange(first, false) ? name : table_cell::quiet({}), one.ranks, one.starts);
-            row.push_back(table_cell::quiet(one.sleeps));
+        for (std::size_t number = 0; number < routes.size(); number++) {
+            const user_data::zone_route& one = routes[number];
+            std::vector row = row_of(number == 0 ? name : table_cell::quiet({}), one.get_ranks(), one.get_areas());
+            row.back() = route_cell(page, one, number, one.get_areas());
+            row.push_back(table_cell::quiet(zone_words::sleeps(page, one.get_sleep())));
             add_table_row(table, std::move(row));
         }
     }
     table->finish();
     rows()->addWidget(table);
     add_zone_choice(on_map | std::ranges::to<std::vector>(), book.subject_of_creature(id), filter);
+}
+
+table_cell creature_details::route_cell(const user_data::zone_page& zone, const user_data::zone_route& route, const std::size_t number, const std::set<int>& starts) const {
+    const table_cell out = table_cell::quiet(zone_words::areas(zone, starts));
+    return route.get_route() != nullptr ? out.with_mark(route_drawing::sign(number, devicePixelRatioF())) : out;
 }
 
 void creature_details::add_quests(const user_data::rank_filter filter) {
@@ -307,15 +304,50 @@ void creature_details::add_quests(const user_data::rank_filter filter) {
         add_text_line(qtTrId("reference.none-in-rank"));
         return;
     }
-    link_table* table = new_table(4);
+    const bool large = creature.is_large();
+    link_table* table = new_table(large ? 6 : 5);
+    table->setObjectName("creature_quests");
+    if (large) {
+        table->set_giving({{1, 0}, {0, LEAST_QUEST}, {2, LEAST_ZONE}, {0, link_table::LEAST_NAME}, {3, LEAST_ROUTE}, {2, LEAST_AREAS}, {3, 0}});
+        add_table_row(table, {table_cell::quiet({}), table_cell::quiet({}), table_cell::quiet(qtTrId("zone.zone")), table_cell::quiet(qtTrId("creature.starts-in")), table_cell::quiet({}), table_cell::quiet({})});
+    }
+    else {
+        table->set_giving({{1, 0}, {0, LEAST_QUEST}, {2, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
+    }
+    std::map<int, std::vector<user_data::zone_route>> of_zones;
     for (const user_data::quest_page* page : shown) {
+        const user_data::zone_page& zone = book.zone(page->get_zone_id());
+        if (large && !of_zones.contains(page->get_zone_id())) {
+            of_zones.emplace(page->get_zone_id(), book.routes_of(id, page->get_zone_id(), filter));
+        }
         for (const user_data::quest_creature& one : page->get_creatures()) {
             if (one.get_creature_id() != id) {
                 continue;
             }
-            const QString count = creature.is_large() && one.get_count() > 1 ? source_words::amount(one.get_count()) : QString();
-            add_table_row(table, {table_cell::link(QString::fromStdString(page->get_texts().get_name()), {user_data::reference_kind::quest, page->get_id()}), table_cell::quiet(rank_words::place(page->get_sign())),
-                                  table_cell::number(count), table_cell::number(qtTrId("creature.health-of").arg(number(one.get_health())))});
+            const QString count = large && one.get_count() > 1 ? source_words::amount(one.get_count()) : QString();
+            std::vector row{table_cell::link(QString::fromStdString(page->get_texts().get_name()), {user_data::reference_kind::quest, page->get_id()}), table_cell::quiet(rank_words::place(page->get_sign())),
+                            table_cell::link(QString::fromStdString(zone.get_name()), {user_data::reference_kind::zone, page->get_zone_id()}), table_cell::number(count), table_cell::number(qtTrId("creature.health-of").arg(number(one.get_health())))};
+            if (!large) {
+                add_table_row(table, std::move(row));
+                continue;
+            }
+            std::vector<table_cell> ways;
+            for (const user_data::quest_route& way : one.get_routes()) {
+                const std::vector<user_data::zone_route>& all = of_zones.at(page->get_zone_id());
+                const auto found = std::ranges::find_if(all, [&way](const user_data::zone_route& other) { return other.get_ids().contains(way.get_id()); });
+                ways.push_back(route_cell(zone, *found, static_cast<std::size_t>(found - all.begin()), way.get_areas()));
+            }
+            if (ways.empty()) {
+                ways.push_back(table_cell::quiet(zone_words::areas(zone, one.get_areas())));
+            }
+            row.insert(row.begin() + 3, ways.front());
+            add_table_row(table, std::move(row));
+            // two of them go different ways
+            for (const table_cell& way : ways | std::views::drop(1)) {
+                std::vector next(6, table_cell::quiet({}));
+                next[3] = way;
+                add_table_row(table, std::move(next));
+            }
         }
     }
     table->finish();

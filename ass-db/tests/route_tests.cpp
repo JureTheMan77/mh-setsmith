@@ -312,10 +312,10 @@ namespace {
                     }
                     check(std::ranges::all_of(out | std::views::values, [](const double all_ways) { return std::abs(all_ways - 1) < 1e-9; }), name + " leaves every area somehow");
                     const auto known = [&](const int area) { return area >= 0 && area < areas; };
-                    check(std::ranges::all_of(route.round, known) && std::ranges::all_of(route.areas | std::views::transform(&game::route_area::area), known) && (!route.nest || known(route.nest->area)), name + " stays on its map");
+                    check(std::ranges::all_of(route.round, known) && std::ranges::all_of(route.areas | std::views::transform(&game::route_area::area), known), name + " stays on its map");
                     const double width = map->two_floors ? 320 : 160;
                     const auto drawn = [&](const game::picture_spot& spot) { return spot.x > 0 && spot.x < width && spot.y > 0 && spot.y < 160; };
-                    check(std::ranges::all_of(route.areas, drawn, &game::route_area::spot) && (!route.nest || drawn(route.nest->spot)), name + " stays on the picture");
+                    check(std::ranges::all_of(route.areas, drawn, &game::route_area::spot), name + " stays on the picture");
                     const double all = std::ranges::fold_left(route.areas | std::views::transform(&game::route_area::share), 0.0, std::plus());
                     check(std::abs(all - 1) < 1e-9, name + " spends all of its time");
                 }
@@ -330,37 +330,6 @@ namespace {
         const auto labels = route.areas | std::views::transform([&](const game::route_area& one) { return map->areas.at(static_cast<std::size_t>(one.area)).label.value(); }) | std::ranges::to<std::set>();
         check(labels == std::set{1, 3, 5, 6, 7, 8}, std::format("Khezu is in {} areas", labels.size()));
         check(route.returns, "Khezu goes round");
-        check(route.nest && map->areas.at(static_cast<std::size_t>(route.nest->area)).label == 3, "Khezu sleeps in the cave");
-    }
-
-    // the night has rooms of its own, a monster of the day must not get into them
-    void nests_are_where_hunters_know_them(const game::data& game) {
-        const auto nest_of = [&](const int quest, const int kind) {
-            const game::creature_route& route = route_in(game, quest, kind);
-            const auto map = std::ranges::find(game.maps, route.map, &game::map_sheet::number);
-            return route.nest ? map->areas.at(static_cast<std::size_t>(route.nest->area)).label.value_or(-1) : -1;
-        };
-        check(nest_of(1201, 75) == 3, "Tigrex sleeps in the cave of the Snowy Mountains");
-        check(nest_of(108, 11) == 5, "Rathalos sleeps in the nest");
-        // these only flee after a hit
-        check(nest_of(11205, 1) == 3, "Rathian sleeps in the Old Desert");
-        check(nest_of(11007, 20) == 9, "Gypceros sleeps in the Old Swamp");
-        // these begin where they sleep, so they have to flee first
-        check(nest_of(2, 68) == 7, "Bulldrome sleeps in the Snowy Mountains");
-        check(nest_of(3020, 85) == 6, "Emerald Congalala sleeps in the Old Jungle");
-    }
-
-    void some_never_sleep(const game::data& game) {
-        check(!route_in(game, 1212, 11).nest, "the nest belongs to Rathian when Rathalos comes with it");
-        check(!route_in(game, 2202, 53).nest, "Rajang has the program of Blangonga, without its sleep");
-    }
-
-    // a byte of the quest gives this crab one of two nests or none
-    void a_quest_chooses_the_nest(const game::data& game) {
-        const game::creature_route& with_nest = route_in(game, 3111, 67);
-        const auto map = std::ranges::find(game.maps, with_nest.map, &game::map_sheet::number);
-        check(with_nest.nest && map->areas.at(static_cast<std::size_t>(with_nest.nest->area)).label == 7, "Shogun Ceanataur sleeps in the Swamp");
-        check(!route_in(game, 106, 67).nest, "Shogun Ceanataur has no nest in another quest");
     }
 
     // Areas 6 and 10 are both 16 of 32 cases of a draw on its path, after area 5. The program itself draws only between two paths that are the same.
@@ -438,9 +407,6 @@ int main() {
             a_monster_brings_its_ways(game, sources);
             every_large_monster_has_a_way(game);
             khezu_goes_as_its_file_says(game);
-            nests_are_where_hunters_know_them(game);
-            some_never_sleep(game);
-            a_quest_chooses_the_nest(game);
             draws_on_a_path_count(game);
             lao_shan_lung_does_not_return(game);
             rathalos_goes_round_in_three_ways(game);

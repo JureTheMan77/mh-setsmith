@@ -52,7 +52,6 @@ protected:
     // it is as wide as the page allows, a click on a monster opens it
     void take_map(zone_map* new_map);
     void add_layer_switches(QBoxLayout* to, zone_map* of, const std::set<map_layer>& shown);
-    void add_map_controls(QBoxLayout* to, zone_map* of);
     // the ways of a large monster in the quests of these ranks, one without a route when some are not simulated yet
     [[nodiscard]] std::vector<shown_route> routes_of(int creature, int zone, user_data::rank_filter filter) const;
     // the monsters, with the areas where they begin and then the ranks when it needs them to tell two apart

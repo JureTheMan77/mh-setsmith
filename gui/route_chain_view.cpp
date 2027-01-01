@@ -1,6 +1,7 @@
 #include "route_chain_view.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <ranges>
 
@@ -30,6 +31,11 @@ namespace {
     constexpr double THIN_FRAME = 1.5;
     constexpr double THICK_FRAME = 3; // where it has a choice
 
+    constexpr std::array ZOOMS{1.0, 1.5, 2.0, 3.0, 4.0};
+    // the buttons for the zoom have their own room beside the chain
+    constexpr int BESIDE = zoomed_widget::BUTTON + zoomed_widget::BUTTON_GAP;
+    constexpr int LEAST_HEIGHT = 2 * zoomed_widget::BUTTON + 3 * zoomed_widget::BUTTON_GAP;
+
     // from the middle of a stop to its edge, it is round at both sides
     double reach(const QRectF& stop, const QPointF& way) {
         const double length = std::hypot(way.x(), way.y());
@@ -38,9 +44,8 @@ namespace {
     }
 }
 
-route_chain_view::route_chain_view(const user_data::zone_page& zone, const user_data::creature_route& route, const QColor& colour, QWidget* parent) : QWidget(parent), colour(colour) {
+route_chain_view::route_chain_view(const user_data::zone_page& zone, const user_data::creature_route& route, const QColor& colour, QWidget* parent) : zoomed_widget(parent), colour(colour) {
     setObjectName("route_chain");
-    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     const std::vector<user_data::route_stop>& chain = route.get_chain();
     const std::vector<QPointF> places = chain_places::places_of(chain);
     for (std::size_t number = 0; number < chain.size(); number++) {
@@ -52,16 +57,18 @@ route_chain_view::route_chain_view(const user_data::zone_page& zone, const user_
             turns.push_back({number, turn.get_to(), turn.get_chance(), has_back});
             choices << qtTrId("zone.next-area").arg(route_arrow::chance_text(turn.get_chance()), zone_words::short_name(zone, chain.at(turn.get_to()).get_area()));
         }
-        const bool is_nest = route.get_nest() && route.get_nest()->get_area() == one.get_area();
+        const bool is_nest = route.get_sleep().get_nest() && route.get_sleep().get_nest()->get_area() == one.get_area();
         stops.push_back({name, places[number], is_nest, choices.size() > 1 ? qtTrId("zone.next-from").arg(name, choices.join(u", "_s)) : QString()});
     }
+    setFixedSize(sizeHint());
+    renew_buttons();
 }
 
 void route_chain_view::fit(const int room) {
     if (room != widest) {
         widest = room;
-        updateGeometry();
-        update();
+        setFixedSize(sizeHint());
+        move_to(get_offset());
     }
 }
 
@@ -80,7 +87,7 @@ bool route_chain_view::is_standing() const {
         down = std::max(down, one.place.y());
         wide = std::max(wide, stop_size(one.name).width());
     }
-    return widest > 0 && down < across && across * SHORTEST_ARROW * stop_size({}).height() > widest - 2 * EDGE - wide;
+    return widest > 0 && down < across && across * SHORTEST_ARROW * stop_size({}).height() > widest - BESIDE - 2 * EDGE - wide;
 }
 
 QPointF route_chain_view::place_of(const stop& one) const {
@@ -95,11 +102,11 @@ double route_chain_view::unit() const {
         across = std::max(across, place_of(one).x());
         wide = std::max(wide, stop_size(one.name).width());
     }
-    const double has = widest > 0 && across > 0 ? (widest - 2 * EDGE - wide) / across : ARROW * high;
+    const double has = widest > 0 && across > 0 ? (widest - BESIDE - 2 * EDGE - wide) / across : ARROW * high;
     return std::clamp(has, SHORTEST_ARROW * high, ARROW * high);
 }
 
-std::vector<QRectF> route_chain_view::stop_places() const {
+std::vector<QRectF> route_chain_view::laid_stops() const {
     const double arrow = unit();
     double wide = 0;
     for (const stop& one : stops) {
@@ -113,12 +120,12 @@ std::vector<QRectF> route_chain_view::stop_places() const {
     return out;
 }
 
-QSize route_chain_view::sizeHint() const {
+QSizeF route_chain_view::laid_size() const {
     double right = 0;
     double bottom = 0;
     // a label may lie outside of the stops
-    const std::vector<arrow_label> told = labels();
-    for (const QRectF& one : stop_places()) {
+    const std::vector<arrow_label> told = laid_labels();
+    for (const QRectF& one : laid_stops()) {
         right = std::max(right, one.right());
         bottom = std::max(bottom, one.bottom());
     }
@@ -126,7 +133,54 @@ QSize route_chain_view::sizeHint() const {
         right = std::max(right, one.place.right());
         bottom = std::max(bottom, one.place.bottom());
     }
-    return {static_cast<int>(std::ceil(right + EDGE)), static_cast<int>(std::ceil(bottom + EDGE))};
+    return {std::ceil(right + EDGE) + BESIDE, std::max<double>(LEAST_HEIGHT, std::ceil(bottom + EDGE))};
+}
+
+QSizeF route_chain_view::full_size() const {
+    return laid_size() * get_zoom();
+}
+
+QSize route_chain_view::sizeHint() const {
+    const QSize all = full_size().toSize();
+    // the buttons stay where they are from the first step on
+    return step == 0 ? all : QSize(widest > 0 ? std::min(widest, MOST_ROOM) : MOST_ROOM, std::min(all.height(), MOST_ROOM));
+}
+
+double route_chain_view::get_zoom() const {
+    return ZOOMS.at(step);
+}
+
+bool route_chain_view::can_step(const bool nearer) const {
+    return nearer ? step + 1 < ZOOMS.size() : step > 0;
+}
+
+void route_chain_view::step_zoom(const bool nearer, const QPointF& kept) {
+    if (!can_step(nearer)) {
+        return;
+    }
+    const QPointF laid = (kept + get_offset()) / get_zoom();
+    step = nearer ? step + 1 : step - 1;
+    setFixedSize(sizeHint());
+    renew_buttons();
+    move_to(laid * get_zoom() - kept);
+}
+
+QRectF route_chain_view::in_view(const QRectF& laid) const {
+    return {laid.topLeft() * get_zoom() - get_offset(), laid.size() * get_zoom()};
+}
+
+std::vector<QRectF> route_chain_view::stop_places() const {
+    std::vector<QRectF> out = laid_stops();
+    std::ranges::transform(out, out.begin(), [this](const QRectF& one) { return in_view(one); });
+    return out;
+}
+
+std::vector<arrow_label> route_chain_view::labels() const {
+    std::vector<arrow_label> out = laid_labels();
+    for (arrow_label& one : out) {
+        one.place = in_view(one.place);
+    }
+    return out;
 }
 
 QSize route_chain_view::minimumSizeHint() const {
@@ -140,8 +194,8 @@ route_arrow route_chain_view::arrow_of(const turn& one, const std::vector<QRectF
     return {from.center(), to.center(), reach(from, way), reach(to, way), one.has_back ? route_arrow::BEND : 0};
 }
 
-std::vector<arrow_label> route_chain_view::labels() const {
-    const std::vector<QRectF> places = stop_places();
+std::vector<arrow_label> route_chain_view::laid_labels() const {
+    const std::vector<QRectF> places = laid_stops();
     std::vector<route_arrow> arrows;
     std::vector<QSizeF> sizes;
     std::vector<arrow_label> out;
@@ -165,7 +219,9 @@ void route_chain_view::paintEvent(QPaintEvent*) {
     painter.setPen(Qt::NoPen);
     painter.setBrush(GROUND);
     painter.drawRoundedRect(rect(), CORNER, CORNER);
-    const std::vector<QRectF> places = stop_places();
+    painter.translate(-get_offset());
+    painter.scale(get_zoom(), get_zoom());
+    const std::vector<QRectF> places = laid_stops();
     // the likely ones over the others
     std::vector<turn> order = turns;
     std::ranges::stable_sort(order, {}, &turn::chance);
@@ -185,7 +241,7 @@ void route_chain_view::paintEvent(QPaintEvent*) {
         painter.setPen(one.is_nest ? GROUND : STOP_TEXT);
         painter.drawText(places[number], Qt::AlignCenter, one.name);
     }
-    route_arrow::draw_labels(painter, labels(), font());
+    route_arrow::draw_labels(painter, laid_labels(), font());
 }
 
 bool route_chain_view::event(QEvent* event) {

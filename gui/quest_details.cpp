@@ -116,7 +116,7 @@ void quest_details::add_map(const user_data::quest_page& quest) {
     for (const user_data::quest_creature& one : quest.get_creatures()) {
         large = large || book.creature(one.get_creature_id()).is_large();
         for (const user_data::quest_route& route : one.get_routes()) {
-            routes.push_back({one.get_creature_id(), {book.route(route.get_id()), route.get_areas(), {quest.get_sign().get_rank()}}});
+            routes.push_back({one.get_creature_id(), {book.route(route.get_id()), book.sleep_of(route.get_id()), {route.get_id()}, route.get_areas(), {quest.get_sign().get_rank()}}});
         }
     }
     std::vector<map_mark> marks = places.marks();
@@ -136,7 +136,6 @@ void quest_details::add_map(const user_data::quest_page& quest) {
     connect(drawn, &zone_map::point_clicked, this, [this, id = quest.get_zone_id()] { Q_EMIT link_clicked({user_data::reference_kind::zone, id}); });
     rows()->addSpacing(PART_GAP);
     add_layer_switches(rows(), drawn, layers);
-    add_map_controls(rows(), drawn);
     add_drawn_routes(rows(), drawn, zone, routes);
     rows()->addWidget(drawn);
     if (!routes.empty()) {

@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iterator>
 #include <map>
+#include <ranges>
 
 #include <QPixmap>
 
@@ -16,7 +18,9 @@ namespace {
     constexpr QColor NEST_GROUND(20, 22, 26, 220);
 
     constexpr double ROOM_AT_START = 5;
-    constexpr double ROOM_AT_END = 7;
+    constexpr double ROOM_AT_END = 3;
+    constexpr double LANE = 18; // twice the gap between two arrows that go the same way
+    constexpr double NEAR = 6; // on the picture of the game
     constexpr double SMALL_STOP = 2.5;
     constexpr double LARGE_STOP = 9; // for all of its time
     constexpr int SIGN_SIZE = 16;
@@ -27,8 +31,13 @@ namespace {
         return {spot.get_x(), spot.get_y()};
     }
 
-    route_arrow arrow_at(const map_route::arrow& one, const double zoom) {
-        return {one.from * zoom, one.to * zoom, ROOM_AT_START, ROOM_AT_END};
+    QRectF stop_place(const map_route::stop& one, const double zoom) {
+        const double size = std::lerp(SMALL_STOP, LARGE_STOP, std::sqrt(one.share));
+        return {one.spot * zoom - QPointF(size, size), QSizeF(2 * size, 2 * size)};
+    }
+
+    bool is_near(const QPointF& one, const QPointF& other) {
+        return std::hypot(one.x() - other.x(), one.y() - other.y()) < NEAR;
     }
 }
 
@@ -51,8 +60,8 @@ map_route route_drawing::on_map(const user_data::creature_route& route, const in
     for (const user_data::route_way& way : route.get_ways()) {
         out.arrows.push_back({spot_of(way.get_from()), spot_of(way.get_to()), way.get_chance() / most.at(way.get_from()), way.get_chance()});
     }
-    if (route.get_nest()) {
-        out.nest = point_of(route.get_nest()->get_spot());
+    if (const auto& nest = route.get_sleep().get_nest()) {
+        out.nest = point_of(nest->get_spot());
     }
     return out;
 }
@@ -69,44 +78,77 @@ QIcon route_drawing::sign(const std::size_t number, const qreal ratio) {
     return out;
 }
 
-void route_drawing::draw(QPainter& painter, const map_route& route, const double zoom) {
-    // the likely ones over the others
-    std::vector<map_route::arrow> order = route.arrows;
-    std::ranges::stable_sort(order, {}, &map_route::arrow::weight);
-    for (const map_route::arrow& one : order) {
-        if (const route_arrow arrow = arrow_at(one, zoom); arrow.has_room()) {
-            arrow.draw(painter, route.colour, one.weight);
+std::vector<route_drawing::laid_arrow> route_drawing::lay(const std::vector<map_route>& routes, const std::set<std::size_t>& hidden, const std::vector<QRectF>& signs, const double zoom) {
+    std::vector<laid_arrow> out;
+    std::vector<QPolygonF> taken{signs.begin(), signs.end()};
+    std::vector<map_route::arrow> before; // the hidden ones too, the others stay where they are
+    for (std::size_t number = 0; number < routes.size(); number++) {
+        const map_route& route = routes[number];
+        for (const map_route::arrow& one : route.arrows) {
+            const auto beside = std::ranges::count_if(before, [&one](const map_route::arrow& other) { return is_near(one.from, other.from) && is_near(one.to, other.to); });
+            const QPointF way = (one.to - one.from) * zoom;
+            const double bend = route_arrow::BEND + static_cast<double>(beside) * LANE / std::max(1.0, std::hypot(way.x(), way.y()));
+            const route_arrow curve(one.from * zoom, one.to * zoom, ROOM_AT_START, ROOM_AT_END, bend);
+            if (!hidden.contains(number) && curve.has_room()) {
+                out.push_back({&route, curve, one.weight, route_arrow::chance_text(one.chance), {}});
+            }
+        }
+        before.append_range(route.arrows);
+        if (!hidden.contains(number)) {
+            std::ranges::transform(route.stops, std::back_inserter(taken), [zoom](const map_route::stop& one) { return QPolygonF(stop_place(one, zoom)); });
         }
     }
-    painter.setPen(QPen(SHADOW, 1));
-    painter.setBrush(route.colour);
-    for (const map_route::stop& one : route.stops) {
-        const double size = std::lerp(SMALL_STOP, LARGE_STOP, std::sqrt(one.share));
-        painter.drawEllipse(one.spot * zoom, size, size);
+    std::ranges::stable_sort(out, {}, &laid_arrow::weight);
+    // the short ones have the least choice
+    std::vector<laid_arrow*> order;
+    std::ranges::transform(out, std::back_inserter(order), [](laid_arrow& one) { return &one; });
+    std::ranges::stable_sort(order, {}, [](const laid_arrow* const one) { return one->curve.length(); });
+    std::vector<QPolygonF> heads;
+    for (laid_arrow* const one : order) {
+        one->head = one->curve.free_head(one->weight, heads, taken);
+        heads.push_back(one->head);
+    }
+    return out;
+}
+
+void route_drawing::draw(QPainter& painter, const std::vector<laid_arrow>& arrows) {
+    for (const laid_arrow& one : arrows) {
+        one.curve.draw_line(painter, one.route->colour, one.weight);
     }
 }
 
-std::vector<arrow_label> route_drawing::labels(const std::vector<const map_route*>& routes, const std::vector<QRectF>& icons, const std::vector<QRectF>& signs, const double zoom, const QFont& font) {
-    std::vector<route_arrow> arrows;
+void route_drawing::draw_stops(QPainter& painter, const map_route& route, const double zoom) {
+    painter.setPen(QPen(SHADOW, 1));
+    painter.setBrush(route.colour);
+    for (const map_route::stop& one : route.stops) {
+        painter.drawEllipse(stop_place(one, zoom));
+    }
+}
+
+void route_drawing::draw_heads(QPainter& painter, const std::vector<laid_arrow>& arrows) {
+    for (const laid_arrow& one : arrows) {
+        route_arrow::draw_head(painter, one.head, one.route->colour);
+    }
+}
+
+std::vector<arrow_label> route_drawing::labels(const std::vector<laid_arrow>& arrows, const std::vector<QRectF>& icons, const std::vector<QRectF>& signs, const QFont& font) {
+    std::vector<route_arrow> curves;
     std::vector<QSizeF> sizes;
     std::vector<arrow_label> all;
-    for (const map_route* route : routes) {
-        for (const map_route::arrow& one : route->arrows) {
-            const QString text = route_arrow::chance_text(one.chance);
-            if (const route_arrow arrow = arrow_at(one, zoom); !text.isEmpty() && arrow.has_room()) {
-                arrows.push_back(arrow);
-                sizes.push_back(route_arrow::label_size(text, font));
-                all.push_back({{}, text, route->colour});
-            }
+    std::vector<QRectF> kept = signs; // never under a label
+    for (const laid_arrow& one : arrows) {
+        kept.push_back(one.head.boundingRect());
+        if (!one.chance.isEmpty()) {
+            curves.push_back(one.curve);
+            sizes.push_back(route_arrow::label_size(one.chance, font));
+            all.push_back({{}, one.chance, one.route->colour});
         }
     }
-    std::vector<QRectF> fixed = icons;
-    fixed.append_range(signs);
-    const std::vector<QRectF> places = route_arrow::label_places(arrows, sizes, fixed);
+    const std::vector<QRectF> places = route_arrow::label_places(curves, sizes, kept, icons);
     std::vector<arrow_label> out;
     for (std::size_t number = 0; number < all.size(); number++) {
         const auto covers = [&](const QRectF& other) { return other.intersects(places[number]); };
-        if (std::ranges::none_of(out, covers, &arrow_label::place) && std::ranges::none_of(signs, covers)) {
+        if (std::ranges::none_of(out, covers, &arrow_label::place) && std::ranges::none_of(kept, covers)) {
             all[number].place = places[number];
             out.push_back(std::move(all[number]));
         }

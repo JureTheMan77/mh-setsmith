@@ -72,19 +72,11 @@ namespace game {
         void turn_choices(const route_chances& known);
         // the last command to leave its area since the last call
         [[nodiscard]] std::optional<way_choice> take_choice();
-        // it goes on as if it had seen a hunter, or as if there were none
-        void see_hunter(bool seen);
-        // leaves it so little health that it flees from the next hit
-        void wear_out();
-        // what the game decides after every hit: whether to flee
-        void feel_hit();
-        [[nodiscard]] bool is_fleeing() const;
         // as the game counts them over all maps
         [[nodiscard]] int get_room() const;
         // where it is in its area
         [[nodiscard]] double get_x() const;
         [[nodiscard]] double get_z() const;
-        [[nodiscard]] bool is_asleep() const;
         // Where the parts are, only after enough frames in full: the game blends every pose with the ones before.
         [[nodiscard]] bool is_settled() const;
         [[nodiscard]] monster_pose pose();

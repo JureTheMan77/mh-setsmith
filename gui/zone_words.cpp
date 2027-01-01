@@ -49,6 +49,13 @@ QString zone_words::areas(const user_data::zone_page& zone, const std::set<int>&
     return out.join(u", "_s);
 }
 
+QString zone_words::sleeps(const user_data::zone_page& zone, const user_data::route_sleep& sleep) {
+    if (!sleep.does_sleep()) {
+        return qtTrId("creature.never-sleeps");
+    }
+    return sleep.get_nest() ? area_name(zone, sleep.get_nest()->get_area()) : qtTrId("creature.sleeps-anywhere");
+}
+
 QString zone_words::route(const user_data::zone_page& zone, const user_data::creature_route& route) {
     QStringList out;
     for (const int area : route.get_round()) {

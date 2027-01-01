@@ -27,6 +27,7 @@ namespace user_data {
     private:
         std::map<int, quest_page> quests;
         std::map<int, creature_page> creatures;
+        std::map<int, route_sleep> sleeps; // by ROUTE.ID
         std::map<int, creature_route> routes; // by ROUTE.ID, of the monsters that are simulated by now
         std::map<int, item_facts> facts;
         std::map<int, zone_page> zones; // by MAP.ID
@@ -41,6 +42,7 @@ namespace user_data {
         void load_quests(const common::sqlite_database& database);
         void load_creatures(const common::sqlite_database& database);
         // those it does not have yet, returns whose they are
+        void load_sleeps(const common::sqlite_database& database);
         std::set<int> load_routes(const common::sqlite_database& database);
         void load_zones(const common::sqlite_database& database);
         void load_card_pictures(const common::sqlite_database& database);
@@ -88,13 +90,16 @@ namespace user_data {
         [[nodiscard]] const zone_page& zone(int id) const;
         [[nodiscard]] const item_facts& facts_of(int item_id) const;
 
+        // out_of_range for an unknown route
+        [[nodiscard]] const route_sleep& sleep_of(int route_id) const;
+
         // nullptr until its monster is simulated
         [[nodiscard]] const creature_route* route(int id) const;
 
         // Reads the ways of the monsters that were simulated since, returns whose they are. What was given out before stays valid.
         std::set<int> read_new_routes(const std::filesystem::path& file);
 
-        // how the monster goes through the zone in the quests of these ranks, the way of the most quests first; those that look alike once, those not simulated yet together at the end
+        // how the monster goes through the zone in the quests of these ranks, the way of the most quests first; those that look alike once, of those not simulated yet the ones with the same place to sleep
         [[nodiscard]] std::vector<zone_route> routes_of(int creature_id, int zone_id, rank_filter filter) const;
 
         // no source, but the monsters and the zones of a treasure hunt or of the training have it

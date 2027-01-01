@@ -16,6 +16,7 @@
 #include "move_reader.h"
 #include "quest_content.h"
 #include "quest_sheet.h"
+#include "nest_reader.h"
 #include "route_reader.h"
 #include "shot_reader.h"
 #include "song_reader.h"
@@ -830,6 +831,10 @@ game::data game::read_tables(const iso::iso_image& image) {
         std::ranges::transform(*list, std::back_inserter(asking), [](quest& one) { return &one; });
     }
     out.routes = plan_routes(out.maps, out.creatures, asking);
+    read_nests({eboot, task, sub}, out.maps, subfile, out.routes);
+    for (creature_route& one : out.routes) {
+        settle_spots(eboot, sub, out.maps, one);
+    }
     return out;
 }
 

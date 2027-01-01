@@ -22,6 +22,9 @@ namespace zone_words {
     // as the map of the game has it: "3", "Camp" or "Secret"
     [[nodiscard]] QString short_name(const user_data::zone_page& zone, int area);
 
+    // "Area 3", "Any area" or that it does not
+    [[nodiscard]] QString sleeps(const user_data::zone_page& zone, const user_data::route_sleep& sleep);
+
     // "8 › 6 › Secret"
     [[nodiscard]] QString route(const user_data::zone_page& zone, const user_data::creature_route& route);
 

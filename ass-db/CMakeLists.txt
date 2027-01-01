@@ -59,11 +59,14 @@ add_library(mhfu_ass_db_model STATIC
         game/monster_fight.cpp
         game/monster_files.cpp
         game/monster_motion.cpp
+        game/monster_program.cpp
         game/monster_quests.cpp
         game/monster_reader.cpp
         game/monster_state_reader.cpp
         game/pose_reader.cpp
         game/progress_reader.cpp
+        game/nest_reader.cpp
+        game/program_memory.cpp
         game/quest_content.cpp
         game/quest_file.cpp
         game/quest_card.cpp
@@ -76,6 +79,7 @@ add_library(mhfu_ass_db_model STATIC
         game/shop_reader.cpp
         game/shot_reader.cpp
         game/skeleton_reader.cpp
+        game/sleep_orders.cpp
         game/song_reader.cpp
         game/trenya_reader.cpp
         game/veggie_reader.cpp
@@ -119,6 +123,12 @@ target_compile_options(mhfu_guide_tests PRIVATE -Wall -Wextra)
 target_link_libraries(mhfu_guide_tests PRIVATE mhfu_ass_db_model)
 add_test(NAME mhfu_guide_tests COMMAND mhfu_guide_tests)
 set_tests_properties(mhfu_guide_tests PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(mhfu_nest_tests tests/nest_tests.cpp)
+target_compile_options(mhfu_nest_tests PRIVATE -Wall -Wextra)
+target_link_libraries(mhfu_nest_tests PRIVATE mhfu_ass_db_model)
+add_test(NAME mhfu_nest_tests COMMAND mhfu_nest_tests)
+set_tests_properties(mhfu_nest_tests PROPERTIES SKIP_RETURN_CODE 77)
 
 add_executable(mhfu_route_tests tests/route_tests.cpp)
 target_compile_options(mhfu_route_tests PRIVATE -Wall -Wextra)

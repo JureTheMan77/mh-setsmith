@@ -18,12 +18,6 @@ namespace {
     constexpr int half_an_hour = 30 * 60 * 30;
     constexpr int longest_walk = 4 * half_an_hour;
 
-    // A hunter weakens the monster after so many frames and hits it until it flees. It sleeps once it has lost the hunter.
-    constexpr int before_the_worst = 1000;
-    constexpr int between_hits = 30;
-    constexpr int before_it_is_lost = 300;
-    constexpr int longest_flight = 40000;
-
     constexpr std::uint32_t seed = 1;
     constexpr int most_walks = 6; // to see every branch
 
@@ -128,35 +122,6 @@ namespace {
             }
         }
     }
-
-    // nothing when it never goes to sleep by itself
-    std::optional<game::route_nest> nest_of(const game::code_modules& modules, const walk_job& job, const std::stop_token& stop) {
-        game::monster_fight monster(modules, *job.files, job.setup);
-        monster.see_hunter(true);
-        std::optional<int> fled;
-        for (int frame = 0; frame < longest_flight; frame++) {
-            if (!fled && monster.is_fleeing()) {
-                fled = frame;
-            }
-            if (fled && frame == *fled + before_it_is_lost) {
-                monster.see_hunter(false);
-            }
-            if (frame >= before_the_worst) {
-                monster.wear_out();
-                if (!fled && frame % between_hits == 0) {
-                    monster.feel_hit();
-                }
-            }
-            monster.walk();
-            if (monster.is_asleep()) {
-                return game::route_nest{.area = area_of(*job.map, monster.get_room(), job.setup.kind), .x = monster.get_x(), .z = monster.get_z()};
-            }
-            if (frame % 1000 == 0) {
-                check_stop(stop);
-            }
-        }
-        return std::nullopt;
-    }
 }
 
 std::vector<game::creature_route> game::plan_routes(const std::vector<map_sheet>& maps, const std::vector<creature>& creatures, const std::vector<quest*>& quests) {
@@ -212,13 +177,11 @@ void game::follow_routes(const code_modules& modules, const std::vector<map_shee
         }
         followed.ways = ways_of(followed.chain);
         add_rare_areas(all, followed);
-        followed.nest = nest_of(modules, job, stop);
         creature_route& route = routes.at(numbers.at(at));
         route.round = std::move(followed.round);
         route.returns = followed.returns;
         route.areas = std::move(followed.areas);
         route.ways = std::move(followed.ways);
         route.chain = std::move(followed.chain);
-        route.nest = followed.nest;
     });
 }

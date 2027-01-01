@@ -537,6 +537,7 @@ Supported version: 1.4.0</translation></message>
 <message id="creature.not-simulated"><translation>Not simulated yet</translation></message>
 <message id="creature.sleeps-in"><translation>Sleeps in</translation></message>
 <message id="creature.never-sleeps"><translation>Does not sleep</translation></message>
+<message id="creature.sleeps-anywhere"><translation>Any area</translation></message>
 <message id="creature.found-in"><translation>Found In</translation></message>
 <message id="zone.zone"><translation>Zone</translation></message>
 <message id="zone.camp"><translation>Camp</translation></message>
@@ -563,9 +564,8 @@ Supported version: 1.4.0</translation></message>
 <message id="zone.on-the-map"><translation>On the Map</translation></message>
 <message id="zone.next-from"><translation>From %1: %2</translation></message>
 <message id="zone.next-area"><translation>%1 to %2</translation></message>
-<message id="zone.zoom-in"><translation>Zoom in</translation></message>
-<message id="zone.zoom-wheel"><translation>Ctrl + scroll, drag to move</translation></message>
-<message id="zone.zoom-out"><translation>Zoom out</translation></message>
+<message id="zone.zoom-in"><translation>Zoom in (Ctrl + scroll)</translation></message>
+<message id="zone.zoom-out"><translation>Zoom out (Ctrl + scroll)</translation></message>
 <message id="zone.starts-in"><translation>Starts in: %1</translation></message>
 <message id="zone.whole-zone"><translation>Whole Zone</translation></message>
 <message id="zone.veggie-give"><translation>You give</translation></message>

@@ -264,6 +264,8 @@ add_library(setsmith_window STATIC
         zone_places.h
         zone_map.cpp
         zone_map.h
+        zoomed_widget.cpp
+        zoomed_widget.h
         zone_words.cpp
         zone_view.h
         zone_words.h

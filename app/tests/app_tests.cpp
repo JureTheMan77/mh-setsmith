@@ -786,7 +786,7 @@ namespace {
     // a wrong file for the import says which kind of wrong it is
     void routes_look_alike_wherever_they_begin() {
         using user_data::route_stop;
-        const auto route = [](std::vector<route_stop> chain) { return user_data::creature_route({}, true, {}, {}, std::move(chain), std::nullopt); };
+        const auto route = [](std::vector<route_stop> chain) { return user_data::creature_route({}, true, {}, {}, std::move(chain), user_data::route_sleep(false, std::nullopt)); };
         const user_data::creature_route round = route({{1, {{1, 1}}}, {2, {{2, 1}}}, {3, {{0, 1}}}});
         CHECK(round.looks_like(route({{2, {{1, 1}}}, {3, {{2, 1}}}, {1, {{0, 1}}}})));
         CHECK(!round.looks_like(route({{2, {{2, 1}}}, {3, {{0, 1}}}, {1, {{1, 1}}}})));
@@ -5513,6 +5513,8 @@ namespace {
         // one for all that is not known yet, where it starts is
         const auto missing = book.routes_of(khezu, snowy_mountains, all);
         CHECK(missing.size() == 1 && missing.front().get_route() == nullptr && !missing.front().get_areas().empty());
+        // the program of the monster tells it without a fight
+        CHECK(missing.front().get_sleep().get_nest().has_value());
         CHECK(std::ranges::all_of(whole.routes_of(khezu, snowy_mountains, all), &user_data::zone_route::get_route));
         CHECK(book.read_new_routes(file).empty());
         test_support::finish_fights_of("Khezu", database, file);
@@ -5533,7 +5535,7 @@ namespace {
         constexpr int khezu = 15;
         constexpr int snowy_mountains = 11;
         const std::vector<user_data::zone_route> routes = book.routes_of(khezu, snowy_mountains, user_data::rank_filter::all);
-        CHECK(!routes.empty() && routes.front().get_route()->get_nest().has_value() && book.zone(snowy_mountains).label_of(routes.front().get_route()->get_nest()->get_area()) == 3);
+        CHECK(!routes.empty() && routes.front().get_sleep().get_nest().has_value() && book.zone(snowy_mountains).label_of(routes.front().get_sleep().get_nest()->get_area()) == 3);
         CHECK(book.routes_of(khezu, snowy_mountains, user_data::rank_filter::g).size() <= routes.size());
         constexpr int velociprey = 16;
         CHECK(book.routes_of(velociprey, snowy_mountains, user_data::rank_filter::all).empty());

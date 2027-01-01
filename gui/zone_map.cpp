@@ -7,10 +7,7 @@
 #include <ranges>
 #include <utility>
 
-#include <QApplication>
-#include <QMouseEvent>
 #include <QPainter>
-#include <QWheelEvent>
 
 #include "card_colours.h"
 #include "route_drawing.h"
@@ -35,16 +32,14 @@ namespace {
     constexpr int LARGE_POINT_ICON = 24;
     constexpr int LARGE_CREATURE_ICON = 36;
     constexpr int LARGE_BADGE = 18;
-    constexpr int WHEEL_STEP = 120;
 }
 
 zone_map::zone_map(const user_data::game_picture& picture_arg, std::vector<map_mark> marks_arg, const zone_view& view, QWidget* parent)
-    : QWidget(parent), picture(QImage(reinterpret_cast<const uchar*>(picture_arg.get_pixels().data()), picture_arg.get_width(), picture_arg.get_height(), 4 * picture_arg.get_width(), QImage::Format_RGBA8888).copy()),
+    : zoomed_widget(parent), picture(QImage(reinterpret_cast<const uchar*>(picture_arg.get_pixels().data()), picture_arg.get_width(), picture_arg.get_height(), 4 * picture_arg.get_width(), QImage::Format_RGBA8888).copy()),
       marks(std::move(marks_arg)), layers(view.layers), wanted_zoom(view.zoom) {
-    setMouseTracking(true);
-    setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
     setFixedSize(sizeHint());
     place_marks();
+    renew_buttons();
 }
 
 QSizeF zone_map::full_size() const {
@@ -64,7 +59,7 @@ double zone_map::fitting_zoom() const {
 
 void zone_map::fit(const int width) {
     const bool first = !room;
-    const QPointF middle = (QRectF(rect()).center() + offset) / zoom;
+    const QPointF middle = (QRectF(rect()).center() + get_offset()) / zoom;
     room = std::clamp(width, 1, MOST_ROOM);
     apply_zoom(wanted_zoom > 0 ? wanted_zoom : fitting_zoom(), {});
     move_to(middle * zoom - QRectF(rect()).center());
@@ -74,27 +69,20 @@ void zone_map::fit(const int width) {
         for (const QRectF& one : sought_places()) {
             places = places.united(one);
         }
-        move_to((places.isEmpty() ? QRectF(QPointF(), full_size()) : places.translated(offset)).center() - QRectF(rect()).center());
+        move_to((places.isEmpty() ? QRectF(QPointF(), full_size()) : places.translated(get_offset())).center() - QRectF(rect()).center());
     }
 }
 
 void zone_map::apply_zoom(const double new_zoom, const QPointF& kept) {
-    const QPointF on_picture = (kept + offset) / zoom;
+    const QPointF on_picture = (kept + get_offset()) / zoom;
     const bool other = !qFuzzyCompare(new_zoom, zoom);
     zoom = new_zoom;
     setFixedSize(sizeHint());
     if (other) {
         place_marks();
-        Q_EMIT zoom_changed();
     }
+    renew_buttons();
     move_to(on_picture * zoom - kept);
-}
-
-void zone_map::move_to(const QPointF& new_offset) {
-    const QSizeF most = full_size() - QSizeF(sizeHint());
-    // whole pixels keep the icons sharp
-    offset = QPointF(std::clamp(std::round(new_offset.x()), 0.0, std::max(0.0, std::floor(most.width()))), std::clamp(std::round(new_offset.y()), 0.0, std::max(0.0, std::floor(most.height()))));
-    update();
 }
 
 bool zone_map::can_step(const bool nearer) const {
@@ -170,6 +158,25 @@ void zone_map::place_nests() {
     for (std::size_t number = 0; number < nests.size(); number++) {
         nests[number].second = places[monsters + number];
     }
+    lay_arrows();
+}
+
+void zone_map::lay_arrows() {
+    std::vector<QRectF> signs = nests | std::views::values | std::ranges::to<std::vector>();
+    for (const placed_mark& one : placed) {
+        const std::optional<int> number = number_of(one.number);
+        if (number || !starts_at(one.number).empty()) {
+            signs.push_back(one.place.adjusted(-START_FRAME, -START_FRAME, START_FRAME, START_FRAME));
+        }
+        if (number) {
+            signs.push_back(number_place(one, *number));
+        }
+    }
+    arrows = route_drawing::lay(routes, hidden_routes, signs, zoom);
+}
+
+std::vector<QPolygonF> zone_map::arrow_heads() const {
+    return arrows | std::views::transform([this](const route_drawing::laid_arrow& one) { return one.head.translated(-get_offset()); }) | std::ranges::to<std::vector>();
 }
 
 void zone_map::show_route(const std::size_t number, const bool shown) {
@@ -195,7 +202,7 @@ std::vector<std::vector<QRectF>> zone_map::start_places() const {
         const std::vector<QColor> colours = starts_at(one.number);
         for (std::size_t number = 0; number < routes.size(); number++) {
             if (std::ranges::contains(colours, routes[number].colour)) {
-                out[number].push_back(one.place.translated(-offset));
+                out[number].push_back(one.place.translated(-get_offset()));
             }
         }
     }
@@ -205,7 +212,7 @@ std::vector<std::vector<QRectF>> zone_map::start_places() const {
 std::vector<QRectF> zone_map::nest_places() const {
     std::vector<QRectF> out;
     for (const QRectF& one : nests | std::views::values) {
-        out.push_back(one.translated(-offset));
+        out.push_back(one.translated(-get_offset()));
     }
     return out;
 }
@@ -219,7 +226,7 @@ std::vector<QRectF> zone_map::sought_places() const {
     std::map<int, QRectF> out;
     for (const placed_mark& one : placed) {
         if (const std::optional<int> number = number_of(one.number)) {
-            out.emplace(*number, one.place.translated(-offset));
+            out.emplace(*number, one.place.translated(-get_offset()));
         }
     }
     const auto places = out | std::views::values;
@@ -256,18 +263,18 @@ void zone_map::choose(const std::optional<int> point_id) {
 
 std::optional<QRectF> zone_map::place_of(const map_layer layer, const int id) const {
     const auto found = std::ranges::find_if(placed, [&](const placed_mark& one) { return marks[one.number].layer == layer && marks[one.number].id == id; });
-    return found != placed.end() ? std::optional(found->place.translated(-offset)) : std::nullopt;
+    return found != placed.end() ? std::optional(found->place.translated(-get_offset())) : std::nullopt;
 }
 
 const zone_map::placed_mark* zone_map::mark_at(const QPointF& in_view) const {
-    const QPointF at = in_view + offset;
+    const QPointF at = in_view + get_offset();
     const auto found = std::ranges::find_if(placed, [&at](const placed_mark& one) { return one.place.contains(at); });
     return found != placed.end() ? &*found : nullptr;
 }
 
 std::optional<std::pair<shown_sheet, QRect>> zone_map::sheet_at(const QPoint& at) const {
     const placed_mark* under = mark_at(at);
-    return under != nullptr ? std::optional(std::pair(marks[under->number].told, under->place.translated(-offset).toAlignedRect())) : std::nullopt;
+    return under != nullptr ? std::optional(std::pair(marks[under->number].told, under->place.translated(-get_offset()).toAlignedRect())) : std::nullopt;
 }
 
 void zone_map::draw_mark(QPainter& painter, const placed_mark& one) const {
@@ -290,38 +297,39 @@ void zone_map::draw_mark(QPainter& painter, const placed_mark& one) const {
     painter.drawPixmap(one.place.topLeft() + QPointF(EDGE, EDGE), mark.look.draw(icon_size(one.number), devicePixelRatioF()));
 }
 
-void zone_map::draw_number(QPainter& painter, const placed_mark& one, const int number) const {
+QFont zone_map::number_font() const {
+    QFont out = font();
+    out.setPixelSize((zoom >= NEAR_ZOOM ? LARGE_BADGE : BADGE) - 3);
+    out.setBold(true);
+    return out;
+}
+
+QRectF zone_map::number_place(const placed_mark& one, const int number) const {
     // in the corner, inside of the map
-    const QString words = QString::number(number);
     const int height = zoom >= NEAR_ZOOM ? LARGE_BADGE : BADGE;
-    QFont small = font();
-    small.setPixelSize(height - 3);
-    small.setBold(true);
-    const double width = std::max(height, QFontMetrics(small).horizontalAdvance(words) + 6);
-    const QRectF place(std::min(one.place.right() - width / 2, full_size().width() - width), std::max(0.0, one.place.top() - height / 2.0), width, height);
+    const double width = std::max(height, QFontMetrics(number_font()).horizontalAdvance(QString::number(number)) + 6);
+    return {std::min(one.place.right() - width / 2, full_size().width() - width), std::max(0.0, one.place.top() - height / 2.0), width, static_cast<double>(height)};
+}
+
+void zone_map::draw_number(QPainter& painter, const placed_mark& one, const int number) const {
+    const QRectF place = number_place(one, number);
     painter.setPen(Qt::NoPen);
     const std::vector<QColor> starts = starts_at(one.number);
     painter.setBrush(starts.empty() ? palette().color(QPalette::Highlight) : starts.front());
-    painter.drawRoundedRect(place, height / 2.0, height / 2.0);
+    painter.drawRoundedRect(place, place.height() / 2, place.height() / 2);
     painter.setPen(starts.empty() ? palette().color(QPalette::HighlightedText) : GROUND);
-    painter.setFont(small);
-    painter.drawText(place, Qt::AlignCenter, words);
+    painter.setFont(number_font());
+    painter.drawText(place, Qt::AlignCenter, QString::number(number));
     painter.setFont(font());
 }
 
 std::vector<arrow_label> zone_map::route_labels() const {
-    std::vector<const map_route*> shown;
-    for (std::size_t number = 0; number < routes.size(); number++) {
-        if (!hidden_routes.contains(number)) {
-            shown.push_back(&routes[number]);
-        }
-    }
     std::vector<QRectF> icons;
     std::vector<QRectF> signs = nests | std::views::values | std::ranges::to<std::vector>();
     for (const placed_mark& one : placed) {
         (starts_at(one.number).empty() ? icons : signs).push_back(one.place);
     }
-    return route_drawing::labels(shown, icons, signs, zoom, font());
+    return route_drawing::labels(arrows, icons, signs, font());
 }
 
 void zone_map::paintEvent(QPaintEvent*) {
@@ -331,7 +339,7 @@ void zone_map::paintEvent(QPaintEvent*) {
     painter.setBrush(GROUND);
     painter.drawRoundedRect(rect(), CORNER, CORNER);
     painter.setRenderHint(QPainter::SmoothPixmapTransform, zoom < 2);
-    painter.translate(-offset);
+    painter.translate(-get_offset());
     painter.drawImage(QRectF(QPointF(), full_size()), picture);
     QRectF name_place;
     if (!secret.isEmpty()) {
@@ -345,9 +353,10 @@ void zone_map::paintEvent(QPaintEvent*) {
         const QSizeF size(fontMetrics().horizontalAdvance(words) + 8, fontMetrics().height());
         name_place = QRectF(QPointF(std::min(place.left(), full_size().width() - size.width()), place.top() > size.height() ? place.top() - size.height() : place.bottom()), size);
     }
+    route_drawing::draw(painter, arrows);
     for (std::size_t number = 0; number < routes.size(); number++) {
         if (!hidden_routes.contains(number)) {
-            route_drawing::draw(painter, routes[number], zoom);
+            route_drawing::draw_stops(painter, routes[number], zoom);
         }
     }
     // the sought ones are first and drawn over the others
@@ -359,6 +368,7 @@ void zone_map::paintEvent(QPaintEvent*) {
     for (const auto& [number, place] : nests) {
         route_drawing::draw_nest(painter, place, routes[number].colour, nest.pixmap(QSize(nest_size(), nest_size()), devicePixelRatioF()));
     }
+    route_drawing::draw_heads(painter, arrows);
     route_arrow::draw_labels(painter, route_labels(), font());
     for (const placed_mark& one : placed) {
         if (const std::optional<int> number = number_of(one.number)) {
@@ -375,37 +385,13 @@ void zone_map::paintEvent(QPaintEvent*) {
     }
 }
 
-void zone_map::mouseMoveEvent(QMouseEvent* event) {
-    const bool larger = full_size().width() > width() || full_size().height() > height();
-    if (pressed && larger && (dragged || (event->position() - *pressed).manhattanLength() >= QApplication::startDragDistance())) {
-        dragged = true;
-        setCursor(Qt::ClosedHandCursor);
-        move_to(offset_at_press - (event->position() - *pressed));
-        return;
-    }
-    const placed_mark* under = mark_at(event->position());
-    setCursor(under != nullptr && marks[under->number].layer != map_layer::veggie_elder ? Qt::PointingHandCursor : larger ? Qt::OpenHandCursor : Qt::ArrowCursor);
+bool zone_map::is_link(const QPointF& at) const {
+    const placed_mark* under = mark_at(at);
+    return under != nullptr && marks[under->number].layer != map_layer::veggie_elder;
 }
 
-void zone_map::mousePressEvent(QMouseEvent* event) {
-    event->setAccepted(event->button() == Qt::LeftButton);
-    if (event->button() == Qt::LeftButton) {
-        pressed = event->position();
-        offset_at_press = offset;
-        dragged = false;
-    }
-}
-
-void zone_map::mouseReleaseEvent(QMouseEvent* event) {
-    if (event->button() != Qt::LeftButton) {
-        return;
-    }
-    pressed.reset();
-    const placed_mark* under = mark_at(event->position());
-    if (std::exchange(dragged, false)) {
-        setCursor(Qt::OpenHandCursor);
-        return;
-    }
+void zone_map::click_at(const QPointF& at) {
+    const placed_mark* under = mark_at(at);
     if (under == nullptr) {
         return;
     }
@@ -418,16 +404,4 @@ void zone_map::mouseReleaseEvent(QMouseEvent* event) {
     else if (layer != map_layer::veggie_elder) {
         Q_EMIT creature_clicked(id);
     }
-}
-
-void zone_map::wheelEvent(QWheelEvent* event) {
-    if (!event->modifiers().testFlag(Qt::ControlModifier)) {
-        event->ignore();
-        return;
-    }
-    turned += event->angleDelta().y();
-    for (; std::abs(turned) >= WHEEL_STEP; turned -= turned > 0 ? WHEEL_STEP : -WHEEL_STEP) {
-        step_zoom(turned > 0, event->position());
-    }
-    event->accept();
 }

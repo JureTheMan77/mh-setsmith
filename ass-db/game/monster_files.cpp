@@ -8,6 +8,7 @@
 namespace {
     constexpr std::uint32_t body_table = 0x09BB3C70;
     constexpr std::uint32_t kind_record = 0x1D0;
+    constexpr std::uint32_t families = 0x08998FF0; // a list for each kind
     constexpr std::uint32_t sphere_length = 40;
     constexpr std::uint32_t overlay_address = 0x09D15100;
     constexpr std::size_t first_overlay = 6042;
@@ -30,12 +31,19 @@ namespace {
 }
 
 game::monster_files game::read_monster_files(const subfile_reader& files, const int kind) {
-    monster_files out{std::nullopt, files(first_model + static_cast<std::size_t>(kind))};
+    return {read_monster_overlay(files, kind), files(first_model + static_cast<std::size_t>(kind))};
+}
+
+std::optional<game::loaded_module> game::read_monster_overlay(const subfile_reader& files, const int kind) {
     const auto own = std::ranges::find_if(overlays, [kind](const auto& overlay) { return std::ranges::contains(overlay.second, kind); });
-    if (own != overlays.end()) {
-        out.overlay = loaded_module::overlay(files(first_overlay + static_cast<std::size_t>(own - overlays.begin())), std::format("em{:02}.ovl", own->first), overlay_address);
+    if (own == overlays.end()) {
+        return std::nullopt;
     }
-    return out;
+    return loaded_module::overlay(files(first_overlay + static_cast<std::size_t>(own - overlays.begin())), std::format("em{:02}.ovl", own->first), overlay_address);
+}
+
+int game::family_of(const loaded_module& eboot, const int kind) {
+    return eboot.u8(eboot.u32(families + 4 * static_cast<std::uint32_t>(kind)));
 }
 
 std::vector<game::sphere_record> game::read_sphere_records(const loaded_module& task, const monster_files& files, const int kind) {

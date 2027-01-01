@@ -12,16 +12,17 @@
 
 #include <QIcon>
 #include <QImage>
-#include <QWidget>
 
 #include "map_mark.h"
 #include "map_route.h"
 #include "reference/game_picture.h"
 #include "route_arrow.h"
+#include "route_drawing.h"
 #include "sheet_source.h"
 #include "zone_view.h"
+#include "zoomed_widget.h"
 
-class zone_map : public QWidget, public sheet_source {
+class zone_map : public zoomed_widget, public sheet_source {
     Q_OBJECT
 
 private:
@@ -36,6 +37,7 @@ private:
     std::set<std::size_t> hidden_routes;
     QIcon nest;
     std::vector<std::pair<std::size_t, QRectF>> nests; // by the number of the route
+    std::vector<route_drawing::laid_arrow> arrows; // of the shown routes, they point into routes
     std::set<map_layer> layers;
     std::vector<placed_mark> placed; // of the layers that are shown
     std::optional<int> chosen; // the point
@@ -44,21 +46,17 @@ private:
     double zoom = FITTING_ZOOM; // whole pixels keep the picture sharp
     int wanted_zoom; // 0 as large as it fits
     std::optional<int> room; // the side it may take, nothing before the first fit
-    QPointF offset; // of what is shown when the map is larger than its room
-    std::optional<QPointF> pressed;
-    QPointF offset_at_press;
-    bool dragged = false;
-    int turned = 0; // of the wheel, a touchpad sends small parts of a step
 
-    [[nodiscard]] QSizeF full_size() const;
     // for the room, whole pixels where there are enough
     [[nodiscard]] double fitting_zoom() const;
     // what is under the point stays there
     void apply_zoom(double new_zoom, const QPointF& kept);
-    void move_to(const QPointF& new_offset);
     void place_marks();
-    // beside the monsters
+    // beside the monsters, and the arrows beside both
     void place_nests();
+    void lay_arrows();
+    [[nodiscard]] QFont number_font() const;
+    [[nodiscard]] QRectF number_place(const placed_mark& one, int number) const;
     [[nodiscard]] int nest_size() const;
     // from 1, nothing for one that is not sought
     [[nodiscard]] std::optional<int> number_of(std::size_t mark) const;
@@ -72,16 +70,13 @@ private:
 
 protected:
     void paintEvent(QPaintEvent* event) override;
-    void mouseMoveEvent(QMouseEvent* event) override;
-    void mousePressEvent(QMouseEvent* event) override;
-    void mouseReleaseEvent(QMouseEvent* event) override;
-    // with Ctrl, without it the panel scrolls
-    void wheelEvent(QWheelEvent* event) override;
+    [[nodiscard]] QSizeF full_size() const override;
+    [[nodiscard]] bool is_link(const QPointF& at) const override;
+    void click_at(const QPointF& at) override;
 
 public:
     static constexpr int FITTING_ZOOM = 3; // at most, without a choice of the user
     static constexpr int MOST_ZOOM = 8;
-    static constexpr int MOST_ROOM = 640; // on every page, what is nearer is pulled around in it
 
     zone_map(const user_data::game_picture& picture, std::vector<map_mark> marks, const zone_view& view, QWidget* parent);
 
@@ -108,6 +103,9 @@ public:
     // where the signs of the nests are
     [[nodiscard]] std::vector<QRectF> nest_places() const;
 
+    // the heads of the arrows of the shown routes
+    [[nodiscard]] std::vector<QPolygonF> arrow_heads() const;
+
     // the chances on the arrows of the shown routes
     [[nodiscard]] std::vector<arrow_label> route_labels() const;
 
@@ -129,10 +127,8 @@ public:
     // as large as the width allows, up to MOST_ROOM
     void fit(int width);
 
-    // a whole step nearer or farther
-    void step_zoom(bool nearer, const QPointF& kept);
-
-    [[nodiscard]] bool can_step(bool nearer) const;
+    void step_zoom(bool nearer, const QPointF& kept) override;
+    [[nodiscard]] bool can_step(bool nearer) const override;
 
     [[nodiscard]] double get_zoom() const {
         return zoom;
@@ -151,8 +147,6 @@ Q_SIGNALS:
     void point_clicked(int point_id);
     void creature_clicked(int creature_id);
     void zoom_chosen(int zoom);
-    // also when the room is another
-    void zoom_changed();
 };
 
 #endif //SETSMITH_ZONE_MAP_H

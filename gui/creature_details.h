@@ -5,12 +5,15 @@
 #ifndef SETSMITH_CREATURE_DETAILS_H
 #define SETSMITH_CREATURE_DETAILS_H
 
+#include <cstddef>
 #include <memory>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include "column_pair.h"
 #include "mapped_details.h"
+#include "table_cell.h"
 
 class creature_details : public mapped_details {
     Q_OBJECT
@@ -29,6 +32,8 @@ private:
     void add_gains(user_data::rank_filter filter);
     void add_gain(QVBoxLayout* to, const std::vector<const user_data::creature_gain*>& of_column);
     void add_zones(user_data::rank_filter filter);
+    // where the monster begins behind the colour the route has on the map, without one until it is drawn
+    [[nodiscard]] table_cell route_cell(const user_data::zone_page& zone, const user_data::zone_route& route, std::size_t number, const std::set<int>& starts) const;
     void add_quests(user_data::rank_filter filter);
 
 public:

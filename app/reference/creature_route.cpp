@@ -39,7 +39,7 @@ namespace {
 }
 
 bool user_data::creature_route::looks_like(const creature_route& other) const {
-    if (chain.size() != other.chain.size() || nest.transform(&route_nest::get_area) != other.nest.transform(&route_nest::get_area)) {
+    if (chain.size() != other.chain.size() || !sleep.looks_like(other.sleep)) {
         return false;
     }
     for (std::size_t begins = 0; begins < chain.size(); begins++) {

@@ -12,9 +12,6 @@
 namespace {
     using game::attack_kind;
 
-    // the kinds that fight alike, their first one at the start of a list
-    constexpr std::uint32_t families = 0x08998FF0;
-
     // Kind, part, how often its health has to run out, a scar, a bone and the number of the break, -1 when only the look changes. The game goes through it in 0x09ACFC08.
     constexpr std::uint32_t break_rows = 0x09BC9B50;
     constexpr std::uint32_t break_row = 32;
@@ -100,7 +97,6 @@ namespace {
 }
 
 std::vector<game::creature_break> game::read_breaks(const loaded_module& eboot, const loaded_module& task, const std::vector<sphere_record>& spheres, const int kind) {
-    const auto family_of = [&](const int one) { return eboot.u8(eboot.u32(families + 4 * static_cast<std::uint32_t>(one))); };
     const std::uint32_t record = kind_record * static_cast<std::uint32_t>(kind);
     const bool has_ninth = task.s16(task.u32(health_table + record) + 2 * with_ninth) == with_ninth && task.u8(ninth_part + record) != no_part;
     const int ninth_counted = has_ninth ? task.u8(ninth_part + record) : no_part;
@@ -112,7 +108,7 @@ std::vector<game::creature_break> game::read_breaks(const loaded_module& eboot, 
     std::map<int, rule> rules;
     for (std::uint32_t row = break_rows; row < break_rows + break_row * break_row_count; row += break_row) {
         const int number = task.s16(row + 6);
-        if (task.u8(row) == 0 || number < 0 || family_of(task.u8(row)) != family_of(kind)) {
+        if (task.u8(row) == 0 || number < 0 || family_of(eboot, task.u8(row)) != family_of(eboot, kind)) {
             continue;
         }
         rule& one = rules.try_emplace(number, rule{number, {}, task.u8(row + 2)}).first->second;
@@ -121,7 +117,7 @@ std::vector<game::creature_break> game::read_breaks(const loaded_module& eboot, 
         }
         one.counted.push_back(task.u8(row + 1));
     }
-    for (const rule& one : own_rules(family_of(kind))) {
+    for (const rule& one : own_rules(family_of(eboot, kind))) {
         if (!rules.emplace(one.number, one).second) {
             throw std::runtime_error(std::format("Break {} of monster {} is also in the table", one.number, kind));
         }

@@ -5,11 +5,10 @@
 #ifndef MHFU_APP_CREATURE_ROUTE_H
 #define MHFU_APP_CREATURE_ROUTE_H
 
-#include <optional>
 #include <utility>
 #include <vector>
 
-#include "route_nest.h"
+#include "route_sleep.h"
 #include "route_stay.h"
 #include "route_stop.h"
 #include "route_way.h"
@@ -23,12 +22,12 @@ namespace user_data {
         std::vector<route_stay> stays;
         std::vector<route_way> ways;
         std::vector<route_stop> chain;
-        std::optional<route_nest> nest;
+        route_sleep sleep;
         ////
 
     public:
-        creature_route(std::vector<int> round, const bool returns, std::vector<route_stay> stays, std::vector<route_way> ways, std::vector<route_stop> chain, std::optional<route_nest> nest)
-            : round(std::move(round)), returns(returns), stays(std::move(stays)), ways(std::move(ways)), chain(std::move(chain)), nest(std::move(nest)) {
+        creature_route(std::vector<int> round, const bool returns, std::vector<route_stay> stays, std::vector<route_way> ways, std::vector<route_stop> chain, const route_sleep& sleep)
+            : round(std::move(round)), returns(returns), stays(std::move(stays)), ways(std::move(ways)), chain(std::move(chain)), sleep(sleep) {
         }
 
         // the areas it usually goes through, in this order
@@ -56,9 +55,8 @@ namespace user_data {
             return chain;
         }
 
-        // nothing when it never goes to sleep by itself
-        [[nodiscard]] const std::optional<route_nest>& get_nest() const {
-            return nest;
+        [[nodiscard]] const route_sleep& get_sleep() const {
+            return sleep;
         }
 
         // the same chain, wherever it begins, and the same place to sleep

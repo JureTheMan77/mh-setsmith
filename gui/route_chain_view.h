@@ -11,13 +11,13 @@
 #include <QColor>
 #include <QPointF>
 #include <QString>
-#include <QWidget>
 
 #include "reference/creature_route.h"
 #include "reference/zone_page.h"
 #include "route_arrow.h"
+#include "zoomed_widget.h"
 
-class route_chain_view : public QWidget {
+class route_chain_view : public zoomed_widget {
     Q_OBJECT
 
 private:
@@ -39,6 +39,7 @@ private:
     std::vector<stop> stops;
     std::vector<turn> turns;
     int widest = 0; // room on the page, 0 for as much as it wants
+    std::size_t step = 0; // of the zoom
 
     [[nodiscard]] QSizeF stop_size(const QString& name) const;
     // it stands where it has no room to lie
@@ -47,10 +48,16 @@ private:
     // of an arrow, smaller where there is no room
     [[nodiscard]] double unit() const;
     [[nodiscard]] route_arrow arrow_of(const turn& one, const std::vector<QRectF>& places) const;
+    // without the zoom
+    [[nodiscard]] std::vector<QRectF> laid_stops() const;
+    [[nodiscard]] std::vector<arrow_label> laid_labels() const;
+    [[nodiscard]] QSizeF laid_size() const;
+    [[nodiscard]] QRectF in_view(const QRectF& laid) const;
 
 protected:
     void paintEvent(QPaintEvent* event) override;
     bool event(QEvent* event) override;
+    [[nodiscard]] QSizeF full_size() const override;
 
 public:
     route_chain_view(const user_data::zone_page& zone, const user_data::creature_route& route, const QColor& colour, QWidget* parent = nullptr);
@@ -58,10 +65,14 @@ public:
     // the page has so much room for it
     void fit(int room);
 
+    [[nodiscard]] bool can_step(bool nearer) const override;
+    void step_zoom(bool nearer, const QPointF& kept) override;
+    [[nodiscard]] double get_zoom() const;
+
     [[nodiscard]] QSize sizeHint() const override;
     [[nodiscard]] QSize minimumSizeHint() const override;
 
-    // as they are drawn
+    // as they are seen
     [[nodiscard]] std::vector<QRectF> stop_places() const;
     // one on every arrow that is not the only way out of its stop
     [[nodiscard]] std::vector<arrow_label> labels() const;

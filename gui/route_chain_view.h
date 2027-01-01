@@ -40,6 +40,8 @@ private:
     std::vector<turn> turns;
     int widest = 0; // room on the page, 0 for as much as it wants
     std::size_t step = 0; // of the zoom
+    QSizeF laid; // without the zoom
+    double first_scale = 1; // it fills its frame with it
 
     [[nodiscard]] QSizeF stop_size(const QString& name) const;
     // it stands where it has no room to lie
@@ -52,7 +54,10 @@ private:
     [[nodiscard]] std::vector<QRectF> laid_stops() const;
     [[nodiscard]] std::vector<arrow_label> laid_labels() const;
     [[nodiscard]] QSizeF laid_size() const;
-    [[nodiscard]] QRectF in_view(const QRectF& laid) const;
+    // after every change of the room or the font, the zoom leaves the frame as it is
+    void take_frame();
+    [[nodiscard]] double scale() const;
+    [[nodiscard]] QRectF in_view(const QRectF& place) const;
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -67,6 +72,7 @@ public:
 
     [[nodiscard]] bool can_step(bool nearer) const override;
     void step_zoom(bool nearer, const QPointF& kept) override;
+    // 1 for the whole chain in its frame
     [[nodiscard]] double get_zoom() const;
 
     [[nodiscard]] QSize sizeHint() const override;

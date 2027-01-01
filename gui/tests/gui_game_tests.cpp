@@ -10572,6 +10572,89 @@ private Q_SLOTS:
         QCOMPARE(chain->get_zoom(), 1.0);
         turn(Qt::ControlModifier);
         QVERIFY(chain->get_zoom() > 1);
+        // what is under the mouse stays there, unless the chain is smaller than its frame or at its edge
+        const QPointF mouse = QRectF(chain->rect()).center();
+        chain->step_zoom(false, mouse);
+        while (chain->can_step(true)) {
+            chain->step_zoom(true, mouse);
+        }
+        const auto under_mouse = [&] {
+            const QRectF first = chain->stop_places().front();
+            return (mouse - first.topLeft()) / first.width();
+        };
+        const QPointF kept = under_mouse();
+        const double near = chain->get_zoom();
+        chain->step_zoom(false, mouse);
+        QVERIFY(chain->get_zoom() < near && chain->is_pulled());
+        const QPointF away = (under_mouse() - kept) * chain->stop_places().front().width();
+        QVERIFY2(std::hypot(away.x(), away.y()) <= 2, qPrintable(QString("%1 %2").arg(away.x()).arg(away.y())));
+        // a narrower window keeps the middle
+        chain->fit(300);
+        const QPointF middle = (QRectF(chain->rect()).center() - chain->stop_places().front().topLeft()) / chain->stop_places().front().width();
+        QVERIFY(chain->width() == 300 && std::hypot(middle.x() - kept.x(), middle.y() - kept.y()) < 0.1);
+    }
+
+    // the page makes room for them when the window changes
+    void chains_are_whole_at_every_width() {
+        const user_data::reference_book book = reference_book_of_game();
+        QStringList cut;
+        for (const user_data::reference_subject& subject : {book.subject_of_creature(49), book.subject_of_creature(11), user_data::reference_subject(user_data::reference_kind::quest, 2234)}) {
+            reference_page page;
+            open_reference_page(page);
+            page.resize(1100, 900);
+            page.open(subject);
+            settle();
+            drop_old_panels();
+            for (const int width : {1100, 552, 700, 1850, 552, 1100}) {
+                page.resize(width, 900);
+                settle();
+                for (const route_chain_view* const chain : page.findChildren<route_chain_view*>("route_chain")) {
+                    for (const QWidget* over = chain->parentWidget(); over != nullptr && qobject_cast<const QAbstractScrollArea*>(over->parentWidget()->parentWidget()) == nullptr; over = over->parentWidget()) {
+                        if (!over->rect().contains(QRect(chain->mapTo(over, QPoint()), chain->size()))) {
+                            cut << QString("%1 at %2: %3 high, %4 has %5").arg(subject.get_id()).arg(width).arg(chain->height()).arg(over->objectName()).arg(over->height());
+                        }
+                    }
+                }
+            }
+        }
+        QVERIFY2(cut.isEmpty(), qPrintable(u'\n' + cut.join(u'\n')));
+    }
+
+    // the mouse stays where it is, and so does everything on the page but the picture under it
+    void chain_zooms_in_its_place() {
+        const user_data::reference_book book = reference_book_of_game();
+        QStringList moved;
+        for (const user_data::reference_subject& subject : {book.subject_of_creature(11), book.subject_of_creature(49), user_data::reference_subject(user_data::reference_kind::quest, 2234)}) {
+            for (const int width : {552, 1100, 1850}) {
+                reference_page page;
+                open_reference_page(page);
+                page.resize(width, 900);
+                page.open(subject);
+                settle();
+                drop_old_panels();
+                const auto chains = page.findChildren<route_chain_view*>("route_chain");
+                QVERIFY(!chains.empty());
+                const auto places = [&] { return chains | std::views::transform([](const route_chain_view* one) { return QRect(one->mapToGlobal(QPoint()), one->size()); }) | std::ranges::to<std::vector>(); };
+                const std::vector<QRect> before = places();
+                for (route_chain_view* const chain : chains) {
+                    auto* nearer = chain->findChild<QToolButton*>("zoom_in");
+                    const QPoint mouse = nearer->mapToGlobal(nearer->rect().center());
+                    while (nearer->isEnabled()) {
+                        nearer->click();
+                        settle();
+                        if (places() != before || !nearer->rect().contains(nearer->mapFromGlobal(mouse))) {
+                            const QPoint way = nearer->mapToGlobal(nearer->rect().center()) - mouse;
+                            moved << QString("%1 %2 at %3, zoom %4: button by %5,%6, chain %7x%8 to %9x%10").arg(static_cast<int>(subject.get_kind())).arg(subject.get_id()).arg(width).arg(chain->get_zoom()).arg(way.x()).arg(way.y()).arg(before[static_cast<std::size_t>(chains.indexOf(chain))].width()).arg(before[static_cast<std::size_t>(chains.indexOf(chain))].height()).arg(chain->width()).arg(chain->height());
+                        }
+                    }
+                    while (chain->can_step(false)) {
+                        chain->step_zoom(false, {});
+                    }
+                    settle();
+                }
+            }
+        }
+        QVERIFY2(moved.isEmpty(), qPrintable(u'\n' + moved.join(u'\n')));
     }
 
     void map_can_be_brought_nearer() {

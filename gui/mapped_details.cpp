@@ -64,6 +64,11 @@ void mapped_details::fit(const int new_width) {
     }
     for (route_chain_view* const chain : findChildren<route_chain_view*>()) {
         chain->fit(room());
+        // otherwise each part of the page learns the new height one round of events after the one in it
+        for (QWidget* over = chain->parentWidget(); over != this; over = over->parentWidget()) {
+            over->layout()->activate();
+            over->updateGeometry();
+        }
     }
     if (chosen_zone != nullptr) {
         // the page keeps the old width of the map without it

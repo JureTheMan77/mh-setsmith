@@ -31,7 +31,9 @@ namespace {
     constexpr double THIN_FRAME = 1.5;
     constexpr double THICK_FRAME = 3; // where it has a choice
 
-    constexpr std::array ZOOMS{1.0, 1.5, 2.0, 3.0, 4.0};
+    constexpr std::array ZOOMS{1.0, 1.25, 1.6, 2.0, 2.5, 3.2, 4.0};
+    constexpr double MOST_FIRST_SCALE = 1.5; // a short chain is not blown up
+    constexpr int FRAME = 480; // as wide as a map is at first
     // the buttons for the zoom have their own room beside the chain
     constexpr int BESIDE = zoomed_widget::BUTTON + zoomed_widget::BUTTON_GAP;
     constexpr int LEAST_HEIGHT = 2 * zoomed_widget::BUTTON + 3 * zoomed_widget::BUTTON_GAP;
@@ -60,16 +62,24 @@ route_chain_view::route_chain_view(const user_data::zone_page& zone, const user_
         const bool is_nest = route.get_sleep().get_nest() && route.get_sleep().get_nest()->get_area() == one.get_area();
         stops.push_back({name, places[number], is_nest, choices.size() > 1 ? qtTrId("zone.next-from").arg(name, choices.join(u", "_s)) : QString()});
     }
-    setFixedSize(sizeHint());
+    take_frame();
     renew_buttons();
 }
 
 void route_chain_view::fit(const int room) {
     if (room != widest) {
         widest = room;
-        setFixedSize(sizeHint());
-        move_to(get_offset());
+        take_frame();
     }
+}
+
+void route_chain_view::take_frame() {
+    const QPointF middle = (QRectF(rect()).center() + get_offset()) / scale();
+    laid = laid_size();
+    const int wide = widest > 0 ? std::min(widest, FRAME) : FRAME;
+    first_scale = std::clamp((wide - BESIDE) / laid.width(), 1.0, MOST_FIRST_SCALE);
+    setFixedSize(sizeHint());
+    move_to(middle * scale() - QRectF(rect()).center());
 }
 
 QSizeF route_chain_view::stop_size(const QString& name) const {
@@ -133,17 +143,19 @@ QSizeF route_chain_view::laid_size() const {
         right = std::max(right, one.place.right());
         bottom = std::max(bottom, one.place.bottom());
     }
-    return {std::ceil(right + EDGE) + BESIDE, std::max<double>(LEAST_HEIGHT, std::ceil(bottom + EDGE))};
+    return {std::ceil(right + EDGE), std::ceil(bottom + EDGE)};
+}
+
+double route_chain_view::scale() const {
+    return first_scale * get_zoom();
 }
 
 QSizeF route_chain_view::full_size() const {
-    return laid_size() * get_zoom();
+    return laid * scale() + QSizeF(BESIDE, 0);
 }
 
 QSize route_chain_view::sizeHint() const {
-    const QSize all = full_size().toSize();
-    // the buttons stay where they are from the first step on
-    return step == 0 ? all : QSize(widest > 0 ? std::min(widest, MOST_ROOM) : MOST_ROOM, std::min(all.height(), MOST_ROOM));
+    return {widest > 0 ? std::min(widest, FRAME) : FRAME, std::clamp(static_cast<int>(std::ceil(laid.height() * first_scale)), LEAST_HEIGHT, MOST_ROOM)};
 }
 
 double route_chain_view::get_zoom() const {
@@ -158,15 +170,14 @@ void route_chain_view::step_zoom(const bool nearer, const QPointF& kept) {
     if (!can_step(nearer)) {
         return;
     }
-    const QPointF laid = (kept + get_offset()) / get_zoom();
+    const QPointF on_chain = (kept + get_offset()) / scale();
     step = nearer ? step + 1 : step - 1;
-    setFixedSize(sizeHint());
     renew_buttons();
-    move_to(laid * get_zoom() - kept);
+    move_to(on_chain * scale() - kept);
 }
 
-QRectF route_chain_view::in_view(const QRectF& laid) const {
-    return {laid.topLeft() * get_zoom() - get_offset(), laid.size() * get_zoom()};
+QRectF route_chain_view::in_view(const QRectF& place) const {
+    return {place.topLeft() * scale() - get_offset(), place.size() * scale()};
 }
 
 std::vector<QRectF> route_chain_view::stop_places() const {
@@ -220,7 +231,7 @@ void route_chain_view::paintEvent(QPaintEvent*) {
     painter.setBrush(GROUND);
     painter.drawRoundedRect(rect(), CORNER, CORNER);
     painter.translate(-get_offset());
-    painter.scale(get_zoom(), get_zoom());
+    painter.scale(scale(), scale());
     const std::vector<QRectF> places = laid_stops();
     // the likely ones over the others
     std::vector<turn> order = turns;
@@ -260,7 +271,7 @@ bool route_chain_view::event(QEvent* event) {
         return true;
     }
     if (event->type() == QEvent::FontChange) {
-        updateGeometry();
+        take_frame();
     }
     return QWidget::event(event);
 }

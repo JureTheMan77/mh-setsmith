@@ -46,10 +46,6 @@ namespace {
     table_cell nothing() {
         return table_cell::quiet({});
     }
-
-    std::vector<table_cell> item_heads() {
-        return {table_cell::left_head(qtTrId("table.item")), table_cell::head(qtTrId("table.amount")), table_cell::head(qtTrId("table.chance"))};
-    }
 }
 
 vendor_details::vendor_details(std::shared_ptr<const reference_data> data_arg, const vendor seller, const vendor_choices& choices, QWidget* parent)
@@ -235,9 +231,15 @@ void vendor_details::fill_trenya() {
     }
     link_table* table = new_table(3);
     table->setObjectName("trenya_items");
-    add_sort_head(table, table_kind::trenya, item_heads());
-    for (const user_data::trenya_row& row : vendors().brought_from(choices.trenya_place, costs.at(static_cast<std::size_t>(choices.trenya_cost)))) {
-        add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount()), row.get_amount()), table_cell::number(vendor_words::chance(row.get_chance(), row.get_chance()), row.get_chance())});
+    table->set_giving({{2, 0}, {0, link_table::LEAST_NAME}});
+    for (const user_data::trenya_item& one : vendors().items_from(choices.trenya_place, costs.at(static_cast<std::size_t>(choices.trenya_cost)))) {
+        QStringList amounts;
+        for (const user_data::trenya_row& row : one.get_rows()) {
+            const QString amount = source_words::amount(row.get_amount());
+            // the only one has the chance of the item
+            amounts << (one.get_rows().size() == 1 ? amount : amount + u" "_s + vendor_words::chance(row.get_chance(), row.get_chance()));
+        }
+        add_table_row(table, {item_cell(one.get_item_id()), table_cell::number(vendor_words::chance(one.get_chance(), one.get_chance()), one.get_chance()), table_cell::quiet(amounts.join(u", "_s))});
     }
     table->finish();
     chosen_rows->addSpacing(GAP);
@@ -261,28 +263,25 @@ void vendor_details::fill_farm() {
         return;
     }
     const std::size_t stage = choices.farm_stage ? static_cast<std::size_t>(*choices.farm_stage) : count - 1;
+    chosen_rows->addSpacing(PART_GAP);
     columns.emplace(chosen_rows);
     for (const farm_place place : user_data::FARM_PLACES) {
-        link_table* table = new_table(3);
+        link_table* table = chance_table(vendor_words::farm_name(place), false);
         table->setObjectName(QString("farm_%1").arg(static_cast<int>(place)));
-        add_table_heading(table, vendor_words::farm_name(place));
-        add_sort_head(table, table_kind::farm, item_heads());
         if (const std::optional<user_data::unlock_rule> opened = vendors().farm_opened_by(place)) {
             for (const condition_line& line : vendor_words::conditions(get_data().get_book(), opened)) {
                 add_table_row(table, {line.when, line.where, nothing()}, link_table_model::row_kind::fixed);
             }
         }
+        chance_group given;
         for (const user_data::farm_row& row : vendors().farm_gives(place, stage)) {
-            add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount()), row.get_amount()), table_cell::number(vendor_words::chance(row.get_least(), row.get_most()), row.get_least(), row.get_most())});
+            given.lines.push_back({item_cell(row.get_item_id()), row.get_amount(), vendor_words::chance(row.get_least(), row.get_most()), row.get_least(), row.get_most()});
         }
+        add_chances(table, {given}, false);
         table->finish();
-        QVBoxLayout* column = place == farm_place::mine || place == farm_place::bugs || place == farm_place::cave ? columns->get_left() : columns->get_right();
-        column->addSpacing(PART_GAP);
-        column->addWidget(table);
+        columns->add(table);
     }
-    columns->get_left()->addStretch(1);
-    columns->get_right()->addStretch(1);
-    column_pair::fit({&*columns, 1}, room);
+    columns->fit(room);
 }
 
 void vendor_details::add_kitchen() {
@@ -412,7 +411,7 @@ void vendor_details::add_hire() {
 
 void vendor_details::fit_chosen() {
     if (columns) {
-        column_pair::fit({&*columns, 1}, room);
+        columns->fit(room);
     }
     if (chart != nullptr) {
         chart->fit(room);

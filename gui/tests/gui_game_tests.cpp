@@ -155,12 +155,31 @@ class gui_game_tests : public QObject {
         return amount > 0 ? QString("×%1").arg(amount) : QString();
     }
 
-    // the rows of a table that begin with an item and an amount
+    // the rows of a table with an item and what it gives of it, the way may be in front of the item and a single one has no amount
     static void read_given(const link_table& table, given_rows& out) {
         for (int row = 0; row < table.model()->rowCount(); row++) {
             const auto told = [&](const int column) { return column < table.model()->columnCount() ? table.model()->index(row, column).data().toString() : QString(); };
-            if (told(1).startsWith(u'×')) {
-                out.emplace(told(0), told(1), told(2));
+            const auto is_link = [&](const int column) {
+                const table_cell* const cell = table.get_rows().cell_at(table.model()->index(row, column));
+                return cell != nullptr && cell->get_subject().has_value();
+            };
+            const int item = is_link(0) ? 0 : 1;
+            if (!is_link(item)) {
+                continue;
+            }
+            const QString next = told(item + 1);
+            const QString last = told(item + 2);
+            if (next.startsWith(u'×')) {
+                out.emplace(told(item), next, last);
+            }
+            else if (next.endsWith(u'%') && last.startsWith(u'×')) {
+                // every amount with its chance
+                for (const QString& part : last.split(", ")) {
+                    out.emplace(told(item), part.section(u' ', 0, 0), part.section(u' ', 1));
+                }
+            }
+            else if (next.isEmpty() && (last.endsWith(u'%') || last == "Always")) {
+                out.emplace(told(item), "×1", last);
             }
         }
     }
@@ -8584,16 +8603,16 @@ private Q_SLOTS:
         page.open(user_data::reference_subject(user_data::reference_kind::quest, 10104));
         const QStringList lines = panel->text_lines();
         QCOMPARE(lines.value(0), QString("The Carnivorous Leader"));
-        for (const QString line : {"Given by Village ★2", "Rank Low rank", "Goal Hunt the Giadrome", "Penalty 300z", "Hunting Quest", "Reward: 900z", "ContractFee: 150z", "Time Limit: 50 mins", "Location: SnwyMntains(Day)", "Main Monsters: Giadrome Giaprey", "Special Conditions: No", "Quest Level: ★★", "Fail Condition: Reward Zero Time Over", "Client: Pokke Village Chief", "Reward", "Giadrome Claw | ×1 | Always", "Screamer | ×2 | 28%", "Supply Box", "Map | ×1", "Poison Coating | ×15"}) {
+        for (const QString line : {"Given by Village ★2", "Rank Low rank", "Goal Hunt the Giadrome", "Penalty 300z", "Hunting Quest", "Reward: 900z", "ContractFee: 150z", "Time Limit: 50 mins", "Location: SnwyMntains(Day)", "Main Monsters: Giadrome Giaprey", "Special Conditions: No", "Quest Level: ★★", "Fail Condition: Reward Zero Time Over", "Client: Pokke Village Chief", "Rewards", "Reward | Giadrome Claw | Always", "Screamer | ×2 | 28%", "Supply Box", "Map | ×1", "Poison Coating | ×15"}) {
             QVERIFY2(lines.contains(line), qPrintable(line + " in " + lines.join(" / ")));
         }
         QCOMPARE(lines.filter("Quest Details: It seems that I can trust you with a difficult job").size(), 1);
         page.open(user_data::reference_subject(user_data::reference_kind::quest, 1220));
-        QVERIFY(panel->text_lines().contains("Reward for 4 Hunted") && panel->text_lines().contains("Extra Reward"));
+        QVERIFY(!panel->text_lines().filter(QRegularExpression("^Reward for 4 Hunted \\| ")).isEmpty() && !panel->text_lines().filter(QRegularExpression("^Extra Reward \\| ")).isEmpty());
         page.open(user_data::reference_subject(user_data::reference_kind::quest, 22001));
-        QVERIFY(panel->text_lines().contains("Reward Within 5 min"));
+        QVERIFY(!panel->text_lines().filter(QRegularExpression("^Reward Within 5 min \\| ")).isEmpty());
         page.open(user_data::reference_subject(user_data::reference_kind::quest, 3230));
-        QVERIFY(panel->text_lines().contains("Reward If Slain") && panel->text_lines().contains("Special Conditions: HR 9 Or Above Only"));
+        QVERIFY(!panel->text_lines().filter(QRegularExpression("^Reward If Slain \\| ")).isEmpty() && panel->text_lines().contains("Special Conditions: HR 9 Or Above Only"));
         // 11 stars of the guild are three of G rank, those of the village stay stars
         const auto stars_of = [&](const user_data::quest_giver giver, const int stars) {
             for (const auto& [id, quest] : reference_book_of_game().get_quests()) {
@@ -8657,6 +8676,15 @@ private Q_SLOTS:
         }
     }
 
+    // the title of every table of its materials
+    static QStringList ranks_of_materials(const reference_panel& panel) {
+        QStringList out;
+        for (const link_table* const table : panel.widget()->findChildren<link_table*>("creature_gains")) {
+            out << table->model()->index(0, 0).data().toString();
+        }
+        return out;
+    }
+
     void panel_tells_a_monster() {
         reference_page page;
         open_reference_page(page);
@@ -8669,19 +8697,20 @@ private Q_SLOTS:
         page.open(user_data::reference_subject(user_data::reference_kind::large_monster, 11));
         const auto number = [](const int value) { return QLocale().toString(value); };
         QCOMPARE(panel->text_lines().value(0), QString("Rathalos"));
-        expect({"Weak to Ice 40, Water 30, Dragon 30, Fire 15, Thunder 15", "Part | Cut | Impact | Shot | Fire element | Water element | Thunder element | Ice element | Dragon element", "High rank | " + number(1920) + "–" + number(4320), "Materials: High rank", "Body ×3", "Tail", "Capture",
-                "Head broken", "Wings broken", "Rathalos Plate | ×1 | 12%"});
+        expect({"Weak to Ice 40, Water 30, Dragon 30, Fire 15, Thunder 15", "Part | Cut | Impact | Shot | Fire element | Water element | Thunder element | Ice element | Dragon element", "High rank | " + number(1920) + "–" + number(4320), "Materials", "High rank"});
+        QVERIFY(!panel->text_lines().filter(QRegularExpression("^Head broken \\| ")).isEmpty() && !panel->text_lines().filter(QRegularExpression("Rathalos Plate \\| .*12%$")).isEmpty());
         const QStringList lines = panel->text_lines();
         QVERIFY(!lines.filter("Poison | ").isEmpty() && !lines.filter("Stun | ").isEmpty() && !lines.filter("Quests (").isEmpty());
         QVERIFY(!lines.filter("Head | ").isEmpty() && !lines.filter("Wings | ").isEmpty());
         // the rank leaves only its materials and quests
         child<QComboBox>(page, "reference_rank")->setCurrentText("G rank");
-        expect({"Materials: G rank"});
-        QCOMPARE(panel->text_lines().filter("Materials: "), QStringList("Materials: G rank"));
+        QCOMPARE(ranks_of_materials(*panel), QStringList("G rank"));
         QVERIFY(panel->text_lines().filter("Village ★").isEmpty());
         child<QComboBox>(page, "reference_rank")->setCurrentText("All ranks");
         page.open(user_data::reference_subject(user_data::reference_kind::large_monster, 2));
-        expect({"Head broken 1", "Head broken 2", "Head broken 3"});
+        for (const char* way : {"Head broken 1", "Head broken 2", "Head broken 3"}) {
+            QVERIFY(!panel->text_lines().filter(QRegularExpression(QString("^%1 \\| ").arg(way))).isEmpty());
+        }
         // a small one has a body and only what is carved
         page.open(user_data::reference_subject(user_data::reference_kind::small_monster, 16));
         QVERIFY(!panel->text_lines().filter("Body | ").isEmpty() && !panel->text_lines().contains("Capture"));
@@ -8911,7 +8940,7 @@ private Q_SLOTS:
         open_reference_page(page);
         const auto* panel = child<reference_panel>(page, "reference_panel");
         page.open(user_data::reference_subject(user_data::reference_kind::quest, 1));
-        QVERIFY2(panel->text_lines().contains("Giadrome Claw | ×1 | Always") && panel->text_lines().contains("Giaprey Hide | ×1 | 25%"), qPrintable(panel->text_lines().join(" / ")));
+        QVERIFY2(panel->text_lines().contains("Reward | Giadrome Claw | Always") && panel->text_lines().contains("Giaprey Hide | 25%"), qPrintable(panel->text_lines().join(" / ")));
         QCOMPARE(panel->text_lines().filter(" | Always").size(), 1);
         page.open(shown_thing(*reference()->game->find_item("Giadrome Claw")));
         const QStringList sources = panel->text_lines().filter(QRegularExpression("^A True Foe - The Giadrome! \\| .* \\| ×1 \\| Always$"));
@@ -8944,18 +8973,18 @@ private Q_SLOTS:
         open_reference_page(page);
         const auto* panel = child<reference_panel>(page, "reference_panel");
         const std::map<std::string, QStringList> expected{
-            {"Lao-Shan Lung", {"Body ×9", "Back ×3", "Dragon Herb | ×1 | 25%"}},
-            {"Fatalis", {"Body ×9", "Fatalis Shell | ×1 | 50%"}},
-            {"Yama Tsukami", {"Body ×5", "Back ×99", "Dropped"}},
-            {"Gypceros", {"Body ×3", "Playing dead ×3"}},
-            {"Congalala", {"Dropped 1", "Dropped 2", "Dropped 3"}},
+            {"Lao-Shan Lung", {"Body ×9 | ", "Back ×3 | ", "Dragon Herb | 25%"}},
+            {"Fatalis", {"Body ×9 | Fatalis Shell | 50%"}},
+            {"Yama Tsukami", {"Body ×5 | ", "Back ×99 | ", "Dropped | "}},
+            {"Gypceros", {"Body ×3 | ", "Playing dead ×3 | "}},
+            {"Congalala", {"Dropped 1 | ", "Dropped 2 | ", "Dropped 3 | "}},
         };
         const user_data::reference_book book = reference_book_of_game();
         for (const auto& [name, lines] : expected) {
             const auto creature = std::ranges::find_if(book.get_creatures(), [&](const auto& one) { return one.second.get_name() == name; });
             page.open(book.subject_of_creature(creature->first));
             for (const QString& line : lines) {
-                QVERIFY2(panel->text_lines().contains(line), qPrintable(line + " in " + panel->text_lines().join(" / ")));
+                QVERIFY2(std::ranges::any_of(panel->text_lines(), [&](const QString& told) { return told.startsWith(line) || told.endsWith("| " + line); }), qPrintable(line + " in " + panel->text_lines().join(" / ")));
             }
         }
         page.open(shown_thing(*reference()->game->find_item("Dragon Herb")));
@@ -9341,23 +9370,46 @@ private Q_SLOTS:
         page.open(user_data::reference_subject(user_data::reference_kind::large_monster, 11));
         settle();
         drop_old_panels();
-        QList<link_table*> gains;
-        for (link_table* const one : panel->widget()->findChildren<link_table*>()) {
-            if (one->get_kind() == table_kind::gains) {
-                gains << one;
+        const QList<link_table*> gains = panel->widget()->findChildren<link_table*>("creature_gains");
+        QCOMPARE(ranks_of_materials(*panel).mid(0, 3), QStringList({"Low rank", "High rank", "G rank"}));
+        // the same width for all of them, in the same places below each other
+        for (const int width : {1400, 900, 552}) {
+            page.resize(width, 900);
+            settle();
+            std::set<int> places;
+            for (const link_table* const one : gains) {
+                QCOMPARE(one->width(), gains.front()->width());
+                QVERIFY(one->geometry().right() <= panel->viewport()->width());
+                places.insert(one->x());
             }
-        }
-        QVERIFY(gains.size() > 4);
-        click_head(*gains.back(), "Chance");
-        for (const link_table* const one : gains) {
-            for (const QStringList& section : sections_of(*one, 2)) {
-                QVERIFY(std::ranges::is_sorted(section, std::ranges::greater(), most_of));
-            }
+            QCOMPARE_LE(places.size(), 3U);
+            QVERIFY(width > 552 || places.size() == 1);
         }
     }
 
     // every table with percents has a head to sort it by, the sign of the order has its room
     void percents_can_be_sorted() {
+        // without a head the likeliest is the first of its group, a group has its name on the left
+        const auto falls = [](const link_table& table) {
+            static const QRegularExpression share("^(?:[\\d.,]+–)?([\\d.,]+)%$");
+            const bool has_names = table.objectName() == "creature_gains" || table.objectName() == "quest_rewards";
+            double before = 100;
+            for (int row = 0; row < table.model()->rowCount(); row++) {
+                if (has_names && !table.model()->index(row, 0).data().toString().isEmpty()) {
+                    before = 100;
+                }
+                for (int column = 1; column < table.model()->columnCount(); column++) {
+                    if (const QRegularExpressionMatch found = share.match(table.model()->index(row, column).data().toString()); found.hasMatch()) {
+                        const double now = QLocale().toDouble(found.captured(1));
+                        if (now > before) {
+                            return false;
+                        }
+                        before = now;
+                    }
+                }
+            }
+            return true;
+        };
         reference_page page;
         open_reference_page(page);
         const auto* panel = child<reference_panel>(page, "reference_panel");
@@ -9372,7 +9424,7 @@ private Q_SLOTS:
                         rows += table->model()->index(row, column).data().toString().endsWith("%") ? 1 : 0;
                     }
                 }
-                QVERIFY2(rows < 2 || has_head, qPrintable(panel->text_lines().value(0)));
+                QVERIFY2(rows < 2 || has_head || falls(*table), qPrintable(panel->text_lines().value(0)));
                 seen += rows > 1 ? 1 : 0;
             }
             drop_old_panels();
@@ -9561,7 +9613,7 @@ private Q_SLOTS:
             {user_data::vendor::traveller, {"Peddling Granny"}},
             {user_data::vendor::points, {"Suiko Jewel | " + number(500) + " pts", "Armor Sphere | " + number(800) + " pts | after The Carnivorous Leader | Village ★2"}},
             {user_data::vendor::trenya, {"Brings up to 7 items", "Mountains", number(200) + " pts"}},
-            {user_data::vendor::farm, {"After Absolute Zero (Guild G3)", "Mine", "Bugs", "Fishing Net", "Field", "Field, Yellow Seed", "Cave", "after Absolute Power | Village ★5", "Dark Piece | ×1 | 60–100%", "Dark Stone | ×1 | 0–40%", "Tru Armor Sphere | ×1 | " + QLocale().toString(5.2, 'f', 1) + "–" + QLocale().toString(7.6, 'f', 1) + "%"}},
+            {user_data::vendor::farm, {"After Absolute Zero (Guild G3)", "Mine", "Bugs", "Fishing Net", "Field", "Field, Yellow Seed", "Cave", "after Absolute Power | Village ★5", "Dark Piece | 60–100%", "Dark Stone | 0–40%", "Tru Armor Sphere | " + QLocale().toString(5.2, 'f', 1) + "–" + QLocale().toString(7.6, 'f', 1) + "%"}},
             {user_data::vendor::kitchen, {"5 Felynes", "Price " + number(400) + "z", "Fruit + Milk | Health +50, Dragon res +5", "Goldenfish Brew | Drink | Lv 9"}},
             {user_data::vendor::hire, {"5 Felynes at most", "1–3 level", number(500) + "z per level, free before the key quests of Guild ★5", "Skills (49)", "Mega Lucky Cat | One more item in the main reward of a quest. The game has no description of its own."}},
             {user_data::vendor::gifts, {"Armor Sphere | ×5 | after The Carnivorous Leader | Village ★2", "or Secret Request: Hypnocatrice | Nekoht ★7", "and Secret Request: Hypnocatrice | Nekoht ★7", "Tru Armor Sphere | ×20 | after all Guild G1–G3", "Hvy Armor Sphere | ×10 | after all Guild ★3–★8", "Alchemy Guide | ×1 | after all 18 combinations", "Hero of JumboBio | ×1 | after slaying Lunastra", "Wyverian Harp | ×1 | after " + number(10000) + " pts spent", "Pokke Village Chief", "Wyverian Artisan", "Peddling Granny", "Trenya", "Nekoht", "Felyne Kitchen", "Felyne Comrade", "Guild Manager", "VeggieElderTcket | ×2 | every " + number(20000) + "z of rewards"}},
@@ -9645,7 +9697,7 @@ private Q_SLOTS:
         QCOMPARE(stage->itemText(1), QString("After A State of Crisis! (Village ★6) or The Approaching Gaoren (Guild ★5)"));
         const auto rows_of = [&page](const char* name) {
             QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-            return child<link_table>(page, name)->model()->rowCount() - 2;
+            return child<link_table>(page, name)->model()->rowCount() - 1;
         };
         QCOMPARE(rows_of("farm_0"), 34);
         stage->setCurrentIndex(0);
@@ -9678,12 +9730,12 @@ private Q_SLOTS:
                 cost->setCurrentIndex(paid);
                 QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
                 QStringList expected;
-                for (const user_data::trenya_row& row : vendors.brought_from(from, vendors.trenya_costs().at(static_cast<std::size_t>(paid)))) {
-                    expected << QString::fromStdString(reference()->game->get_item_names().at(row.get_item_id()));
+                for (const user_data::trenya_item& one : vendors.items_from(from, vendors.trenya_costs().at(static_cast<std::size_t>(paid)))) {
+                    expected << QString::fromStdString(reference()->game->get_item_names().at(one.get_item_id()));
                 }
                 const QStringList cells = cells_of(*child<link_table>(page, "trenya_items"));
                 QStringList names;
-                for (qsizetype cell = 3; cell < cells.size(); cell += 3) {
+                for (qsizetype cell = 0; cell < cells.size(); cell += 3) {
                     names << cells[cell];
                 }
                 QCOMPARE(names, expected);
@@ -9792,7 +9844,7 @@ private Q_SLOTS:
         QCOMPARE(trades->model()->rowCount(), 2 + 109);
         QCOMPARE(cells_of(*trades).mid(4, 4), QStringList({"You give", "", "You get, 80%", "or, 20%"}));
         QCOMPARE(cells_of(*trades).at(9), QString("→"));
-        QCOMPARE(child<link_table>(page, "veggie_gifts")->model()->rowCount(), 2 + 17);
+        QCOMPARE(child<link_table>(page, "veggie_gifts")->model()->rowCount(), 1 + 17);
         open_zone(page, "Arena");
         QVERIFY(page.findChild<link_table*>("veggie_trades") == nullptr);
         // the way back from the item
@@ -11514,7 +11566,7 @@ private Q_SLOTS:
                 return out;
             };
             QVERIFY2(column_of("veggie_trades", {2, 3}, 2) == traded[zone], name);
-            QVERIFY2(column_of("veggie_gifts", {0}, 2) == gifts[zone], name);
+            QVERIFY2(column_of("veggie_gifts", {0}, 1) == gifts[zone], name);
             drop_old_panels();
         }
         QVERIFY(gathered.size() > 20);

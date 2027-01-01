@@ -12,7 +12,7 @@
 namespace {
     constexpr int ROW_GAP = 4;
     constexpr int HEADING_GAP = 6; // above a heading
-    constexpr int HEAD_ROOM = 4; // of the head of a sorted table
+    constexpr int LINE_ROOM = 4; // of a row with a line
     constexpr int LEAST_GROUP = 40; // of the group of a row in a narrow panel
     constexpr int LEAST_AFTER_ICONS = 40; // of a name after several icons
 }
@@ -51,6 +51,7 @@ void link_table::add_row(std::vector<table_cell> cells, const link_table_model::
 void link_table::add_head(const table_kind new_kind, std::vector<table_cell> cells, const bool tells_more) {
     kind = new_kind;
     needs_head = tells_more;
+    rows->set_sorts();
     add_row(std::move(cells), link_table_model::row_kind::head);
 }
 
@@ -122,13 +123,22 @@ int link_table::more_width(const table_cell& cell) const {
     return cell.get_subject() ? static_cast<int>(rows->more_looks_at(*cell.get_subject()).size()) * (ICON_GAP + ICON_SIZE) : 0;
 }
 
+QRect link_table::beside_line(const QRect& place, const int row) const {
+    switch (rows->line_of(row)) {
+        case link_table_model::row_line::none: break;
+        case link_table_model::row_line::below: return place.adjusted(0, 0, 0, -LINE_ROOM);
+        case link_table_model::row_line::faint_above: return place.adjusted(0, LINE_ROOM, 0, 0);
+    }
+    return place;
+}
+
 std::vector<QRect> link_table::icon_places(const QModelIndex& index) const {
     const table_cell* cell = rows->cell_at(index);
     std::vector<QRect> out;
     if (cell == nullptr || !cell->get_subject() || !rows->has_icon(*cell)) {
         return out;
     }
-    const QRect place = visualRect(index);
+    const QRect place = beside_line(visualRect(index), index.row());
     for (std::size_t number = 0; number <= rows->more_looks_at(*cell->get_subject()).size(); number++) {
         out.emplace_back(place.left() + static_cast<int>(number) * (ICON_SIZE + ICON_GAP), place.top() + (place.height() - ICON_SIZE) / 2, ICON_SIZE, ICON_SIZE);
     }
@@ -146,7 +156,7 @@ void link_table::measure() {
     int widest_heading = 0;
     for (int row = 0; row < rows->rowCount(); row++) {
         const bool is_heading = rows->is_heading(row);
-        const int needed = is_sort_head(row) ? line + HEAD_ROOM : is_heading && row > 0 ? line + HEADING_GAP : line;
+        const int needed = (is_heading && row > 0 ? line + HEADING_GAP : line) + (rows->line_of(row) == link_table_model::row_line::none ? 0 : LINE_ROOM);
         verticalHeader()->resizeSection(row, needed);
         height += needed;
         if (is_heading) {
@@ -156,7 +166,7 @@ void link_table::measure() {
         for (int column = 0; column < rows->columnCount(); column++) {
             const table_cell& cell = *rows->cell_at(rows->index(row, column));
             int& width = widths.at(static_cast<std::size_t>(column));
-            width = std::max(width, width_of(cell) + gap + (column == 0 && is_sort_head(row) ? HEAD_INSET : 0));
+            width = std::max(width, width_of(cell) + gap);
             if (const int more = more_width(cell); more > 0) {
                 int& icons = pictures.at(static_cast<std::size_t>(column));
                 icons = std::max(icons, ICON_SIZE + more + LEAST_AFTER_ICONS);
@@ -172,7 +182,7 @@ void link_table::measure() {
             }
             // before a head on the right it may stand in the gap of the column before it
             const int beside = cell.get_look() == table_cell::look::left_head ? ORDER_GAP : ORDER_GAP + LEAST_GAP - gap;
-            const int text = cell.get_look() == table_cell::look::icon ? ICON_SIZE : fontMetrics().horizontalAdvance(cell.get_text()) + 1 + (column == 0 ? HEAD_INSET : 0);
+            const int text = cell.get_look() == table_cell::look::icon ? ICON_SIZE : fontMetrics().horizontalAdvance(cell.get_text()) + 1;
             order_rooms.at(static_cast<std::size_t>(column)) = std::max(0, text + beside + LARGE_ORDER_SIZE + gap - widths.at(static_cast<std::size_t>(column)));
         }
     }
@@ -209,7 +219,11 @@ int link_table::roomy_width() const {
 }
 
 void link_table::fit_columns() {
-    const auto [new_gap, shown] = fitted(viewport()->width());
+    auto [new_gap, shown] = fitted(viewport()->width());
+    if (filling) {
+        // the gap after the last column is out of the table
+        shown.at(static_cast<std::size_t>(*filling)) += std::max(0, viewport()->width() + new_gap - std::accumulate(shown.begin(), shown.end(), 0));
+    }
     shown_gap = new_gap;
     is_roomy = roomy_width() <= viewport()->width();
     for (int column = 0; column < rows->columnCount(); column++) {
@@ -242,7 +256,7 @@ QModelIndex link_table::link_at(const QPoint& at) const {
 
 QModelIndex link_table::head_at(const QPoint& at) const {
     const QModelIndex index = indexAt(at);
-    if (!index.isValid() || !rows->is_head(index.row())) {
+    if (!index.isValid() || !is_sort_head(index.row())) {
         return {};
     }
     const QModelIndex head = head_over(index).first;
@@ -269,7 +283,7 @@ QRect link_table::sign_place(const QModelIndex& index) const {
     if (cell == nullptr || !cell->get_subject() || !findable.contains(*cell->get_subject())) {
         return {};
     }
-    const QRect place = visualRect(index);
+    const QRect place = beside_line(visualRect(index), index.row());
     // a cut name leaves it at the end
     const int right = std::min(width_of(*cell), place.width() - shown_gap);
     return {place.left() + right - SIGN_SIZE, place.top() + (place.height() - SIGN_SIZE) / 2, SIGN_SIZE, SIGN_SIZE};

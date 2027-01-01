@@ -105,7 +105,7 @@ void creature_details::add_parts() {
     for (const weapon_attribute element : ELEMENTS) {
         head.push_back(table_cell::icon(attribute_icon(element, *get_data().get_icons()), creature_words::element_name(element)));
     }
-    add_table_head(table, table_kind::parts, std::move(head));
+    add_table_row(table, std::move(head), link_table_model::row_kind::head);
     for (const user_data::creature_part& part : creature.get_parts()) {
         const user_data::target_part& share = part.get_share();
         std::vector cells{table_cell::plain(creature_words::part_name(id, creature, part.get_number())), table_cell::number(number(share.get_cut()), share.get_cut()),
@@ -168,7 +168,7 @@ void creature_details::add_statuses() {
     if (!creature.get_statuses().empty()) {
         link_table* table = new_table(4);
         add_table_heading(table, qtTrId("creature.status"));
-        add_table_row(table, {table_cell::quiet({}), table_cell::head(qtTrId("creature.threshold")), table_cell::head(qtTrId("creature.growth")), table_cell::head(qtTrId("creature.drain"))});
+        add_table_row(table, {table_cell::quiet({}), table_cell::head(qtTrId("creature.threshold")), table_cell::head(qtTrId("creature.growth")), table_cell::head(qtTrId("creature.drain"))}, link_table_model::row_kind::head);
         for (const user_data::creature_status& one : creature.get_statuses()) {
             const QString drain = one.get_drain() > 0 && one.get_drain_frames() > 0 ? qtTrId("creature.drain-in").arg(number(one.get_drain())).arg(QLocale().toString(one.get_drain_frames() / static_cast<double>(FRAMES))) : QString();
             add_table_row(table, {table_cell::plain(creature_words::ailment_name(one.get_kind())).with_mark(ailment_icon(one.get_kind(), *get_data().get_icons())), table_cell::number(number(one.get_threshold())),
@@ -185,45 +185,34 @@ void creature_details::add_gains(const user_data::rank_filter filter) {
     if (creature.get_gains().empty()) {
         return;
     }
-    // the carves of a rank and its rewards
-    std::map<user_data::guide_rank, std::array<std::vector<const creature_gain*>, 2>> of_ranks;
+    add_heading(rows(), qtTrId("cost.materials"));
+    add_text_line(qtTrId("cost.materials"));
+    std::map<std::pair<bool, user_data::guide_rank>, std::vector<chance_group>> of_ranks;
     for (const creature_gain& gain : creature.get_gains()) {
-        if (user_data::shows(filter, gain.get_rank())) {
-            of_ranks[gain.get_rank()].at(gain.get_way() < gain_way::capture ? 0 : 1).push_back(&gain);
+        if (!user_data::shows(filter, gain.get_rank())) {
+            continue;
+        }
+        // the three usual ranks beside each other, the others after them
+        const bool is_other = !std::ranges::contains(std::array{user_data::guide_rank::low, user_data::guide_rank::high, user_data::guide_rank::g}, gain.get_rank());
+        chance_group& group = of_ranks[{is_other, gain.get_rank()}].emplace_back(creature_words::gain_name(id, creature, gain));
+        for (const user_data::chance_row& row : gain.get_rows()) {
+            group.lines.push_back({item_cell(row.get_item_id()), row.get_amount(), source_words::chance(row.get_chance()), static_cast<double>(row.get_chance()), static_cast<double>(row.get_chance())});
         }
     }
     if (of_ranks.empty()) {
-        add_heading(rows(), qtTrId("cost.materials"));
-        add_text_line(qtTrId("cost.materials"));
         rows()->addWidget(quiet(qtTrId("reference.none-in-rank")));
         add_text_line(qtTrId("reference.none-in-rank"));
         return;
     }
-    for (const auto& [rank, columns] : of_ranks) {
-        const QString heading = qtTrId("creature.materials-in").arg(rank_words::rank_name(rank));
-        add_heading(rows(), heading);
-        add_text_line(heading);
-        const column_pair& pair = gains.emplace_back(rows());
-        add_gain(pair.get_left(), columns[0]);
-        add_gain(pair.get_right(), columns[1]);
+    rows()->addSpacing(ROW_GAP);
+    gains.emplace(rows());
+    for (const auto& [rank, groups] : of_ranks) {
+        link_table* table = chance_table(rank_words::rank_name(rank.second), true);
+        table->setObjectName("creature_gains");
+        add_chances(table, groups, true);
+        table->finish();
+        gains->add(table);
     }
-}
-
-void creature_details::add_gain(QVBoxLayout* to, const std::vector<const creature_gain*>& of_column) {
-    if (of_column.empty()) {
-        return;
-    }
-    link_table* table = new_table(3);
-    add_table_head(table, table_kind::gains, {table_cell::left_head(qtTrId("table.item")), table_cell::head(qtTrId("table.amount")), table_cell::head(qtTrId("table.chance"))});
-    for (const creature_gain* gain : of_column) {
-        add_table_heading(table, creature_words::gain_name(id, creature, *gain));
-        for (const user_data::chance_row& row : gain->get_rows()) {
-            add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount()), row.get_amount()), table_cell::number(source_words::chance(row.get_chance()), row.get_chance())});
-        }
-    }
-    table->finish();
-    to->addWidget(table);
-    to->addStretch(1);
 }
 
 void creature_details::add_zones(const user_data::rank_filter filter) {
@@ -250,7 +239,7 @@ void creature_details::add_zones(const user_data::rank_filter filter) {
     table->setObjectName("creature_zones");
     if (creature.is_large()) {
         table->set_giving({{2, LEAST_ROUTE}, {1, 0}, {3, LEAST_AREAS}, {0, link_table::LEAST_NAME}, {2, LEAST_AREAS}});
-        add_table_row(table, {table_cell::quiet({}), table_cell::quiet(qtTrId("quest.rank")), table_cell::quiet(qtTrId("creature.starts-in")), table_cell::quiet(qtTrId("creature.sleeps-in"))});
+        add_table_row(table, {table_cell::quiet({}), table_cell::quiet(qtTrId("quest.rank")), table_cell::quiet(qtTrId("creature.starts-in")), table_cell::quiet(qtTrId("creature.sleeps-in"))}, link_table_model::row_kind::head);
     }
     else {
         table->set_giving({{2, link_table::LEAST_NAME}, {1, 0}, {0, link_table::LEAST_NAME}});
@@ -363,5 +352,7 @@ void creature_details::add_quests(const user_data::rank_filter filter) {
 void creature_details::fit(const int width) {
     mapped_details::fit(width);
     column_pair::fit({&*numbers, 1}, room());
-    column_pair::fit(gains, room());
+    if (gains) {
+        gains->fit(room());
+    }
 }

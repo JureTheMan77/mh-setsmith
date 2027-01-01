@@ -15,6 +15,7 @@
 #include <QWidget>
 
 #include "data_structures/weapon_tree.h"
+#include "chance_group.h"
 #include "gather_column.h"
 #include "reference/quest_sign.h"
 #include "reference/quest_target.h"
@@ -94,6 +95,12 @@ protected:
         add_table_head(table, kind, std::move(cells), false);
     }
     void add_table_heading(link_table* table, const QString& heading, const QString& group = {});
+    // the title over a table of chances, with a line under it
+    void add_table_title(link_table* table, const QString& title);
+    // a table of chances, its title first when there is one; the most likely first, no head
+    // with names each group has its own once on the left
+    [[nodiscard]] link_table* chance_table(const QString& title, bool with_names);
+    void add_chances(link_table* table, const std::vector<chance_group>& groups, bool with_names);
     // whether the tables of these kinds stand under their headings or in one list, beside their title
     QCheckBox* add_group_switch(QBoxLayout* to, const std::vector<table_kind>& kinds, const QString& text);
     // the page and the panel around it take the new heights before they are drawn

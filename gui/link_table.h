@@ -34,6 +34,7 @@ private:
     QPersistentModelIndex hovered;
     std::set<user_data::reference_subject> findable; // with a sign after their names
     std::set<user_data::reference_subject> sought;
+    std::optional<int> filling; // the column that takes the room that is left
     int gap = COLUMN_GAP;
     int shown_gap = COLUMN_GAP; // a narrow panel takes from the gaps first
     // the columns that give way in a narrow panel and how much of them stays, one after the other
@@ -79,7 +80,6 @@ public:
     static constexpr int SIGN_GAP = 6;
     static constexpr int ORDER_SIZE = 6; // of the sign of the order at the head of a column
     static constexpr int LARGE_ORDER_SIZE = 17; // with the number beside the arrow
-    static constexpr int HEAD_INSET = 5; // of the first name on the ground of the head
     static constexpr int ORDER_GAP = 3; // after the head of names
     static constexpr int TIGHT_ORDER_GAP = 1; // before a head on the right
     static constexpr int COLUMN_GAP = 16; // after the text of a cell
@@ -106,6 +106,16 @@ public:
     // before finish; the columns that give way in a narrow panel and how much of them stays, the first one first
     void set_giving(std::vector<std::pair<int, int>> columns) {
         giving = std::move(columns);
+    }
+
+    // before finish; the table is as wide as it may be, this column takes what is left
+    void set_filling(const int column) {
+        filling = column;
+    }
+
+    // a line under the last row or faintly above it
+    void set_line(const link_table_model::row_line line) {
+        rows->set_line(line);
     }
 
     // before finish; the column with a quest and the place of the quest after it give way before the names
@@ -140,6 +150,9 @@ public:
 
     // where the sign is, empty for a cell without one
     [[nodiscard]] QRect sign_place(const QModelIndex& index) const;
+
+    // the part of a cell for its text and icons, the line of the row has the rest
+    [[nodiscard]] QRect beside_line(const QRect& place, int row) const;
 
     // of a link, all in front of its name
     [[nodiscard]] std::vector<QRect> icon_places(const QModelIndex& index) const;

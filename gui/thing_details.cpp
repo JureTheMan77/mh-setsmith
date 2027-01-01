@@ -221,6 +221,42 @@ void thing_details::add_table_heading(link_table* table, const QString& heading,
     table->add_heading(heading, group);
 }
 
+void thing_details::add_table_title(link_table* table, const QString& title) {
+    add_table_heading(table, title);
+    table->set_line(link_table_model::row_line::below);
+}
+
+link_table* thing_details::chance_table(const QString& title, const bool with_names) {
+    link_table* table = new_table(with_names ? 4 : 3);
+    table->set_gap(link_table::SMALL_GAP);
+    // the amount stays beside the name
+    table->set_filling(with_names ? 2 : 1);
+    table->set_giving({{with_names ? 1 : 0, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
+    if (!title.isEmpty()) {
+        add_table_title(table, title);
+    }
+    return table;
+}
+
+void thing_details::add_chances(link_table* table, const std::vector<chance_group>& groups, const bool with_names) {
+    for (const chance_group& group : groups) {
+        std::vector<chance_line> lines = group.lines;
+        std::ranges::stable_sort(lines, std::ranges::greater(), [](const chance_line& one) { return std::pair(one.most, one.least); });
+        for (std::size_t number = 0; number < lines.size(); number++) {
+            const chance_line& line = lines[number];
+            std::vector cells{line.thing, table_cell::quiet(line.amount > 1 ? source_words::amount(line.amount) : QString()), table_cell::number(line.chance, line.least, line.most)};
+            if (with_names) {
+                cells.insert(cells.begin(), table_cell::quiet(number == 0 ? group.name : QString()));
+            }
+            const bool is_between = with_names && number == 0 && &group != &groups.front();
+            add_table_row(table, std::move(cells));
+            if (is_between) {
+                table->set_line(link_table_model::row_line::faint_above);
+            }
+        }
+    }
+}
+
 void thing_details::add_gathering(link_table* table, const table_kind kind, const user_data::zone_page& zone, const std::vector<gather_column>& columns, const std::optional<int> area) {
     using user_data::gather_share;
     table->set_gap(link_table::SMALL_GAP);
@@ -316,13 +352,15 @@ void thing_details::add_draws(QBoxLayout* to, const std::vector<data_structures:
     add_heading(to, way_words::draw_name());
     add_text_line(way_words::draw_name());
     link_table* table = new_table(2);
-    add_sort_head(table, table_kind::draws, {table_cell::left_head(of_stone ? qtTrId("table.weapon") : qtTrId("table.item")), table_cell::head(qtTrId("table.chance"))});
-    for (const data_structures::weapon_draw& draw : draws) {
-        const user_data::gear_ref weapon(user_data::gear_kind::weapon, draw.get_weapon_id());
+    std::vector<const data_structures::weapon_draw*> sorted;
+    std::ranges::transform(draws, std::back_inserter(sorted), [](const data_structures::weapon_draw& one) { return &one; });
+    std::ranges::stable_sort(sorted, std::ranges::greater(), &data_structures::weapon_draw::get_chance);
+    for (const data_structures::weapon_draw* draw : sorted) {
+        const user_data::gear_ref weapon(user_data::gear_kind::weapon, draw->get_weapon_id());
         const auto subject = of_stone ? data->get_catalog().of_gear(weapon) : std::nullopt;
-        const table_cell other = !of_stone ? item_cell(draw.get_stone().get_item_id()) : subject ? table_cell::link(name_of(weapon), *subject) : table_cell::plain(name_of(weapon));
-        const QString chance = source_words::chance(draw.get_chance());
-        table->add_row({other, table_cell::number(chance, draw.get_chance())});
+        const table_cell other = !of_stone ? item_cell(draw->get_stone().get_item_id()) : subject ? table_cell::link(name_of(weapon), *subject) : table_cell::plain(name_of(weapon));
+        const QString chance = source_words::chance(draw->get_chance());
+        table->add_row({other, table_cell::number(chance, draw->get_chance())});
         add_text_line(other.get_text() + u" "_s + chance);
     }
     table->finish();

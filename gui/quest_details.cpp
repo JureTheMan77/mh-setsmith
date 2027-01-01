@@ -158,14 +158,17 @@ void quest_details::add_changes(const user_data::quest_page& quest) {
 }
 
 void quest_details::add_rewards(const user_data::quest_page& quest) {
-    link_table* table = new_table(3);
-    add_table_head(table, table_kind::rewards, {table_cell::left_head(qtTrId("table.item")), table_cell::head(qtTrId("table.amount")), table_cell::head(qtTrId("table.chance"))});
+    std::vector<chance_group> groups;
     for (const user_data::quest_reward& reward : quest.get_rewards()) {
-        add_table_heading(table, source_words::reward_name(reward));
+        chance_group& group = groups.emplace_back(source_words::reward_name(reward));
         for (const user_data::chance_row& row : reward.get_rows()) {
-            add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount()), row.get_amount()), table_cell::number(source_words::chance(reward, row), source_words::share(reward, row))});
+            const double share = source_words::share(reward, row);
+            group.lines.push_back({item_cell(row.get_item_id()), row.get_amount(), source_words::chance(reward, row), share, share});
         }
     }
+    link_table* table = chance_table(qtTrId("quest.rewards"), true);
+    table->setObjectName("quest_rewards");
+    add_chances(table, groups, true);
     table->finish();
     columns->get_left()->addSpacing(PART_GAP);
     columns->get_left()->addWidget(table);
@@ -177,8 +180,7 @@ void quest_details::add_supplies(const user_data::quest_page& quest) {
         return;
     }
     link_table* table = new_table(2);
-    add_table_head(table, table_kind::supplies, {table_cell::left_head(qtTrId("table.item")), table_cell::head(qtTrId("table.amount"))});
-    add_table_heading(table, qtTrId("quest.supply-box"));
+    add_table_title(table, qtTrId("quest.supply-box"));
     for (const user_data::supply_row& row : quest.get_supplies()) {
         add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount()), row.get_amount())});
     }

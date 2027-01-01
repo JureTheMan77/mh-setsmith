@@ -1002,6 +1002,13 @@ private Q_SLOTS:
             dialog->reject();
 
             child<QLineEdit>(page, "reference_find")->clear();
+            // the whole panel, three ranks beside each other and one
+            for (const int width : {1700, 552}) {
+                page.resize(width, 900);
+                click_reference_tab(page, 5);
+                click_reference_row(page, "Rathalos");
+                QVERIFY(save(*child<reference_panel>(page, "reference_panel")->widget(), QString("whole-rathalos-%1").arg(width)));
+            }
             page.resize(552, 700);
             for (const auto& [name, tab] : {std::pair<QString, int>("Ice Crystal", 0), {"Rathalos Mail", 2}, {"Buster Blade", 3}, {"The Carnivorous Leader", 4}, {"Rathalos", 5}}) {
                 click_reference_tab(page, tab);

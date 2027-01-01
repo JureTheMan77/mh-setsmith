@@ -20,6 +20,7 @@
 #include "kitchen_table.h"
 #include "offer_row.h"
 #include "shop_row.h"
+#include "trenya_item.h"
 #include "trenya_row.h"
 #include "unlock_rule.h"
 #include "veggie_spot.h"
@@ -79,6 +80,9 @@ namespace user_data {
 
         // empty for a cost he does not take
         [[nodiscard]] const std::vector<trenya_row>& brought_from(int place, int cost) const;
+
+        // the same with the amounts of an item together, the likeliest item first
+        [[nodiscard]] std::vector<trenya_item> items_from(int place, int cost) const;
 
         // what opens the next lists of the farm, nothing for the first
         [[nodiscard]] const std::vector<std::optional<unlock_rule>>& get_farm_stages() const {

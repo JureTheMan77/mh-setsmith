@@ -3,7 +3,6 @@
 #include <QApplication>
 #include <QHeaderView>
 #include <QPainter>
-#include <QStyleOptionHeader>
 
 #include "card_colours.h"
 #include "link_table.h"
@@ -77,27 +76,14 @@ namespace {
 link_table_delegate::link_table_delegate(link_table* table) : QStyledItemDelegate(table), table(table) {
 }
 
-void link_table_delegate::draw_ground(QPainter* painter, const QRect& place, const QModelIndex& index) const {
-    const auto [first, last] = table->head_over(index);
-    const bool is_first = table->horizontalHeader()->visualIndex(first.column()) == 0;
-    const bool is_last = table->horizontalHeader()->visualIndex(last.column()) == index.model()->columnCount() - 1;
-    QStyleOptionHeader option;
-    option.initFrom(table);
-    option.state = (option.state & ~QStyle::State_MouseOver & ~QStyle::State_HasFocus) | QStyle::State_Raised | QStyle::State_Horizontal;
-    if (table->is_hovered(first)) {
-        option.state |= QStyle::State_MouseOver;
+void link_table_delegate::draw_line(QPainter* painter, const QRect& place, const link_table_model::row_line line) const {
+    if (line == link_table_model::row_line::none) {
+        return;
     }
-    option.orientation = Qt::Horizontal;
-    option.section = first.column();
-    option.position = is_first ? QStyleOptionHeader::Beginning : is_last ? QStyleOptionHeader::End : QStyleOptionHeader::Middle;
-    // the columns meet in the middle of the gap between them
-    const int half = table->get_gap() / 2;
-    option.rect = table->visualRect(first).united(table->visualRect(last)).adjusted(is_first ? 0 : -half, 0, is_last ? 0 : -half, 0);
-    // every cell draws its part, a later one would cover the name
-    painter->save();
-    painter->setClipRect(place.adjusted(index == first ? -half : 0, 0, 0, 0), Qt::IntersectClip);
-    table->style()->drawControl(QStyle::CE_HeaderSection, &option, painter, table);
-    painter->restore();
+    const bool is_faint = line == link_table_model::row_line::faint_above;
+    QColor colour = QApplication::palette().color(QPalette::WindowText);
+    colour.setAlphaF(is_faint ? 0.08F : 0.22F);
+    painter->fillRect(QRect(place.left(), is_faint ? place.top() : place.bottom(), place.width(), 1), colour);
 }
 
 void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const {
@@ -109,6 +95,11 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
     // the table stands on the panel, a theme may have another palette for lists
     const QPalette palette = QApplication::palette();
     QRect place = option.rect;
+    const link_table_model::row_line line = table->get_rows().line_of(index.row());
+    // it ends with the text of the last column
+    const bool is_last = index.column() + table->columnSpan(index.row(), index.column()) == table->model()->columnCount();
+    draw_line(painter, is_last ? place.adjusted(0, 0, -table->get_gap(), 0) : place, line);
+    place = table->beside_line(place, index.row());
     QFont font = table->font();
     QColor colour = palette.color(QPalette::WindowText);
     Qt::Alignment side = Qt::AlignLeft;
@@ -118,13 +109,7 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
     }
     else {
         const bool is_head = table->is_sort_head(index.row());
-        if (is_head) {
-            draw_ground(painter, place, index);
-        }
         place.setWidth(place.width() - table->get_gap());
-        if (is_head && index.column() == 0) {
-            place.setLeft(place.left() + link_table::HEAD_INSET);
-        }
         const std::optional<std::pair<int, bool>> order = cell->is_head() && table->get_rows().is_head(index.row()) ? table->sorted_by(index) : std::nullopt;
         const bool could_be_sorted = is_head && cell->is_head() && !cell->get_text().isEmpty() && table->has_large_signs();
         if (order || could_be_sorted) {

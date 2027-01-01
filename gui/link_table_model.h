@@ -23,16 +23,18 @@
 class link_table_model : public QAbstractTableModel {
     Q_OBJECT
 
-private:
 public:
     // one that is sorted, one that belongs to the row above it, one that stays where it is, the head of the table, a heading of one cell
     enum class row_kind { own, more, fixed, head, heading };
+    // a line over all of the columns; the faint one is between the groups of a table
+    enum class row_line { none, below, faint_above };
 
 private:
     struct table_row {
         std::vector<table_cell> cells;
         row_kind kind;
         QString group; // of a heading, for the column of the groups
+        row_line line = row_line::none;
     };
 
     [[nodiscard]] const table_row& row_at(int row) const;
@@ -45,6 +47,7 @@ private:
     std::vector<table_row> rows; // as they came
     std::vector<std::size_t> shown; // the rows from the top down
     QString group_name; // the head of the column of the groups, empty for headings that stay
+    bool sorts = false; // a click on the head sorts
     bool is_grouped = false; // the cells have that column at their end
     bool flat = false; // without the headings, the column tells the group
     std::function<bool(const QModelIndex& index)> is_cut;
@@ -61,6 +64,14 @@ public:
     void add_row(std::vector<table_cell> cells, row_kind kind = row_kind::own);
     // the group is the heading as the column of the groups tells it
     void add_heading(const QString& text, const QString& group);
+
+    // of the last row, a head has its own
+    void set_line(row_line line);
+    [[nodiscard]] row_line line_of(int row) const;
+
+    void set_sorts() {
+        sorts = true;
+    }
 
     // whether two rows between the same headings could change places
     [[nodiscard]] bool has_order() const;

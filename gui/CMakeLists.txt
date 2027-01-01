@@ -171,6 +171,7 @@ add_library(setsmith_window STATIC
         card_colours.cpp
         card_column.cpp
         card_column.h
+        chance_group.h
         column_pair.cpp
         column_pair.h
         card_colours.h
@@ -251,6 +252,8 @@ add_library(setsmith_window STATIC
         link_table.h
         link_table_delegate.cpp
         link_table_delegate.h
+        even_blocks.cpp
+        even_blocks.h
         link_table_model.cpp
         link_table_model.h
         sort_key.h

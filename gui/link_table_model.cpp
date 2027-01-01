@@ -37,15 +37,23 @@ void link_table_model::add_row(std::vector<table_cell> cells, const row_kind kin
     }
     beginInsertRows({}, rowCount(), rowCount());
     shown.push_back(rows.size());
-    rows.push_back({std::move(cells), kind, {}});
+    rows.push_back({std::move(cells), kind, {}, kind == row_kind::head ? row_line::below : row_line::none});
     endInsertRows();
 }
 
 void link_table_model::add_heading(const QString& text, const QString& group) {
     beginInsertRows({}, rowCount(), rowCount());
     shown.push_back(rows.size());
-    rows.push_back({{table_cell::plain(text)}, row_kind::heading, group});
+    rows.push_back({{table_cell::plain(text)}, row_kind::heading, group, row_line::none});
     endInsertRows();
+}
+
+void link_table_model::set_line(const row_line line) {
+    rows.back().line = line;
+}
+
+link_table_model::row_line link_table_model::line_of(const int row) const {
+    return row_at(row).line;
 }
 
 bool link_table_model::is_heading(const int row) const {
@@ -228,7 +236,7 @@ QVariant link_table_model::data(const QModelIndex& index, const int role) const 
     if (told_sign.isValid() && told_sign == index && (role == Qt::ToolTipRole || role == GEAR_ROLE)) {
         return role == Qt::ToolTipRole ? QVariant(sign_tip) : QVariant();
     }
-    if (role == Qt::ToolTipRole && is_head(index.row()) && cell->is_head()) {
+    if (role == Qt::ToolTipRole && sorts && is_head(index.row()) && cell->is_head()) {
         return cell->get_look() == table_cell::look::icon ? cell->get_text() + u'\n' + qtTrId("table.sort") : qtTrId("table.sort");
     }
     if (role == Qt::ToolTipRole && cell->get_look() == table_cell::look::icon) {

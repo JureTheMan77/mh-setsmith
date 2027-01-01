@@ -13,7 +13,7 @@
 #include <QPixmap>
 #include <QStringList>
 
-#include "column_pair.h"
+#include "even_blocks.h"
 #include "condition_line.h"
 #include "reference/vendor.h"
 #include "thing_details.h"
@@ -32,7 +32,7 @@ private:
     // what a choice changes
     QWidget* chosen = nullptr;
     QVBoxLayout* chosen_rows = nullptr;
-    std::optional<column_pair> columns;
+    std::optional<even_blocks> columns;
     std::vector<card_grid*> grids; // of all of the panel
     std::vector<card_grid*> chosen_grids; // of what the choice changes
     meal_chart* chart = nullptr;

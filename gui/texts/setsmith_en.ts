@@ -505,6 +505,7 @@ Supported version: 1.4.0</translation></message>
 <message id="quest.hunted-reward"><translation>Reward for %1 Hunted</translation></message>
 <message id="quest.minutes-reward"><translation>Reward Within %1 min</translation></message>
 <message id="quest.points-reward"><translation>Reward from %1 Points</translation></message>
+<message id="quest.rewards"><translation>Rewards</translation></message>
 <message id="quest.supply-box"><translation>Supply Box</translation></message>
 <message id="creature.monsters"><translation>Monsters</translation></message>
 <message id="creature.weak-to"><translation>Weak to</translation></message>
@@ -521,7 +522,6 @@ Supported version: 1.4.0</translation></message>
 <message id="creature.growth"><translation>Rise</translation></message>
 <message id="creature.drain"><translation>Drain</translation></message>
 <message id="creature.drain-in"><translation>%1 per %2 s</translation></message>
-<message id="creature.materials-in"><translation>Materials: %1</translation></message>
 <message id="creature.capture"><translation>Capture</translation></message>
 <message id="creature.feigned"><translation>Playing dead</translation></message>
 <message id="creature.dropped"><translation>Dropped</translation></message>
@@ -560,10 +560,8 @@ Supported version: 1.4.0</translation></message>
 <message id="zone.either"><translation>%1 or %2</translation></message>
 <message id="zone.no-trade"><translation>Without a trade</translation></message>
 <message id="table.item"><translation>Item</translation></message>
-<message id="table.second"><translation>Second Item</translation></message>
 <message id="table.result"><translation>Result</translation></message>
 <message id="table.gear"><translation>Gear</translation></message>
-<message id="table.weapon"><translation>Weapon</translation></message>
 <message id="table.part"><translation>Part</translation></message>
 <message id="table.quest"><translation>Quest</translation></message>
 <message id="table.from"><translation>From</translation></message>

@@ -83,7 +83,6 @@ void item_details::add_combinations(const int item) {
         add_text_line(qtTrId("tip.combined-from"));
         link_table* table = new_table(5);
         table->set_giving({{4, 0}, {2, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
-        add_sort_head(table, table_kind::made, {table_cell::left_head(qtTrId("table.item")), table_cell::quiet({}), table_cell::left_head(qtTrId("table.second")), table_cell::head(qtTrId("table.chance")), table_cell::quiet({})});
         for (const item_combination& one : made) {
             QStringList notes;
             if (one.is_alchemy()) {

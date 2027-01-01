@@ -203,6 +203,19 @@ const std::vector<user_data::trenya_row>& user_data::vendor_book::brought_from(c
     return rows_of(trenya, {place, cost});
 }
 
+std::vector<user_data::trenya_item> user_data::vendor_book::items_from(const int place, const int cost) const {
+    std::map<int, std::vector<trenya_row>> by_item;
+    for (const trenya_row& row : brought_from(place, cost)) {
+        by_item[row.get_item_id()].push_back(row);
+    }
+    std::vector<trenya_item> out;
+    for (auto& [item, rows] : by_item) {
+        out.emplace_back(std::move(rows));
+    }
+    std::ranges::stable_sort(out, std::ranges::greater(), &trenya_item::get_chance);
+    return out;
+}
+
 std::optional<user_data::unlock_rule> user_data::vendor_book::farm_opened_by(const farm_place place) const {
     const auto found = farm_openings.find(place);
     return found != farm_openings.end() ? std::optional(found->second) : std::nullopt;

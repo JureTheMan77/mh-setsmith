@@ -7,6 +7,8 @@
 
 #include <QStyledItemDelegate>
 
+#include "link_table_model.h"
+
 class link_table;
 
 class link_table_delegate : public QStyledItemDelegate {
@@ -15,8 +17,8 @@ class link_table_delegate : public QStyledItemDelegate {
 private:
     const link_table* table;
 
-    // of a cell in the head of a sorted table, as the lists of the window have it
-    void draw_ground(QPainter* painter, const QRect& place, const QModelIndex& index) const;
+    // the part of it at a cell
+    void draw_line(QPainter* painter, const QRect& place, link_table_model::row_line line) const;
 
 public:
     // the table owns it

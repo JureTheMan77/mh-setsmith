@@ -113,7 +113,7 @@ void zone_details::add_sought_trades() {
             continue;
         }
         if (!std::exchange(any, true)) {
-            add_sort_head(traded, table_kind::sought_trades, {table_cell::left_head(qtTrId("zone.veggie-give")), table_cell::head(qtTrId("table.chance"))});
+            add_table_row(traded, {table_cell::left_head(qtTrId("zone.veggie-give")), table_cell::head(qtTrId("table.chance"))}, link_table_model::row_kind::head);
         }
         add_table_heading(traded, sought.size() > 1 ? qtTrId("zone.veggie-elder") + u": "_s + look_of(get_data(), one).get_name() : qtTrId("zone.veggie-elder"));
         for (const auto& [given, chance] : trades) {
@@ -516,9 +516,10 @@ void zone_details::add_veggie_elder() {
     traded->finish();
     link_table* given = finding_table(2);
     given->setObjectName("veggie_gifts");
-    add_table_heading(given, qtTrId("zone.veggie-gifts"));
-    add_sort_head(given, table_kind::veggie_gifts, {table_cell::left_head(qtTrId("table.item")), table_cell::head(qtTrId("table.chance"))});
-    for (const user_data::chance_row& gift : vendors.get_veggie_gifts()) {
+    add_table_title(given, qtTrId("zone.veggie-gifts"));
+    std::vector<user_data::chance_row> gifts = vendors.get_veggie_gifts();
+    std::ranges::stable_sort(gifts, std::ranges::greater(), &user_data::chance_row::get_chance);
+    for (const user_data::chance_row& gift : gifts) {
         add_table_row(given, {item_cell(gift.get_item_id()), table_cell::number(source_words::chance(gift.get_chance()), gift.get_chance())});
     }
     given->finish();

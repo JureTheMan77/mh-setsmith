@@ -37,8 +37,9 @@
 -- version 22 QUEST_TARGET, VEGGIE_SPOT and the offers of the travelling merchant.
 -- version 23 CREATURE.TYPE, version 24 QUESTS.CLEAR_BIT, version 25 QUESTS.MONSTERS, MAP.SIGN and CARD_PICTURE,
 -- version 26 ROUTE, ROUTE_STEP, ROUTE_AREA, ROUTE_WAY and QUEST_MONSTER.ROUTE_ID, version 27 ROUTE_WALK,
--- version 28 ROUTE_WAY.CHANCE for TIMES, version 29 ROUTE_STOP and ROUTE_TURN.
-PRAGMA user_version = 29;
+-- version 28 ROUTE_WAY.CHANCE for TIMES, version 29 ROUTE_STOP and ROUTE_TURN,
+-- version 30 ITEM.POKKE_POINTS.
+PRAGMA user_version = 30;
 
 
 -- Armor piece types.
@@ -141,6 +142,7 @@ CREATE TABLE IF NOT EXISTS ITEM
     CARRY INTEGER NOT NULL,                -- How many the hunter has with them at most.
     PRICE INTEGER NOT NULL,                -- Zenny, whether anyone sells it or not.
     SELL_PRICE INTEGER NOT NULL,           -- Zenny the shop pays.
+    POKKE_POINTS INTEGER NOT NULL,         -- What one brought back from a quest gives (an account item), 0 for the others.
     PRIMARY KEY (ID),
     CONSTRAINT XAK_ITEM_NAME UNIQUE (NAME)
 );

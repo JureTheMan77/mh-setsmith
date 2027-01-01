@@ -13,6 +13,7 @@ namespace game {
         int carry = 0; // how many the hunter has with them at most
         int price = 0; // 0 when nobody sells it
         int sell_price = 0;
+        int pokke_points = 0; // for one brought back from a quest, 0 when it gives none
 
         bool operator==(const item_record&) const = default;
     };

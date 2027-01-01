@@ -13,11 +13,12 @@ namespace user_data {
         int carry;
         int price;
         int sell_price;
+        int pokke_points;
         ////
 
     public:
-        item_facts(const int rarity, const int carry, const int price, const int sell_price)
-            : rarity(rarity), carry(carry), price(price), sell_price(sell_price) {
+        item_facts(const int rarity, const int carry, const int price, const int sell_price, const int pokke_points)
+            : rarity(rarity), carry(carry), price(price), sell_price(sell_price), pokke_points(pokke_points) {
         }
 
         [[nodiscard]] int get_rarity() const {
@@ -36,6 +37,11 @@ namespace user_data {
 
         [[nodiscard]] int get_sell_price() const {
             return sell_price;
+        }
+
+        // for one brought back from a quest, 0 when it gives none
+        [[nodiscard]] int get_pokke_points() const {
+            return pokke_points;
         }
 
         [[nodiscard]] bool operator==(const item_facts&) const = default;

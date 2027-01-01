@@ -649,6 +649,7 @@ Supported version: 1.4.0</translation></message>
 <message id="item.rarity"><translation>Rarity</translation></message>
 <message id="item.carry"><translation>Carry</translation></message>
 <message id="item.sells-for"><translation>Sells for</translation></message>
+<message id="item.pokke-points"><translation>Pokke Points</translation></message>
 <message id="source.heading"><translation>Obtained from</translation></message>
 <message id="source.none"><translation>No known source</translation></message>
 <message id="source.only-lent"><translation>Only in treasure hunts and training</translation></message>

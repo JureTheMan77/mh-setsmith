@@ -153,9 +153,9 @@ user_data::reference_book user_data::reference_book::load(const std::filesystem:
 }
 
 void user_data::reference_book::load_items(const common::sqlite_database& database) {
-    common::sqlite_statement items = database.prepare("SELECT ID, RARITY, CARRY, PRICE, SELL_PRICE FROM ITEM");
+    common::sqlite_statement items = database.prepare("SELECT ID, RARITY, CARRY, PRICE, SELL_PRICE, POKKE_POINTS FROM ITEM");
     while (items.step()) {
-        facts.emplace(items.column_int(0), item_facts(items.column_int(1), items.column_int(2), items.column_int(3), items.column_int(4)));
+        facts.emplace(items.column_int(0), item_facts(items.column_int(1), items.column_int(2), items.column_int(3), items.column_int(4), items.column_int(5)));
     }
 }
 

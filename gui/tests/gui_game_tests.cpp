@@ -8779,6 +8779,13 @@ private Q_SLOTS:
         QVERIFY(model->index(0, 0, model->index(0, 0)).data(reference_list_model::weakness_role).toList().isEmpty());
     }
 
+    void account_item_tells_its_points() {
+        reference_page page;
+        open_reference_page(page);
+        page.open(shown_thing(*reference()->game->find_item("Khezu Whelp")));
+        QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("Pokke Points 400"));
+    }
+
     void panel_tells_where_a_material_comes_from() {
         reference_page page;
         open_reference_page(page);
@@ -8786,6 +8793,7 @@ private Q_SLOTS:
         page.open(shown_thing(*reference()->game->find_item("Rathalos Plate")));
         const QStringList lines = panel->text_lines();
         QVERIFY(lines.contains("Rarity 5") && lines.contains("Carry 99") && lines.contains("Sells for " + QLocale().toString(4850) + "z"));
+        QVERIFY(lines.filter(QRegularExpression("^Pokke Points \\d")).isEmpty());
         QVERIFY(lines.contains("Quest rewards (4)") && lines.contains("Rathalos | High rank | Tail | ×1 | 12%"));
         // a click on a quest of the table opens it
         auto* table = panel->widget()->findChild<link_table*>();

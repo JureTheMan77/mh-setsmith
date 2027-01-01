@@ -3129,7 +3129,7 @@ namespace {
         game.quests = {{10104, "First Quest"}, {10302, "Second Quest"}, {10501, "Third Quest"}};
         game.item_looks = {{0, 0}, {13, 0xFFFFFF}, {13, 0x73CB8D}, {27, 0x5A8CFF}};
         game.item_descriptions = {"", "Common ore.", "", "Bright stone."};
-        game.item_records = {{}, {1, 99, 200, 20}, {4, 99, 0, 180}, {2, 99, 0, 60}};
+        game.item_records = {{}, {1, 99, 200, 20}, {4, 99, 0, 180}, {2, 99, 0, 60, 60}};
         game.save.decode_table = std::string(256, 't');
         game.save.japan = {std::string(16, 'j'), std::string(20, 's')};
         game.save.western = {std::string(16, 'w'), std::string(20, 'z')};
@@ -3250,6 +3250,7 @@ namespace {
         CHECK(column_of(database, "ITEM", "CARRY") == (std::vector<std::string>{"99", "99", "99"}));
         CHECK(column_of(database, "ITEM", "PRICE") == (std::vector<std::string>{"200", "0", "0"}));
         CHECK(column_of(database, "ITEM", "SELL_PRICE") == (std::vector<std::string>{"20", "180", "60"}));
+        CHECK(column_of(database, "ITEM", "POKKE_POINTS") == (std::vector<std::string>{"0", "0", "60"}));
     }
 
     void test_model_rejects_upgrade_with_unknown_item() {

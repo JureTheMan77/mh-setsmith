@@ -6,6 +6,7 @@
 #include <utility>
 
 #include <QGridLayout>
+#include <QLocale>
 
 #include "cost_text.h"
 #include "way_words.h"
@@ -29,11 +30,15 @@ item_details::item_details(std::shared_ptr<const reference_data> data_arg, const
     : sourced_details(data_arg, {user_data::reference_kind::material, item}, QString::fromStdString(data_arg->get_game().get_descriptions().of_item(item)), parent, view) {
     const user_data::item_facts& facts = get_data().get_book().facts_of(item);
     rows()->addSpacing(PART_GAP);
-    add_facts(rows(), {
+    std::vector<std::pair<QString, QString>> told{
         {qtTrId("item.rarity"), QString::number(facts.get_rarity())},
         {qtTrId("item.carry"), QString::number(facts.get_carry())},
         {qtTrId("item.sells-for"), money_text(static_cast<std::uint64_t>(facts.get_sell_price()))},
-    });
+    };
+    if (facts.get_pokke_points() > 0) {
+        told.emplace_back(qtTrId("item.pokke-points"), QLocale().toString(facts.get_pokke_points()));
+    }
+    add_facts(rows(), told);
     // what is only combined needs no word on it
     if (!get_data().get_book().sources_of(item).empty() || get_data().get_game().get_combinations().making(item).empty()) {
         add_sources(item, filter);

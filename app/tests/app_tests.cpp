@@ -5200,7 +5200,8 @@ namespace {
         std::set<int> quests;
         quests_of(book, *game.find_item("Rathalos Plate"), user_data::source_way::reward, quests);
         CHECK(quests == (std::set<int>{2214, 2234, 11211, 11213}));
-        CHECK(book.facts_of(*game.find_item("Rathalos Plate")) == user_data::item_facts(5, 99, 48500, 4850));
+        CHECK(book.facts_of(*game.find_item("Rathalos Plate")) == user_data::item_facts(5, 99, 48500, 4850, 0));
+        CHECK(book.facts_of(*game.find_item("Khezu Whelp")) == user_data::item_facts(5, 1, 4000, 400, 400));
         CHECK(book.sources_of(-1).empty());
         const user_data::quest_page& giadrome = book.quest(10104);
         CHECK(giadrome.get_texts().get_client() == "Pokke Village Chief" && giadrome.get_terms().get_minutes() == 50 && giadrome.get_terms().get_requirement().empty());

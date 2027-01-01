@@ -269,7 +269,7 @@ namespace {
     ////
 
     void build_items(context& state) {
-        model::table table = new_table("ITEM", {"ID", "NAME", "ICON", "COLOR", "DESCRIPTION", "RARITY", "CARRY", "PRICE", "SELL_PRICE"});
+        model::table table = new_table("ITEM", {"ID", "NAME", "ICON", "COLOR", "DESCRIPTION", "RARITY", "CARRY", "PRICE", "SELL_PRICE", "POKKE_POINTS"});
         if (state.game.item_looks.size() != state.game.item_names.size()) {
             throw std::runtime_error(std::format("The game has {} item names but {} item icons", state.game.item_names.size(), state.game.item_looks.size()));
         }
@@ -285,7 +285,7 @@ namespace {
             const game::item_record& record = state.game.item_records.at(index);
             table.rows.push_back({value::number(static_cast<long long>(index)), value::text(trimmed(state.game.item(static_cast<int>(index)))), value::number(look.icon),
                                   value::number(look.colour), value::text(state.game.item_descriptions.at(index)), value::number(record.rarity), value::number(record.carry), value::number(record.price),
-                                  value::number(record.sell_price)});
+                                  value::number(record.sell_price), value::number(record.pokke_points)});
         }
         note(state, std::format("items {}", table.rows.size()));
         keep(state, std::move(table));

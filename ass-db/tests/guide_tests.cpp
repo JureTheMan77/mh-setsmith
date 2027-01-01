@@ -105,6 +105,11 @@ namespace {
         const auto of = [&](const std::string& name) { return game.tables.item_records.at(static_cast<std::size_t>(game.item(name))); };
         check(of("Rathalos Plate") == game::item_record{5, 99, 48500, 4850}, "Rathalos Plate");
         check(of("Potion") == game::item_record{1, 10, 66, 7}, "Potion");
+        // as many points as the shop pays Zenny, and the game says so in the words on it
+        check(of("Popo Tongue") == game::item_record{3, 99, 450, 45, 45}, "Popo Tongue");
+        for (std::size_t item = 1; item < game.tables.item_names.size(); item++) {
+            check_same(game.tables.item_records[item].pokke_points > 0, game.tables.item_descriptions[item].contains("(Account Item)"), game.tables.item_names[item] + " gives points");
+        }
         check_same(game.tables.item_records.size(), game.tables.item_names.size(), "records of items");
     }
 

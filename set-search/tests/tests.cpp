@@ -24,6 +24,7 @@
 #include <stdexcept>
 #include <streambuf>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -62,6 +63,7 @@
 #include "search_logic/stat_altering_skills.h"
 #include "search_logic/threshold_group.h"
 #include "common/database_location.h"
+#include "common/free_memory.h"
 #include "common/sqlite_database.h"
 #include "common/sqlite_error.h"
 #include "common/sqlite_statement.h"
@@ -4975,6 +4977,46 @@ namespace {
         CHECK(cost.get_steps().at(0).get_kind() == data_structures::step_kind::felyne && cost.get_steps().at(0).get_materials().empty());
         CHECK(rejection({48, 479, 13}, 0, data_structures::step_kind::felyne) == "Bone is not sold by the Felyne");
     }
+#ifdef __GLIBC__
+    // kB of its own, not of the libraries
+    long own_memory() {
+        std::ifstream file("/proc/self/smaps_rollup");
+        for (std::string word; file >> word;) {
+            if (word == "Anonymous:") {
+                long out = 0;
+                file >> out;
+                return out;
+            }
+        }
+        return 0;
+    }
+
+    // what ended threads have freed stays with the program otherwise
+    void test_freed_memory_goes_back_to_the_system() {
+        constexpr int threads = 4;
+        constexpr int blocks = 40000;
+        static constexpr std::size_t block = 1000;
+        std::vector<std::vector<std::unique_ptr<std::string>>> kept(threads);
+        {
+            std::vector<std::jthread> workers;
+            for (std::vector<std::unique_ptr<std::string>>& mine : kept) {
+                workers.emplace_back([&mine] {
+                    for (int number = 0; number < blocks; number++) {
+                        mine.push_back(std::make_unique<std::string>(block, 'x'));
+                    }
+                });
+            }
+        }
+        // one that stays at the end of each holds all before it
+        for (std::vector<std::unique_ptr<std::string>>& mine : kept) {
+            mine.erase(mine.begin(), mine.end() - 1);
+        }
+        const long before = own_memory();
+        common::return_free_memory();
+        CHECK(before - own_memory() > 100000);
+    }
+#endif
+
     void test_schema_is_built_in() {
         // no db folder in the working directory, the schema has to come from the program itself
         const std::filesystem::path before = std::filesystem::current_path();
@@ -5233,6 +5275,9 @@ int main() {
     RUN(test_felyne_quest_from_id);
     RUN(test_load_felyne_quest);
     RUN(test_schema_is_built_in);
+#ifdef __GLIBC__
+    RUN(test_freed_memory_goes_back_to_the_system);
+#endif
     RUN(test_line_stream_splits_lines);
     RUN(test_import_tells_the_tenths_of_the_fights);
     RUN(test_failed_import_keeps_old_file);

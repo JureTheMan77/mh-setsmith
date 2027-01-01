@@ -58,9 +58,7 @@ public:
     void cancel();
 
     // when no other monster comes soon, not while it is running
-    void forget() {
-        work = nullptr;
-    }
+    void forget();
 
     // until finished
     [[nodiscard]] bool is_running() const {

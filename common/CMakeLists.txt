@@ -3,6 +3,8 @@
 add_library(mhfu_common STATIC
         database_location.cpp
         database_location.h
+        free_memory.cpp
+        free_memory.h
         idle_thread.cpp
         idle_thread.h
         sqlite_error.cpp

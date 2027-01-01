@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "app_files.h"
+#include "common/free_memory.h"
 #include "common/idle_thread.h"
 #include "common/sqlite_error.h"
 #include "import/import_game.h"
@@ -98,6 +99,13 @@ void fight_runner::start(const iso_file& iso, const std::string& monster, const 
             }
         }, Qt::QueuedConnection);
     });
+}
+
+void fight_runner::forget() {
+    if (work) {
+        work = nullptr;
+        common::return_free_memory();
+    }
 }
 
 void fight_runner::stop() {

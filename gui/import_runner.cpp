@@ -6,6 +6,7 @@
 
 #include <QtConcurrent/QtConcurrentRun>
 
+#include "common/free_memory.h"
 #include "import/import_game.h"
 #include "import/line_stream.h"
 #include "notices/text_of.h"
@@ -39,6 +40,7 @@ void import_runner::start(const std::filesystem::path& iso, const std::filesyste
         catch (const std::exception& exception) {
             error = notices::text_of(exception, notices::notice_subject::iso);
         }
+        common::return_free_memory();
         QMetaObject::invokeMethod(this, [this, error] { Q_EMIT finished(error); }, Qt::QueuedConnection);
     });
 }

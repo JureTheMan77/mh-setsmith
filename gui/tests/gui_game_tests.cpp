@@ -8460,7 +8460,18 @@ private Q_SLOTS:
         QVERIFY(panel->text_lines().contains("Used for (261)"));
         panel->verticalScrollBar()->setValue(2000);
         QCOMPARE(panel->scroll(), 2000);
-        QTest::mouseClick(reference_link_to(page, "Buster Blade"), Qt::LeftButton);
+        const auto at_link = [&](const QString& name) {
+            const link_table* table = table_of(*panel, table_kind::uses);
+            for (int row = 0; row < table->model()->rowCount(); row++) {
+                for (int column = 0; column < 2; column++) {
+                    if (const QModelIndex index = table->model()->index(row, column); index.data().toString() == name) {
+                        return std::pair(table->viewport(), table->visualRect(index).topLeft() + QPoint(30, 8));
+                    }
+                }
+            }
+            return std::pair(static_cast<QWidget*>(nullptr), QPoint());
+        };
+        QTest::mouseClick(at_link("Buster Blade").first, Qt::LeftButton, {}, at_link("Buster Blade").second);
         QCOMPARE(reference_choice(page), QString("Buster Blade"));
         QCOMPARE(panel->text_lines().value(0), QString("Buster Blade"));
         QCOMPARE(panel->scroll(), 0);
@@ -8473,10 +8484,10 @@ private Q_SLOTS:
         QCOMPARE(panel->text_lines().value(0), QString("Machalite Ore"));
         QCOMPARE(panel->scroll(), 2000);
         // a press that leaves the link opens nothing
-        reference_link* link = reference_link_to(page, "Buster Blade");
-        QTest::mousePress(link, Qt::LeftButton);
-        QTest::mouseRelease(link, Qt::LeftButton, {}, QPoint(-20, -20));
-        QTest::mouseClick(link, Qt::RightButton);
+        const auto [table, place] = at_link("Buster Blade");
+        QTest::mousePress(table, Qt::LeftButton, {}, place);
+        QTest::mouseRelease(table, Qt::LeftButton, {}, QPoint(-20, -20));
+        QTest::mouseClick(table, Qt::RightButton, {}, place);
         QCOMPARE(reference_choice(page), QString("Machalite Ore"));
     }
 
@@ -8658,7 +8669,7 @@ private Q_SLOTS:
         page.open(user_data::reference_subject(user_data::reference_kind::large_monster, 11));
         const auto number = [](const int value) { return QLocale().toString(value); };
         QCOMPARE(panel->text_lines().value(0), QString("Rathalos"));
-        expect({"Weak to Ice 40, Water 30, Dragon 30, Fire 15, Thunder 15", "Cut | Impact | Shot | Fire element | Water element | Thunder element | Ice element | Dragon element", "High rank | " + number(1920) + "–" + number(4320), "Materials: High rank", "Body ×3", "Tail", "Capture",
+        expect({"Weak to Ice 40, Water 30, Dragon 30, Fire 15, Thunder 15", "Part | Cut | Impact | Shot | Fire element | Water element | Thunder element | Ice element | Dragon element", "High rank | " + number(1920) + "–" + number(4320), "Materials: High rank", "Body ×3", "Tail", "Capture",
                 "Head broken", "Wings broken", "Rathalos Plate | ×1 | 12%"});
         const QStringList lines = panel->text_lines();
         QVERIFY(!lines.filter("Poison | ").isEmpty() && !lines.filter("Stun | ").isEmpty() && !lines.filter("Quests (").isEmpty());
@@ -8798,14 +8809,14 @@ private Q_SLOTS:
         // a click on a quest of the table opens it
         auto* table = panel->widget()->findChild<link_table*>();
         QVERIFY(table != nullptr);
-        const QModelIndex quest = table->model()->index(1, 0);
+        const QModelIndex quest = table->model()->index(2, 0);
         QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->visualRect(quest).topLeft() + QPoint(30, 8));
         QCOMPARE(child<QTabBar>(page, "reference_kinds")->currentIndex(), 4);
         QCOMPARE(reference_choice(page), lines.at(lines.indexOf("Quest rewards (4)") + 1).section(" | ", 0, 0));
         // the free room beside the name is no link
         page.open(shown_thing(*reference()->game->find_item("Rathalos Plate")));
         table = panel->widget()->findChild<link_table*>();
-        QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->visualRect(table->model()->index(1, 3)).center());
+        QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->visualRect(table->model()->index(2, 3)).center());
         QCOMPARE(reference_choice(page), QString("Rathalos Plate"));
     }
 
@@ -9061,6 +9072,259 @@ private Q_SLOTS:
         QCOMPARE(headings().size(), 9);
     }
 
+    // the cells of a column between the headings, without the head of the table
+    static QList<QStringList> sections_of(const link_table& table, const int column) {
+        QList<QStringList> out{{}};
+        for (int row = 0; row < table.model()->rowCount(); row++) {
+            if (table.get_rows().is_heading(row)) {
+                out.emplace_back();
+            }
+            else if (!table.get_rows().is_head(row)) {
+                out.back() << table.model()->index(row, column).data().toString();
+            }
+        }
+        return out;
+    }
+
+    static void click_head(const link_table& table, const QString& name, const Qt::KeyboardModifiers held = {}) {
+        for (int row = 0; row < table.model()->rowCount(); row++) {
+            for (int column = 0; column < table.model()->columnCount(); column++) {
+                if (const QModelIndex index = table.model()->index(row, column); table.get_rows().is_head(row) && index.data().toString() == name) {
+                    QTest::mouseClick(table.viewport(), Qt::LeftButton, held, table.visualRect(index).center());
+                    return;
+                }
+            }
+        }
+        QFAIL(qPrintable("no column " + name));
+    }
+
+    // 30 and 5 of 5–30%, nothing for an empty cell
+    static std::optional<std::pair<int, int>> most_of(const QString& text) {
+        const QStringList numbers = text.chopped(1).split(u'–');
+        return text.isEmpty() ? std::nullopt : std::optional(std::pair(numbers.back().toInt(), numbers.front().toInt()));
+    }
+
+    void tables_are_sorted_by_several_columns() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(1400, 900);
+        open_zone(page, "SnwyMntains(Day)");
+        const auto* table = child<link_table>(page, "gathering");
+        const QStringList before = cells_of(*table);
+        const QList<QStringList> items = sections_of(*table, 0);
+        const auto check = [&table](const std::vector<std::pair<int, bool>>& keys) {
+            int pairs = 0;
+            int equal = 0;
+            std::vector<QList<QStringList>> columns;
+            for (const auto& [column, descending] : keys) {
+                columns.push_back(sections_of(*table, column));
+            }
+            for (qsizetype section = 0; section < columns[0].size(); section++) {
+                for (qsizetype row = 1; row < columns[0][section].size(); row++) {
+                    for (std::size_t key = 0; key < keys.size(); key++) {
+                        const std::optional<std::pair<int, int>> one = most_of(columns[key][section][row - 1]);
+                        const std::optional<std::pair<int, int>> next = most_of(columns[key][section][row]);
+                        // without a chance last, whichever way it goes
+                        QVERIFY(one || !next);
+                        if (one != next) {
+                            QVERIFY(!next || (keys[key].second ? *one > *next : *one < *next));
+                            break;
+                        }
+                        equal += key == 0 ? 1 : 0;
+                    }
+                    pairs++;
+                }
+            }
+            QVERIFY(pairs > 50 && equal > 5);
+        };
+        QCOMPARE(table->model()->index(0, 2).data().toString(), QString("Low"));
+        QCOMPARE(table->model()->index(0, 3).data().toString(), QString("High"));
+        click_head(*table, "High");
+        check({{3, true}});
+        click_head(*table, "Low", Qt::ControlModifier);
+        check({{3, true}, {2, true}});
+        click_head(*table, "High", Qt::ShiftModifier);
+        check({{3, false}, {2, true}});
+        // the areas and what is in them stay
+        const QList<QStringList> sorted = sections_of(*table, 0);
+        QCOMPARE(sorted.size(), items.size());
+        for (qsizetype section = 0; section < items.size(); section++) {
+            QCOMPARE(std::multiset<QString>(sorted[section].begin(), sorted[section].end()), std::multiset<QString>(items[section].begin(), items[section].end()));
+        }
+        // the links go with their rows
+        for (int row = 0; row < table->model()->rowCount(); row++) {
+            if (const table_cell* cell = table->get_rows().cell_at(table->model()->index(row, 0)); cell->get_subject()) {
+                QCOMPARE(cell->get_text(), table->get_rows().look_at(*cell->get_subject()).get_name());
+            }
+        }
+        // the same on the next zone and after the way back
+        const QStringList kept = cells_of(*table);
+        open_zone(page, "Desert(Day)");
+        drop_old_panels();
+        table = child<link_table>(page, "gathering");
+        check({{3, false}, {2, true}});
+        open_zone(page, "SnwyMntains(Day)");
+        drop_old_panels();
+        table = child<link_table>(page, "gathering");
+        QCOMPARE(cells_of(*table), kept);
+        // a column alone, the other way, and as it was
+        click_head(*table, "Low");
+        check({{2, true}});
+        click_head(*table, "Low");
+        check({{2, false}});
+        click_head(*table, "Low");
+        QCOMPARE(cells_of(*table), before);
+    }
+
+    // the sources of a common material, first by the rank and then by the chance
+    void sources_are_sorted_by_rank_and_chance() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(1400, 900);
+        page.open(shown_thing(*reference()->game->find_item("Armor Sphere")));
+        const auto* table = child<reference_panel>(page, "reference_panel")->widget()->findChild<link_table*>();
+        click_head(*table, "Rank");
+        click_head(*table, "Chance", Qt::ControlModifier);
+        const QStringList ranks = sections_of(*table, 1).at(1);
+        const QStringList chances = sections_of(*table, 4).at(1);
+        QVERIFY(ranks.size() > 150);
+        int turns = 0;
+        for (qsizetype row = 1; row < ranks.size(); row++) {
+            // of the guild the signs rise with the rank
+            QVERIFY2(!ranks[row - 1].startsWith("Guild G") || !ranks[row].startsWith("Guild ★"), qPrintable(ranks[row - 1] + " / " + ranks[row]));
+            turns += most_of(chances[row]) > most_of(chances[row - 1]) ? 1 : 0;
+        }
+        // the chance falls within a rank and starts again with the next
+        QVERIFY2(turns < 6, qPrintable(QString::number(turns)));
+    }
+
+    // a second quest of a condition stays under its item, all of the tables of a kind turn together
+    void sorting_keeps_what_belongs_together() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(1400, 900);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto blocks_of = [](const link_table& quests) {
+            std::multiset<QStringList> out;
+            QStringList block;
+            for (int row = 1; row < quests.model()->rowCount(); row++) {
+                const QString name = quests.model()->index(row, 0).data().toString();
+                if (!name.isEmpty() && !block.isEmpty()) {
+                    out.insert(std::exchange(block, {}));
+                }
+                block << name << quests.model()->index(row, 3).data().toString() << quests.model()->index(row, 5).data().toString();
+            }
+            out.insert(block);
+            return out;
+        };
+        int several = 0;
+        for (const auto& [id, creature] : reference_book_of_game().get_creatures()) {
+            if (!creature.is_large() || creature.get_quests().empty()) {
+                continue;
+            }
+            page.open(user_data::reference_subject(user_data::reference_kind::large_monster, id));
+            const auto* quests = child<link_table>(page, "creature_quests");
+            const std::multiset<QStringList> before = blocks_of(*quests);
+            click_head(*quests, "Health");
+            QVERIFY2(blocks_of(*quests) == before, creature.get_name().c_str());
+            several += std::ranges::any_of(before, [](const QStringList& one) { return one.size() > 3; }) ? 1 : 0;
+            // the health falls
+            std::vector<int> healths;
+            for (int row = 1; row < quests->model()->rowCount(); row++) {
+                if (const QString health = quests->model()->index(row, 5).data().toString(); !health.isEmpty()) {
+                    healths.push_back(QLocale().toInt(health.section(u' ', 0, 0)));
+                }
+            }
+            QVERIFY2(std::ranges::is_sorted(healths, std::ranges::greater()), creature.get_name().c_str());
+            // as it was for the next one
+            click_head(*quests, "Health");
+            click_head(*quests, "Health");
+            drop_old_panels();
+        }
+        QVERIFY(several > 0);
+        page.open(user_data::reference_subject(user_data::reference_kind::large_monster, 11));
+        settle();
+        drop_old_panels();
+        QList<link_table*> gains;
+        for (link_table* const one : panel->widget()->findChildren<link_table*>()) {
+            if (one->get_kind() == table_kind::gains) {
+                gains << one;
+            }
+        }
+        QVERIFY(gains.size() > 4);
+        click_head(*gains.back(), "Chance");
+        for (const link_table* const one : gains) {
+            for (const QStringList& section : sections_of(*one, 2)) {
+                QVERIFY(std::ranges::is_sorted(section, std::ranges::greater(), most_of));
+            }
+        }
+    }
+
+    // every table with percents has a head to sort it by, the sign of the order has its room
+    void percents_can_be_sorted() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        int seen = 0;
+        const auto check = [&] {
+            for (const link_table* const table : panel->widget()->findChildren<link_table*>()) {
+                int rows = 0;
+                bool has_head = false;
+                for (int row = 0; row < table->model()->rowCount(); row++) {
+                    has_head = has_head || table->get_rows().is_head(row);
+                    for (int column = 1; column < table->model()->columnCount(); column++) {
+                        rows += table->model()->index(row, column).data().toString().endsWith("%") ? 1 : 0;
+                    }
+                }
+                QVERIFY2(rows < 2 || has_head, qPrintable(panel->text_lines().value(0)));
+                seen += rows > 1 ? 1 : 0;
+            }
+            drop_old_panels();
+        };
+        for (const char* name : {"Armor Sphere", "Iron Ore", "Small Ruststone", "Honey", "Nitroshroom"}) {
+            page.open(shown_thing(*reference()->game->find_item(name)));
+            check();
+        }
+        for (const user_data::vendor one : {user_data::vendor::trenya, user_data::vendor::farm, user_data::vendor::traveller}) {
+            open_vendor(page, one);
+            check();
+        }
+        open_zone(page, "Frst&Hills(Day)");
+        check();
+        page.open(user_data::reference_subject(user_data::reference_kind::large_monster, 11));
+        settle();
+        check();
+        QVERIFY2(seen > 15, qPrintable(QString::number(seen)));
+    }
+
+    // a head that only sorts goes when there is nothing to sort
+    void head_stands_where_it_sorts() {
+        reference_page page;
+        open_reference_page(page);
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        page.open(shown_thing(*reference()->game->find_item("Book of Combos 1")));
+        const link_table* boxes = table_of(*panel, table_kind::sources);
+        QVERIFY(boxes->get_rows().is_head(0) && boxes->get_rows().is_heading(1));
+        // five of the boxes, none with a chance
+        QCOMPARE(cells_of(*boxes).first(5), QStringList({"From", "Rank", "", "Qty", ""}));
+        const link_table* shop = table_of(*panel, table_kind::vendor_sources);
+        QVERIFY(shop->get_rows().is_heading(0));
+        QCOMPARE(shop->columnSpan(0, 0), 5);
+        QCOMPARE(shop->columnSpan(1, 0), 1);
+        QCOMPARE(shop->model()->rowCount(), 2);
+        // the uses by their amount
+        page.open(shown_thing(*reference()->game->find_item("Machalite Ore")));
+        drop_old_panels();
+        const link_table* uses = table_of(*panel, table_kind::uses);
+        click_head(*uses, "Qty");
+        std::vector<int> amounts;
+        for (int row = 1; row < uses->model()->rowCount(); row++) {
+            amounts.push_back(uses->model()->index(row, uses->model()->columnCount() - 1).data().toString().mid(1).toInt());
+        }
+        QCOMPARE(amounts.size(), std::size_t{261});
+        QVERIFY(std::ranges::is_sorted(amounts, std::ranges::greater()) && amounts.front() > amounts.back());
+    }
+
     void map_click_opens_the_monster() {
         reference_page page;
         open_reference_page(page);
@@ -9247,6 +9511,12 @@ private Q_SLOTS:
         QVERIFY(ranks->isVisibleTo(&page));
     }
 
+    static const link_table* table_of(const reference_panel& panel, const table_kind kind) {
+        const QList<link_table*> tables = panel.widget()->findChildren<link_table*>();
+        const auto found = std::ranges::find_if(tables, [kind](const link_table* one) { return one->get_kind() == kind; });
+        return found != tables.end() ? *found : nullptr;
+    }
+
     void shop_condition_is_a_link() {
         reference_page page;
         open_reference_page(page);
@@ -9262,7 +9532,7 @@ private Q_SLOTS:
         page.open(shown_thing(*reference()->game->find_item("Pokke Ticket")));
         const QStringList lines = panel->text_lines();
         QVERIFY2(lines.contains("Pokke Points (1)") && !lines.filter(QRegularExpression("^Pokke Points \\| .*pts$")).isEmpty(), qPrintable(lines.join(" / ")));
-        table = panel->widget()->findChildren<link_table*>().back();
+        table = table_of(*panel, table_kind::vendor_sources);
         const int row = static_cast<int>(cells_of(*table).indexOf("Pokke Points") / 5);
         QTest::mouseClick(table->viewport(), Qt::LeftButton, {}, table->visualRect(table->model()->index(row, 0)).topLeft() + QPoint(3, 12));
         QCOMPARE(panel->text_lines().value(0), QString("Pokke Points"));
@@ -9279,7 +9549,7 @@ private Q_SLOTS:
         QCOMPARE(stage->itemText(1), QString("After A State of Crisis! (Village ★6) or The Approaching Gaoren (Guild ★5)"));
         const auto rows_of = [&page](const char* name) {
             QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-            return child<link_table>(page, name)->model()->rowCount() - 1;
+            return child<link_table>(page, name)->model()->rowCount() - 2;
         };
         QCOMPARE(rows_of("farm_0"), 34);
         stage->setCurrentIndex(0);
@@ -9317,7 +9587,7 @@ private Q_SLOTS:
                 }
                 const QStringList cells = cells_of(*child<link_table>(page, "trenya_items"));
                 QStringList names;
-                for (qsizetype cell = 0; cell < cells.size(); cell += 3) {
+                for (qsizetype cell = 3; cell < cells.size(); cell += 3) {
                     names << cells[cell];
                 }
                 QCOMPARE(names, expected);
@@ -9426,7 +9696,7 @@ private Q_SLOTS:
         QCOMPARE(trades->model()->rowCount(), 2 + 109);
         QCOMPARE(cells_of(*trades).mid(4, 4), QStringList({"You give", "", "You get, 80%", "or, 20%"}));
         QCOMPARE(cells_of(*trades).at(9), QString("→"));
-        QCOMPARE(child<link_table>(page, "veggie_gifts")->model()->rowCount(), 1 + 17);
+        QCOMPARE(child<link_table>(page, "veggie_gifts")->model()->rowCount(), 2 + 17);
         open_zone(page, "Arena");
         QVERIFY(page.findChild<link_table*>("veggie_trades") == nullptr);
         // the way back from the item
@@ -10146,9 +10416,13 @@ private Q_SLOTS:
         const auto* chain = details.findChildren<route_chain_view*>("route_chain").at(from_five - routes.begin());
         const std::vector<user_data::route_stop>& stops = from_five->get_route()->get_chain();
         const auto five = std::ranges::find(stops, 5, [&](const user_data::route_stop& one) { return label_of(one.get_area()); });
-        QCOMPARE(chain->choices_at(static_cast<std::size_t>(five - stops.begin())), QString("From 5: 75% to 4, 25% to 6"));
+        const std::vector<QRectF> places = chain->stop_places();
+        const auto told_at = [&](const std::size_t stop) { return chain->sheet_at(places.at(stop).center().toPoint()); };
+        const auto told = told_at(static_cast<std::size_t>(five - stops.begin()));
+        QVERIFY(told);
+        QCOMPARE(told->first, shown_sheet({sheet_line(std::nullopt, "Area 5")}, {sheet_part("Goes to", {sheet_line(std::nullopt, "Area 4", "75%"), sheet_line(std::nullopt, "Area 6", "25%")})}));
         for (std::size_t stop = 0; stop < stops.size(); stop++) {
-            QCOMPARE(chain->choices_at(stop).isEmpty(), stops[stop].get_turns().size() < 2);
+            QCOMPARE(!told_at(stop), stops[stop].get_turns().size() < 2);
         }
         QVERIFY(chain->sizeHint().width() <= details.findChild<zone_map*>("zone_map")->width());
         QCOMPARE(chain->size(), chain->sizeHint());
@@ -11021,6 +11295,9 @@ private Q_SLOTS:
             page.open(*subject);
             std::multiset<user_data::reference_subject> told;
             for (const link_table* table : panel->widget()->findChildren<link_table*>()) {
+                if (table->get_kind() != table_kind::sources && table->get_kind() != table_kind::vendor_sources) {
+                    continue;
+                }
                 for (int row = 0; row < table->model()->rowCount(); row++) {
                     if (const table_cell* cell = table->get_rows().cell_at(table->model()->index(row, 0)); cell->get_subject()) {
                         told.insert(*cell->get_subject());
@@ -11141,7 +11418,7 @@ private Q_SLOTS:
                 return out;
             };
             QVERIFY2(column_of("veggie_trades", {2, 3}, 2) == traded[zone], name);
-            QVERIFY2(column_of("veggie_gifts", {0}, 1) == gifts[zone], name);
+            QVERIFY2(column_of("veggie_gifts", {0}, 2) == gifts[zone], name);
             drop_old_panels();
         }
         QVERIFY(gathered.size() > 20);
@@ -11168,7 +11445,7 @@ private Q_SLOTS:
             // the offers have their numbers and chances above the items
             for (int line = seller == vendor::traveller ? 3 : 0; line < table->model()->rowCount(); line++) {
                 // a second condition has a line without an item
-                if (const QString item = table->model()->index(line, 0).data().toString(); !item.isEmpty() && !table->get_rows().is_heading(line)) {
+                if (const QString item = table->model()->index(line, 0).data().toString(); !item.isEmpty() && !table->get_rows().is_heading(line) && !table->get_rows().is_head(line)) {
                     told.emplace(item, seller == vendor::gifts ? table->model()->index(line, 1).data().toString() : QString());
                 }
             }
@@ -11292,8 +11569,8 @@ private Q_SLOTS:
         const auto light = picture_palette_scope(false);
         reference_page page;
         open_reference_page(page);
-        page.open(shown_thing(*reference()->game->find_item("Machalite Ore")));
-        const reference_link* link = reference_link_to(page, "Buster Blade");
+        page.open(shown_thing(user_data::gear_ref(user_data::gear_kind::weapon, reference()->game->get_weapons().find("Buster Blade")->get_id())));
+        const reference_link* link = reference_link_to(page, "Buster Sword+");
         QCOMPARE(link->palette().color(QPalette::WindowText), link_colour(picture_palette(false)));
         const auto dark = picture_palette_scope(true);
         recolour_tree(&page);

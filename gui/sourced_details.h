@@ -17,7 +17,8 @@ private:
     struct source_line {
         QString name;
         std::vector<condition_line> notes; // never empty
-        QString chance;
+        table_cell chance; // or the price
+        bool is_price = false;
     };
 
     // what somebody outside of the quests asks for it

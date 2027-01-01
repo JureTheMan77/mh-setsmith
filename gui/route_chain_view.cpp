@@ -5,11 +5,9 @@
 #include <cmath>
 #include <ranges>
 
+#include <QEvent>
 #include <QFontMetricsF>
-#include <QHelpEvent>
 #include <QPainter>
-#include <QStringList>
-#include <QToolTip>
 
 #include "chain_places.h"
 #include "zone_words.h"
@@ -56,14 +54,21 @@ route_chain_view::route_chain_view(const user_data::zone_page& zone, const user_
     for (std::size_t number = 0; number < chain.size(); number++) {
         const user_data::route_stop& one = chain[number];
         const QString name = zone_words::short_name(zone, one.get_area());
-        QStringList choices;
         for (const user_data::route_turn& turn : one.get_turns()) {
             const bool has_back = std::ranges::contains(chain.at(turn.get_to()).get_turns(), number, &user_data::route_turn::get_to);
             turns.push_back({number, turn.get_to(), turn.get_chance(), has_back});
-            choices << qtTrId("zone.next-area").arg(route_arrow::chance_text(turn.get_chance()), zone_words::short_name(zone, chain.at(turn.get_to()).get_area()));
         }
         const bool is_nest = route.get_sleep().get_nest() && route.get_sleep().get_nest()->get_area() == one.get_area();
-        stops.push_back({name, places[number], is_nest, choices.size() > 1 ? qtTrId("zone.next-from").arg(name, choices.join(u", "_s)) : QString()});
+        stops.push_back({name, places[number], is_nest, std::nullopt});
+        if (one.get_turns().size() > 1) {
+            std::vector<user_data::route_turn> ways = one.get_turns();
+            std::ranges::stable_sort(ways, std::ranges::greater(), &user_data::route_turn::get_chance);
+            std::vector<sheet_line> choices;
+            for (const user_data::route_turn& way : ways) {
+                choices.emplace_back(std::nullopt, zone_words::area_name(zone, chain.at(way.get_to()).get_area()), route_arrow::chance_text(way.get_chance()));
+            }
+            stops.back().choices.emplace(std::vector{sheet_line(std::nullopt, zone_words::area_name(zone, one.get_area()))}, std::vector{sheet_part(qtTrId("zone.goes-to"), std::move(choices))});
+        }
     }
     take_frame();
     renew_buttons();
@@ -247,7 +252,7 @@ void route_chain_view::paintEvent(QPaintEvent*) {
         // the area it sleeps in is filled
         const stop& one = stops[number];
         const double round = places[number].height() / 2;
-        painter.setPen(QPen(colour, one.choices.isEmpty() ? THIN_FRAME : THICK_FRAME));
+        painter.setPen(QPen(colour, one.choices ? THICK_FRAME : THIN_FRAME));
         painter.setBrush(one.is_nest ? colour : STOP_GROUND);
         painter.drawRoundedRect(places[number], round, round);
         painter.setPen(one.is_nest ? GROUND : STOP_TEXT);
@@ -256,21 +261,17 @@ void route_chain_view::paintEvent(QPaintEvent*) {
     route_arrow::draw_labels(painter, laid_labels(), font());
 }
 
-bool route_chain_view::event(QEvent* event) {
-    if (event->type() == QEvent::ToolTip) {
-        const auto* help = static_cast<QHelpEvent*>(event);
-        const std::vector<QRectF> places = stop_places();
-        const auto under = std::ranges::find_if(places, [&](const QRectF& one) { return one.contains(help->pos()); });
-        const QString words = under != places.end() ? stops.at(static_cast<std::size_t>(under - places.begin())).choices : QString();
-        if (words.isEmpty()) {
-            QToolTip::hideText();
-            event->ignore();
-        }
-        else {
-            QToolTip::showText(help->globalPos(), words, this, under->toAlignedRect());
-        }
-        return true;
+std::optional<std::pair<shown_sheet, QRect>> route_chain_view::sheet_at(const QPoint& at) const {
+    const std::vector<QRectF> places = stop_places();
+    const auto under = std::ranges::find_if(places, [&](const QRectF& one) { return one.contains(at); });
+    if (under == places.end()) {
+        return std::nullopt;
     }
+    const stop& one = stops.at(static_cast<std::size_t>(under - places.begin()));
+    return one.choices ? std::optional(std::pair(*one.choices, under->toAlignedRect())) : std::nullopt;
+}
+
+bool route_chain_view::event(QEvent* event) {
     if (event->type() == QEvent::FontChange) {
         take_frame();
     }

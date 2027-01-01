@@ -46,6 +46,10 @@ namespace {
     table_cell nothing() {
         return table_cell::quiet({});
     }
+
+    std::vector<table_cell> item_heads() {
+        return {table_cell::left_head(qtTrId("table.item")), table_cell::head(qtTrId("table.amount")), table_cell::head(qtTrId("table.chance"))};
+    }
 }
 
 vendor_details::vendor_details(std::shared_ptr<const reference_data> data_arg, const vendor seller, const vendor_choices& choices, QWidget* parent)
@@ -72,7 +76,7 @@ void vendor_details::add_conditional_row(link_table* table, const std::vector<ta
         std::vector row = first ? cells : std::vector(cells.size(), nothing());
         row.push_back(line.when);
         row.push_back(line.where);
-        add_table_row(table, std::move(row));
+        add_table_row(table, std::move(row), first ? link_table_model::row_kind::own : link_table_model::row_kind::more);
         first = false;
     }
 }
@@ -80,9 +84,10 @@ void vendor_details::add_conditional_row(link_table* table, const std::vector<ta
 void vendor_details::add_shop(const vendor seller) {
     link_table* table = new_table(4);
     table->set_condition(2);
+    add_sort_head(table, table_kind::shop, {table_cell::left_head(qtTrId("table.item")), table_cell::head(qtTrId("vendor.price")), nothing(), nothing()});
     for (const user_data::shop_row& row : vendors().sold_by(seller)) {
         const QString price = seller == vendor::points ? vendor_words::points(row.get_price()) : money_text(static_cast<std::uint64_t>(row.get_price()));
-        add_conditional_row(table, {item_cell(row.get_item_id()), table_cell::number(price)}, vendor_words::conditions(get_data().get_book(), row.get_after()));
+        add_conditional_row(table, {item_cell(row.get_item_id()), table_cell::number(price, row.get_price())}, vendor_words::conditions(get_data().get_book(), row.get_after()));
     }
     table->finish();
     rows()->addWidget(table);
@@ -98,22 +103,23 @@ void vendor_details::add_offers() {
     table->setObjectName("offers");
     table->set_gap(link_table::SMALL_GAP);
     // the offer with the extras is the first in the game
-    const auto add = [&](std::vector<table_cell> cells, const std::function<table_cell(std::size_t offer)>& tell) {
+    const auto cells_of = [](std::vector<table_cell> cells, const std::function<table_cell(std::size_t offer)>& tell) {
         for (std::size_t column = 1; column <= offer_row::OFFERS; column++) {
             cells.push_back(tell(column % offer_row::OFFERS));
         }
-        add_table_row(table, std::move(cells));
+        return cells;
     };
-    add({table_cell::quiet(qtTrId("vendor.offer"))}, [](const std::size_t offer) { return table_cell::head(offer == 0 ? qtTrId("vendor.offer-extra") : QString::number(offer)); });
+    add_table_head(table, table_kind::offers,
+                   cells_of({table_cell::quiet(qtTrId("vendor.offer"))}, [](const std::size_t offer) { return table_cell::head(offer == 0 ? qtTrId("vendor.offer-extra") : QString::number(offer)); }));
     for (const bool with_extras : {false, true}) {
-        add({table_cell::quiet(with_extras ? qtTrId("vendor.offer-chance-extra") : qtTrId("vendor.offer-chance"))},
-            [with_extras](const std::size_t offer) { return offer == 0 && !with_extras ? nothing() : table_cell::number(QString::number(offer_row::chance_of_offer(with_extras)) + u"%"_s); });
+        add_table_row(table, cells_of({table_cell::quiet(with_extras ? qtTrId("vendor.offer-chance-extra") : qtTrId("vendor.offer-chance"))}, [with_extras](const std::size_t offer) { return offer == 0 && !with_extras ? nothing() : table_cell::number(QString::number(offer_row::chance_of_offer(with_extras)) + u"%"_s); }),
+                      link_table_model::row_kind::fixed);
     }
     for (const offer_row& row : vendors().get_offers()) {
-        add({item_cell(row.get_item_id())}, [&row](const std::size_t offer) {
+        add_table_row(table, cells_of({item_cell(row.get_item_id())}, [&row](const std::size_t offer) {
             const std::optional<int>& price = row.get_prices().at(offer);
-            return price ? table_cell::number(money_text(static_cast<std::uint64_t>(*price))) : nothing();
-        });
+            return price ? table_cell::number(money_text(static_cast<std::uint64_t>(*price)), *price) : nothing();
+        }));
     }
     table->finish();
     rows()->addWidget(table);
@@ -229,8 +235,9 @@ void vendor_details::fill_trenya() {
     }
     link_table* table = new_table(3);
     table->setObjectName("trenya_items");
+    add_sort_head(table, table_kind::trenya, item_heads());
     for (const user_data::trenya_row& row : vendors().brought_from(choices.trenya_place, costs.at(static_cast<std::size_t>(choices.trenya_cost)))) {
-        add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount())), table_cell::number(vendor_words::chance(row.get_chance(), row.get_chance()))});
+        add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount()), row.get_amount()), table_cell::number(vendor_words::chance(row.get_chance(), row.get_chance()), row.get_chance())});
     }
     table->finish();
     chosen_rows->addSpacing(GAP);
@@ -259,13 +266,14 @@ void vendor_details::fill_farm() {
         link_table* table = new_table(3);
         table->setObjectName(QString("farm_%1").arg(static_cast<int>(place)));
         add_table_heading(table, vendor_words::farm_name(place));
+        add_sort_head(table, table_kind::farm, item_heads());
         if (const std::optional<user_data::unlock_rule> opened = vendors().farm_opened_by(place)) {
             for (const condition_line& line : vendor_words::conditions(get_data().get_book(), opened)) {
-                add_table_row(table, {line.when, line.where, nothing()});
+                add_table_row(table, {line.when, line.where, nothing()}, link_table_model::row_kind::fixed);
             }
         }
         for (const user_data::farm_row& row : vendors().farm_gives(place, stage)) {
-            add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount())), table_cell::number(vendor_words::chance(row.get_least(), row.get_most()))});
+            add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount()), row.get_amount()), table_cell::number(vendor_words::chance(row.get_least(), row.get_most()), row.get_least(), row.get_most())});
         }
         table->finish();
         QVBoxLayout* column = place == farm_place::mine || place == farm_place::bugs || place == farm_place::cave ? columns->get_left() : columns->get_right();

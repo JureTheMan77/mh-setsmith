@@ -1,6 +1,7 @@
 #include "sourced_details.h"
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -41,6 +42,14 @@ void sourced_details::add_sources(const int item, const user_data::rank_filter f
         add_text_line(none);
         return;
     }
+    std::vector<source_line> told_lines;
+    std::ranges::transform(shown, std::back_inserter(told_lines), [this, item](const user_data::material_source* one) { return line_of(item, *one); });
+    const auto has_chance = [&](const bool of_vendors) {
+        return std::ranges::any_of(std::views::zip(shown, told_lines), [of_vendors](const auto& each) {
+            const auto& [source, line] = each;
+            return (source->get_way() >= user_data::source_way::shop) == of_vendors && !line.is_price && !line.chance.get_text().isEmpty();
+        });
+    };
     link_table* table = nullptr;
     const auto finish = [&] {
         if (table != nullptr) {
@@ -49,7 +58,7 @@ void sourced_details::add_sources(const int item, const user_data::rank_filter f
         }
     };
     std::optional<user_data::source_way> way;
-    for (const user_data::material_source* one : shown) {
+    for (const auto& [one, told] : std::views::zip(shown, told_lines)) {
         // the vendors have longer notes, they have columns of their own
         if (const bool of_vendors = one->get_way() >= user_data::source_way::shop; table == nullptr || (of_vendors && *way < user_data::source_way::shop)) {
             finish();
@@ -57,12 +66,18 @@ void sourced_details::add_sources(const int item, const user_data::rank_filter f
                 rows()->addSpacing(ROW_GAP);
             }
             table = new_table(5);
+            const table_cell from = table_cell::left_head(qtTrId("table.from"));
+            const table_cell amount = table_cell::head(qtTrId("table.amount"));
             if (of_vendors) {
                 table->set_condition(1);
+                const bool priced = std::ranges::any_of(told_lines, [](const source_line& each) { return each.is_price; });
+                const QString last = has_chance(true) ? priced ? qtTrId("table.price-or-chance") : qtTrId("table.chance") : priced ? qtTrId("vendor.price") : QString();
+                add_sort_head(table, table_kind::vendor_sources, {from, table_cell::quiet({}), table_cell::quiet({}), amount, table_cell::head(last)});
             }
             else {
                 // the areas and the like, the name, the rank
                 table->set_giving({{2, 0}, {0, link_table::LEAST_NAME}, {1, link_table::LEAST_NAME}});
+                add_sort_head(table, table_kind::sources, {from, table_cell::left_head(qtTrId("quest.rank")), table_cell::quiet({}), amount, table_cell::head(has_chance(false) ? qtTrId("table.chance") : QString())});
             }
         }
         if (way != one->get_way()) {
@@ -70,11 +85,12 @@ void sourced_details::add_sources(const int item, const user_data::rank_filter f
             const auto count = std::ranges::count(shown, *way, &user_data::material_source::get_way);
             add_table_heading(table, qtTrId("reference.hits").arg(source_words::way_name(*way)).arg(count));
         }
-        const source_line told = line_of(item, *one);
-        add_table_row(table, {table_cell::link(told.name, one->get_from()), told.notes.front().when, told.notes.front().where,
-                              table_cell::number(one->get_amount() > 0 ? source_words::amount(one->get_amount()) : QString()), table_cell::number(told.chance)});
+        const table_cell& when = told.notes.front().when;
+        const bool ranked = one->get_way() < user_data::source_way::shop && one->get_rank();
+        add_table_row(table, {table_cell::link(told.name, one->get_from()), ranked ? when.with_order(std::to_underlying(user_data::usual_rank(*one->get_rank()))) : when, told.notes.front().where,
+                              one->get_amount() > 0 ? table_cell::number(source_words::amount(one->get_amount()), one->get_amount()) : table_cell::quiet({}), told.chance});
         for (const condition_line& more : told.notes | std::views::drop(1)) {
-            add_table_row(table, {table_cell::quiet({}), more.when, more.where, table_cell::quiet({}), table_cell::quiet({})});
+            add_table_row(table, {table_cell::quiet({}), more.when, more.where, table_cell::quiet({}), table_cell::quiet({})}, link_table_model::row_kind::more);
         }
     }
     finish();
@@ -86,7 +102,7 @@ sourced_details::source_line sourced_details::line_of(const int item, const user
     if (source.get_way() >= user_data::source_way::shop) {
         return vendor_line_of(item, source);
     }
-    const auto line = [](const QString& name, const QString& place, const QString& note, const QString& chance) { return source_line{name, {{table_cell::quiet(place), table_cell::quiet(note)}}, chance}; };
+    const auto line = [](const QString& name, const QString& place, const QString& note, const table_cell& chance) { return source_line{name, {{table_cell::quiet(place), table_cell::quiet(note)}}, chance}; };
     if (source.get_from().get_kind() == user_data::reference_kind::zone) {
         const user_data::zone_page& zone = book.zone(id);
         std::set<int> areas;
@@ -97,9 +113,9 @@ sourced_details::source_line sourced_details::line_of(const int item, const user
                 all = all ? all->with(one.get_least()).with(one.get_most()) : one;
             }
         }
-        return line(QString::fromStdString(zone.get_name()), rank_words::rank_name(*source.get_rank()), zone_words::areas(zone, areas), all ? zone_words::chance(*all) : QString());
+        return line(QString::fromStdString(zone.get_name()), rank_words::rank_name(*source.get_rank()), zone_words::areas(zone, areas), all ? table_cell::number(zone_words::chance(*all), all->get_least(), all->get_most()) : table_cell::quiet({}));
     }
-    const QString chance = source.get_chance() ? source_words::chance(*source.get_chance()) : QString();
+    const table_cell chance = source.get_chance() ? table_cell::number(source_words::chance(*source.get_chance()), *source.get_chance()) : table_cell::quiet({});
     const auto detail = static_cast<std::size_t>(source.get_detail());
     if (source.get_from().get_kind() == user_data::reference_kind::quest) {
         const user_data::quest_page& quest = book.quest(id);
@@ -108,7 +124,8 @@ sourced_details::source_line sourced_details::line_of(const int item, const user
             return line(name, rank_words::place(quest.get_sign()), {}, chance);
         }
         const user_data::quest_reward& reward = quest.get_rewards().at(detail);
-        return line(name, rank_words::place(quest.get_sign()), source_words::reward_note(reward), source_words::chance(reward, {item, source.get_amount(), source.get_chance().value()}));
+        const user_data::chance_row row(item, source.get_amount(), source.get_chance().value());
+        return line(name, rank_words::place(quest.get_sign()), source_words::reward_note(reward), table_cell::number(source_words::chance(reward, row), source_words::share(reward, row)));
     }
     const user_data::creature_page& creature = book.creature(id);
     return line(QString::fromStdString(creature.get_name()), source.get_rank() ? rank_words::rank_name(*source.get_rank()) : QString(), creature_words::gain_note(id, creature, creature.get_gains().at(detail)), chance);
@@ -123,14 +140,14 @@ sourced_details::source_line sourced_details::vendor_line_of(const int item, con
     const auto detail = static_cast<std::size_t>(source.get_detail());
     std::optional<std::pair<double, double>> range;
     const auto widen = [&range](const double least, const double most) { range = range ? std::pair(std::min(range->first, least), std::max(range->second, most)) : std::pair(least, most); };
-    const auto line = [&](const QString& place, const QString& note = {}) { return source_line{name, {{table_cell::quiet(place), table_cell::quiet(note)}}, range ? vendor_words::chance(range->first, range->second) : QString()}; };
+    const auto line = [&](const QString& place, const QString& note = {}) { return source_line{name, {{table_cell::quiet(place), table_cell::quiet(note)}}, range ? table_cell::number(vendor_words::chance(range->first, range->second), range->first, range->second) : table_cell::quiet({})}; };
     const auto where_elder_is = [&] { return table_cell::quiet(zone_words::area_name(book.zone(from.get_id()), vendors.get_veggie_spots().at(from.get_id()).front().get_area())); };
     switch (source.get_way()) {
         case source_way::shop:
         case source_way::points: {
             const user_data::shop_row& row = vendors.sold_by(static_cast<user_data::vendor>(from.get_id())).at(detail);
             const QString price = source.get_way() == source_way::points ? vendor_words::points(row.get_price()) : money_text(static_cast<std::uint64_t>(row.get_price()));
-            return {name, vendor_words::conditions(book, row.get_after()), price};
+            return {name, vendor_words::conditions(book, row.get_after()), table_cell::number(price, row.get_price()), true};
         }
         case source_way::offer: {
             const user_data::offer_row& row = vendors.get_offers().at(detail);
@@ -141,7 +158,7 @@ sourced_details::source_line sourced_details::vendor_line_of(const int item, con
         }
         case source_way::gift: {
             const user_data::gift_row& gift = vendors.get_gifts().at(detail);
-            return {vendor_words::villager_name(gift.get_giver()), vendor_words::gift_conditions(book, gift), {}};
+            return {vendor_words::villager_name(gift.get_giver()), vendor_words::gift_conditions(book, gift), table_cell::quiet({})};
         }
         case source_way::trenya: {
             std::vector<int> costs;
@@ -188,8 +205,8 @@ sourced_details::source_line sourced_details::vendor_line_of(const int item, con
             out.notes.front().where = where_elder_is();
             return out;
         }
-        case source_way::veggie_gift: return {name, {{table_cell::quiet({}), where_elder_is()}}, source_words::chance(source.get_chance().value())};
+        case source_way::veggie_gift: return {name, {{table_cell::quiet({}), where_elder_is()}}, table_cell::number(source_words::chance(source.get_chance().value()), *source.get_chance())};
         default: break;
     }
-    return {name, {{table_cell::quiet({}), table_cell::quiet({})}}, source.get_chance() ? source_words::chance(*source.get_chance()) : QString()};
+    return {name, {{table_cell::quiet({}), table_cell::quiet({})}}, source.get_chance() ? table_cell::number(source_words::chance(*source.get_chance()), *source.get_chance()) : table_cell::quiet({})};
 }

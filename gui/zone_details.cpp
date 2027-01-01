@@ -104,18 +104,22 @@ std::vector<mapped_details::shown_route> zone_details::sought_routes() const {
 void zone_details::add_sought_trades() {
     link_table* traded = finding_table(2);
     traded->setObjectName("sought_trades");
+    bool any = false;
     for (const user_data::reference_subject& one : sought) {
         const std::optional<int> item = zone_places::item_of(one);
         const std::map<int, int> trades = item ? places.trades_for(*item) : std::map<int, int>();
         if (trades.empty()) {
             continue;
         }
+        if (!std::exchange(any, true)) {
+            add_sort_head(traded, table_kind::sought_trades, {table_cell::left_head(qtTrId("zone.veggie-give")), table_cell::head(qtTrId("table.chance"))});
+        }
         add_table_heading(traded, sought.size() > 1 ? qtTrId("zone.veggie-elder") + u": "_s + look_of(get_data(), one).get_name() : qtTrId("zone.veggie-elder"));
         for (const auto& [given, chance] : trades) {
-            add_table_row(traded, {given == 0 ? table_cell::quiet(qtTrId("zone.no-trade")) : item_cell(given), table_cell::number(source_words::chance(chance))});
+            add_table_row(traded, {given == 0 ? table_cell::quiet(qtTrId("zone.no-trade")) : item_cell(given), table_cell::number(source_words::chance(chance), chance)});
         }
     }
-    if (traded->get_rows().rowCount() == 0) {
+    if (!any) {
         delete traded;
         return;
     }
@@ -359,7 +363,7 @@ void zone_details::fill_gathering(const std::optional<int> area) {
     }
     gathering = finding_table(2 + static_cast<int>(columns.size()));
     gathering->setObjectName("gathering");
-    add_gathering(gathering, zone, columns, area);
+    add_gathering(gathering, table_kind::gathering, zone, columns, area);
     gathering->finish();
     gathering_place->addWidget(gathering);
     // a hidden one has no place yet
@@ -395,7 +399,7 @@ void zone_details::tell_point(const int point_id) {
     column->addSpacing(PART_GAP);
     column->addLayout(head);
     std::vector<const std::vector<user_data::chance_row>*> lists;
-    std::vector head_row{table_cell::quiet({})};
+    std::vector head_row{table_cell::left_head(qtTrId("table.item"))};
     std::map<int, std::vector<int>> chances;
     for (const guide_rank rank : ranks) {
         const auto list = point.get_lists().find(rank);
@@ -422,14 +426,14 @@ void zone_details::tell_point(const int point_id) {
     }
     link_table* table = finding_table(1 + static_cast<int>(lists.size()));
     table->setObjectName("point_items");
-    add_table_row(table, std::move(head_row));
+    add_table_head(table, table_kind::point, std::move(head_row));
     for (auto& [item, of_item] : chances) {
         of_item.resize(lists.size());
         std::vector row{item == INT_MAX ? table_cell::quiet(qtTrId("zone.nothing")) : item_cell(item)};
         for (const int chance : of_item) {
-            row.push_back(table_cell::number(chance > 0 ? source_words::chance(chance) : QString()));
+            row.push_back(chance > 0 ? table_cell::number(source_words::chance(chance), chance) : table_cell::quiet({}));
         }
-        add_table_row(table, std::move(row));
+        add_table_row(table, std::move(row), item == INT_MAX ? link_table_model::row_kind::fixed : link_table_model::row_kind::own);
     }
     table->finish();
     column->addWidget(table);
@@ -451,12 +455,17 @@ void zone_details::add_other_quests() {
     }
     link_table* table = new_table(2);
     add_table_heading(table, qtTrId("zone.different-in"));
+    add_quest_head(table);
     for (const user_data::quest_page* quest : others) {
-        add_table_row(table, {table_cell::link(QString::fromStdString(quest->get_texts().get_name()), {user_data::reference_kind::quest, quest->get_id()}), table_cell::quiet(rank_words::place(quest->get_sign()))});
+        add_table_row(table, {table_cell::link(QString::fromStdString(quest->get_texts().get_name()), {user_data::reference_kind::quest, quest->get_id()}), rank_cell(quest->get_sign())});
     }
     table->finish();
     rows()->addSpacing(PART_GAP);
     rows()->addWidget(table);
+}
+
+void zone_details::add_quest_head(link_table* table) {
+    add_sort_head(table, table_kind::zone_quests, {table_cell::left_head(qtTrId("table.quest")), table_cell::left_head(qtTrId("quest.rank"))});
 }
 
 void zone_details::add_quests() {
@@ -468,8 +477,11 @@ void zone_details::add_quests() {
     }
     link_table* table = new_table(2);
     add_table_heading(table, shown.empty() ? qtTrId("reference.quests") : qtTrId("reference.hits").arg(qtTrId("reference.quests")).arg(shown.size()));
+    if (!shown.empty()) {
+        add_quest_head(table);
+    }
     for (const user_data::quest_page* quest : shown) {
-        add_table_row(table, {table_cell::link(QString::fromStdString(quest->get_texts().get_name()), {user_data::reference_kind::quest, quest->get_id()}), table_cell::quiet(rank_words::place(quest->get_sign()))});
+        add_table_row(table, {table_cell::link(QString::fromStdString(quest->get_texts().get_name()), {user_data::reference_kind::quest, quest->get_id()}), rank_cell(quest->get_sign())});
     }
     if (shown.empty()) {
         add_table_row(table, {table_cell::quiet(qtTrId("reference.none-in-rank")), table_cell::quiet({})});
@@ -491,8 +503,8 @@ void zone_details::add_veggie_elder() {
     traded->setObjectName("veggie_trades");
     traded->set_giving({{3, link_table::LEAST_NAME}, {2, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
     add_table_heading(traded, qtTrId("zone.veggie-trades").arg(zone_words::area_name(zone, vendors.get_veggie_spots().at(zone_id).front().get_area())));
-    add_table_row(traded, {table_cell::quiet(qtTrId("zone.veggie-give")), table_cell::quiet({}), table_cell::quiet(qtTrId("zone.veggie-get").arg(source_words::chance(100 - vendor_book::SECOND_CHANCE))),
-                           table_cell::quiet(qtTrId("zone.veggie-or").arg(source_words::chance(vendor_book::SECOND_CHANCE)))});
+    add_table_head(traded, table_kind::veggie_trades, {table_cell::left_head(qtTrId("zone.veggie-give")), table_cell::quiet({}), table_cell::left_head(qtTrId("zone.veggie-get").arg(source_words::chance(100 - vendor_book::SECOND_CHANCE))),
+                                                               table_cell::left_head(qtTrId("zone.veggie-or").arg(source_words::chance(vendor_book::SECOND_CHANCE)))});
     for (const user_data::veggie_trade& trade : trades->second) {
         add_table_row(traded, {item_cell(trade.get_given_id()), table_cell::quiet(u"→"_s), item_cell(trade.get_first_id()), item_cell(trade.get_second_id())});
     }
@@ -500,8 +512,9 @@ void zone_details::add_veggie_elder() {
     link_table* given = finding_table(2);
     given->setObjectName("veggie_gifts");
     add_table_heading(given, qtTrId("zone.veggie-gifts"));
+    add_sort_head(given, table_kind::veggie_gifts, {table_cell::left_head(qtTrId("table.item")), table_cell::head(qtTrId("table.chance"))});
     for (const user_data::chance_row& gift : vendors.get_veggie_gifts()) {
-        add_table_row(given, {item_cell(gift.get_item_id()), table_cell::number(source_words::chance(gift.get_chance()))});
+        add_table_row(given, {item_cell(gift.get_item_id()), table_cell::number(source_words::chance(gift.get_chance()), gift.get_chance())});
     }
     given->finish();
     for (const auto& [column, table] : {std::pair(veggie_elder->get_left(), traded), std::pair(veggie_elder->get_right(), given)}) {

@@ -8,6 +8,10 @@
 #include "link_table.h"
 
 namespace {
+    constexpr int DIGIT = 9; // of the place of a column in the order
+    constexpr int LARGE_DIGIT = 11;
+    constexpr int LONE_SHIFT = 8; // the room of the digit
+
     // a magnifier, filled for what is looked for
     void draw_sign(QPainter& painter, const QRectF& place, const QColor& colour, const bool sought) {
         painter.setRenderHint(QPainter::Antialiasing);
@@ -17,6 +21,37 @@ namespace {
         painter.drawEllipse(glass);
         const double edge = glass.width() / 2 * 0.71;
         painter.drawLine(glass.center() + QPointF(edge, edge), place.bottomRight());
+    }
+
+    // an arrow, the place of the column beside it when there are more, without the room for it over it
+    void draw_order(QPainter& painter, const QRect& place, const QColor& colour, const std::pair<int, bool>& order, const bool numbered, const bool large) {
+        const double wide = large ? 8 : link_table::ORDER_SIZE;
+        const double high = large ? 5 : 4;
+        constexpr double BETWEEN = 1;
+        QFont font = painter.font();
+        font.setPixelSize(large ? LARGE_DIGIT : DIGIT);
+        font.setBold(true);
+        const QFontMetricsF metrics(font);
+        const QString digit = QString::number(order.first);
+        const double digit_height = metrics.tightBoundingRect(digit).height();
+        const double over = numbered && !large ? digit_height + BETWEEN : 0;
+        const double middle = place.center().y() + 0.5;
+        const double top = middle - (high + over) / 2 + over;
+        const double left = large ? place.right() + 1 - wide : place.left();
+        const double from = order.second ? top : top + high;
+        const double to = order.second ? top + high : top;
+        painter.save();
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(colour);
+        painter.drawPolygon(QPolygonF({{left, from}, {left + wide, from}, {left + wide / 2, to}}));
+        if (numbered) {
+            painter.setFont(font);
+            painter.setPen(colour);
+            const double digit_width = metrics.horizontalAdvance(digit);
+            painter.drawText(large ? QPointF(left - 2 * BETWEEN - digit_width, middle + digit_height / 2) : QPointF(left + (wide - digit_width) / 2, top - BETWEEN), digit);
+        }
+        painter.restore();
     }
 }
 
@@ -41,14 +76,27 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
     }
     else {
         place.setWidth(place.width() - table->get_gap());
+        const std::optional<std::pair<int, bool>> order = cell->is_head() && table->get_rows().is_head(index.row()) ? table->sorted_by(index) : std::nullopt;
+        if (order) {
+            const bool large = table->has_large_signs();
+            const int size = large ? link_table::LARGE_ORDER_SIZE : link_table::ORDER_SIZE;
+            const int wide = cell->get_look() == table_cell::look::icon ? link_table::ICON_SIZE : table->fontMetrics().horizontalAdvance(cell->get_text());
+            const bool after = cell->get_look() == table_cell::look::left_head;
+            // alone the arrow stands right after the name
+            const int free = large && after && !table->is_sorted_by_more() ? LONE_SHIFT : 0;
+            const int left = after ? place.left() + wide + link_table::ORDER_GAP - free : place.right() + 1 - wide - (large ? link_table::ORDER_GAP : link_table::TIGHT_ORDER_GAP) - size;
+            draw_order(*painter, QRect(left, place.top(), size, place.height()), colour, *order, table->is_sorted_by_more(), large);
+        }
+        const QColor head_colour = order || table->is_hovered(index) ? colour : muted_colour(palette);
         switch (cell->get_look()) {
             case table_cell::look::plain: break;
             case table_cell::look::quiet: colour = muted_colour(palette); break;
             case table_cell::look::number: side = Qt::AlignRight; break;
             case table_cell::look::head:
                 side = Qt::AlignRight;
-                colour = muted_colour(palette);
+                colour = head_colour;
                 break;
+            case table_cell::look::left_head: colour = head_colour; break;
             case table_cell::look::icon:
                 cell->get_mark().paint(painter, place, Qt::AlignRight | Qt::AlignVCenter);
                 painter->restore();

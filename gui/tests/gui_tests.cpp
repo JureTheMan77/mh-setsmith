@@ -16,6 +16,7 @@
 #include "program_icon.h"
 #include "save_game/save_error.h"
 #include "search_card.h"
+#include "table_order.h"
 #include "user_data/newer_file_error.h"
 #include "test_support.h"
 #include "way_words.h"
@@ -92,6 +93,29 @@ class gui_tests : public QObject {
 
     // Qt Test takes a function whose name ends in _data for the data of another one and never runs it
 private Q_SLOTS:
+    void clicks_order_a_table() {
+        using keys = std::vector<sort_key>;
+        table_order order;
+        // one click after the other: this way, the other way, as it was
+        order.click("High", true, false);
+        QCOMPARE(order.get_keys(), keys({{"High", true}}));
+        order.click("High", true, false);
+        QCOMPARE(order.get_keys(), keys({{"High", false}}));
+        order.click("High", true, false);
+        QVERIFY(order.get_keys().empty());
+        // the further ones come after it and turn in their place
+        order.click("High", true, true);
+        order.click("Low", true, true);
+        order.click("Item", false, true);
+        order.click("High", true, true);
+        QCOMPARE(order.get_keys(), keys({{"High", false}, {"Low", true}, {"Item", false}}));
+        order.click("High", true, true);
+        QCOMPARE(order.get_keys(), keys({{"Low", true}, {"Item", false}}));
+        // alone again
+        order.click("Low", true, false);
+        QCOMPARE(order.get_keys(), keys({{"Low", true}}));
+    }
+
     void spread_keeps_icons_apart() {
         const QRectF frame(0, 0, 480, 480);
         std::vector<QRectF> wanted(10, QRectF(100, 100, 18, 18));

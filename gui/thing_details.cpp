@@ -15,6 +15,7 @@
 #include "card_parts.h"
 #include "icons.h"
 #include "link_table.h"
+#include "rank_words.h"
 #include "ratio_label.h"
 #include "reference_link.h"
 #include "reference_thing.h"
@@ -147,15 +148,33 @@ link_table* thing_details::new_table(const int columns) {
     return table;
 }
 
-void thing_details::add_table_row(link_table* table, std::vector<table_cell> cells) {
-    QStringList told;
-    for (const table_cell& cell : cells) {
-        if (!cell.get_text().isEmpty()) {
-            told << cell.get_text();
+void thing_details::set_orders(const table_orders& new_orders) {
+    orders = new_orders;
+    for (link_table* const table : findChildren<link_table*>()) {
+        if (table->get_kind()) {
+            table->set_order(orders[*table->get_kind()]);
         }
     }
-    add_text_line(told.join(u" | "_s));
-    table->add_row(std::move(cells));
+}
+
+void thing_details::add_table_head(link_table* table, const table_kind kind, std::vector<table_cell> cells, const bool tells_more) {
+    add_text_line(told_by(cells));
+    table->add_head(kind, std::move(cells), tells_more);
+    table->set_order(orders[kind]);
+    connect(table, &link_table::order_chosen, this, [this, kind](const table_order& order) {
+        orders.insert_or_assign(kind, order);
+        for (link_table* const other : findChildren<link_table*>()) {
+            if (other->get_kind() == kind) {
+                other->set_order(order);
+            }
+        }
+        Q_EMIT orders_changed(orders);
+    });
+}
+
+void thing_details::add_table_row(link_table* table, std::vector<table_cell> cells, const link_table_model::row_kind kind) {
+    add_text_line(told_by(cells));
+    table->add_row(std::move(cells), kind);
 }
 
 void thing_details::add_table_heading(link_table* table, const QString& heading) {
@@ -163,18 +182,16 @@ void thing_details::add_table_heading(link_table* table, const QString& heading)
     table->add_heading(heading);
 }
 
-void thing_details::add_gathering(link_table* table, const user_data::zone_page& zone, const std::vector<gather_column>& columns, const std::optional<int> area) {
+void thing_details::add_gathering(link_table* table, const table_kind kind, const user_data::zone_page& zone, const std::vector<gather_column>& columns, const std::optional<int> area) {
     using user_data::gather_share;
     table->set_gap(link_table::SMALL_GAP);
     // the tip of the name tells the way that is gone
     table->set_giving({{0, link_table::LEAST_NAME + link_table::SIGN_GAP + link_table::SIGN_SIZE}, {1, 0}, {0, link_table::LEAST_NAME}});
-    if (std::ranges::any_of(columns, [](const gather_column& one) { return !one.name.isEmpty(); })) {
-        std::vector head{table_cell::quiet({}), table_cell::quiet({})};
-        for (const gather_column& one : columns) {
-            head.push_back(table_cell::head(one.name));
-        }
-        add_table_row(table, std::move(head));
+    std::vector head{table_cell::left_head(qtTrId("table.item")), table_cell::left_head(qtTrId("table.method"))};
+    for (const gather_column& one : columns) {
+        head.push_back(table_cell::head(one.name));
     }
+    add_table_head(table, kind, std::move(head));
     // the areas by the numbers on the picture, without them all in one
     std::map<std::tuple<int, int, user_data::gather_way, int>, std::vector<std::optional<gather_share>>> rows_of;
     for (std::size_t column = 0; column < columns.size(); column++) {
@@ -197,10 +214,24 @@ void thing_details::add_gathering(link_table* table, const user_data::zone_page&
         shown = place;
         std::vector row{item_cell(item), table_cell::quiet(zone_words::way_name(way))};
         for (const std::optional<gather_share>& share : cells) {
-            row.push_back(table_cell::number(share ? zone_words::chance(*share) : QString()));
+            row.push_back(share ? table_cell::number(zone_words::chance(*share), share->get_least(), share->get_most()) : table_cell::quiet({}));
         }
         add_table_row(table, std::move(row));
     }
+}
+
+table_cell thing_details::rank_cell(const user_data::quest_sign& sign) {
+    return table_cell::quiet(rank_words::place(sign)).with_order(std::to_underlying(user_data::usual_rank(sign.get_rank())));
+}
+
+QString thing_details::told_by(const std::vector<table_cell>& cells) {
+    QStringList told;
+    for (const table_cell& cell : cells) {
+        if (!cell.get_text().isEmpty()) {
+            told << cell.get_text();
+        }
+    }
+    return told.join(u" | "_s);
 }
 
 table_cell thing_details::item_cell(const int item_id) const {
@@ -245,13 +276,16 @@ void thing_details::add_draws(QBoxLayout* to, const std::vector<data_structures:
     }
     add_heading(to, way_words::draw_name());
     add_text_line(way_words::draw_name());
-    QGridLayout* grid = add_grid(to, 2);
+    link_table* table = new_table(2);
+    add_sort_head(table, table_kind::draws, {table_cell::left_head(of_stone ? qtTrId("table.weapon") : qtTrId("table.item")), table_cell::head(qtTrId("table.chance"))});
     for (const data_structures::weapon_draw& draw : draws) {
-        const shown_thing other = of_stone ? shown_thing(user_data::gear_ref(user_data::gear_kind::weapon, draw.get_weapon_id())) : shown_thing(draw.get_stone().get_item_id());
-        const QString chance = u"%1%"_s.arg(draw.get_chance());
-        const int row = grid->rowCount();
-        grid->addWidget(link(other), row, 0, Qt::AlignLeft);
-        grid->addWidget(text(chance), row, 1, Qt::AlignRight);
-        add_text_line(name_of(other) + u" "_s + chance);
+        const user_data::gear_ref weapon(user_data::gear_kind::weapon, draw.get_weapon_id());
+        const auto subject = of_stone ? data->get_catalog().of_gear(weapon) : std::nullopt;
+        const table_cell other = !of_stone ? item_cell(draw.get_stone().get_item_id()) : subject ? table_cell::link(name_of(weapon), *subject) : table_cell::plain(name_of(weapon));
+        const QString chance = source_words::chance(draw.get_chance());
+        table->add_row({other, table_cell::number(chance, draw.get_chance())});
+        add_text_line(other.get_text() + u" "_s + chance);
     }
+    table->finish();
+    to->addWidget(table);
 }

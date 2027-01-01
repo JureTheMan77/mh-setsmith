@@ -253,6 +253,10 @@ add_library(setsmith_window STATIC
         link_table_delegate.h
         link_table_model.cpp
         link_table_model.h
+        sort_key.h
+        table_kind.h
+        table_order.cpp
+        table_order.h
         gather_column.h
         map_mark.h
         map_route.h

@@ -6,6 +6,8 @@
 #define SETSMITH_ROUTE_CHAIN_VIEW_H
 
 #include <cstddef>
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include <QColor>
@@ -15,9 +17,10 @@
 #include "reference/creature_route.h"
 #include "reference/zone_page.h"
 #include "route_arrow.h"
+#include "sheet_source.h"
 #include "zoomed_widget.h"
 
-class route_chain_view : public zoomed_widget {
+class route_chain_view : public zoomed_widget, public sheet_source {
     Q_OBJECT
 
 private:
@@ -25,7 +28,7 @@ private:
         QString name;
         QPointF place; // an arrow is 1 long
         bool is_nest;
-        QString choices; // nothing for a stop with one way out
+        std::optional<shown_sheet> choices; // nothing for a stop with one way out
     };
 
     struct turn {
@@ -78,10 +81,8 @@ public:
     [[nodiscard]] std::vector<QRectF> stop_places() const;
     // one on every arrow that is not the only way out of its stop
     [[nodiscard]] std::vector<arrow_label> labels() const;
-    // how likely it goes where from the stop, empty for one with a single way out
-    [[nodiscard]] const QString& choices_at(std::size_t number) const {
-        return stops.at(number).choices;
-    }
+    // how likely it goes where from the stop, nothing for one with a single way out
+    [[nodiscard]] std::optional<std::pair<shown_sheet, QRect>> sheet_at(const QPoint& at) const override;
 };
 
 #endif //SETSMITH_ROUTE_CHAIN_VIEW_H

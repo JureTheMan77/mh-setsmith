@@ -16,6 +16,7 @@
 #include "reference/reference_subject.h"
 #include "reference_data.h"
 #include "vendor_choices.h"
+#include "table_kind.h"
 #include "zone_view.h"
 
 class thing_details;
@@ -31,6 +32,7 @@ private:
     user_data::rank_filter filter = user_data::rank_filter::all;
     zone_view view;
     vendor_choices choices;
+    table_orders orders; // until the program ends
     std::set<int> cleared; // the bits of the quests in the save
 
     void show_again();

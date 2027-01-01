@@ -16,7 +16,7 @@ namespace {
 }
 
 link_table::link_table(std::shared_ptr<const reference_data> data, const int columns, QWidget* parent)
-    : QTableView(parent), rows(new link_table_model(std::move(data), columns, this)), widths(static_cast<std::size_t>(columns), 0), pictures(widths.size(), 0) {
+    : QTableView(parent), rows(new link_table_model(std::move(data), columns, this)), widths(static_cast<std::size_t>(columns), 0), order_rooms(widths.size(), 0), pictures(widths.size(), 0) {
     setModel(rows);
     rows->set_is_cut([this](const QModelIndex& index) { return !rows->is_heading(index.row()) && width_of(*rows->cell_at(index)) + shown_gap > columnWidth(index.column()); });
     setItemDelegate(new link_table_delegate(this));
@@ -42,8 +42,22 @@ QFont link_table::heading_font() const {
     return out;
 }
 
-void link_table::add_row(std::vector<table_cell> cells) {
-    rows->add_row(std::move(cells));
+void link_table::add_row(std::vector<table_cell> cells, const link_table_model::row_kind row_kind) {
+    rows->add_row(std::move(cells), row_kind);
+}
+
+void link_table::add_head(const table_kind new_kind, std::vector<table_cell> cells, const bool tells_more) {
+    kind = new_kind;
+    needs_head = tells_more;
+    add_row(std::move(cells), link_table_model::row_kind::head);
+}
+
+void link_table::set_order(const table_order& new_order) {
+    order = new_order;
+    // another row is under the mouse
+    tell_sign({});
+    hover({});
+    rows->sort(order);
 }
 
 void link_table::add_heading(const QString& text) {
@@ -51,7 +65,21 @@ void link_table::add_heading(const QString& text) {
     setSpan(rows->rowCount() - 1, 0, 1, rows->columnCount());
 }
 
+void link_table::set_spans() {
+    clearSpans();
+    for (int row = 0; row < rows->rowCount(); row++) {
+        if (rows->is_heading(row)) {
+            setSpan(row, 0, 1, rows->columnCount());
+        }
+    }
+}
+
 void link_table::finish() {
+    if (!needs_head && !rows->has_order()) {
+        rows->drop_head();
+        set_spans();
+    }
+    rows->sort(order);
     measure();
     updateGeometry();
 }
@@ -59,6 +87,10 @@ void link_table::finish() {
 int link_table::width_of(const table_cell& cell) const {
     if (cell.get_look() == table_cell::look::icon) {
         return ICON_SIZE;
+    }
+    // the sign of the order stands after a head of names, before the others the gap of the column has room for it
+    if (kind && cell.get_look() == table_cell::look::left_head) {
+        return fontMetrics().horizontalAdvance(cell.get_text()) + 1 + ORDER_GAP + ORDER_SIZE;
     }
     const bool with_sign = cell.get_subject() && findable.contains(*cell.get_subject());
     // the advance is rounded
@@ -111,6 +143,19 @@ void link_table::measure() {
             }
         }
     }
+    std::ranges::fill(order_rooms, 0);
+    for (int row = 0; kind && row < rows->rowCount(); row++) {
+        for (int column = 0; rows->is_head(row) && column < rows->columnCount(); column++) {
+            const table_cell& cell = *rows->cell_at(rows->index(row, column));
+            if (!cell.is_head() || cell.get_text().isEmpty()) {
+                continue;
+            }
+            // before a head on the right it may stand in the gap of the column before it
+            const int beside = cell.get_look() == table_cell::look::left_head ? ORDER_GAP : ORDER_GAP + LEAST_GAP - gap;
+            const int text = cell.get_look() == table_cell::look::icon ? ICON_SIZE : fontMetrics().horizontalAdvance(cell.get_text()) + 1;
+            order_rooms.at(static_cast<std::size_t>(column)) = std::max(0, text + beside + LARGE_ORDER_SIZE + gap - widths.at(static_cast<std::size_t>(column)));
+        }
+    }
     const int all = std::accumulate(widths.begin(), widths.end(), 0);
     widths.back() += std::max(0, widest_heading - all);
     setFixedHeight(height);
@@ -135,11 +180,16 @@ std::pair<int, std::vector<int>> link_table::fitted(const int room) const {
     return {gap - closer, shown};
 }
 
+int link_table::roomy_width() const {
+    return std::accumulate(widths.begin(), widths.end(), 0) + std::accumulate(order_rooms.begin(), order_rooms.end(), 0);
+}
+
 void link_table::fit_columns() {
     const auto [new_gap, shown] = fitted(viewport()->width());
     shown_gap = new_gap;
+    is_roomy = roomy_width() <= viewport()->width();
     for (int column = 0; column < rows->columnCount(); column++) {
-        setColumnWidth(column, shown.at(static_cast<std::size_t>(column)));
+        setColumnWidth(column, shown.at(static_cast<std::size_t>(column)) + (is_roomy ? order_rooms.at(static_cast<std::size_t>(column)) : 0));
     }
 }
 
@@ -148,7 +198,7 @@ void link_table::set_condition(const int column) {
 }
 
 QSize link_table::sizeHint() const {
-    return {std::accumulate(widths.begin(), widths.end(), 0), height()};
+    return {roomy_width(), height()};
 }
 
 QSize link_table::minimumSizeHint() const {
@@ -164,6 +214,11 @@ QModelIndex link_table::link_at(const QPoint& at) const {
     }
     const int width = (rows->has_icon(*cell) ? ICON_SIZE + ICON_GAP : 0) + fontMetrics().horizontalAdvance(cell->get_text()) + more_width(*cell);
     return at.x() <= visualRect(index).left() + width ? index : QModelIndex();
+}
+
+QModelIndex link_table::head_at(const QPoint& at) const {
+    const QModelIndex index = indexAt(at);
+    return index.isValid() && rows->is_head(index.row()) && rows->cell_at(index)->is_head() && !rows->cell_at(index)->get_text().isEmpty() ? index : QModelIndex();
 }
 
 QRect link_table::sign_place(const QModelIndex& index) const {
@@ -217,7 +272,8 @@ void link_table::leaveEvent(QEvent* event) {
 
 void link_table::mouseMoveEvent(QMouseEvent* event) {
     tell_sign(sign_at(event->position().toPoint()));
-    hover(link_at(event->position().toPoint()));
+    const QModelIndex head = head_at(event->position().toPoint());
+    hover(head.isValid() ? head : link_at(event->position().toPoint()));
 }
 
 void link_table::mousePressEvent(QMouseEvent* event) {
@@ -226,6 +282,15 @@ void link_table::mousePressEvent(QMouseEvent* event) {
 
 void link_table::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton) {
+        return;
+    }
+    if (const QModelIndex index = head_at(event->position().toPoint()); index.isValid()) {
+        const table_cell& head = *rows->cell_at(index);
+        table_order wanted = order;
+        // the largest number is wanted first, the names from A on
+        wanted.click(head.get_text(), head.get_look() != table_cell::look::left_head, event->modifiers().testAnyFlags(Qt::ControlModifier | Qt::ShiftModifier));
+        set_order(wanted);
+        Q_EMIT order_chosen(wanted);
         return;
     }
     if (const QModelIndex index = sign_at(event->position().toPoint()); index.isValid()) {

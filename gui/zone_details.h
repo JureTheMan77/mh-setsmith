@@ -66,6 +66,7 @@ private:
     void add_gathering_part();
     void fill_gathering(std::optional<int> area);
     void add_other_quests();
+    void add_quest_head(link_table* table);
     void add_quests();
     void add_veggie_elder();
     void tell_point(int point_id);

@@ -80,6 +80,8 @@ add_test(NAME layers_user_data COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SO
 # the window sees only the narrow import header, not the model of the ISO
 add_test(NAME layers_window COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/gui "-DFORBIDDEN=import/importer.h;game/;iso/;model/;sql/;util/"
          -DROOTS=${CMAKE_CURRENT_SOURCE_DIR}/ass-db -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_includes.cmake)
+# every tooltip has the same look
+add_test(NAME texts_tips COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/gui -DOWNER=window_tips.cpp -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_tips.cmake)
 # every text the window names is in the file of texts, and none is left over
 add_test(NAME texts_complete COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/gui -DTEXTS=${CMAKE_CURRENT_SOURCE_DIR}/gui/texts/setsmith_en.ts
          -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_texts.cmake)

@@ -152,17 +152,18 @@ void quest_details::add_changes(const user_data::quest_page& quest) {
     add_heading(rows(), qtTrId("zone.different-here"));
     add_text_line(qtTrId("zone.different-here"));
     link_table* table = new_table(3);
-    add_gathering(table, zone, {{{}, zone.shares_of(quest.get_changes())}});
+    add_gathering(table, table_kind::changes, zone, {{qtTrId("table.chance"), zone.shares_of(quest.get_changes())}});
     table->finish();
     rows()->addWidget(table);
 }
 
 void quest_details::add_rewards(const user_data::quest_page& quest) {
     link_table* table = new_table(3);
+    add_table_head(table, table_kind::rewards, {table_cell::left_head(qtTrId("table.item")), table_cell::head(qtTrId("table.amount")), table_cell::head(qtTrId("table.chance"))});
     for (const user_data::quest_reward& reward : quest.get_rewards()) {
         add_table_heading(table, source_words::reward_name(reward));
         for (const user_data::chance_row& row : reward.get_rows()) {
-            add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount())), table_cell::number(source_words::chance(reward, row))});
+            add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount()), row.get_amount()), table_cell::number(source_words::chance(reward, row), source_words::share(reward, row))});
         }
     }
     table->finish();
@@ -176,9 +177,10 @@ void quest_details::add_supplies(const user_data::quest_page& quest) {
         return;
     }
     link_table* table = new_table(2);
+    add_table_head(table, table_kind::supplies, {table_cell::left_head(qtTrId("table.item")), table_cell::head(qtTrId("table.amount"))});
     add_table_heading(table, qtTrId("quest.supply-box"));
     for (const user_data::supply_row& row : quest.get_supplies()) {
-        add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount()))});
+        add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount()), row.get_amount())});
     }
     table->finish();
     columns->get_right()->addSpacing(PART_GAP);

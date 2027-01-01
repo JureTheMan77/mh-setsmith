@@ -12,7 +12,7 @@
 #include "reference/gather_share.h"
 
 struct gather_column {
-    QString name; // empty when it is the only one and the heading tells
+    QString name;
     std::vector<user_data::gather_share> shares;
 };
 

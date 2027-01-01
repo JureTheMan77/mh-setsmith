@@ -65,6 +65,10 @@ QString source_words::chance(const int percent) {
     return u"%1%"_s.arg(percent);
 }
 
+int source_words::share(const user_data::quest_reward& reward, const user_data::chance_row& row) {
+    return reward.is_sure(row) ? 100 : row.get_chance();
+}
+
 QString source_words::chance(const user_data::quest_reward& reward, const user_data::chance_row& row) {
     return reward.is_sure(row) ? qtTrId("source.sure") : chance(row.get_chance());
 }

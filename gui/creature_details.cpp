@@ -101,17 +101,17 @@ void creature_details::add_parts() {
     link_table* table = new_table(4 + static_cast<int>(ELEMENTS.size()));
     table->set_gap(link_table::SMALL_GAP);
     add_table_heading(table, qtTrId("creature.parts"));
-    std::vector head{table_cell::quiet({}), table_cell::head(qtTrId("creature.cut")), table_cell::head(qtTrId("creature.impact")), table_cell::head(qtTrId("creature.shot"))};
+    std::vector head{table_cell::left_head(qtTrId("table.part")), table_cell::head(qtTrId("creature.cut")), table_cell::head(qtTrId("creature.impact")), table_cell::head(qtTrId("creature.shot"))};
     for (const weapon_attribute element : ELEMENTS) {
         head.push_back(table_cell::icon(attribute_icon(element, *get_data().get_icons()), creature_words::element_name(element)));
     }
-    add_table_row(table, std::move(head));
+    add_table_head(table, table_kind::parts, std::move(head));
     for (const user_data::creature_part& part : creature.get_parts()) {
         const user_data::target_part& share = part.get_share();
-        std::vector cells{table_cell::plain(creature_words::part_name(id, creature, part.get_number())), table_cell::number(number(share.get_cut())),
-                          table_cell::number(number(share.get_impact())), table_cell::number(number(share.get_shot()))};
+        std::vector cells{table_cell::plain(creature_words::part_name(id, creature, part.get_number())), table_cell::number(number(share.get_cut()), share.get_cut()),
+                          table_cell::number(number(share.get_impact()), share.get_impact()), table_cell::number(number(share.get_shot()), share.get_shot())};
         for (const weapon_attribute element : ELEMENTS) {
-            cells.push_back(table_cell::number(number(share.get_element(element))));
+            cells.push_back(table_cell::number(number(share.get_element(element)), share.get_element(element)));
         }
         add_table_row(table, std::move(cells));
     }
@@ -214,10 +214,11 @@ void creature_details::add_gain(QVBoxLayout* to, const std::vector<const creatur
         return;
     }
     link_table* table = new_table(3);
+    add_table_head(table, table_kind::gains, {table_cell::left_head(qtTrId("table.item")), table_cell::head(qtTrId("table.amount")), table_cell::head(qtTrId("table.chance"))});
     for (const creature_gain* gain : of_column) {
         add_table_heading(table, creature_words::gain_name(id, creature, *gain));
         for (const user_data::chance_row& row : gain->get_rows()) {
-            add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount())), table_cell::number(source_words::chance(row.get_chance()))});
+            add_table_row(table, {item_cell(row.get_item_id()), table_cell::number(source_words::amount(row.get_amount()), row.get_amount()), table_cell::number(source_words::chance(row.get_chance()), row.get_chance())});
         }
     }
     table->finish();
@@ -307,12 +308,17 @@ void creature_details::add_quests(const user_data::rank_filter filter) {
     const bool large = creature.is_large();
     link_table* table = new_table(large ? 6 : 5);
     table->setObjectName("creature_quests");
+    const table_cell quest_head = table_cell::left_head(qtTrId("table.quest"));
+    const table_cell rank_head = table_cell::left_head(qtTrId("quest.rank"));
+    const table_cell zone_head = table_cell::left_head(qtTrId("zone.zone"));
+    const table_cell health_head = table_cell::head(qtTrId("creature.health"));
     if (large) {
         table->set_giving({{1, 0}, {0, LEAST_QUEST}, {2, LEAST_ZONE}, {0, link_table::LEAST_NAME}, {3, LEAST_ROUTE}, {2, LEAST_AREAS}, {3, 0}});
-        add_table_row(table, {table_cell::quiet({}), table_cell::quiet({}), table_cell::quiet(qtTrId("zone.zone")), table_cell::quiet(qtTrId("creature.starts-in")), table_cell::quiet({}), table_cell::quiet({})});
+        add_table_head(table, table_kind::monster_quests, {quest_head, rank_head, zone_head, table_cell::quiet(qtTrId("creature.starts-in")), table_cell::quiet({}), health_head});
     }
     else {
         table->set_giving({{1, 0}, {0, LEAST_QUEST}, {2, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
+        add_table_head(table, table_kind::monster_quests, {quest_head, rank_head, zone_head, table_cell::quiet({}), health_head});
     }
     std::map<int, std::vector<user_data::zone_route>> of_zones;
     for (const user_data::quest_page* page : shown) {
@@ -325,8 +331,8 @@ void creature_details::add_quests(const user_data::rank_filter filter) {
                 continue;
             }
             const QString count = large && one.get_count() > 1 ? source_words::amount(one.get_count()) : QString();
-            std::vector row{table_cell::link(QString::fromStdString(page->get_texts().get_name()), {user_data::reference_kind::quest, page->get_id()}), table_cell::quiet(rank_words::place(page->get_sign())),
-                            table_cell::link(QString::fromStdString(zone.get_name()), {user_data::reference_kind::zone, page->get_zone_id()}), table_cell::number(count), table_cell::number(qtTrId("creature.health-of").arg(number(one.get_health())))};
+            std::vector row{table_cell::link(QString::fromStdString(page->get_texts().get_name()), {user_data::reference_kind::quest, page->get_id()}), rank_cell(page->get_sign()),
+                            table_cell::link(QString::fromStdString(zone.get_name()), {user_data::reference_kind::zone, page->get_zone_id()}), table_cell::number(count), table_cell::number(qtTrId("creature.health-of").arg(number(one.get_health())), one.get_health())};
             if (!large) {
                 add_table_row(table, std::move(row));
                 continue;
@@ -346,7 +352,7 @@ void creature_details::add_quests(const user_data::rank_filter filter) {
             for (const table_cell& way : ways | std::views::drop(1)) {
                 std::vector next(6, table_cell::quiet({}));
                 next[3] = way;
-                add_table_row(table, std::move(next));
+                add_table_row(table, std::move(next), link_table_model::row_kind::more);
             }
         }
     }

@@ -359,11 +359,11 @@ void mapped_details::add_sought_table(QBoxLayout* to, const zone_places& places,
     table->setObjectName("sought_places");
     table->set_giving({{1, link_table::LEAST_NAME}});
     if (!shown.empty()) {
-        std::vector head{table_cell::quiet({}), table_cell::quiet({})};
+        std::vector head{table_cell::quiet({}), table_cell::left_head(qtTrId("table.place"))};
         for (const guide_rank rank : shown) {
             head.push_back(table_cell::head(rank_words::short_name(rank)));
         }
-        add_table_row(table, std::move(head));
+        add_table_head(table, table_kind::sought, std::move(head));
     }
     for (const user_data::reference_subject& one : sought) {
         if (sought.size() > 1) {
@@ -394,7 +394,7 @@ void mapped_details::add_sought_table(QBoxLayout* to, const zone_places& places,
             const std::vector<guide_rank> stands = places.ranks_at(mark, one);
             for (const guide_rank rank : shown) {
                 const int chance = chance_at(mark, one, rank);
-                row.push_back(table_cell::number(chance > 0 ? source_words::chance(chance) : std::ranges::contains(stands, rank) ? u"✓"_s : QString()));
+                row.push_back(chance > 0 ? table_cell::number(source_words::chance(chance), chance) : table_cell::number(std::ranges::contains(stands, rank) ? u"✓"_s : QString()));
             }
             add_table_row(table, std::move(row));
         }

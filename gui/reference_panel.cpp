@@ -119,6 +119,8 @@ void reference_panel::show_subject(const user_data::reference_subject& subject, 
         connect(mapped, &mapped_details::frames_changed, this, [this](const zone_frames& frames) { view.frames = frames; });
         connect(mapped, &mapped_details::zone_chosen, this, [this](const int zone) { view.zone = zone; });
     }
+    details->set_orders(orders);
+    connect(details, &thing_details::orders_changed, this, [this](const table_orders& changed) { orders = changed; });
     connect(details, &thing_details::link_clicked, this, &reference_panel::link_clicked);
     details->fit(viewport()->width());
     setWidget(details);

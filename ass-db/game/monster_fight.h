@@ -74,8 +74,11 @@ namespace game {
         [[nodiscard]] std::optional<way_choice> take_choice();
         // it goes on as if it had seen a hunter, or as if there were none
         void see_hunter(bool seen);
-        // leaves it so little health that it flees
+        // leaves it so little health that it flees from the next hit
         void wear_out();
+        // what the game decides after every hit: whether to flee
+        void feel_hit();
+        [[nodiscard]] bool is_fleeing() const;
         // as the game counts them over all maps
         [[nodiscard]] int get_room() const;
         // where it is in its area

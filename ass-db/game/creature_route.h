@@ -49,7 +49,7 @@ namespace game {
         bool returns = false; // after the last one it begins again, otherwise it stays there
         std::vector<route_area> areas = {}; // the longest first
         std::vector<route_way> ways = {}; // the most likely first
-        std::optional<route_nest> nest = {}; // nothing when it never slept
+        std::optional<route_nest> nest = {}; // nothing when it never goes to sleep by itself
     };
 }
 

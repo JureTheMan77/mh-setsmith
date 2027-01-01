@@ -637,7 +637,7 @@ CREATE TABLE IF NOT EXISTS ROUTE_WALK
 (
     ROUTE_ID  INTEGER NOT NULL,
     RETURNS   INTEGER NOT NULL, -- 1 when it begins again after the last step, 0 when it stays there.
-    NEST_AREA INTEGER,          -- Where it sleeps with little health left, NULL when it never did.
+    NEST_AREA INTEGER,          -- Where it sleeps with little health left, NULL when it never does by itself.
     NEST_X    REAL,             -- On the picture of the map, as in GATHER_POINT.
     NEST_Y    REAL,
     PRIMARY KEY (ROUTE_ID),

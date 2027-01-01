@@ -17,6 +17,7 @@ namespace {
     // what the game calls to make a monster and to move it by a frame
     constexpr std::uint32_t make_monster = 0x09AADC28;
     constexpr std::uint32_t move_monster = 0x09ABFB20;
+    constexpr std::uint32_t decide_to_flee = 0x09ACE870;
     constexpr std::uint32_t place_sphere = 0x09C32788;
 
     // the attacks: making their manager, their time and their way in a frame
@@ -133,6 +134,7 @@ namespace {
     constexpr std::uint32_t mood = 0x4B9;
     constexpr std::uint32_t part_count = 0x4C2;
     constexpr std::uint32_t sees_hunter = 0x513;
+    constexpr std::uint32_t flight = 0x544;
     constexpr std::uint32_t part_health = 0x580; // s16 of every eight bytes
     constexpr std::uint32_t part_health_length = 8;
 
@@ -309,6 +311,14 @@ std::optional<game::way_choice> game::monster_fight::take_choice() {
 
 void game::monster_fight::wear_out() {
     machine.write<std::int16_t>(monster + health, static_cast<std::int16_t>(std::max(1, field<std::int16_t>(full_health) * worn_out / 100)));
+}
+
+void game::monster_fight::feel_hit() {
+    (void)machine.call(decide_to_flee, {monster}, most_steps_of_frame);
+}
+
+bool game::monster_fight::is_fleeing() const {
+    return field<std::uint8_t>(flight) != 0;
 }
 
 int game::monster_fight::get_room() const {

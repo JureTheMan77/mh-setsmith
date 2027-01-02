@@ -76,7 +76,7 @@ namespace {
 link_table_delegate::link_table_delegate(link_table* table) : QStyledItemDelegate(table), table(table) {
 }
 
-void link_table_delegate::draw_line(QPainter* painter, const QRect& place, const link_table_model::row_line line) const {
+void link_table_delegate::draw_line(QPainter* painter, const QRect& place, const link_table_model::row_line line) {
     if (line == link_table_model::row_line::none) {
         return;
     }

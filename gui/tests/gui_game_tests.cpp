@@ -40,6 +40,7 @@
 #include "extra_sets_panel.h"
 #include "extra_sets_queue.h"
 #include "goal_name_row.h"
+#include "pinned_head.h"
 #include "vendor_words.h"
 #include "weapon_ways_table.h"
 #include "search_session/find_extra.h"
@@ -9870,12 +9871,29 @@ private Q_SLOTS:
             panel->verticalScrollBar()->setValue(down);
             QVERIFY(head->isVisible());
             QCOMPARE(head->mapTo(panel->viewport(), QPoint()).y(), 0);
-            QCOMPARE(head->height(), table->rowHeight(0));
+            QVERIFY(head->height() >= table->rowHeight(0));
             QCOMPARE(head->width(), table->viewport()->width());
         }
+        // it looks as the head and the heading do in their own places, a line under them cuts the rows
+        const QImage pinned = head->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        panel->verticalScrollBar()->setValue(0);
+        const int top = table->rowHeight(0);
+        const int line = table->verticalHeader()->defaultSectionSize();
+        const auto own = [&](const int row, const int height) {
+            const QRect place = table->visualRect(table->model()->index(row, 0));
+            return panel->viewport()->grab(QRect(table->viewport()->mapTo(panel->viewport(), QPoint(0, place.bottom() + 1 - height)), QSize(head->width(), height))).toImage().convertToFormat(QImage::Format_RGB32);
+        };
+        QCOMPARE(pinned.height(), top + line);
+        QCOMPARE(pinned.copy(0, 0, pinned.width(), top), own(0, top));
+        QCOMPARE(pinned.copy(0, top, pinned.width(), line - 1), own(1, line).copy(0, 0, pinned.width(), line - 1));
+        QVERIFY(pinned.pixelColor(0, top + line - 1) != pinned.pixelColor(0, top + line - 2));
+        panel->verticalScrollBar()->setValue(901);
         const QStringList before = cells_of(*table);
         const QRect column = table->visualRect(table->model()->index(0, 6));
-        QTest::mouseClick(head, Qt::LeftButton, {}, QPoint(column.center().x(), head->height() / 2));
+        // the place under it is no head
+        QTest::mouseClick(head, Qt::LeftButton, {}, QPoint(column.center().x(), head->height() - 2));
+        QCOMPARE(cells_of(*table), before);
+        QTest::mouseClick(head, Qt::LeftButton, {}, QPoint(column.center().x(), table->rowHeight(0) / 2));
         QVERIFY(table->sorted_by(table->model()->index(0, 6)).has_value());
         QVERIFY(cells_of(*table) != before);
         QCOMPARE(panel->verticalScrollBar()->value(), 901);
@@ -9887,6 +9905,67 @@ private Q_SLOTS:
         page.resize(1200, 760);
         settle();
         QCOMPARE(head->mapTo(panel->viewport(), QPoint()).y(), 0);
+    }
+
+    // the place, the area or the kind of the rows under it, in every long table with groups
+    void head_on_top_tells_the_group() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(1200, 700);
+        auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto material = [](const char* name) { return shown_thing(*reference()->game->find_item(name)); };
+        open_vendor(page, user_data::vendor::trenya);
+        // all that it told on the way down
+        const auto told_by = [&](const link_table& table) {
+            const auto* head = dynamic_cast<const pinned_head*>(table.findChild<QWidget*>("pinned_head"));
+            const int line = table.verticalHeader()->defaultSectionSize();
+            std::set<QString> told;
+            for (int down = 0; down <= panel->verticalScrollBar()->maximum() && !QTest::currentTestFailed(); down += 5) {
+                panel->verticalScrollBar()->setValue(down);
+                if (!head->isVisible()) {
+                    continue;
+                }
+                // the row right under it, a heading there has not come to the head yet
+                const int under = table.rowAt(head->geometry().bottom() + 1);
+                int group = under;
+                while (group >= 0 && !table.get_rows().is_heading(group)) {
+                    group--;
+                }
+                // over the head it is the title
+                if (under != group) {
+                    [&] { QCOMPARE(head->told_group(), group < 1 ? QString() : table.model()->index(group, 0).data().toString()); }();
+                }
+                else {
+                    // it is not covered
+                    [&] { QVERIFY(table.visualRect(table.model()->index(group, 0)).bottom() - line >= head->geometry().bottom()); }();
+                }
+                told.insert(head->told_group());
+                // the next heading pushes it away, the head itself stays whole
+                [&] { QVERIFY(head->height() >= table.rowHeight(0) && head->height() <= table.rowHeight(0) + line); }();
+            }
+            return told;
+        };
+        QCOMPARE(told_by(*child<link_table>(page, "trenya_items")).size(), std::size_t{8});
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        // one list has nothing to tell, the rows do
+        child<QCheckBox>(page, "group_rows")->click();
+        QCOMPARE(told_by(*child<link_table>(page, "trenya_items")), std::set<QString>{QString()});
+        page.open(user_data::reference_subject(user_data::reference_kind::zone, zone_called("Frst&Hills(Day)")));
+        drop_old_panels();
+        settle();
+        QVERIFY(told_by(*child<link_table>(page, "gathering")).size() > 5);
+        page.open(material("Armor Sphere"));
+        drop_old_panels();
+        settle();
+        std::set<QString> kinds;
+        for (const link_table* table : panel->findChildren<link_table*>()) {
+            if (table->get_kind() == table_kind::sources || table->get_kind() == table_kind::vendor_sources) {
+                kinds.merge(told_by(*table));
+            }
+        }
+        QVERIFY2(std::ranges::any_of(kinds, [](const QString& kind) { return kind.startsWith("Quest rewards"); }), qPrintable(QStringList(kinds.begin(), kinds.end()).join(u'|')));
     }
 
     // over a choice without focus as over the rest of the panel

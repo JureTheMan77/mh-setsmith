@@ -17,10 +17,10 @@ class link_table_delegate : public QStyledItemDelegate {
 private:
     const link_table* table;
 
-    // the part of it at a cell
-    void draw_line(QPainter* painter, const QRect& place, link_table_model::row_line line) const;
-
 public:
+    // the part of it at a cell
+    static void draw_line(QPainter* painter, const QRect& place, link_table_model::row_line line);
+
     // the table owns it
     explicit link_table_delegate(link_table* table);
 

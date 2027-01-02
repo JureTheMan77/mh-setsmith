@@ -9,7 +9,7 @@
 
 #include "table_order.h"
 
-enum class table_kind { gathering, changes, point, sought, veggie_trades, sources, vendor_sources, combined, uses, monster_quests, zone_quests, shop, offers };
+enum class table_kind { gathering, changes, point, sought, veggie_trades, sources, vendor_sources, combined, uses, monster_quests, zone_quests, shop, offers, trenya };
 
 using table_orders = std::map<table_kind, table_order>;
 

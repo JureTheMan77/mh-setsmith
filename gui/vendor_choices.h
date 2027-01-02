@@ -8,8 +8,6 @@
 #include <optional>
 
 struct vendor_choices {
-    int trenya_place = 0;
-    int trenya_cost = 0;
     // the last one unless the user chose another
     std::optional<int> farm_stage;
     std::optional<int> cooks;

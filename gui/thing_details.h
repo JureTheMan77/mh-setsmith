@@ -97,7 +97,7 @@ protected:
     void add_table_heading(link_table* table, const QString& heading, const QString& group = {});
     // the title over a table of chances, with a line under it
     void add_table_title(link_table* table, const QString& title);
-    // a table of chances, its title first when there is one; the most likely first, no head
+    // a table of chances, its title first; the most likely first, no head
     // with names each group has its own once on the left
     [[nodiscard]] link_table* chance_table(const QString& title, bool with_names);
     void add_chances(link_table* table, const std::vector<chance_group>& groups, bool with_names);
@@ -124,6 +124,9 @@ protected:
 
     // the stones of a weapon or the weapons of a stone, each with its chance
     void add_draws(QBoxLayout* to, const std::vector<data_structures::weapon_draw>& draws, bool of_stone);
+
+    // the panel scrolls it
+    void moveEvent(QMoveEvent* event) override;
 
 public:
     // the panel is this wide

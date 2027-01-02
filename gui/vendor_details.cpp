@@ -1,8 +1,10 @@
 #include "vendor_details.h"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <ranges>
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -204,46 +206,62 @@ void vendor_details::start_chosen() {
 
 void vendor_details::add_trenya() {
     add_facts(rows(), {{qtTrId("vendor.brings"), qtTrId("vendor.up-to-items").arg(MOST_BROUGHT)}});
-    auto* bar = new QHBoxLayout();
-    QStringList places;
-    for (const std::string& place : vendors().get_trenya_places()) {
-        places << QString::fromStdString(place);
-    }
-    detail_choice* place = add_choice(bar, "trenya_place", places, choices.trenya_place);
-    QStringList costs;
-    for (const int cost : vendors().trenya_costs()) {
-        costs << vendor_words::points(cost);
-    }
-    detail_choice* cost = add_choice(bar, "trenya_cost", costs, choices.trenya_cost);
-    bar->addStretch(1);
+    const QString told = qtTrId("vendor.by-points");
     rows()->addSpacing(PART_GAP);
-    rows()->addLayout(bar);
-    on_choice(place, [this](const int index) { choices.trenya_place = index; }, &vendor_details::fill_trenya);
-    on_choice(cost, [this](const int index) { choices.trenya_cost = index; }, &vendor_details::fill_trenya);
-    fill_trenya();
-}
-
-void vendor_details::fill_trenya() {
-    start_chosen();
+    rows()->addWidget(quiet(told));
+    add_group_switch(rows(), {table_kind::trenya}, qtTrId("vendor.group-by-place"));
+    add_text_line(told);
     const std::vector<int> costs = vendors().trenya_costs();
-    if (costs.empty()) {
-        return;
-    }
-    link_table* table = new_table(3);
+    link_table* table = new_table(2 + static_cast<int>(costs.size()));
     table->setObjectName("trenya_items");
-    table->set_giving({{2, 0}, {0, link_table::LEAST_NAME}});
-    for (const user_data::trenya_item& one : vendors().items_from(choices.trenya_place, costs.at(static_cast<std::size_t>(choices.trenya_cost)))) {
-        QStringList amounts;
-        for (const user_data::trenya_row& row : one.get_rows()) {
-            const QString amount = source_words::amount(row.get_amount());
-            // the only one has the chance of the item
-            amounts << (one.get_rows().size() == 1 ? amount : amount + u" "_s + vendor_words::chance(row.get_chance(), row.get_chance()));
-        }
-        add_table_row(table, {item_cell(one.get_item_id()), table_cell::number(vendor_words::chance(one.get_chance(), one.get_chance()), one.get_chance()), table_cell::quiet(amounts.join(u", "_s))});
+    table->set_gap(link_table::SMALL_GAP);
+    table->set_group_name(qtTrId("table.place"));
+    table->set_giving({{1, 0}, {0, link_table::LEAST_NAME}});
+    std::vector names{table_cell::left_head(qtTrId("table.item")), table_cell::head(qtTrId("table.amount"))};
+    for (const int cost : costs) {
+        names.push_back(table_cell::head(QLocale().toString(cost)));
+    }
+    add_table_head(table, table_kind::trenya, std::move(names));
+    for (int place = 0; const std::string& name : vendors().get_trenya_places()) {
+        add_table_heading(table, QString::fromStdString(name));
+        add_trenya_place(table, place, costs);
+        place++;
     }
     table->finish();
-    chosen_rows->addSpacing(GAP);
-    chosen_rows->addWidget(table);
+    rows()->addWidget(table);
+}
+
+void vendor_details::add_trenya_place(link_table* table, const int place, const std::vector<int>& costs) {
+    // by the item, what he brings for each of the prices
+    std::map<int, std::vector<std::optional<user_data::trenya_item>>> of_items;
+    for (std::size_t cost = 0; cost < costs.size(); cost++) {
+        for (const user_data::trenya_item& one : vendors().items_from(place, costs[cost])) {
+            of_items.try_emplace(one.get_item_id(), costs.size()).first->second[cost] = one;
+        }
+    }
+    const QString name = QString::fromStdString(vendors().get_trenya_places().at(static_cast<std::size_t>(place)));
+    for (const auto& [item, by_cost] : of_items) {
+        std::set<int> amounts;
+        std::vector<table_cell> chances;
+        for (std::size_t cost = 0; cost < costs.size(); cost++) {
+            if (!by_cost[cost]) {
+                chances.push_back(nothing());
+                continue;
+            }
+            QString tip = name + u", "_s + vendor_words::points(costs[cost]);
+            for (const user_data::trenya_row& row : by_cost[cost]->get_rows()) {
+                amounts.insert(row.get_amount());
+                tip += u'\n' + source_words::amount(row.get_amount()) + u' ' + vendor_words::chance(row.get_chance(), row.get_chance());
+            }
+            const double chance = by_cost[cost]->get_chance();
+            chances.push_back(table_cell::number(vendor_words::chance(chance, chance), chance).with_tip(tip));
+        }
+        const int least = *amounts.begin();
+        const int most = *amounts.rbegin();
+        std::vector row{item_cell(item), table_cell::number(source_words::amount(least) + (least == most ? QString() : u"–"_s + QString::number(most)), least, most)};
+        std::ranges::move(chances, std::back_inserter(row));
+        add_table_row(table, std::move(row));
+    }
 }
 
 void vendor_details::add_farm() {

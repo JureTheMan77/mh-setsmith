@@ -211,6 +211,13 @@ void thing_details::settle_page() {
     }
 }
 
+void thing_details::moveEvent(QMoveEvent* event) {
+    QWidget::moveEvent(event);
+    for (link_table* const table : findChildren<link_table*>()) {
+        table->pin_head();
+    }
+}
+
 void thing_details::add_table_row(link_table* table, std::vector<table_cell> cells, const link_table_model::row_kind kind) {
     add_text_line(told_by(cells));
     table->add_row(std::move(cells), kind);
@@ -232,9 +239,7 @@ link_table* thing_details::chance_table(const QString& title, const bool with_na
     // the amount stays beside the name
     table->set_filling(with_names ? 2 : 1);
     table->set_giving({{with_names ? 1 : 0, link_table::LEAST_NAME}, {0, link_table::LEAST_NAME}});
-    if (!title.isEmpty()) {
-        add_table_title(table, title);
-    }
+    add_table_title(table, title);
     return table;
 }
 

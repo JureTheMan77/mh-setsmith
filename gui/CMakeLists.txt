@@ -202,6 +202,8 @@ add_library(setsmith_window STATIC
         song_tip.h
         part_words.cpp
         part_words.h
+        pinned_head.cpp
+        pinned_head.h
         plain_tip.cpp
         plain_tip.h
         key_cap.cpp

@@ -605,6 +605,8 @@ Supported version: 1.4.0</translation></message>
 <message id="vendor.for"><translation>for %1</translation></message>
 <message id="vendor.for-items" numerus="yes"><translation><numerusform>for %1 item</numerusform><numerusform>for %1 items</numerusform></translation></message>
 <message id="vendor.brings"><translation>Brings</translation></message>
+<message id="vendor.by-points"><translation>Chance of each item by the Pokke Points paid</translation></message>
+<message id="vendor.group-by-place"><translation>Group by place</translation></message>
 <message id="vendor.up-to-items"><translation>up to %1 items</translation></message>
 <message id="vendor.cooks" numerus="yes"><translation><numerusform>%1 Felyne</numerusform><numerusform>%1 Felynes</numerusform></translation></message>
 <message id="vendor.price"><translation>Price</translation></message>

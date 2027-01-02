@@ -64,10 +64,11 @@ private:
     void fit_chosen();
     void add_ingredients(const user_data::kitchen_table& cooked);
     void add_trenya();
+    // the rows of one place, a column for each price
+    void add_trenya_place(link_table* table, int place, const std::vector<int>& costs);
     void add_farm();
     void add_kitchen();
     void add_hire();
-    void fill_trenya();
     void fill_farm();
     void fill_kitchen();
 

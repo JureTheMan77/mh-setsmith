@@ -212,7 +212,6 @@ std::vector<user_data::trenya_item> user_data::vendor_book::items_from(const int
     for (auto& [item, rows] : by_item) {
         out.emplace_back(std::move(rows));
     }
-    std::ranges::stable_sort(out, std::ranges::greater(), &trenya_item::get_chance);
     return out;
 }
 

@@ -17,6 +17,8 @@
 #include "link_table_model.h"
 #include "table_kind.h"
 
+class pinned_head;
+
 class link_table : public QTableView {
     Q_OBJECT
 
@@ -24,6 +26,7 @@ private:
     static constexpr int LEAST_GAP = 6;
 
     link_table_model* rows = nullptr;
+    pinned_head* pinned;
     std::optional<table_kind> kind; // of one that can be sorted
     table_order order;
     bool needs_head = true;
@@ -31,6 +34,7 @@ private:
     std::vector<int> order_rooms; // what the large sign of the order needs over that
     bool is_roomy = true; // the large signs have their room
     std::vector<int> pictures; // what the icons of every column need, they are never cut
+    std::vector<bool> only_numbers; // the columns of numbers, which are whole or gone
     QPersistentModelIndex hovered;
     std::set<user_data::reference_subject> findable; // with a sign after their names
     std::set<user_data::reference_subject> sought;
@@ -69,6 +73,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void moveEvent(QMoveEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     // it has nothing to scroll, the panel does
     void wheelEvent(QWheelEvent* event) override;
@@ -103,7 +108,8 @@ public:
         shown_gap = new_gap;
     }
 
-    // before finish; the columns that give way in a narrow panel and how much of them stays, the first one first
+    // before finish; the columns that give way in a narrow panel and how much of them stays, the first one first;
+    // numbers that may go do so at once
     void set_giving(std::vector<std::pair<int, int>> columns) {
         giving = std::move(columns);
     }
@@ -150,6 +156,11 @@ public:
 
     // where the sign is, empty for a cell without one
     [[nodiscard]] QRect sign_place(const QModelIndex& index) const;
+
+    // what shows a part of the table and scrolls it, itself without one
+    [[nodiscard]] const QWidget* panel() const;
+    // the head of the columns stays in sight, after every scroll
+    void pin_head();
 
     // the part of a cell for its text and icons, the line of the row has the rest
     [[nodiscard]] QRect beside_line(const QRect& place, int row) const;

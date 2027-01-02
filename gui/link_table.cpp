@@ -6,8 +6,10 @@
 
 #include <QHeaderView>
 #include <QMouseEvent>
+#include <QScrollArea>
 
 #include "link_table_delegate.h"
+#include "pinned_head.h"
 
 namespace {
     constexpr int ROW_GAP = 4;
@@ -18,7 +20,7 @@ namespace {
 }
 
 link_table::link_table(std::shared_ptr<const reference_data> data, const int columns, QWidget* parent)
-    : QTableView(parent), rows(new link_table_model(std::move(data), columns, this)), widths(static_cast<std::size_t>(columns), 0), order_rooms(widths.size(), 0), pictures(widths.size(), 0) {
+    : QTableView(parent), rows(new link_table_model(std::move(data), columns, this)), pinned(new pinned_head(this)), widths(static_cast<std::size_t>(columns), 0), order_rooms(widths.size(), 0), pictures(widths.size(), 0) {
     setModel(rows);
     rows->set_is_cut([this](const QModelIndex& index) { return !rows->is_heading(index.row()) && width_of(*rows->cell_at(index)) + shown_gap > columnWidth(index.column()); });
     setItemDelegate(new link_table_delegate(this));
@@ -79,6 +81,26 @@ void link_table::sort_rows() {
         measure();
         updateGeometry();
     }
+    pin_head();
+}
+
+const QWidget* link_table::panel() const {
+    for (const QWidget* around = parentWidget(); around != nullptr; around = around->parentWidget()) {
+        if (const auto* area = qobject_cast<const QScrollArea*>(around)) {
+            return area->viewport();
+        }
+    }
+    return this;
+}
+
+void link_table::pin_head() {
+    for (int row = 0; kind && row < rows->rowCount(); row++) {
+        if (rows->is_head(row)) {
+            pinned->place(row, panel() == this ? 0 : viewport()->mapFrom(panel(), QPoint()).y());
+            return;
+        }
+    }
+    pinned->hide();
 }
 
 void link_table::add_heading(const QString& text, const QString& group) {
@@ -149,6 +171,7 @@ void link_table::measure() {
     const auto columns = static_cast<std::size_t>(rows->columnCount());
     widths.assign(columns, 0);
     pictures.assign(columns, 0);
+    only_numbers.assign(columns, true);
     const QFontMetrics heading(heading_font());
     const int line = std::max(ICON_SIZE, fontMetrics().height()) + ROW_GAP;
     verticalHeader()->setDefaultSectionSize(line);
@@ -167,6 +190,9 @@ void link_table::measure() {
             const table_cell& cell = *rows->cell_at(rows->index(row, column));
             int& width = widths.at(static_cast<std::size_t>(column));
             width = std::max(width, width_of(cell) + gap);
+            if (!cell.is_head() && cell.get_look() != table_cell::look::number) {
+                only_numbers.at(static_cast<std::size_t>(column)) = false;
+            }
             if (const int more = more_width(cell); more > 0) {
                 int& icons = pictures.at(static_cast<std::size_t>(column));
                 icons = std::max(icons, ICON_SIZE + more + LEAST_AFTER_ICONS);
@@ -203,7 +229,8 @@ std::pair<int, std::vector<int>> link_table::fitted(const int room) const {
     missing -= closer * count;
     for (const auto& [column, least] : giving) {
         int& width = shown.at(static_cast<std::size_t>(column));
-        const int given = std::clamp(missing, 0, std::max(0, width - std::max(least, pictures.at(static_cast<std::size_t>(column)))));
+        const bool goes_whole = missing > 0 && least == 0 && only_numbers.at(static_cast<std::size_t>(column));
+        const int given = goes_whole ? width : std::clamp(missing, 0, std::max(0, width - std::max(least, pictures.at(static_cast<std::size_t>(column)))));
         width -= given;
         missing -= given;
     }
@@ -369,6 +396,12 @@ void link_table::resizeEvent(QResizeEvent* event) {
     if (static_cast<int>(widths.size()) == rows->columnCount()) {
         fit_columns();
     }
+    pin_head();
+}
+
+void link_table::moveEvent(QMoveEvent* event) {
+    QTableView::moveEvent(event);
+    pin_head();
 }
 
 void link_table::wheelEvent(QWheelEvent* event) {

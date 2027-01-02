@@ -97,8 +97,13 @@ void link_table_delegate::paint(QPainter* painter, const QStyleOptionViewItem& o
     QRect place = option.rect;
     const link_table_model::row_line line = table->get_rows().line_of(index.row());
     // it ends with the text of the last column
-    const bool is_last = index.column() + table->columnSpan(index.row(), index.column()) == table->model()->columnCount();
+    const int columns = table->model()->columnCount();
+    const bool is_last = table->columnSpan(index.row(), index.column()) == columns || table->horizontalHeader()->visualIndex(index.column()) == columns - 1;
     draw_line(painter, is_last ? place.adjusted(0, 0, -table->get_gap(), 0) : place, line);
+    if (place.width() <= 0) {
+        painter->restore();
+        return;
+    }
     place = table->beside_line(place, index.row());
     QFont font = table->font();
     QColor colour = palette.color(QPalette::WindowText);

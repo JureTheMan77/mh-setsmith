@@ -81,7 +81,7 @@ namespace user_data {
         // empty for a cost he does not take
         [[nodiscard]] const std::vector<trenya_row>& brought_from(int place, int cost) const;
 
-        // the same with the amounts of an item together, the likeliest item first
+        // the same with the amounts of an item together, in the order of the items
         [[nodiscard]] std::vector<trenya_item> items_from(int place, int cost) const;
 
         // what opens the next lists of the farm, nothing for the first

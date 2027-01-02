@@ -5340,7 +5340,7 @@ namespace {
                     sum += row.get_chance();
                 }
                 CHECK(std::abs(sum - 100) < 1e-6);
-                // the amounts of an item together, the likeliest item first
+                // the amounts of an item together
                 const std::vector<user_data::trenya_item> items = vendors.items_from(place, cost);
                 std::set<int> once;
                 std::size_t told = 0;
@@ -5352,7 +5352,6 @@ namespace {
                     CHECK(std::ranges::all_of(one.get_rows(), [&](const user_data::trenya_row& row) { return row.get_item_id() == one.get_item_id(); }));
                 }
                 CHECK(once.size() == items.size() && told == vendors.brought_from(place, cost).size() && std::abs(all - sum) < 1e-6);
-                CHECK(std::ranges::is_sorted(items, std::ranges::greater(), &user_data::trenya_item::get_chance));
             }
         }
         // one choice for all of the farm, a place without a list of a stage keeps the one before

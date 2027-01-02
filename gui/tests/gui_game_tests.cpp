@@ -40,6 +40,7 @@
 #include "extra_sets_panel.h"
 #include "extra_sets_queue.h"
 #include "goal_name_row.h"
+#include "vendor_words.h"
 #include "weapon_ways_table.h"
 #include "search_session/find_extra.h"
 #include "search_session/out_of_reach.h"
@@ -171,12 +172,6 @@ class gui_game_tests : public QObject {
             const QString last = told(item + 2);
             if (next.startsWith(u'×')) {
                 out.emplace(told(item), next, last);
-            }
-            else if (next.endsWith(u'%') && last.startsWith(u'×')) {
-                // every amount with its chance
-                for (const QString& part : last.split(", ")) {
-                    out.emplace(told(item), part.section(u' ', 0, 0), part.section(u' ', 1));
-                }
             }
             else if (next.isEmpty() && (last.endsWith(u'%') || last == "Always")) {
                 out.emplace(told(item), "×1", last);
@@ -8179,7 +8174,7 @@ private Q_SLOTS:
             // what every rank gathers in a zone does not fit, one rank does
             child<QComboBox>(page, "reference_rank")->setCurrentText(kind == user_data::reference_kind::zone ? "High rank" : "All ranks");
             const auto& entries = catalog.entries(kind);
-            for (std::size_t index = 0; index < entries.size(); index += kind < user_data::reference_kind::quest ? 7 : 3) {
+            for (std::size_t index = 0; index < entries.size(); index += kind == user_data::reference_kind::vendor ? 1 : kind < user_data::reference_kind::quest ? 7 : 3) {
                 page.open(entries[index].get_subject());
                 QCoreApplication::processEvents();
                 if (panel->horizontalScrollBar()->maximum() > 0) {
@@ -9612,7 +9607,7 @@ private Q_SLOTS:
             {user_data::vendor::guild_shop, {"Guild Shop"}},
             {user_data::vendor::traveller, {"Peddling Granny"}},
             {user_data::vendor::points, {"Suiko Jewel | " + number(500) + " pts", "Armor Sphere | " + number(800) + " pts | after The Carnivorous Leader | Village ★2"}},
-            {user_data::vendor::trenya, {"Brings up to 7 items", "Mountains", number(200) + " pts"}},
+            {user_data::vendor::trenya, {"Brings up to 7 items", "Mountains", "Great Forest"}},
             {user_data::vendor::farm, {"After Absolute Zero (Guild G3)", "Mine", "Bugs", "Fishing Net", "Field", "Field, Yellow Seed", "Cave", "after Absolute Power | Village ★5", "Dark Piece | 60–100%", "Dark Stone | 0–40%", "Tru Armor Sphere | " + QLocale().toString(5.2, 'f', 1) + "–" + QLocale().toString(7.6, 'f', 1) + "%"}},
             {user_data::vendor::kitchen, {"5 Felynes", "Price " + number(400) + "z", "Fruit + Milk | Health +50, Dragon res +5", "Goldenfish Brew | Drink | Lv 9"}},
             {user_data::vendor::hire, {"5 Felynes at most", "1–3 level", number(500) + "z per level, free before the key quests of Guild ★5", "Skills (49)", "Mega Lucky Cat | One more item in the main reward of a quest. The game has no description of its own."}},
@@ -9714,33 +9709,184 @@ private Q_SLOTS:
         QVERIFY(child<reference_panel>(page, "reference_panel")->text_lines().contains("Pokke Farm | Mine | ×1 | 0–2%"));
     }
 
-    void trenya_choice_changes_the_table() {
+    // every place and price at once, without a choice
+    void trenya_shows_all_he_brings() {
         reference_page page;
         open_reference_page(page);
         open_vendor(page, user_data::vendor::trenya);
         const user_data::reference_book book = reference_book_of_game();
         const user_data::vendor_book& vendors = book.get_vendors();
-        auto* place = child<QComboBox>(page, "trenya_place");
-        auto* cost = child<QComboBox>(page, "trenya_cost");
-        QCOMPARE(place->count(), 7);
-        QCOMPARE(cost->count(), 5);
-        for (int from = 0; from < place->count(); from++) {
-            place->setCurrentIndex(from);
-            for (int paid = 0; paid < cost->count(); paid++) {
-                cost->setCurrentIndex(paid);
-                QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-                QStringList expected;
-                for (const user_data::trenya_item& one : vendors.items_from(from, vendors.trenya_costs().at(static_cast<std::size_t>(paid)))) {
-                    expected << QString::fromStdString(reference()->game->get_item_names().at(one.get_item_id()));
+        const auto* panel = child<reference_panel>(page, "reference_panel");
+        QVERIFY(panel->widget()->findChildren<QComboBox*>().isEmpty());
+        const auto* table = child<link_table>(page, "trenya_items");
+        using row = std::tuple<QString, QString, QString, QStringList, QStringList>; // place, item, amounts, chances, tips
+        const auto read = [&] {
+            std::set<row> out;
+            const int places = table->model()->columnCount() - 1;
+            QString place;
+            for (int line = 1; line < table->model()->rowCount(); line++) {
+                const auto at = [&](const int column, const int role = Qt::DisplayRole) { return table->model()->index(line, column).data(role).toString(); };
+                if (table->get_rows().is_heading(line)) {
+                    place = at(0);
+                    continue;
                 }
-                const QStringList cells = cells_of(*child<link_table>(page, "trenya_items"));
-                QStringList names;
-                for (qsizetype cell = 0; cell < cells.size(); cell += 3) {
-                    names << cells[cell];
+                QStringList chances;
+                QStringList tips;
+                for (int column = 2; column < 7; column++) {
+                    chances << at(column);
+                    tips << at(column, Qt::ToolTipRole);
                 }
-                QCOMPARE(names, expected);
+                out.emplace(table->get_rows().is_flat() ? at(places) : place, at(0), at(1), chances, tips);
+            }
+            return out;
+        };
+        std::set<row> expected;
+        const std::vector<int> costs = vendors.trenya_costs();
+        for (int place = 0; place < 7; place++) {
+            const QString name = QString::fromStdString(vendors.get_trenya_places().at(static_cast<std::size_t>(place)));
+            std::map<int, std::pair<QStringList, QStringList>> of_items;
+            std::map<int, std::pair<int, int>> amounts;
+            for (std::size_t cost = 0; cost < costs.size(); cost++) {
+                std::map<int, std::pair<double, QString>> brought;
+                for (const user_data::trenya_row& one : vendors.brought_from(place, costs.at(cost))) {
+                    auto& [chance, tip] = brought.try_emplace(one.get_item_id(), 0, name + ", " + vendor_words::points(costs.at(cost))).first->second;
+                    chance += one.get_chance();
+                    auto& [least, most] = amounts.try_emplace(one.get_item_id(), one.get_amount(), one.get_amount()).first->second;
+                    least = std::min(least, one.get_amount());
+                    most = std::max(most, one.get_amount());
+                    tip += "\n" + amount_text(one.get_amount()) + " " + vendor_words::chance(one.get_chance(), one.get_chance());
+                }
+                for (const auto& [item, told] : brought) {
+                    auto& [chances, tips] = of_items.try_emplace(item, QStringList(5), QStringList(5)).first->second;
+                    chances[static_cast<qsizetype>(cost)] = vendor_words::chance(told.first, told.first);
+                    tips[static_cast<qsizetype>(cost)] = told.second;
+                }
+            }
+            for (const auto& [item, told] : of_items) {
+                const auto [least, most] = amounts.at(item);
+                expected.emplace(name, item_name(item), least == most ? QString("×%1").arg(least) : QString("×%1–%2").arg(least).arg(most), told.first, told.second);
             }
         }
+        QCOMPARE(expected.size(), std::size_t{460});
+        QVERIFY(read() == expected);
+        // all of the places in one list, the same rows
+        child<QCheckBox>(page, "group_rows")->click();
+        QVERIFY(table->get_rows().is_flat());
+        QVERIFY(read() == expected);
+        // the line under the head has no gap where the column of the places went
+        const QImage drawn = table->viewport()->grab().toImage();
+        const int under = static_cast<int>((table->visualRect(table->model()->index(0, 0)).bottom() + 0.5) * drawn.devicePixelRatio());
+        const int last = static_cast<int>((table->visualRect(table->model()->index(0, 6)).right() - table->get_gap()) * drawn.devicePixelRatio());
+        for (int x = 0; x < last; x++) {
+            QCOMPARE(drawn.pixelColor(x, under), drawn.pixelColor(0, under));
+        }
+        click_head(*table, QLocale().toString(1500));
+        double before = 100;
+        for (int line = 1; line < table->model()->rowCount(); line++) {
+            const QString chance = table->model()->index(line, 6).data().toString();
+            const double now = chance.isEmpty() ? -1 : QLocale().toDouble(chance.chopped(1));
+            QVERIFY(now <= before);
+            before = now;
+        }
+    }
+
+    // a number without its digits tells nothing, the names take its room
+    void amounts_of_trenya_are_whole_or_gone() {
+        reference_page page;
+        open_reference_page(page);
+        open_vendor(page, user_data::vendor::trenya);
+        const auto* table = child<link_table>(page, "trenya_items");
+        const auto amounts_at = [&](const int width) {
+            page.resize(width, 700);
+            settle();
+            return table->columnWidth(1);
+        };
+        const int whole = amounts_at(1200);
+        QVERIFY(whole > 0);
+        std::set<bool> seen;
+        for (int width = 552; width <= 1200; width += 24) {
+            const int now = amounts_at(width);
+            // closer together is still whole
+            QVERIFY2(now == 0 || now >= table->fontMetrics().horizontalAdvance(u"×10–20"_s), qPrintable(QString("%1: %2").arg(width).arg(now)));
+            seen.insert(now > 0);
+        }
+        QCOMPARE(seen.size(), std::size_t{2});
+        QCOMPARE(amounts_at(552), 0);
+        QVERIFY2(table->columnWidth(0) >= 85, qPrintable(QString::number(table->columnWidth(0))));
+        // its arrow goes with it, from the head on top of the panel as well
+        const auto heads = [&] {
+            auto* bar = child<reference_panel>(page, "reference_panel")->verticalScrollBar();
+            auto* pinned = table->findChild<QWidget*>("pinned_head");
+            bar->setValue(0);
+            const QRect shown(QPoint(), pinned->size());
+            const QImage own = table->viewport()->grab(shown).toImage();
+            bar->setValue(900);
+            return std::pair(own, pinned->grab().toImage());
+        };
+        heads();
+        const auto before = heads();
+        amounts_at(1200);
+        click_head(*table, "Qty");
+        QVERIFY(table->sorted_by(table->model()->index(0, 1)).has_value());
+        QCOMPARE(amounts_at(552), 0);
+        const auto after = heads();
+        QCOMPARE(after.first, before.first);
+        QCOMPARE(after.second, before.second);
+    }
+
+    // but a note is cut as far as needed
+    void notes_give_way_bit_by_bit() {
+        reference_page page;
+        open_reference_page(page);
+        page.open(reference_book_of_game().subject_of_creature(1));
+        std::set<int> seen;
+        for (int width = 552; width <= 1200; width += 8) {
+            page.resize(width, 700);
+            settle();
+            seen.insert(child<link_table>(page, "creature_quests")->columnWidth(1));
+        }
+        // closer together takes a little of it, this is less than half
+        QVERIFY(std::ranges::any_of(seen, [&](const int width) { return width > 0 && width < *seen.rbegin() / 2; }));
+    }
+
+    // the names of the columns stay in sight and sort from there
+    void head_stays_on_top_of_a_long_table() {
+        reference_page page;
+        open_reference_page(page);
+        page.resize(1200, 700);
+        open_vendor(page, user_data::vendor::trenya);
+        drop_old_panels();
+        settle();
+        auto* panel = child<reference_panel>(page, "reference_panel");
+        const auto* table = child<link_table>(page, "trenya_items");
+        auto* head = table->findChild<QWidget*>("pinned_head");
+        QVERIFY(head != nullptr && !head->isVisible());
+        // from the first line of it that is gone
+        panel->verticalScrollBar()->setValue(table->viewport()->mapTo(panel->widget(), QPoint()).y());
+        QVERIFY(!head->isVisible());
+        panel->verticalScrollBar()->setValue(panel->verticalScrollBar()->value() + 1);
+        QVERIFY(head->isVisible());
+        for (const int down : {900, 3000, 901}) {
+            panel->verticalScrollBar()->setValue(down);
+            QVERIFY(head->isVisible());
+            QCOMPARE(head->mapTo(panel->viewport(), QPoint()).y(), 0);
+            QCOMPARE(head->height(), table->rowHeight(0));
+            QCOMPARE(head->width(), table->viewport()->width());
+        }
+        const QStringList before = cells_of(*table);
+        const QRect column = table->visualRect(table->model()->index(0, 6));
+        QTest::mouseClick(head, Qt::LeftButton, {}, QPoint(column.center().x(), head->height() / 2));
+        QVERIFY(table->sorted_by(table->model()->index(0, 6)).has_value());
+        QVERIFY(cells_of(*table) != before);
+        QCOMPARE(panel->verticalScrollBar()->value(), 901);
+        panel->verticalScrollBar()->setValue(0);
+        QVERIFY(!head->isVisible());
+        // nor below the last rows
+        panel->verticalScrollBar()->setValue(900);
+        QVERIFY(head->isVisible());
+        page.resize(1200, 760);
+        settle();
+        QCOMPARE(head->mapTo(panel->viewport(), QPoint()).y(), 0);
     }
 
     // over a choice without focus as over the rest of the panel
@@ -11607,17 +11753,21 @@ private Q_SLOTS:
         QVERIFY(farm == expected[vendor::farm]);
         open_vendor(page, vendor::trenya);
         std::multiset<std::pair<QString, QString>> brought;
-        for (int place = 0; place < child<QComboBox>(page, "trenya_place")->count(); place++) {
-            child<QComboBox>(page, "trenya_place")->setCurrentIndex(place);
-            std::set<std::pair<QString, QString>> here;
-            for (int cost = 0; cost < child<QComboBox>(page, "trenya_cost")->count(); cost++) {
-                child<QComboBox>(page, "trenya_cost")->setCurrentIndex(cost);
-                drop_old_panels();
-                for (const auto& [item, amount, chance] : given_on(*panel)) {
-                    here.emplace(item, amount);
+        const auto* table = child<link_table>(page, "trenya_items");
+        // the amounts of an item at every place, whatever the price
+        std::set<std::tuple<int, QString, QString>> here;
+        int place = 0;
+        for (int line = 1; line < table->model()->rowCount(); line++) {
+            place += table->get_rows().is_heading(line) ? 1 : 0;
+            for (int column = 2; column < 7; column++) {
+                const QStringList tip = table->model()->index(line, column).data(Qt::ToolTipRole).toString().split(u'\n');
+                for (const QString& part : tip.mid(1)) {
+                    here.emplace(place, table->model()->index(line, 0).data().toString(), part.section(u' ', 0, 0));
                 }
             }
-            brought.insert(here.begin(), here.end());
+        }
+        for (const auto& [where, item, amount] : here) {
+            brought.emplace(item, amount);
         }
         QVERIFY(brought == expected[vendor::trenya]);
     }
